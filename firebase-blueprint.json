@@ -1,0 +1,388 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private cloud-synced player account profile including email PII and full Darkoria save state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Display name of the hunter.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email (strictly private PII).",
+          "maxLength": 160
+        },
+        "accountLevel": {
+          "type": "integer",
+          "description": "Current hunter account level."
+        },
+        "powerScore": {
+          "type": "integer",
+          "description": "Computed total combat power score."
+        },
+        "guildId": {
+          "type": "string",
+          "description": "Optional current guild document ID (empty string if none).",
+          "maxLength": 64
+        },
+        "profileData": {
+          "type": "object",
+          "description": "Structured native Firestore map holding the player's cloud save profile."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last cloud sync."
+        }
+      },
+      "required": [
+        "uid",
+        "playerName",
+        "email",
+        "accountLevel",
+        "powerScore",
+        "guildId",
+        "profileData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII hunter ranking record displayed in the Global Leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Public hunter name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "titleName": {
+          "type": "string",
+          "description": "Equipped achievement title.",
+          "maxLength": 50
+        },
+        "heroId": {
+          "type": "string",
+          "description": "Active hero class identifier.",
+          "enum": ["kael", "lunara", "morvan", "ryker", "theron"]
+        },
+        "accountLevel": {
+          "type": "integer",
+          "description": "Hunter account level."
+        },
+        "powerScore": {
+          "type": "integer",
+          "description": "Computed hunter power score."
+        },
+        "bossesDefeated": {
+          "type": "integer",
+          "description": "Total bosses defeated."
+        },
+        "totalKills": {
+          "type": "integer",
+          "description": "Total monsters eliminated."
+        },
+        "dragonCount": {
+          "type": "integer",
+          "description": "Number of legendary dragons awakened (0..5)."
+        },
+        "guildTag": {
+          "type": "string",
+          "description": "Short tag of the player's guild (empty if none).",
+          "maxLength": 6
+        },
+        "bestSurvivalSec": {
+          "type": "integer",
+          "description": "Longest survival time in seconds in Survival mode."
+        },
+        "bestSurvivalKills": {
+          "type": "integer",
+          "description": "Most monsters eliminated in a single Survival mode run."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true for global ranking visibility."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial ranking registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last ranking update."
+        }
+      },
+      "required": [
+        "uid",
+        "playerName",
+        "titleName",
+        "heroId",
+        "accountLevel",
+        "powerScore",
+        "bossesDefeated",
+        "totalKills",
+        "dragonCount",
+        "guildTag",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Guild": {
+      "title": "Guild",
+      "description": "Persistent player guild with leader metadata and member count.",
+      "type": "object",
+      "properties": {
+        "guildId": {
+          "type": "string",
+          "description": "Unique guild document ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Guild display name.",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "tag": {
+          "type": "string",
+          "description": "Short guild emblem tag (2 to 5 uppercase letters/digits).",
+          "minLength": 2,
+          "maxLength": 5
+        },
+        "description": {
+          "type": "string",
+          "description": "Guild manifesto / recruitment note.",
+          "maxLength": 180
+        },
+        "leaderUid": {
+          "type": "string",
+          "description": "UID of the guild leader.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leaderName": {
+          "type": "string",
+          "description": "Display name of the guild leader.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "memberCount": {
+          "type": "integer",
+          "description": "Current number of members (1..50)."
+        },
+        "totalPower": {
+          "type": "integer",
+          "description": "Aggregate guild power score."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the guild appears in the public directory."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of guild founding."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "guildId",
+        "name",
+        "tag",
+        "description",
+        "leaderUid",
+        "leaderName",
+        "memberCount",
+        "totalPower",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuildMember": {
+      "title": "GuildMember",
+      "description": "Membership record stored in the members subcollection of a Guild.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Member Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guildId": {
+          "type": "string",
+          "description": "Parent guild ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Member hunter name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "heroId": {
+          "type": "string",
+          "description": "Member active hero ID.",
+          "enum": ["kael", "lunara", "morvan", "ryker", "theron"]
+        },
+        "role": {
+          "type": "string",
+          "description": "Member guild role.",
+          "enum": ["leader", "member"]
+        },
+        "accountLevel": {
+          "type": "integer",
+          "description": "Member account level."
+        },
+        "powerScore": {
+          "type": "integer",
+          "description": "Member power score."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the hunter joined."
+        }
+      },
+      "required": [
+        "uid",
+        "guildId",
+        "playerName",
+        "heroId",
+        "role",
+        "accountLevel",
+        "powerScore",
+        "joinedAt"
+      ]
+    },
+    "WorldBossHistory": {
+      "title": "WorldBossHistory",
+      "description": "Immutable public hall-of-fame record of a defeated World Boss raid.",
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "description": "Unique record ID.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bossName": {
+          "type": "string",
+          "description": "Name of the defeated World Boss.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "regionName": {
+          "type": "string",
+          "description": "Arena region where the World Boss fell.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reporterUid": {
+          "type": "string",
+          "description": "UID of the verified raid participant who logged the kill.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "topContributorName": {
+          "type": "string",
+          "description": "Hunter with the highest damage contribution.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "totalDamage": {
+          "type": "integer",
+          "description": "Total damage dealt during the raid."
+        },
+        "participantCount": {
+          "type": "integer",
+          "description": "Number of participating hunters (1..50)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true for Hall of Fame queries."
+        },
+        "defeatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the raid victory."
+        }
+      },
+      "required": [
+        "entryId",
+        "bossName",
+        "regionName",
+        "reporterUid",
+        "topContributorName",
+        "totalDamage",
+        "participantCount",
+        "isPublic",
+        "defeatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private owner-only cloud save profiles with email PII isolation."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII hunter leaderboard entries."
+    },
+    "/guilds/{guildId}": {
+      "schema": { "$ref": "#/entities/Guild" },
+      "description": "Public player guilds with leader authority and atomic member counts."
+    },
+    "/guilds/{guildId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/GuildMember" },
+      "description": "Guild membership subcollection enforcing scalability and parent guild sync."
+    },
+    "/worldBossHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/WorldBossHistory" },
+      "description": "Immutable World Boss defeat Hall of Fame records."
+    }
+  }
+}

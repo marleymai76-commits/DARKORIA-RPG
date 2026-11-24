@@ -1,0 +1,1025 @@
+import crypto from 'crypto';
+import type { Server as HttpServer } from 'http';
+import { WebSocket, WebSocketServer } from 'ws';
+import type {
+  DragonEvolutionStage,
+  DragonId,
+  DragonSkillSlot,
+  HeroId,
+  MapId,
+} from '../types/game.ts';
+import type {
+  ChatMessage,
+  MultiplayerMode,
+  MultiplayerRoomSummary,
+  OnlinePlayerSummary,
+  RemoteAnimState,
+  RemoteDragonSkillEvent,
+  RoomMemberInfo,
+  WorldBossContributor,
+  WorldBossLiveState,
+} from '../types/multiplayer.ts';
+import {
+  DRAGON_MAX_LEVEL,
+  DRAGON_SKILL_MIN_COOLDOWN_MS,
+  DRAGON_SKILL_UNLOCK_LEVELS,
+  resolveDragonEvolutionStage,
+} from './colyseusProtocol.ts';
+
+const VALID_HERO_IDS: ReadonlySet<string> = new Set([
+  'kael',
+  'lunara',
+  'morvan',
+  'ryker',
+  'theron',
+]);
+
+const VALID_MAP_IDS: ReadonlySet<string> = new Set([
+  'cursed_forest',
+  'abyssal_cavern',
+  'eldoria_ruins',
+  'deep_dungeon',
+  'lost_volcano',
+  'frozen_valley',
+  'shadow_forest',
+  'ancestral_forest',
+  'celestial_temple',
+]);
+
+const VALID_DRAGON_IDS: ReadonlySet<string> = new Set([
+  'ignar',
+  'glacius',
+  'noxar',
+  'sylvara',
+  'aetherion',
+]);
+
+const VALID_MODES: ReadonlySet<string> = new Set([
+  'coop_dungeon',
+  'world_boss',
+  'pvp_arena',
+]);
+
+const VALID_ANIMS: ReadonlySet<string> = new Set([
+  'idle',
+  'run',
+  'attack',
+  'skill',
+  'dodge',
+]);
+
+const WORLD_BOSS_ROTATION: ReadonlyArray<{
+  bossId: 'malgrath' | 'drakor' | 'vorax';
+  name: string;
+  title: string;
+  regionName: string;
+  mapId: MapId;
+  maxHp: number;
+}> = [
+  {
+    bossId: 'malgrath',
+    name: 'MALGRATH',
+    title: 'O Devorador de Reinos',
+    regionName: 'Ruínas de Eldoria',
+    mapId: 'eldoria_ruins',
+    maxHp: 26000,
+  },
+  {
+    bossId: 'drakor',
+    name: 'DRAKOR',
+    title: 'Arquidragão das Cinzas',
+    regionName: 'Vulcão Perdido',
+    mapId: 'lost_volcano',
+    maxHp: 32000,
+  },
+  {
+    bossId: 'vorax',
+    name: 'VORAX',
+    title: 'Soberano do Abismo',
+    regionName: 'Caverna Abissal',
+    mapId: 'abyssal_cavern',
+    maxHp: 29000,
+  },
+];
+
+interface ServerClient {
+  clientId: string;
+  ws: WebSocket;
+  isAlive: boolean;
+  authenticated: boolean;
+  playerId: string;
+  playerName: string;
+  heroId: HeroId;
+  heroLevel: number;
+  accountLevel: number;
+  powerScore: number;
+  titleName: string;
+  dragonId: DragonId | null;
+  dragonLevel: number;
+  dragonStage: DragonEvolutionStage | null;
+  guildTag: string;
+  roomId: string | null;
+  status: 'lobby' | 'in_room' | 'in_match';
+  lastChatAt: number;
+  lastHitAt: number;
+  lastPvpHitAt: number;
+  lastDragonSkillAt: Record<DragonSkillSlot, number>;
+}
+
+export interface RealtimeServerHooks {
+  resolveAuthoritativeDragon?: (
+    playerId: string,
+    dragonId: DragonId
+  ) => { level: number; evolutionStage: DragonEvolutionStage } | null;
+}
+
+interface ServerRoom {
+  roomId: string;
+  name: string;
+  mode: MultiplayerMode;
+  mapId: MapId;
+  hostClientId: string;
+  status: 'waiting' | 'in_match' | 'finished';
+  maxPlayers: number;
+  members: Map<string, RoomMemberInfo>;
+  chatHistory: ChatMessage[];
+  createdAt: number;
+  winnerName: string | null;
+}
+
+function sanitizeText(raw: unknown, maxLen: number, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(val)));
+}
+
+function clampFloat(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
+
+function safeHeroId(val: unknown): HeroId {
+  return typeof val === 'string' && VALID_HERO_IDS.has(val) ? (val as HeroId) : 'kael';
+}
+
+function safeMapId(val: unknown): MapId {
+  return typeof val === 'string' && VALID_MAP_IDS.has(val)
+    ? (val as MapId)
+    : 'eldoria_ruins';
+}
+
+function safeDragonId(val: unknown): DragonId | null {
+  return typeof val === 'string' && VALID_DRAGON_IDS.has(val)
+    ? (val as DragonId)
+    : null;
+}
+
+function safeAnimState(val: unknown): RemoteAnimState {
+  return typeof val === 'string' && VALID_ANIMS.has(val)
+    ? (val as RemoteAnimState)
+    : 'idle';
+}
+
+function safeDragonSkillSlot(val: unknown): DragonSkillSlot | null {
+  if (val === 1 || val === 2 || val === 3) return val;
+  return null;
+}
+
+export function attachRealtimeMultiplayerServer(
+  httpServer: HttpServer,
+  hooks: RealtimeServerHooks = {}
+): {
+  getStats: () => { onlineCount: number; roomCount: number; worldBossHp: number };
+} {
+  const wss = new WebSocketServer({
+    server: httpServer,
+    path: '/ws/multiplayer',
+    maxPayload: 16 * 1024,
+  });
+
+  const clients = new Map<string, ServerClient>();
+  const rooms = new Map<string, ServerRoom>();
+  const globalChatHistory: ChatMessage[] = [];
+
+  // Authoritative Global World Boss State
+  let bossRotationIdx = 0;
+  const wbContributors = new Map<string, WorldBossContributor>();
+  let wbRespawnTimer: NodeJS.Timeout | null = null;
+
+  const createWorldBossState = (index: number, lastDefeatedBy: string | null = null): WorldBossLiveState => {
+    const def = WORLD_BOSS_ROTATION[index % WORLD_BOSS_ROTATION.length];
+    wbContributors.clear();
+    return {
+      bossInstanceId: `wb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      bossId: def.bossId,
+      name: def.name,
+      title: def.title,
+      regionName: def.regionName,
+      mapId: def.mapId,
+      hp: def.maxHp,
+      maxHp: def.maxHp,
+      phase: 1,
+      active: true,
+      respawnAt: null,
+      totalParticipants: 0,
+      contributors: [],
+      lastDefeatedBy,
+    };
+  };
+
+  let worldBoss: WorldBossLiveState = createWorldBossState(0);
+
+  function sendJson(ws: WebSocket, payload: Record<string, unknown>): void {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function broadcastAll(payload: Record<string, unknown>, excludeClientId?: string): void {
+    const raw = JSON.stringify(payload);
+    for (const [id, c] of clients) {
+      if (excludeClientId && id === excludeClientId) continue;
+      if (c.authenticated && c.ws.readyState === WebSocket.OPEN) {
+        c.ws.send(raw);
+      }
+    }
+  }
+
+  function broadcastRoom(
+    room: ServerRoom,
+    payload: Record<string, unknown>,
+    excludeClientId?: string
+  ): void {
+    const raw = JSON.stringify(payload);
+    for (const memberId of room.members.keys()) {
+      if (excludeClientId && memberId === excludeClientId) continue;
+      const client = clients.get(memberId);
+      if (client && client.ws.readyState === WebSocket.OPEN) {
+        client.ws.send(raw);
+      }
+    }
+  }
+
+  function serializePresence(): { onlineCount: number; players: OnlinePlayerSummary[] } {
+    const players: OnlinePlayerSummary[] = [];
+    for (const c of clients.values()) {
+      if (!c.authenticated) continue;
+      players.push({
+        clientId: c.clientId,
+        playerId: c.playerId,
+        playerName: c.playerName,
+        heroId: c.heroId,
+        heroLevel: c.heroLevel,
+        accountLevel: c.accountLevel,
+        powerScore: c.powerScore,
+        titleName: c.titleName,
+        guildTag: c.guildTag,
+        dragonId: c.dragonId,
+        dragonLevel: c.dragonLevel,
+        dragonStage: c.dragonStage,
+        roomId: c.roomId,
+        status: c.status,
+      });
+    }
+    players.sort((a, b) => b.powerScore - a.powerScore);
+    return {
+      onlineCount: players.length,
+      players: players.slice(0, 60),
+    };
+  }
+
+  function serializeRoom(room: ServerRoom): MultiplayerRoomSummary {
+    const hostMember = room.members.get(room.hostClientId);
+    return {
+      roomId: room.roomId,
+      name: room.name,
+      mode: room.mode,
+      mapId: room.mapId,
+      hostClientId: room.hostClientId,
+      hostName: hostMember?.playerName ?? 'Líder',
+      status: room.status,
+      maxPlayers: room.maxPlayers,
+      members: Array.from(room.members.values()),
+      createdAt: room.createdAt,
+      winnerName: room.winnerName,
+    };
+  }
+
+  function serializeRooms(): MultiplayerRoomSummary[] {
+    return Array.from(rooms.values())
+      .map(serializeRoom)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  function serializeWorldBoss(): WorldBossLiveState {
+    const sortedContributors = Array.from(wbContributors.values())
+      .sort((a, b) => b.damage - a.damage)
+      .slice(0, 12);
+    return {
+      ...worldBoss,
+      totalParticipants: wbContributors.size,
+      contributors: sortedContributors,
+    };
+  }
+
+  function broadcastPresence(): void {
+    broadcastAll({ type: 'presence_update', ...serializePresence() });
+  }
+
+  function broadcastRooms(): void {
+    broadcastAll({ type: 'rooms_update', rooms: serializeRooms() });
+  }
+
+  function removeClientFromCurrentRoom(client: ServerClient): void {
+    if (!client.roomId) return;
+    const room = rooms.get(client.roomId);
+    client.roomId = null;
+    client.status = 'lobby';
+
+    if (!room) return;
+    room.members.delete(client.clientId);
+
+    broadcastRoom(room, {
+      type: 'room_player_left',
+      roomId: room.roomId,
+      clientId: client.clientId,
+    });
+
+    if (room.members.size === 0) {
+      rooms.delete(room.roomId);
+    } else if (room.hostClientId === client.clientId) {
+      const nextHost = room.members.values().next().value as RoomMemberInfo | undefined;
+      if (nextHost) {
+        room.hostClientId = nextHost.clientId;
+        nextHost.isHost = true;
+      }
+    }
+    broadcastRooms();
+    broadcastPresence();
+  }
+
+  function makeRoomMember(client: ServerClient, isHost: boolean, index: number): RoomMemberInfo {
+    const startX = index % 2 === 0 ? 1120 : 1280;
+    const startY = 1200 + (index >= 2 ? 110 : -40);
+    const estMaxHp = Math.max(220, Math.min(2500, 260 + client.heroLevel * 28));
+    return {
+      clientId: client.clientId,
+      playerId: client.playerId,
+      playerName: client.playerName,
+      heroId: client.heroId,
+      heroLevel: client.heroLevel,
+      accountLevel: client.accountLevel,
+      powerScore: client.powerScore,
+      dragonId: client.dragonId,
+      dragonLevel: client.dragonLevel,
+      dragonStage: client.dragonStage,
+      activeDragonSkillSlot: null,
+      ready: isHost,
+      isHost,
+      hp: estMaxHp,
+      maxHp: estMaxHp,
+      x: startX,
+      y: startY,
+      facingAngle: 0,
+      animState: 'idle',
+      isAttacking: false,
+      activeSkillSlot: null,
+      kills: 0,
+      damageDealt: 0,
+    };
+  }
+
+  // Heartbeat interval to drop dead connections cleanly
+  const heartbeatInterval = setInterval(() => {
+    for (const [clientId, client] of clients) {
+      if (!client.isAlive) {
+        client.ws.terminate();
+        removeClientFromCurrentRoom(client);
+        clients.delete(clientId);
+        broadcastPresence();
+        continue;
+      }
+      client.isAlive = false;
+      try {
+        client.ws.ping();
+      } catch {
+        // Ignore ping errors on closing sockets
+      }
+    }
+  }, 20000);
+
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval);
+    if (wbRespawnTimer) clearTimeout(wbRespawnTimer);
+  });
+
+  wss.on('connection', (ws) => {
+    const clientId = `c_${crypto.randomBytes(6).toString('hex')}`;
+    const client: ServerClient = {
+      clientId,
+      ws,
+      isAlive: true,
+      authenticated: false,
+      playerId: clientId,
+      playerName: 'Caçador',
+      heroId: 'kael',
+      heroLevel: 1,
+      accountLevel: 1,
+      powerScore: 500,
+      titleName: 'Caçador de Darkoria',
+      dragonId: null,
+      dragonLevel: 1,
+      dragonStage: null,
+      guildTag: '',
+      roomId: null,
+      status: 'lobby',
+      lastChatAt: 0,
+      lastHitAt: 0,
+      lastPvpHitAt: 0,
+      lastDragonSkillAt: { 1: 0, 2: 0, 3: 0 },
+    };
+
+    clients.set(clientId, client);
+
+    ws.on('pong', () => {
+      client.isAlive = true;
+    });
+
+    ws.on('close', () => {
+      removeClientFromCurrentRoom(client);
+      clients.delete(clientId);
+      if (client.authenticated) {
+        broadcastPresence();
+      }
+    });
+
+    ws.on('error', () => {
+      // Handled by close lifecycle
+    });
+
+    ws.on('message', (rawBuf) => {
+      let msg: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(rawBuf.toString('utf8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        msg = parsed as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = typeof msg.type === 'string' ? msg.type : '';
+      if (!type) return;
+
+      // 1. Handshake & Identity Sync
+      if (type === 'auth') {
+        client.playerId = sanitizeText(msg.playerId, 64, clientId);
+        client.playerName = sanitizeText(msg.playerName, 36, 'Caçador');
+        client.heroId = safeHeroId(msg.heroId);
+        client.heroLevel = clampInt(msg.heroLevel, 1, 99, 1);
+        client.accountLevel = clampInt(msg.accountLevel, 1, 999, 1);
+        client.powerScore = clampInt(msg.powerScore, 100, 9999999, 500);
+        client.titleName = sanitizeText(msg.titleName, 50, 'Caçador de Darkoria');
+        client.dragonId = safeDragonId(msg.dragonId);
+        const reportedDragonLevel = clampInt(msg.dragonLevel, 1, DRAGON_MAX_LEVEL, 1);
+        const authoritativeDragon =
+          client.dragonId && hooks.resolveAuthoritativeDragon
+            ? hooks.resolveAuthoritativeDragon(client.playerId, client.dragonId)
+            : null;
+        client.dragonLevel = authoritativeDragon
+          ? authoritativeDragon.level
+          : reportedDragonLevel;
+        client.dragonStage = client.dragonId
+          ? authoritativeDragon
+            ? authoritativeDragon.evolutionStage
+            : resolveDragonEvolutionStage(client.dragonLevel)
+          : null;
+        client.guildTag = sanitizeText(msg.guildTag, 6, '').toUpperCase();
+        client.authenticated = true;
+
+        // If already in a room, sync member metadata
+        if (client.roomId) {
+          const room = rooms.get(client.roomId);
+          const m = room?.members.get(client.clientId);
+          if (room && m) {
+            m.playerName = client.playerName;
+            m.heroId = client.heroId;
+            m.heroLevel = client.heroLevel;
+            m.accountLevel = client.accountLevel;
+            m.powerScore = client.powerScore;
+            m.dragonId = client.dragonId;
+            m.dragonLevel = client.dragonLevel;
+            m.dragonStage = client.dragonStage;
+            broadcastRooms();
+          }
+        }
+
+        sendJson(ws, {
+          type: 'welcome',
+          clientId: client.clientId,
+          presence: serializePresence(),
+          rooms: serializeRooms(),
+          worldBoss: serializeWorldBoss(),
+          globalChat: globalChatHistory,
+        });
+        broadcastPresence();
+        return;
+      }
+
+      if (!client.authenticated) return;
+
+      // 2. Real-Time Global & Room Chat
+      if (type === 'chat_send') {
+        const now = Date.now();
+        if (now - client.lastChatAt < 700) {
+          sendJson(ws, { type: 'error', message: 'Aguarde um instante antes de enviar outra mensagem.' });
+          return;
+        }
+        const text = sanitizeText(msg.text, 220);
+        if (!text) return;
+        client.lastChatAt = now;
+
+        const channel: 'global' | 'room' = msg.channel === 'room' && client.roomId ? 'room' : 'global';
+        const chatMsg: ChatMessage = {
+          id: `msg_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          channel,
+          roomId: channel === 'room' ? client.roomId : null,
+          senderClientId: client.clientId,
+          senderName: client.playerName,
+          heroId: client.heroId,
+          guildTag: client.guildTag,
+          text,
+          timestamp: now,
+        };
+
+        if (channel === 'room' && client.roomId) {
+          const room = rooms.get(client.roomId);
+          if (!room) return;
+          room.chatHistory.push(chatMsg);
+          if (room.chatHistory.length > 40) room.chatHistory.shift();
+          broadcastRoom(room, { type: 'chat_message', message: chatMsg });
+        } else {
+          globalChatHistory.push(chatMsg);
+          if (globalChatHistory.length > 50) globalChatHistory.shift();
+          broadcastAll({ type: 'chat_message', message: chatMsg });
+        }
+        return;
+      }
+
+      // 3. Create Multiplayer Room
+      if (type === 'room_create') {
+        const modeRaw = typeof msg.mode === 'string' && VALID_MODES.has(msg.mode)
+          ? (msg.mode as MultiplayerMode)
+          : 'coop_dungeon';
+        const defaultName =
+          modeRaw === 'world_boss'
+            ? `Raid: ${worldBoss.name}`
+            : modeRaw === 'pvp_arena'
+              ? `Duelo PvP de ${client.playerName}`
+              : `Grupo de ${client.playerName}`;
+        const name = sanitizeText(msg.name, 36, defaultName);
+        const mapId: MapId =
+          modeRaw === 'world_boss' ? worldBoss.mapId : safeMapId(msg.mapId);
+        const maxPlayers = modeRaw === 'world_boss' ? 8 : modeRaw === 'pvp_arena' ? 2 : 4;
+
+        removeClientFromCurrentRoom(client);
+
+        const roomId = `rm_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+        const room: ServerRoom = {
+          roomId,
+          name,
+          mode: modeRaw,
+          mapId,
+          hostClientId: client.clientId,
+          status: 'waiting',
+          maxPlayers,
+          members: new Map(),
+          chatHistory: [],
+          createdAt: Date.now(),
+          winnerName: null,
+        };
+        room.members.set(client.clientId, makeRoomMember(client, true, 0));
+        rooms.set(roomId, room);
+        client.roomId = roomId;
+        client.status = 'in_room';
+
+        sendJson(ws, { type: 'room_joined', room: serializeRoom(room), roomChat: [] });
+        broadcastRooms();
+        broadcastPresence();
+        return;
+      }
+
+      // 4. Join Multiplayer Room
+      if (type === 'room_join') {
+        const roomId = sanitizeText(msg.roomId, 64);
+        const room = rooms.get(roomId);
+        if (!room) {
+          sendJson(ws, { type: 'error', message: 'Sala não encontrada ou já encerrada.' });
+          return;
+        }
+        if (room.members.has(client.clientId)) {
+          sendJson(ws, { type: 'room_joined', room: serializeRoom(room), roomChat: room.chatHistory });
+          return;
+        }
+        if (room.members.size >= room.maxPlayers) {
+          sendJson(ws, { type: 'error', message: 'Esta sala já atingiu a lotação máxima.' });
+          return;
+        }
+        if (room.mode === 'pvp_arena' && room.status === 'in_match') {
+          sendJson(ws, { type: 'error', message: 'Este duelo PvP já está em andamento.' });
+          return;
+        }
+
+        removeClientFromCurrentRoom(client);
+
+        const member = makeRoomMember(client, false, room.members.size);
+        room.members.set(client.clientId, member);
+        client.roomId = room.roomId;
+        client.status = room.status === 'in_match' ? 'in_match' : 'in_room';
+
+        sendJson(ws, {
+          type: 'room_joined',
+          room: serializeRoom(room),
+          roomChat: room.chatHistory,
+        });
+
+        // Hot-join into active Co-op or World Boss match
+        if (room.status === 'in_match') {
+          sendJson(ws, {
+            type: 'match_started',
+            room: serializeRoom(room),
+          });
+        }
+
+        broadcastRooms();
+        broadcastPresence();
+        return;
+      }
+
+      // 5. Leave Room
+      if (type === 'room_leave') {
+        removeClientFromCurrentRoom(client);
+        sendJson(ws, { type: 'room_left' });
+        return;
+      }
+
+      // 6. Toggle Ready
+      if (type === 'room_ready') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        const member = room?.members.get(client.clientId);
+        if (!room || !member) return;
+        member.ready = typeof msg.ready === 'boolean' ? msg.ready : !member.ready;
+        broadcastRooms();
+        return;
+      }
+
+      // 7. Launch Match (Host Authoritative)
+      if (type === 'room_start') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.hostClientId !== client.clientId) return;
+
+        room.status = 'in_match';
+        room.winnerName = null;
+
+        let idx = 0;
+        for (const [mId, member] of room.members) {
+          member.hp = member.maxHp;
+          member.kills = 0;
+          member.damageDealt = 0;
+          if (room.mode === 'pvp_arena') {
+            member.x = idx === 0 ? 860 : 1540;
+            member.y = 1200;
+            member.facingAngle = idx === 0 ? 0 : Math.PI;
+          } else {
+            member.x = 1120 + (idx % 3) * 85;
+            member.y = 1160 + Math.floor(idx / 3) * 85;
+          }
+          const c = clients.get(mId);
+          if (c) c.status = 'in_match';
+          idx += 1;
+        }
+
+        broadcastRoom(room, {
+          type: 'match_started',
+          room: serializeRoom(room),
+        });
+        broadcastRooms();
+        broadcastPresence();
+        return;
+      }
+
+      // 8. Return from match back to room lobby
+      if (type === 'room_return_lobby') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        if (!room) return;
+        client.status = 'in_room';
+        if (room.hostClientId === client.clientId) {
+          room.status = 'waiting';
+        }
+        broadcastRooms();
+        broadcastPresence();
+        return;
+      }
+
+      // 9. Real-Time 3D Position & Combat State Sync
+      if (type === 'player_state') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        const member = room?.members.get(client.clientId);
+        if (!room || !member || room.status !== 'in_match') return;
+
+        member.x = clampFloat(msg.x, 40, 2360, member.x);
+        member.y = clampFloat(msg.y, 40, 2360, member.y);
+        member.facingAngle = clampFloat(msg.facingAngle, -Math.PI * 4, Math.PI * 4, member.facingAngle);
+        const reportedMaxHp = clampInt(msg.maxHp, 100, 10000, member.maxHp);
+        member.maxHp = reportedMaxHp;
+        // In PvP Arena, server owns HP reduction; in Co-op/World Boss, sync client HP cleanly
+        if (room.mode !== 'pvp_arena') {
+          member.hp = clampInt(msg.hp, 0, reportedMaxHp, member.hp);
+        }
+        member.animState = safeAnimState(msg.animState);
+        member.isAttacking = Boolean(msg.isAttacking);
+        member.activeSkillSlot =
+          typeof msg.activeSkillSlot === 'number' &&
+          msg.activeSkillSlot >= 1 &&
+          msg.activeSkillSlot <= 4
+            ? Math.round(msg.activeSkillSlot)
+            : null;
+        member.activeDragonSkillSlot = safeDragonSkillSlot(msg.activeDragonSkillSlot);
+        if (typeof msg.kills === 'number' && Number.isFinite(msg.kills)) {
+          member.kills = clampInt(msg.kills, 0, 100000, member.kills);
+        }
+
+        broadcastRoom(
+          room,
+          {
+            type: 'room_player_state',
+            roomId: room.roomId,
+            player: {
+              clientId: member.clientId,
+              playerId: member.playerId,
+              playerName: member.playerName,
+              heroId: member.heroId,
+              x: member.x,
+              y: member.y,
+              facingAngle: member.facingAngle,
+              hp: member.hp,
+              maxHp: member.maxHp,
+              level: clampInt(msg.level, 1, 99, member.heroLevel),
+              animState: member.animState,
+              isAttacking: member.isAttacking,
+              activeSkillSlot: member.activeSkillSlot,
+              dragonId: member.dragonId,
+              dragonLevel: member.dragonLevel,
+              dragonStage: member.dragonStage,
+              activeDragonSkillSlot: member.activeDragonSkillSlot,
+              isEnemyInPvP: room.mode === 'pvp_arena',
+            },
+          },
+          client.clientId
+        );
+        return;
+      }
+
+      // 9b. Authoritative Companion Dragon Skill Validation & Room Broadcast
+      if (type === 'dragon_skill_cast') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        const member = room?.members.get(client.clientId);
+        if (!room || !member || room.status !== 'in_match') return;
+
+        const requestedDragonId = safeDragonId(msg.dragonId);
+        const skillSlot = safeDragonSkillSlot(msg.skillSlot);
+        if (!requestedDragonId || !skillSlot || client.dragonId !== requestedDragonId) {
+          sendJson(ws, {
+            type: 'dragon_skill_rejected',
+            reason: 'invalid_dragon_or_slot',
+          });
+          return;
+        }
+
+        const authoritative = hooks.resolveAuthoritativeDragon
+          ? hooks.resolveAuthoritativeDragon(client.playerId, requestedDragonId)
+          : null;
+        const effectiveLevel = authoritative ? authoritative.level : client.dragonLevel;
+        const effectiveStage = authoritative
+          ? authoritative.evolutionStage
+          : resolveDragonEvolutionStage(effectiveLevel);
+
+        const requiredLevel = DRAGON_SKILL_UNLOCK_LEVELS[skillSlot];
+        if (effectiveLevel < requiredLevel) {
+          sendJson(ws, {
+            type: 'dragon_skill_rejected',
+            reason: 'skill_locked',
+            requiredLevel,
+            authoritativeLevel: effectiveLevel,
+          });
+          return;
+        }
+
+        const now = Date.now();
+        const minCooldown = DRAGON_SKILL_MIN_COOLDOWN_MS[skillSlot];
+        const elapsedSinceLast = now - (client.lastDragonSkillAt[skillSlot] || 0);
+        if (elapsedSinceLast < minCooldown) {
+          sendJson(ws, {
+            type: 'dragon_skill_rejected',
+            reason: 'cooldown_active',
+            retryAfterMs: minCooldown - elapsedSinceLast,
+          });
+          return;
+        }
+
+        client.lastDragonSkillAt[skillSlot] = now;
+        member.dragonLevel = effectiveLevel;
+        member.dragonStage = effectiveStage;
+        member.activeDragonSkillSlot = skillSlot;
+
+        const skillEvent: RemoteDragonSkillEvent = {
+          clientId: client.clientId,
+          playerId: client.playerId,
+          playerName: client.playerName,
+          dragonId: requestedDragonId,
+          dragonLevel: effectiveLevel,
+          dragonStage: effectiveStage,
+          skillSlot,
+          x: clampFloat(msg.x, 40, 2360, member.x),
+          y: clampFloat(msg.y, 40, 2360, member.y),
+          timestamp: now,
+        };
+
+        broadcastRoom(
+          room,
+          {
+            type: 'room_dragon_skill',
+            roomId: room.roomId,
+            event: skillEvent,
+          },
+          client.clientId
+        );
+        return;
+      }
+
+      // 10. Authoritative World Boss Hit Validation & Global Sync
+      if (type === 'world_boss_hit') {
+        const now = Date.now();
+        if (!worldBoss.active || worldBoss.hp <= 0) return;
+        if (now - client.lastHitAt < 120) return; // Max ~8 hits/sec per hunter
+        client.lastHitAt = now;
+
+        const maxAllowedHit = Math.max(450, Math.min(2400, Math.round(client.powerScore * 0.45)));
+        const dmg = clampInt(msg.damage, 1, maxAllowedHit, 40);
+
+        worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
+        const ratio = worldBoss.hp / Math.max(1, worldBoss.maxHp);
+        worldBoss.phase = ratio <= 0.3 ? 3 : ratio <= 0.65 ? 2 : 1;
+
+        const existingContrib = wbContributors.get(client.playerId);
+        if (existingContrib) {
+          existingContrib.damage += dmg;
+          existingContrib.playerName = client.playerName;
+          existingContrib.heroId = client.heroId;
+        } else {
+          wbContributors.set(client.playerId, {
+            playerId: client.playerId,
+            playerName: client.playerName,
+            heroId: client.heroId,
+            damage: dmg,
+          });
+        }
+
+        if (worldBoss.hp <= 0) {
+          worldBoss.active = false;
+          worldBoss.respawnAt = now + 25000;
+          const sorted = Array.from(wbContributors.values()).sort((a, b) => b.damage - a.damage);
+          const top = sorted[0];
+          const totalDamage = sorted.reduce((acc, c) => acc + c.damage, 0);
+          const defeatedSummary = {
+            bossInstanceId: worldBoss.bossInstanceId,
+            bossName: `${worldBoss.name} — ${worldBoss.title}`,
+            regionName: worldBoss.regionName,
+            topContributorName: top?.playerName ?? client.playerName,
+            totalDamage: Math.max(worldBoss.maxHp, totalDamage),
+            participantCount: Math.max(1, wbContributors.size),
+          };
+          worldBoss.lastDefeatedBy = defeatedSummary.topContributorName;
+
+          broadcastAll({
+            type: 'world_boss_defeated',
+            summary: defeatedSummary,
+            worldBoss: serializeWorldBoss(),
+          });
+
+          // Announce in Global Chat
+          const sysMsg: ChatMessage = {
+            id: `sys_${now.toString(36)}`,
+            channel: 'global',
+            roomId: null,
+            senderClientId: 'system',
+            senderName: 'ARAUTO DE DARKORIA',
+            heroId: 'theron',
+            guildTag: 'RAID',
+            text: `${worldBoss.name} caiu! Maior dano: ${defeatedSummary.topContributorName} (${defeatedSummary.participantCount} caçadores). Novo Chefe Mundial em 25s!`,
+            timestamp: now,
+          };
+          globalChatHistory.push(sysMsg);
+          if (globalChatHistory.length > 50) globalChatHistory.shift();
+          broadcastAll({ type: 'chat_message', message: sysMsg });
+
+          if (wbRespawnTimer) clearTimeout(wbRespawnTimer);
+          wbRespawnTimer = setTimeout(() => {
+            bossRotationIdx = (bossRotationIdx + 1) % WORLD_BOSS_ROTATION.length;
+            worldBoss = createWorldBossState(bossRotationIdx, defeatedSummary.topContributorName);
+            broadcastAll({
+              type: 'world_boss_update',
+              worldBoss: serializeWorldBoss(),
+            });
+          }, 25000);
+        } else {
+          broadcastAll({
+            type: 'world_boss_update',
+            worldBoss: serializeWorldBoss(),
+          });
+        }
+        return;
+      }
+
+      // 11. Authoritative PvP Arena Hit Resolution
+      if (type === 'pvp_hit') {
+        if (!client.roomId) return;
+        const room = rooms.get(client.roomId);
+        if (!room || room.mode !== 'pvp_arena' || room.status !== 'in_match') return;
+
+        const now = Date.now();
+        if (now - client.lastPvpHitAt < 180) return;
+        client.lastPvpHitAt = now;
+
+        const targetClientId = sanitizeText(msg.targetClientId, 64);
+        if (!targetClientId || targetClientId === client.clientId) return;
+
+        const attacker = room.members.get(client.clientId);
+        const target = room.members.get(targetClientId);
+        if (!attacker || !target || target.hp <= 0) return;
+
+        const maxPvpDmg = Math.max(90, Math.min(480, Math.round(client.powerScore * 0.12)));
+        const dmg = clampInt(msg.damage, 5, maxPvpDmg, 28);
+        const isCrit = Boolean(msg.isCrit);
+        const skillName = sanitizeText(msg.skillName, 40, 'Ataque');
+
+        target.hp = Math.max(0, target.hp - dmg);
+        attacker.damageDealt += dmg;
+        const knockout = target.hp <= 0;
+
+        broadcastRoom(room, {
+          type: 'pvp_damage',
+          event: {
+            attackerClientId: attacker.clientId,
+            attackerName: attacker.playerName,
+            targetClientId: target.clientId,
+            damage: dmg,
+            isCrit,
+            skillName,
+            targetRemainingHp: target.hp,
+            knockout,
+          },
+        });
+
+        if (knockout) {
+          room.status = 'waiting';
+          room.winnerName = attacker.playerName;
+          for (const mId of room.members.keys()) {
+            const c = clients.get(mId);
+            if (c) c.status = 'in_room';
+          }
+          broadcastRoom(room, {
+            type: 'pvp_match_ended',
+            roomId: room.roomId,
+            winnerClientId: attacker.clientId,
+            winnerName: attacker.playerName,
+            loserClientId: target.clientId,
+            loserName: target.playerName,
+          });
+          broadcastRooms();
+          broadcastPresence();
+        }
+      }
+    });
+  });
+
+  return {
+    getStats: () => ({
+      onlineCount: Array.from(clients.values()).filter((c) => c.authenticated).length,
+      roomCount: rooms.size,
+      worldBossHp: worldBoss.hp,
+    }),
+  };
+}

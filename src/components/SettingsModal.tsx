@@ -1,0 +1,458 @@
+import { useState } from 'react';
+import { Cpu, Music, RotateCcw, Sliders, Volume2, VolumeX, X } from 'lucide-react';
+import { audioEngine } from '../services/audio';
+import { GameSettings } from '../types/game';
+
+interface SettingsModalProps {
+  settings: GameSettings;
+  onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onResetSave: () => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  settings,
+  onUpdateSettings,
+  onResetSave,
+  onClose,
+}: SettingsModalProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const applyGraphicsPreset = (preset: 'high' | 'balanced' | 'mobile_eco') => {
+    audioEngine.playUiClick();
+    if (preset === 'high') {
+      onUpdateSettings({
+        performanceMode: 'high',
+        targetFps: 60,
+        resolutionScale: 1.0,
+        shadowsEnabled: true,
+        bloomEnabled: true,
+      });
+    } else if (preset === 'balanced') {
+      onUpdateSettings({
+        performanceMode: 'balanced',
+        targetFps: 60,
+        resolutionScale: 1.0,
+        shadowsEnabled: true,
+        bloomEnabled: true,
+      });
+    } else {
+      onUpdateSettings({
+        performanceMode: 'mobile_eco',
+        targetFps: 30,
+        resolutionScale: 0.75,
+        shadowsEnabled: false,
+        bloomEnabled: false,
+      });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className="animate-darkoria-modal-in w-full max-w-xl my-auto rounded-2xl bg-[#131020] border border-purple-500/35 p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between pb-4 border-b border-white/10">
+          <div className="flex items-center gap-2.5">
+            <Sliders className="w-5 h-5 text-amber-400" />
+            <h2 className="font-display text-xl font-bold text-amber-100">
+              Configurações
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              onClose();
+            }}
+            className="min-w-[38px] min-h-[38px] rounded-lg bg-[#1D1730] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Fechar configurações"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="py-5 space-y-5 text-sm">
+          {/* Audio Section */}
+          <div className="rounded-xl bg-[#0D0B16] border border-purple-500/20 p-4 space-y-4">
+            <div className="text-xs font-display font-bold uppercase tracking-wider text-amber-300">
+              Áudio & Trilha Sonora Dinâmica
+            </div>
+
+            {/* BGM toggle & volume */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-medium text-slate-200 flex items-center gap-2">
+                  <Music
+                    className={`w-4 h-4 ${
+                      settings.bgmEnabled ? 'text-purple-400' : 'text-slate-500'
+                    }`}
+                  />
+                  Trilha Sonora (Regiões & Chefes)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onUpdateSettings({ bgmEnabled: !settings.bgmEnabled });
+                  }}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    settings.bgmEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {settings.bgmEnabled ? 'Ativada' : 'Mudo'}
+                </button>
+              </div>
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={settings.bgmVolume}
+                  disabled={!settings.bgmEnabled}
+                  onChange={(e) =>
+                    onUpdateSettings({ bgmVolume: Number(e.target.value) })
+                  }
+                  className="w-full accent-purple-400 cursor-pointer disabled:opacity-40"
+                  aria-label="Volume da trilha sonora"
+                />
+                <span className="font-mono-num text-xs text-slate-300 w-9 text-right">
+                  {Math.round(settings.bgmVolume * 100)}%
+                </span>
+              </div>
+            </div>
+
+            {/* SFX toggle & volume */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-medium text-slate-200 flex items-center gap-2">
+                  {settings.sfxEnabled ? (
+                    <Volume2 className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-slate-500" />
+                  )}
+                  Efeitos Sonoros (Heróis & Dragões)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ sfxEnabled: !settings.sfxEnabled })}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    settings.sfxEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {settings.sfxEnabled ? 'Ativado' : 'Mudo'}
+                </button>
+              </div>
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={settings.sfxVolume}
+                  disabled={!settings.sfxEnabled}
+                  onChange={(e) =>
+                    onUpdateSettings({ sfxVolume: Number(e.target.value) })
+                  }
+                  className="w-full accent-amber-400 cursor-pointer disabled:opacity-40"
+                  aria-label="Volume dos efeitos sonoros"
+                />
+                <span className="font-mono-num text-xs text-slate-300 w-9 text-right">
+                  {Math.round(settings.sfxVolume * 100)}%
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Android & 3D Graphics Optimization Panel */}
+          <div className="rounded-xl bg-[#0D0B16] border border-purple-500/20 p-4 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-amber-300">
+              <Cpu className="w-3.5 h-3.5 text-amber-400" />
+              Otimização Android & Gráficos 3D (30–60 FPS)
+            </div>
+
+            {/* Quick Quality Presets */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <div className="font-medium text-slate-200">Perfil Gráfico 3D</div>
+                <div className="text-xs text-slate-400">
+                  Configuração automática de sombras, resolução e partículas
+                </div>
+              </div>
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => applyGraphicsPreset('high')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    settings.performanceMode === 'high'
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Alto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyGraphicsPreset('balanced')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    settings.performanceMode === 'balanced'
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Médio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyGraphicsPreset('mobile_eco')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    settings.performanceMode === 'mobile_eco'
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Mobile Eco
+                </button>
+              </div>
+            </div>
+
+            {/* Target FPS Cap */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="font-medium text-slate-200">Meta de Quadros (FPS)</div>
+                <div className="text-xs text-slate-400">
+                  30 FPS reduz aquecimento e bateria em celulares Android
+                </div>
+              </div>
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+                {([30, 60] as const).map((fps) => (
+                  <button
+                    key={fps}
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onUpdateSettings({ targetFps: fps });
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      settings.targetFps === fps
+                        ? 'bg-amber-500 text-[#0B0812]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {fps} FPS
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Resolution Scale */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="font-medium text-slate-200">Escala de Renderização 3D</div>
+                <div className="text-xs text-slate-400">
+                  75% acelera GPUs móveis; 125% aumenta nitidez em telas HD
+                </div>
+              </div>
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+                {([0.75, 1.0, 1.25] as const).map((scale) => (
+                  <button
+                    key={scale}
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onUpdateSettings({ resolutionScale: scale });
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      settings.resolutionScale === scale
+                        ? 'bg-amber-500 text-[#0B0812]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {Math.round(scale * 100)}%
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Granular Graphics & Visual Toggles */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onUpdateSettings({ shadowsEnabled: !settings.shadowsEnabled });
+                }}
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  settings.shadowsEnabled
+                    ? 'bg-[#1E1733] border-amber-400/60 text-amber-100'
+                    : 'bg-[#090710] border-white/10 text-slate-400'
+                }`}
+              >
+                Sombras 3D: {settings.shadowsEnabled ? 'Sim' : 'Não'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onUpdateSettings({ bloomEnabled: !settings.bloomEnabled });
+                }}
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  settings.bloomEnabled
+                    ? 'bg-[#1E1733] border-amber-400/60 text-amber-100'
+                    : 'bg-[#090710] border-white/10 text-slate-400'
+                }`}
+              >
+                Bloom HDR: {settings.bloomEnabled ? 'Sim' : 'Não'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ showDamageNumbers: !settings.showDamageNumbers })
+                }
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  settings.showDamageNumbers
+                    ? 'bg-[#1E1733] border-amber-400/60 text-amber-100'
+                    : 'bg-[#090710] border-white/10 text-slate-400'
+                }`}
+              >
+                Números de Dano: {settings.showDamageNumbers ? 'Sim' : 'Não'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ screenShake: !settings.screenShake })}
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  settings.screenShake
+                    ? 'bg-[#1E1733] border-amber-400/60 text-amber-100'
+                    : 'bg-[#090710] border-white/10 text-slate-400'
+                }`}
+              >
+                Tremor de Impacto: {settings.screenShake ? 'Sim' : 'Não'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onUpdateSettings({ showFpsCounter: !settings.showFpsCounter });
+                }}
+                className={`col-span-2 min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  settings.showFpsCounter
+                    ? 'bg-[#1E1733] border-emerald-400/60 text-emerald-100'
+                    : 'bg-[#090710] border-white/10 text-slate-400'
+                }`}
+              >
+                Exibir Contador de FPS na Arena: {settings.showFpsCounter ? 'Sim' : 'Não'}
+              </button>
+            </div>
+          </div>
+
+          {/* Joystick Mode */}
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="font-medium text-slate-200">Modo do Joystick Virtual</div>
+              <div className="text-xs text-slate-400">
+                Dinâmico acompanha o toque na metade esquerda da tela
+              </div>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0B0914] border border-purple-500/25 shrink-0">
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ joystickMode: 'dynamic' })}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                  settings.joystickMode === 'dynamic'
+                    ? 'bg-amber-500 text-[#0B0812]'
+                    : 'text-slate-300'
+                }`}
+              >
+                Dinâmico
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ joystickMode: 'fixed' })}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                  settings.joystickMode === 'fixed'
+                    ? 'bg-amber-500 text-[#0B0812]'
+                    : 'text-slate-300'
+                }`}
+              >
+                Fixo
+              </button>
+            </div>
+          </div>
+
+          {/* Controls Summary */}
+          <div className="rounded-xl bg-[#0D0B16] border border-white/10 p-3.5 text-xs text-slate-300 space-y-1.5">
+            <div className="font-semibold text-amber-200">Controles ARPG (Mobile & PC)</div>
+            <div>
+              · <span className="text-slate-100 font-medium">Mobile:</span> Joystick virtual na
+              esquerda + Botão de Ataque, Esquiva, 4 Habilidades e Comando Dracônico na direita.
+            </div>
+            <div>
+              · <span className="text-slate-100 font-medium">Movimento & Combate PC:</span> WASD ou
+              Setas · <span className="text-amber-200">J</span> Ataque Manual ·{' '}
+              <span className="text-amber-200">Shift / K</span> Esquiva Tática.
+            </div>
+            <div>
+              · <span className="text-slate-100 font-medium">Habilidades & Dragão:</span>{' '}
+              <span className="text-amber-200">1–4</span> ou{' '}
+              <span className="text-amber-200">Q / E / F / R</span> (Suprema) ·{' '}
+              <span className="text-amber-200">V</span> Vínculo Dracônico.
+            </div>
+            <div>
+              · <span className="text-slate-100 font-medium">Exploração:</span>{' '}
+              <span className="text-amber-200">G</span> Interagir (NPC / Portal) ·{' '}
+              <span className="text-amber-200">M</span> Mapa Tático ·{' '}
+              <span className="text-amber-200">Esc / P</span> Pausar.
+            </div>
+          </div>
+
+          {/* Reset Save Data with inline confirmation */}
+          <div className="pt-3 border-t border-white/10">
+            {!confirmReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="text-xs text-red-300 hover:text-red-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reiniciar progresso salvo localmente</span>
+              </button>
+            ) : (
+              <div className="rounded-xl bg-red-950/50 border border-red-500/40 p-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-red-200">
+                  Apagar moedas, heróis e histórico locais?
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="px-3 py-1.5 rounded-lg bg-[#1F1A2E] text-xs text-slate-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetSave();
+                      setConfirmReset(false);
+                      onClose();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Confirmar Reset
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

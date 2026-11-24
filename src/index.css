@@ -1,0 +1,530 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #09080e;
+    color: #f3efea;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-surface {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Custom subtle dark scrollbars for menus */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #100e18;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #302845;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #4c3d70;
+}
+
+/* Darkoria Dark Fantasy HUD surfaces & compositor-only animations */
+.darkoria-panel {
+  background: linear-gradient(180deg, rgba(22, 17, 36, 0.92) 0%, rgba(11, 8, 20, 0.94) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 10px 26px rgba(0, 0, 0, 0.55);
+}
+
+@keyframes darkoria-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+@keyframes darkoria-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes darkoria-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes darkoria-card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes darkoria-halo-bloom {
+  0%,
+  100% {
+    opacity: 0.52;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes darkoria-ember-float {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.72;
+  }
+  80% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate3d(14px, -110px, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes darkoria-gold-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 18px rgba(245, 158, 11, 0.34),
+      0 0 36px rgba(217, 119, 6, 0.18),
+      inset 0 1px 0 rgba(254, 243, 199, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 28px rgba(251, 191, 36, 0.58),
+      0 0 50px rgba(245, 158, 11, 0.28),
+      inset 0 1px 0 rgba(254, 243, 199, 0.7);
+  }
+}
+
+@keyframes darkoria-badge-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.38);
+    opacity: 0.92;
+  }
+  50% {
+    box-shadow: 0 0 12px 1px rgba(251, 191, 36, 0.55);
+    opacity: 1;
+  }
+}
+
+.darkoria-btn-press {
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease, filter 0.15s ease;
+}
+
+.darkoria-btn-press:active {
+  transform: scale(0.97);
+}
+
+.animate-darkoria-sheen {
+  animation: darkoria-sheen 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-spin {
+  animation: darkoria-spin-slow 11s linear infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-breathe {
+  animation: darkoria-glow-breathe 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-halo {
+  animation: darkoria-halo-bloom 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-rise {
+  animation: darkoria-card-rise 0.24s ease-out both;
+}
+
+.animate-darkoria-ember {
+  animation: darkoria-ember-float 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-gold-pulse {
+  animation: darkoria-gold-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes darkoria-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes darkoria-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-darkoria-modal-in {
+  animation: darkoria-modal-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-panel-in {
+  animation: darkoria-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.darkoria-shimmer-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.darkoria-shimmer-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  animation: darkoria-sheen 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Subtle 1.5px gradient rarity border frames (7-Tier Darkoria Rarity System) */
+.darkoria-rarity-comum {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.42), rgba(71, 85, 105, 0.22), rgba(148, 163, 184, 0.36));
+}
+
+.darkoria-rarity-incomum {
+  background: linear-gradient(135deg, rgba(52, 211, 153, 0.72), rgba(5, 150, 105, 0.28), rgba(110, 231, 183, 0.65));
+}
+
+.darkoria-rarity-raro {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.72), rgba(37, 99, 235, 0.28), rgba(125, 211, 252, 0.65));
+}
+
+.darkoria-rarity-epico {
+  background: linear-gradient(135deg, rgba(192, 132, 252, 0.8), rgba(126, 34, 206, 0.34), rgba(232, 121, 249, 0.72));
+}
+
+.darkoria-rarity-lendario {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.9), rgba(217, 119, 6, 0.42), rgba(254, 240, 138, 0.85));
+}
+
+.darkoria-rarity-mitico {
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.94), rgba(190, 18, 60, 0.48), rgba(253, 164, 175, 0.9), rgba(245, 158, 11, 0.75));
+}
+
+.darkoria-rarity-ancestral {
+  background: linear-gradient(135deg, rgba(94, 234, 212, 0.96), rgba(14, 116, 144, 0.5), rgba(254, 240, 138, 0.92), rgba(192, 132, 252, 0.88));
+}
+
+@keyframes darkoria-forge-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.85), inset 0 0 28px rgba(251, 146, 60, 0.75);
+    transform: scale(1.025);
+  }
+  55% {
+    box-shadow: 0 0 34px 8px rgba(249, 115, 22, 0.42), inset 0 0 12px rgba(251, 191, 36, 0.35);
+    transform: scale(1.005);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0);
+    transform: scale(1);
+  }
+}
+
+.animate-darkoria-forge-flash {
+  animation: darkoria-forge-flash 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-darkoria-badge-pulse {
+  animation: darkoria-badge-pulse 2.1s ease-in-out infinite;
+}
+
+/* Official Home Screen — Android GPU-composited animations */
+@keyframes darkoria-logo-glint {
+  0%,
+  72% {
+    transform: translateX(-160%) skewX(-24deg);
+    opacity: 0;
+  }
+  78% {
+    opacity: 0.9;
+  }
+  94% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(220%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes darkoria-mist-drift-a {
+  0%,
+  100% {
+    transform: translate3d(-4%, 0, 0) scale(1.04);
+    opacity: 0.36;
+  }
+  50% {
+    transform: translate3d(4%, -8px, 0) scale(1.09);
+    opacity: 0.56;
+  }
+}
+
+@keyframes darkoria-mist-drift-b {
+  0%,
+  100% {
+    transform: translate3d(5%, 0, 0) scale(1.06);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(-5%, -10px, 0) scale(1.1);
+    opacity: 0.48;
+  }
+}
+
+@keyframes darkoria-dragon-glide-lr {
+  0% {
+    transform: translate3d(-14vw, 6px, 0) scale(0.92);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(46vw, -16px, 0) scale(1.03);
+    opacity: 0.92;
+  }
+  88% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(112vw, -4px, 0) scale(0.94);
+    opacity: 0;
+  }
+}
+
+@keyframes darkoria-dragon-glide-rl {
+  0% {
+    transform: translate3d(112vw, -6px, 0) scaleX(-1) scale(0.92);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(48vw, -20px, 0) scaleX(-1) scale(1.04);
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(-14vw, 8px, 0) scaleX(-1) scale(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes darkoria-wing-flap {
+  0%,
+  100% {
+    transform: scaleY(1) translateY(0px);
+  }
+  50% {
+    transform: scaleY(0.84) translateY(2.5px);
+  }
+}
+
+@keyframes darkoria-portal-breathe {
+  0%,
+  100% {
+    opacity: 0.34;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes darkoria-menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.darkoria-metallic-title {
+  background: linear-gradient(
+    180deg,
+    #fff7d6 0%,
+    #f8d477 26%,
+    #d99326 54%,
+    #8c4f10 74%,
+    #f6cf6b 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.95))
+    drop-shadow(0 0 22px rgba(245, 158, 11, 0.35));
+}
+
+.animate-darkoria-logo-glint {
+  animation: darkoria-logo-glint 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-mist-a {
+  animation: darkoria-mist-drift-a 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-mist-b {
+  animation: darkoria-mist-drift-b 21s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-dragon-lr {
+  animation: darkoria-dragon-glide-lr linear infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-dragon-rl {
+  animation: darkoria-dragon-glide-rl linear infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-wing {
+  animation: darkoria-wing-flap 1.45s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.animate-darkoria-portal {
+  animation: darkoria-portal-breathe 4.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-darkoria-menu-enter {
+  animation: darkoria-menu-enter 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.darkoria-cta-play {
+  box-shadow:
+    0 0 24px rgba(245, 158, 11, 0.45),
+    0 0 54px rgba(220, 38, 38, 0.26),
+    inset 0 1px 0 rgba(254, 243, 199, 0.75);
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), filter 0.16s ease, box-shadow 0.2s ease;
+}
+
+.darkoria-cta-play:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 0 34px rgba(251, 191, 36, 0.65),
+    0 0 64px rgba(220, 38, 38, 0.34),
+    inset 0 1px 0 rgba(255, 251, 235, 0.9);
+}
+
+.darkoria-cta-play:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-darkoria-sheen,
+  .animate-darkoria-spin,
+  .animate-darkoria-breathe,
+  .animate-darkoria-halo,
+  .animate-darkoria-rise,
+  .animate-darkoria-ember,
+  .animate-darkoria-gold-pulse,
+  .animate-darkoria-badge-pulse,
+  .animate-darkoria-modal-in,
+  .animate-darkoria-panel-in,
+  .animate-darkoria-logo-glint,
+  .animate-darkoria-mist-a,
+  .animate-darkoria-mist-b,
+  .animate-darkoria-dragon-lr,
+  .animate-darkoria-dragon-rl,
+  .animate-darkoria-wing,
+  .animate-darkoria-portal,
+  .animate-darkoria-menu-enter,
+  .darkoria-shimmer-bar::after {
+    animation: none !important;
+  }
+}
+
+
+

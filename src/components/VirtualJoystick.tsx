@@ -1,0 +1,154 @@
+import React, { useRef, useState } from 'react';
+
+interface VirtualJoystickProps {
+  mode: 'dynamic' | 'fixed';
+  onVectorChange: (x: number, y: number) => void;
+}
+
+const MAX_RADIUS = 48;
+
+export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) {
+  const zoneRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const [active, setActive] = useState(false);
+  const [origin, setOrigin] = useState({ x: 96, y: 0 });
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+
+  const updateFromClient = (clientX: number, clientY: number, base: { x: number; y: number }) => {
+    const dx = clientX - base.x;
+    const dy = clientY - base.y;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(MAX_RADIUS, dist);
+    const angle = Math.atan2(dy, dx);
+    const kx = dist > 0.5 ? Math.cos(angle) * clamped : 0;
+    const ky = dist > 0.5 ? Math.sin(angle) * clamped : 0;
+
+    setKnob({ x: kx, y: ky });
+    const normX = dist > 4 ? kx / MAX_RADIUS : 0;
+    const normY = dist > 4 ? ky / MAX_RADIUS : 0;
+    onVectorChange(normX, normY);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== null) return;
+    const rect = zoneRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointerIdRef.current = e.pointerId;
+
+    const fixedBaseX = rect.left + 86;
+    const fixedBaseY = rect.bottom - 90;
+    const base =
+      mode === 'fixed'
+        ? { x: fixedBaseX, y: fixedBaseY }
+        : { x: e.clientX, y: e.clientY };
+
+    setOrigin({ x: base.x - rect.left, y: base.y - rect.top });
+    setActive(true);
+    updateFromClient(e.clientX, e.clientY, base);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    const rect = zoneRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const base = { x: rect.left + origin.x, y: rect.top + origin.y };
+    updateFromClient(e.clientX, e.clientY, base);
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    pointerIdRef.current = null;
+    setActive(false);
+    setKnob({ x: 0, y: 0 });
+    onVectorChange(0, 0);
+  };
+
+  return (
+    <div
+      ref={zoneRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUpOrCancel}
+      onPointerCancel={handlePointerUpOrCancel}
+      className="game-surface absolute left-0 bottom-0 w-1/2 h-[58%] z-20"
+      aria-label="Controle direcional virtual"
+    >
+      {/* Visual joystick ring — always visible in fixed mode, or positioned at touch point in dynamic mode */}
+      <div
+        className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150 ${
+          active
+            ? 'opacity-100'
+            : mode === 'fixed'
+              ? 'opacity-78'
+              : 'opacity-45'
+        }`}
+        style={{
+          width: 116,
+          height: 116,
+          left: active ? origin.x : 86,
+          top: active ? origin.y : 'calc(100% - 90px)',
+          background: active
+            ? 'radial-gradient(circle, rgba(20, 14, 34, 0.72) 48%, rgba(126, 34, 206, 0.22) 82%, rgba(245, 158, 11, 0.18) 100%)'
+            : 'radial-gradient(circle, rgba(14, 11, 24, 0.58) 55%, rgba(88, 28, 135, 0.16) 100%)',
+          boxShadow: active
+            ? 'inset 0 2px 10px rgba(0, 0, 0, 0.75), 0 0 18px rgba(245, 158, 11, 0.24)'
+            : 'inset 0 2px 8px rgba(0, 0, 0, 0.65)',
+          border: active
+            ? '2px solid rgba(251, 191, 36, 0.72)'
+            : '1.5px solid rgba(168, 85, 247, 0.4)',
+        }}
+      >
+        {/* Ornate compass ticks & inner groove */}
+        <svg
+          viewBox="0 0 116 116"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="58"
+            cy="58"
+            r="46"
+            fill="none"
+            stroke={active ? 'rgba(251, 191, 36, 0.28)' : 'rgba(192, 132, 252, 0.2)'}
+            strokeWidth="1"
+            strokeDasharray="4 6"
+          />
+          {/* Cardinal gold chevrons */}
+          <path
+            d="M58 6 L61 12 L55 12 Z M58 110 L61 104 L55 104 Z M6 58 L12 61 L12 55 Z M110 58 L104 61 L104 55 Z"
+            fill={active ? 'rgba(253, 224, 71, 0.85)' : 'rgba(217, 119, 6, 0.45)'}
+          />
+        </svg>
+
+        {/* Faceted arcane medallion thumb knob */}
+        <div
+          className="absolute left-1/2 top-1/2 rounded-full flex items-center justify-center"
+          style={{
+            width: 50,
+            height: 50,
+            border: active
+              ? '2px solid rgba(253, 224, 71, 0.95)'
+              : '2px solid rgba(245, 158, 11, 0.75)',
+            background: active
+              ? 'radial-gradient(circle at 34% 28%, #FEF08A 0%, #F59E0B 34%, #9333EA 74%, #1A0E2E 100%)'
+              : 'radial-gradient(circle at 34% 28%, #FDE68A 0%, #D97706 38%, #6B21A8 76%, #140B24 100%)',
+            boxShadow: active
+              ? '0 0 16px rgba(245, 158, 11, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.45)'
+              : '0 4px 12px rgba(0, 0, 0, 0.65), inset 0 2px 3px rgba(255, 255, 255, 0.3)',
+            transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
+          }}
+        >
+          <div
+            className="w-4 h-4 rounded-full border border-amber-200/70"
+            style={{
+              background:
+                'radial-gradient(circle at 35% 35%, rgba(255,255,255,0.85), rgba(245,158,11,0.25) 70%, transparent 100%)',
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

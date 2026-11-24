@@ -1,0 +1,689 @@
+import type {
+  BossId,
+  DragonId,
+  EliteModifierId,
+  EnemyCategory,
+  ItemRarity,
+  MapId,
+  MatchLootDrop,
+  MonsterTypeId,
+} from '../types/game';
+
+/**
+ * Pure TypeScript Villain Categories, 7 Combinable Elite Modifiers,
+ * Regional Mini-Bosses, 5 Dragon Egg Guardian Mechanics & Authoritative Loot Tables.
+ * Zero DOM or asset imports so BOTH server.ts and client engine share the exact source of truth.
+ */
+
+export interface EnemyCategoryMeta {
+  id: EnemyCategory;
+  label: string;
+  shortLabel: string;
+  color: string;
+  borderColor: string;
+  hpMult: number;
+  damageMult: number;
+  radiusMult: number;
+  xpMult: number;
+  minModifiers: number;
+  maxModifiers: number;
+  minValidMatchSec: number; // Anti-spoof minimum elapsed match time for server validation
+}
+
+export const VALID_ENEMY_CATEGORIES: readonly EnemyCategory[] = [
+  'comum',
+  'elite',
+  'mini_chefe',
+  'chefe_masmorra',
+  'chefe_lendario',
+] as const;
+
+export const ENEMY_CATEGORY_META: Record<EnemyCategory, EnemyCategoryMeta> = {
+  comum: {
+    id: 'comum',
+    label: 'Comum',
+    shortLabel: 'COMUM',
+    color: '#94A3B8',
+    borderColor: '#64748B',
+    hpMult: 1.0,
+    damageMult: 1.0,
+    radiusMult: 1.0,
+    xpMult: 1.0,
+    minModifiers: 0,
+    maxModifiers: 0,
+    minValidMatchSec: 1,
+  },
+  elite: {
+    id: 'elite',
+    label: 'Elite',
+    shortLabel: 'ELITE',
+    color: '#38BDF8',
+    borderColor: '#0284C7',
+    hpMult: 2.65,
+    damageMult: 1.32,
+    radiusMult: 1.24,
+    xpMult: 3.1,
+    minModifiers: 1,
+    maxModifiers: 2,
+    minValidMatchSec: 8,
+  },
+  mini_chefe: {
+    id: 'mini_chefe',
+    label: 'Mini-Chefe',
+    shortLabel: 'MINI-CHEFE',
+    color: '#F59E0B',
+    borderColor: '#D97706',
+    hpMult: 6.2,
+    damageMult: 1.65,
+    radiusMult: 1.48,
+    xpMult: 6.5,
+    minModifiers: 1,
+    maxModifiers: 2,
+    minValidMatchSec: 18,
+  },
+  chefe_masmorra: {
+    id: 'chefe_masmorra',
+    label: 'Chefe de Masmorra',
+    shortLabel: 'CHEFE DE MASMORRA',
+    color: '#C084FC',
+    borderColor: '#9333EA',
+    hpMult: 1.0, // bosses have their own tuned base HP
+    damageMult: 1.0,
+    radiusMult: 1.0,
+    xpMult: 1.0,
+    minModifiers: 1,
+    maxModifiers: 2,
+    minValidMatchSec: 15,
+  },
+  chefe_lendario: {
+    id: 'chefe_lendario',
+    label: 'Chefe Lendário',
+    shortLabel: 'CHEFE LENDÁRIO',
+    color: '#FB7185',
+    borderColor: '#E11D48',
+    hpMult: 1.15,
+    damageMult: 1.12,
+    radiusMult: 1.06,
+    xpMult: 1.35,
+    minModifiers: 1,
+    maxModifiers: 2,
+    minValidMatchSec: 25,
+  },
+};
+
+export interface EliteModifierMeta {
+  id: EliteModifierId;
+  label: string;
+  shortTag: string;
+  color: string;
+  description: string;
+  speedMult?: number;
+  damageMult?: number;
+  armorBonus?: number; // 0..0.45 damage reduction
+  lifestealRatio?: number;
+}
+
+export const VALID_ELITE_MODIFIERS: readonly EliteModifierId[] = [
+  'frenetico',
+  'blindado',
+  'venenoso',
+  'flamejante',
+  'congelante',
+  'vampirico',
+  'sombrio',
+] as const;
+
+export const ELITE_MODIFIER_META: Record<EliteModifierId, EliteModifierMeta> = {
+  frenetico: {
+    id: 'frenetico',
+    label: 'Frenético',
+    shortTag: 'FREN',
+    color: '#FB923C',
+    description: '+32% velocidade de movimento e ataques muito mais frequentes.',
+    speedMult: 1.32,
+    damageMult: 1.1,
+  },
+  blindado: {
+    id: 'blindado',
+    label: 'Blindado',
+    shortTag: 'BLIND',
+    color: '#94A3B8',
+    description: 'Carapaça reforçada que reduz 32% de todo dano recebido.',
+    armorBonus: 0.32,
+    speedMult: 0.92,
+  },
+  venenoso: {
+    id: 'venenoso',
+    label: 'Venenoso',
+    shortTag: 'VEN',
+    color: '#4ADE80',
+    description: 'Seus golpes aplicam veneno corrosivo contínuo ao herói.',
+  },
+  flamejante: {
+    id: 'flamejante',
+    label: 'Flamejante',
+    shortTag: 'CHAM',
+    color: '#F97316',
+    description: 'Libera ondas de fogo periódicas e incendeia inimigos próximos.',
+    damageMult: 1.12,
+  },
+  congelante: {
+    id: 'congelante',
+    label: 'Congelante',
+    shortTag: 'GELO',
+    color: '#38BDF8',
+    description: 'Ataques congelam o movimento do herói temporariamente.',
+  },
+  vampirico: {
+    id: 'vampirico',
+    label: 'Vampírico',
+    shortTag: 'VAMP',
+    color: '#F43F5E',
+    description: 'Drena vitalidade e cura 45% do dano causado ao herói.',
+    lifestealRatio: 0.45,
+  },
+  sombrio: {
+    id: 'sombrio',
+    label: 'Sombrio',
+    shortTag: 'SOMB',
+    color: '#A855F7',
+    description: 'Teleporta-se nas sombras para emboscar e esquiva golpes periodicamente.',
+    speedMult: 1.12,
+  },
+};
+
+export function rollEliteModifiers(
+  count: number,
+  preferred?: EliteModifierId[]
+): EliteModifierId[] {
+  const result: EliteModifierId[] = [];
+  if (preferred) {
+    for (const mod of preferred) {
+      if (result.length >= count) break;
+      if (!result.includes(mod)) result.push(mod);
+    }
+  }
+  const pool = VALID_ELITE_MODIFIERS.filter((m) => !result.includes(m));
+  while (result.length < count && pool.length > 0) {
+    const idx = Math.floor(Math.random() * pool.length);
+    result.push(pool.splice(idx, 1)[0]);
+  }
+  return result;
+}
+
+export interface MiniBossDefinition {
+  id: string;
+  name: string;
+  title: string;
+  monsterType: MonsterTypeId;
+  summonType: MonsterTypeId;
+  accentColor: string;
+  primaryColor: string;
+  preferredModifiers: EliteModifierId[];
+}
+
+export const MINI_BOSS_BY_MAP: Record<MapId, MiniBossDefinition> = {
+  cursed_forest: {
+    id: 'mb_barkfang',
+    name: 'Ulgor, Presa Raiz',
+    title: 'Arauto da Matilha Sombria',
+    monsterType: 'shadow_wolf',
+    summonType: 'goblin',
+    primaryColor: '#4C1D95',
+    accentColor: '#F59E0B',
+    preferredModifiers: ['frenetico', 'venenoso'],
+  },
+  abyssal_cavern: {
+    id: 'mb_craglord',
+    name: 'Krazak, Quebra-Rocha',
+    title: 'Campeão do Abismo',
+    monsterType: 'orc',
+    summonType: 'giant_spider',
+    primaryColor: '#7C2D12',
+    accentColor: '#FB923C',
+    preferredModifiers: ['blindado', 'flamejante'],
+  },
+  eldoria_ruins: {
+    id: 'mb_stonewarden',
+    name: 'Vaelor, Sentinela Quebrado',
+    title: 'Carcereiro de Eldoria',
+    monsterType: 'gargoyle',
+    summonType: 'skeleton',
+    primaryColor: '#334155',
+    accentColor: '#C084FC',
+    preferredModifiers: ['blindado', 'sombrio'],
+  },
+  deep_dungeon: {
+    id: 'mb_bloodreaver',
+    name: 'Morvok, Ceifador de Sangue',
+    title: 'Executor da Cripta',
+    monsterType: 'demon',
+    summonType: 'zombie',
+    primaryColor: '#881337',
+    accentColor: '#FB7185',
+    preferredModifiers: ['vampirico', 'flamejante'],
+  },
+  lost_volcano: {
+    id: 'mb_cindermaw',
+    name: 'Ignorax, Forja-Viva',
+    title: 'Capataz das Cinzas',
+    monsterType: 'demon',
+    summonType: 'goblin',
+    primaryColor: '#9A3412',
+    accentColor: '#F97316',
+    preferredModifiers: ['flamejante', 'frenetico'],
+  },
+  frozen_valley: {
+    id: 'mb_frostshaper',
+    name: 'Glacivorn, Lâmina de Geada',
+    title: 'Arauto do Inverno Eterno',
+    monsterType: 'elemental',
+    summonType: 'skeleton',
+    primaryColor: '#0369A1',
+    accentColor: '#38BDF8',
+    preferredModifiers: ['congelante', 'blindado'],
+  },
+  shadow_forest: {
+    id: 'mb_nightstalker',
+    name: 'Vespera, Véu Cortante',
+    title: 'Caçadora do Crepúsculo',
+    monsterType: 'shadow_creature',
+    summonType: 'shadow_wolf',
+    primaryColor: '#581C87',
+    accentColor: '#C084FC',
+    preferredModifiers: ['sombrio', 'vampirico'],
+  },
+  ancestral_forest: {
+    id: 'mb_briarheart',
+    name: 'Thornmaw, Raiz-Antiga',
+    title: 'Colosso dos Espinhos',
+    monsterType: 'orc',
+    summonType: 'giant_spider',
+    primaryColor: '#065F46',
+    accentColor: '#34D399',
+    preferredModifiers: ['venenoso', 'blindado'],
+  },
+  celestial_temple: {
+    id: 'mb_sunarchon',
+    name: 'Aurelius, Arconte Caído',
+    title: 'Guarda do Pináculo',
+    monsterType: 'gargoyle',
+    summonType: 'elemental',
+    primaryColor: '#B45309',
+    accentColor: '#FDE047',
+    preferredModifiers: ['blindado', 'frenetico'],
+  },
+};
+
+export interface EggGuardianMechanicConfig {
+  eggId: DragonId;
+  title: string;
+  category: EnemyCategory;
+  preferredModifiers: EliteModifierId[];
+  mechanicNote: string;
+  signatureSkills: [string, string, string];
+  baseHp: number;
+  baseDamage: number;
+}
+
+export const EGG_GUARDIAN_MECHANICS: Record<DragonId, EggGuardianMechanicConfig> = {
+  ignar: {
+    eggId: 'ignar',
+    title: 'Guardião Vulcânico do Ovo de Fogo',
+    category: 'chefe_masmorra',
+    preferredModifiers: ['flamejante', 'frenetico'],
+    mechanicNote: 'Cria poças de lava e invoca lacaios flamejantes',
+    signatureSkills: ['Rios de Lava', 'Convocação Ígnea', 'Erupção Vulcânica'],
+    baseHp: 820,
+    baseDamage: 26,
+  },
+  glacius: {
+    eggId: 'glacius',
+    title: 'Guardião Glacial do Ovo de Gelo',
+    category: 'chefe_masmorra',
+    preferredModifiers: ['congelante', 'blindado'],
+    mechanicNote: 'Tempestade de gelo em área e congelamento severo',
+    signatureSkills: ['Tempestade Glacial', 'Prisão de Gelo', 'Lanças de Geada'],
+    baseHp: 860,
+    baseDamage: 24,
+  },
+  noxar: {
+    eggId: 'noxar',
+    title: 'Guardião Espectral do Ovo das Sombras',
+    category: 'chefe_masmorra',
+    preferredModifiers: ['sombrio', 'vampirico'],
+    mechanicNote: 'Desaparece nas sombras, cria clones e embosca pelas costas',
+    signatureSkills: ['Véu do Desaparecimento', 'Clones das Sombras', 'Emboscada Letal'],
+    baseHp: 780,
+    baseDamage: 28,
+  },
+  sylvara: {
+    eggId: 'sylvara',
+    title: 'Guardião Silvestre do Ovo da Natureza',
+    category: 'chefe_masmorra',
+    preferredModifiers: ['venenoso', 'vampirico'],
+    mechanicNote: 'Raízes aprisionadoras, auto-cura ancestral e criaturas da mata',
+    signatureSkills: ['Raízes Aprisionadoras', 'Regeneração da Seiva', 'Enxame Silvestre'],
+    baseHp: 900,
+    baseDamage: 23,
+  },
+  aetherion: {
+    eggId: 'aetherion',
+    title: 'Guardião Radiante do Ovo da Luz',
+    category: 'chefe_masmorra',
+    preferredModifiers: ['blindado', 'frenetico'],
+    mechanicNote: 'Raios de luz em cone, escudo mágico dourado e explosão solar',
+    signatureSkills: ['Raios Celestiais', 'Égide Solar', 'Supernova Radiante'],
+    baseHp: 940,
+    baseDamage: 27,
+  },
+};
+
+export const BOSS_CATEGORY_BY_ID: Record<BossId, EnemyCategory> = {
+  drakor: 'chefe_lendario',
+  malgrath: 'chefe_lendario',
+  vorax: 'chefe_lendario',
+  pyrox: 'chefe_lendario',
+  kryon: 'chefe_masmorra',
+  umbrax: 'chefe_masmorra',
+  thornax: 'chefe_masmorra',
+  solaris: 'chefe_lendario',
+};
+
+// Pure-TS Loot Table references (matching EQUIPMENT_CATALOG templateIds & MARKET_CATALOG bag IDs)
+const EQUIPMENT_LOOT_BY_RARITY: Record<ItemRarity, ReadonlyArray<{ templateId: string; name: string }>> = {
+  comum: [
+    { templateId: 'wpn_iron_blade', name: 'Lâmina de Ferro Sombrio' },
+    { templateId: 'arm_hunter_vest', name: 'Gibão do Caçador' },
+    { templateId: 'rel_moon_ring', name: 'Anel da Lua Pálida' },
+  ],
+  incomum: [
+    { templateId: 'wpn_dusk_longsword', name: 'Espada Longa do Crepúsculo' },
+    { templateId: 'wpn_nightfang_daggers', name: 'Adagas Gêmeas do Véu' },
+    { templateId: 'arm_sentinel_helm', name: 'Capacete do Sentinela Sombrio' },
+    { templateId: 'arm_ironclad_greaves', name: 'Calças de Malha de Ferro' },
+  ],
+  raro: [
+    { templateId: 'wpn_arcane_fang', name: 'Presa Arcana' },
+    { templateId: 'wpn_mist_bow', name: 'Arco Élfico das Névoas' },
+    { templateId: 'wpn_executioner_greatsword', name: 'Montante do Carrasco Abissal' },
+    { templateId: 'arm_obsidian_plate', name: 'Couraça de Obsidiana' },
+    { templateId: 'arm_windwalker_boots', name: 'Botas do Passo Espectral' },
+    { templateId: 'rel_violet_sigil', name: 'Selo Violeta' },
+  ],
+  epico: [
+    { templateId: 'wpn_crimson_reaper', name: 'Ceifadora Carmesim' },
+    { templateId: 'wpn_astral_staff', name: 'Cajado Arcano de Morvan' },
+    { templateId: 'arm_shadow_mantle', name: 'Manto do Crepúsculo' },
+    { templateId: 'arm_bloodforge_gloves', name: 'Luvas da Forja Carmesim' },
+    { templateId: 'arm_bulwark_shield', name: 'Escudo Baluarte de Darkoria' },
+    { templateId: 'rel_malgrath_eye', name: 'Olho de Malgrath' },
+  ],
+  lendario: [
+    { templateId: 'wpn_drakor_wrath', name: 'Ira de Drakor' },
+    { templateId: 'arm_eldoria_aegis', name: 'Armadura Real de Eldoria' },
+    { templateId: 'rel_heart_darkoria', name: 'Coração de Darkoria' },
+  ],
+  mitico: [
+    { templateId: 'wpn_solaris_dawnblade', name: 'Alvorada de Solaris' },
+    { templateId: 'arm_dragonscale_cuirass', name: 'Peitoral de Escamas Ancestrais' },
+  ],
+  ancestral: [
+    { templateId: 'wpn_azrak_bane', name: 'Ruína de Azrak (Ancestral)' },
+    { templateId: 'arm_eternal_sovereign', name: 'Égide do Soberano Ancestral' },
+  ],
+};
+
+const DRAGON_ESSENCE_BAG_BY_ID: Record<DragonId, { itemId: string; name: string; rarity: ItemRarity }> = {
+  ignar: { itemId: 'drg_essence_fire', name: 'Essência de Fogo (Ignar)', rarity: 'raro' },
+  glacius: { itemId: 'drg_essence_ice', name: 'Essência de Gelo (Glacius)', rarity: 'raro' },
+  noxar: { itemId: 'drg_essence_shadow', name: 'Essência das Sombras (Noxar)', rarity: 'raro' },
+  sylvara: { itemId: 'drg_essence_nature', name: 'Essência da Natureza (Sylvara)', rarity: 'raro' },
+  aetherion: { itemId: 'drg_essence_light', name: 'Essência da Luz (Aetherion)', rarity: 'epico' },
+};
+
+function pickWeightedRarity(weights: Array<{ rarity: ItemRarity; weight: number }>): ItemRarity {
+  const total = weights.reduce((acc, w) => acc + w.weight, 0);
+  let r = Math.random() * total;
+  for (const entry of weights) {
+    r -= entry.weight;
+    if (r <= 0) return entry.rarity;
+  }
+  return weights[weights.length - 1].rarity;
+}
+
+function uid(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * Authoritative loot table roller for Elites, Mini-Bosses, Egg Guardians & Main Bosses.
+ * Used identically on client match simulation and server loot validation.
+ */
+export function rollVillainLoot(params: {
+  category: EnemyCategory;
+  sourceName: string;
+  rewardMultiplier?: number;
+  eggId?: DragonId;
+}): MatchLootDrop[] {
+  const { category, sourceName, rewardMultiplier = 1, eggId } = params;
+  const drops: MatchLootDrop[] = [];
+  const luckBoost = Math.max(0, (rewardMultiplier - 1) * 0.35);
+
+  if (category === 'comum') {
+    return drops;
+  }
+
+  if (category === 'elite') {
+    // Guaranteed crafting material
+    drops.push({
+      id: uid('loot'),
+      kind: 'bag',
+      itemId: Math.random() < 0.55 ? 'mat_magic_crystal' : 'spc_enchant_stone',
+      name: Math.random() < 0.55 ? 'Cristal Mágico Bruto' : 'Pedra de Encantamento Rúnico',
+      rarity: 'raro',
+      quantity: 1,
+      sourceName,
+      sourceCategory: category,
+    });
+    // 45% equipment drop (Incomum -> Épico)
+    if (Math.random() < Math.min(0.75, 0.45 + luckBoost * 0.4)) {
+      const rarity = pickWeightedRarity([
+        { rarity: 'incomum', weight: 42 },
+        { rarity: 'raro', weight: 42 },
+        { rarity: 'epico', weight: 16 + luckBoost * 15 },
+      ]);
+      const pool = EQUIPMENT_LOOT_BY_RARITY[rarity];
+      const eq = pool[Math.floor(Math.random() * pool.length)];
+      drops.push({
+        id: uid('loot'),
+        kind: 'equipment',
+        itemId: eq.templateId,
+        name: eq.name,
+        rarity,
+        quantity: 1,
+        sourceName,
+        sourceCategory: category,
+      });
+    }
+    return drops;
+  }
+
+  if (category === 'mini_chefe') {
+    // Guaranteed enchant stone or runic alloy
+    const giveAlloy = Math.random() < 0.5;
+    drops.push({
+      id: uid('loot'),
+      kind: 'bag',
+      itemId: giveAlloy ? 'spc_runic_alloy' : 'spc_enchant_stone',
+      name: giveAlloy ? 'Liga de Forja Rúnica' : 'Pedra de Encantamento Rúnico',
+      rarity: 'epico',
+      quantity: 1,
+      sourceName,
+      sourceCategory: category,
+    });
+
+    // Guaranteed equipment (Raro -> Lendário)
+    const eqRarity = pickWeightedRarity([
+      { rarity: 'raro', weight: 46 },
+      { rarity: 'epico', weight: 40 },
+      { rarity: 'lendario', weight: 14 + luckBoost * 16 },
+    ]);
+    const pool = EQUIPMENT_LOOT_BY_RARITY[eqRarity];
+    const eq = pool[Math.floor(Math.random() * pool.length)];
+    drops.push({
+      id: uid('loot'),
+      kind: 'equipment',
+      itemId: eq.templateId,
+      name: eq.name,
+      rarity: eqRarity,
+      quantity: 1,
+      sourceName,
+      sourceCategory: category,
+    });
+
+    drops.push({
+      id: uid('loot'),
+      kind: 'fragment',
+      itemId: 'ancestral_fragments',
+      name: 'Fragmento Ancestral',
+      rarity: 'epico',
+      quantity: 1,
+      sourceName,
+      sourceCategory: category,
+    });
+    return drops;
+  }
+
+  if (category === 'chefe_masmorra') {
+    // Egg Guardians & Dungeon Bosses: Guaranteed boss core / elemental essence + High-tier equipment
+    if (eggId && DRAGON_ESSENCE_BAG_BY_ID[eggId]) {
+      const ess = DRAGON_ESSENCE_BAG_BY_ID[eggId];
+      drops.push({
+        id: uid('loot'),
+        kind: 'bag',
+        itemId: ess.itemId,
+        name: ess.name,
+        rarity: ess.rarity,
+        quantity: 2,
+        sourceName,
+        sourceCategory: category,
+      });
+    } else {
+      drops.push({
+        id: uid('loot'),
+        kind: 'bag',
+        itemId: 'mat_boss_core',
+        name: 'Núcleo de Chefe Sombrio',
+        rarity: 'lendario',
+        quantity: 1,
+        sourceName,
+        sourceCategory: category,
+      });
+    }
+
+    drops.push({
+      id: uid('loot'),
+      kind: 'bag',
+      itemId: 'spc_enchant_stone',
+      name: 'Pedra de Encantamento Rúnico',
+      rarity: 'epico',
+      quantity: 1,
+      sourceName,
+      sourceCategory: category,
+    });
+
+    const eqRarity = pickWeightedRarity([
+      { rarity: 'epico', weight: 52 },
+      { rarity: 'lendario', weight: 35 + luckBoost * 15 },
+      { rarity: 'mitico', weight: 11 + luckBoost * 10 },
+      { rarity: 'ancestral', weight: 2 + luckBoost * 5 },
+    ]);
+    const pool = EQUIPMENT_LOOT_BY_RARITY[eqRarity];
+    const eq = pool[Math.floor(Math.random() * pool.length)];
+    drops.push({
+      id: uid('loot'),
+      kind: 'equipment',
+      itemId: eq.templateId,
+      name: eq.name,
+      rarity: eqRarity,
+      quantity: 1,
+      sourceName,
+      sourceCategory: category,
+    });
+    return drops;
+  }
+
+  // chefe_lendario: Guaranteed Boss Core + Runic Alloy + High-Tier Equipment (Épico -> Ancestral)
+  drops.push({
+    id: uid('loot'),
+    kind: 'bag',
+    itemId: 'mat_boss_core',
+    name: 'Núcleo de Chefe Sombrio',
+    rarity: 'lendario',
+    quantity: 1,
+    sourceName,
+    sourceCategory: category,
+  });
+  drops.push({
+    id: uid('loot'),
+    kind: 'bag',
+    itemId: 'spc_runic_alloy',
+    name: 'Liga de Forja Rúnica',
+    rarity: 'epico',
+    quantity: 1,
+    sourceName,
+    sourceCategory: category,
+  });
+
+  const legendEqRarity = pickWeightedRarity([
+    { rarity: 'epico', weight: 32 },
+    { rarity: 'lendario', weight: 42 },
+    { rarity: 'mitico', weight: 20 + luckBoost * 14 },
+    { rarity: 'ancestral', weight: 6 + luckBoost * 10 },
+  ]);
+  const legendPool = EQUIPMENT_LOOT_BY_RARITY[legendEqRarity];
+  const legendEq = legendPool[Math.floor(Math.random() * legendPool.length)];
+  drops.push({
+    id: uid('loot'),
+    kind: 'equipment',
+    itemId: legendEq.templateId,
+    name: legendEq.name,
+    rarity: legendEqRarity,
+    quantity: 1,
+    sourceName,
+    sourceCategory: category,
+  });
+
+  drops.push({
+    id: uid('loot'),
+    kind: 'fragment',
+    itemId: 'ancestral_fragments',
+    name: 'Fragmento Ancestral',
+    rarity: 'lendario',
+    quantity: 2,
+    sourceName,
+    sourceCategory: category,
+  });
+
+  return drops;
+}
+
+export function getLootRarityColor(rarity: ItemRarity): string {
+  switch (rarity) {
+    case 'ancestral':
+      return '#5EEAD4';
+    case 'mitico':
+      return '#FB7185';
+    case 'lendario':
+      return '#FBBF24';
+    case 'epico':
+      return '#C084FC';
+    case 'raro':
+      return '#38BDF8';
+    case 'incomum':
+      return '#34D399';
+    default:
+      return '#94A3B8';
+  }
+}

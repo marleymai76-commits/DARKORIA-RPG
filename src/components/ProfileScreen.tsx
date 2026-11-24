@@ -1,0 +1,462 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  Award,
+  Check,
+  CheckCircle2,
+  Crown,
+  Database,
+  Edit3,
+  Gift,
+  Lock,
+  Skull,
+  Sparkles,
+  Swords,
+  Trophy,
+  User,
+} from 'lucide-react';
+import { HERO_MAP } from '../data/heroes';
+import { MAP_LOOKUP } from '../data/maps';
+import {
+  ACHIEVEMENTS,
+  getAchievementProgress,
+  getClaimableAchievementsCount,
+  getEquippedTitle,
+  getUnlockedTitleIds,
+  PLAYER_TITLES,
+  TITLE_MAP,
+} from '../data/progression';
+import { audioEngine } from '../services/audio';
+import { getAccountXpForLevel } from '../services/storage';
+import { PlayerProfile } from '../types/game';
+import { HeroAvatar } from './HeroAvatar';
+
+interface ProfileScreenProps {
+  profile: PlayerProfile;
+  onUpdateName: (name: string) => void;
+  onClaimAchievement: (achievementId: string) => void;
+  onEquipTitle: (titleId: string) => void;
+  onBack: () => void;
+}
+
+export function ProfileScreen({
+  profile,
+  onUpdateName,
+  onClaimAchievement,
+  onEquipTitle,
+  onBack,
+}: ProfileScreenProps) {
+  const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState(profile.playerName);
+
+  const xpNeeded = getAccountXpForLevel(profile.accountLevel);
+  const winRate =
+    profile.stats.matchesPlayed > 0
+      ? Math.round((profile.stats.matchesWon / profile.stats.matchesPlayed) * 100)
+      : 0;
+
+  const equippedTitle = getEquippedTitle(profile);
+  const unlockedTitleIds = new Set(getUnlockedTitleIds(profile));
+  const claimedAchievementIds = new Set(profile.claimedAchievements ?? []);
+  const claimableAchievements = getClaimableAchievementsCount(profile);
+
+  const saveName = () => {
+    const clean = draftName.trim();
+    if (clean.length >= 2) {
+      onUpdateName(clean.slice(0, 24));
+    } else {
+      setDraftName(profile.playerName);
+    }
+    setEditing(false);
+  };
+
+  return (
+    <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
+      <header className="border-b border-purple-500/20 bg-[#0D0A16] px-4 sm:px-6 py-3.5">
+        <div className="max-w-5xl mx-auto flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              onBack();
+            }}
+            className="min-w-[42px] min-h-[42px] rounded-xl bg-[#181326] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/50 cursor-pointer"
+            aria-label="Voltar ao menu"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-amber-100">
+              Perfil do Caçador
+            </h1>
+            <p className="text-xs text-slate-400">
+              Títulos equipáveis, conquistas de Darkoria, estatísticas e histórico
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Identity & Account Level Card */}
+        <section className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5">
+          <HeroAvatar heroId={profile.selectedHeroId} size="lg" className="w-24 h-24" />
+          <div className="flex-1 w-full text-center sm:text-left">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              {editing ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={draftName}
+                    maxLength={24}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') saveName();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#09080E] border border-amber-400/60 text-sm text-white focus:outline-none"
+                    aria-label="Nome do jogador"
+                  />
+                  <button
+                    type="button"
+                    onClick={saveName}
+                    className="min-h-[36px] px-3 rounded-lg bg-amber-500 text-[#0B0812] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    Salvar
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <h2 className="font-display text-2xl font-bold text-slate-50">
+                    {profile.playerName}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftName(profile.playerName);
+                      setEditing(true);
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 transition-colors cursor-pointer"
+                    aria-label="Editar nome"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Active Equipped Title */}
+            <div className="mt-1 flex items-center justify-center sm:justify-start gap-1.5 text-xs font-semibold">
+              <Award className="w-3.5 h-3.5 shrink-0" style={{ color: equippedTitle.color }} />
+              <span style={{ color: equippedTitle.color }}>{equippedTitle.name}</span>
+            </div>
+
+            <div className="mt-1.5 text-xs text-slate-400 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              <span className="flex items-center gap-1 text-amber-300 font-semibold">
+                <User className="w-3.5 h-3.5" />
+                Nível da Conta {profile.accountLevel}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Heróis: {profile.unlockedHeroes.length}/5</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Conquistas: {claimedAchievementIds.size}/{ACHIEVEMENTS.length}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>ID local: {profile.playerId}</span>
+            </div>
+
+            <div className="mt-3 max-w-md mx-auto sm:mx-0">
+              <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Experiência da Conta</span>
+                <span className="font-mono-num">
+                  {profile.accountXp} / {xpNeeded} XP
+                </span>
+              </div>
+              <div className="h-2.5 w-full rounded-full bg-black/70 overflow-hidden">
+                <div
+                  className="darkoria-shimmer-bar h-full bg-gradient-to-r from-purple-500 via-sky-400 to-amber-400"
+                  style={{
+                    width: `${Math.min(100, (profile.accountXp / Math.max(1, xpNeeded)) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Lifetime Stats */}
+        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/20 p-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+              <Trophy className="w-4 h-4 text-amber-400" />
+              Vitórias / Partidas
+            </div>
+            <div className="font-mono-num text-xl font-bold text-slate-50 mt-1.5">
+              {profile.stats.matchesWon}/{profile.stats.matchesPlayed}
+            </div>
+            <div className="text-xs text-emerald-400 mt-0.5 font-mono-num">
+              {winRate}% taxa de vitória
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/20 p-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+              <Skull className="w-4 h-4 text-red-400" />
+              Monstros Abatidos
+            </div>
+            <div className="font-mono-num text-xl font-bold text-slate-50 mt-1.5">
+              {profile.stats.totalKills.toLocaleString('pt-BR')}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/20 p-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+              <Crown className="w-4 h-4 text-purple-400" />
+              Chefes Derrotados
+            </div>
+            <div className="font-mono-num text-xl font-bold text-slate-50 mt-1.5">
+              {profile.stats.bossesDefeated}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/20 p-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+              <Swords className="w-4 h-4 text-sky-400" />
+              Dano Acumulado
+            </div>
+            <div className="font-mono-num text-xl font-bold text-slate-50 mt-1.5">
+              {profile.stats.totalDamageDealt.toLocaleString('pt-BR')}
+            </div>
+          </div>
+        </section>
+
+        {/* Equipable Titles */}
+        <section className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Award className="w-4 h-4 text-amber-400" />
+              <h3 className="font-display text-base font-bold text-amber-200">
+                Títulos Equipáveis
+              </h3>
+            </div>
+            <span className="text-xs font-mono-num text-slate-400">
+              {unlockedTitleIds.size}/{PLAYER_TITLES.length} desbloqueados
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {PLAYER_TITLES.map((title) => {
+              const isUnlocked = unlockedTitleIds.has(title.id);
+              const isEquipped = equippedTitle.id === title.id;
+              return (
+                <button
+                  key={title.id}
+                  type="button"
+                  disabled={!isUnlocked || isEquipped}
+                  onClick={() => {
+                    if (!isUnlocked || isEquipped) return;
+                    audioEngine.playUiClick();
+                    onEquipTitle(title.id);
+                  }}
+                  className={`rounded-xl p-3.5 border text-left transition-colors ${
+                    isEquipped
+                      ? 'bg-[#1F1836] border-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.18)]'
+                      : isUnlocked
+                        ? 'bg-[#171228] border-purple-500/30 hover:border-amber-400/60 cursor-pointer'
+                        : 'bg-[#0E0B17] border-white/10 opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="font-display text-sm font-bold"
+                      style={{ color: isUnlocked ? title.color : '#94A3B8' }}
+                    >
+                      {title.name}
+                    </span>
+                    {isEquipped ? (
+                      <span className="flex items-center gap-1 text-[11px] font-bold text-amber-300 shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                        Equipado
+                      </span>
+                    ) : isUnlocked ? (
+                      <span className="text-[11px] text-sky-300 font-semibold shrink-0">
+                        Equipar
+                      </span>
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1 leading-snug">{title.description}</p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Achievements */}
+        <section className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-400" />
+              <h3 className="font-display text-base font-bold text-amber-200">
+                Conquistas de Darkoria
+              </h3>
+            </div>
+            <span className="text-xs font-mono-num text-amber-300">
+              {claimableAchievements > 0
+                ? `${claimableAchievements} pronta(s) para resgatar`
+                : `${claimedAchievementIds.size}/${ACHIEVEMENTS.length} concluídas`}
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {ACHIEVEMENTS.map((ach) => {
+              const progress = Math.min(ach.target, getAchievementProgress(profile, ach));
+              const pct = Math.min(100, (progress / Math.max(1, ach.target)) * 100);
+              const claimed = claimedAchievementIds.has(ach.id);
+              const ready = !claimed && progress >= ach.target;
+              const unlockedTitle = ach.unlockTitleId ? TITLE_MAP[ach.unlockTitleId] : null;
+
+              return (
+                <div
+                  key={ach.id}
+                  className={`rounded-xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 ${
+                    ready
+                      ? 'bg-[#1D1631] border-amber-400/75'
+                      : 'bg-[#161224] border-purple-500/20'
+                  }`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-display text-sm sm:text-base font-bold text-slate-100">
+                        {ach.title}
+                      </h4>
+                      <span className="font-mono-num text-xs font-semibold text-slate-300 shrink-0">
+                        {progress}/{ach.target}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 mt-0.5">{ach.description}</p>
+
+                    <div className="mt-2.5 h-1.5 w-full rounded-full bg-black/65 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          claimed
+                            ? 'bg-emerald-500'
+                            : ready
+                              ? 'bg-amber-400'
+                              : 'bg-purple-500'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      <span className="text-amber-300 font-mono-num">
+                        +{ach.rewardCoins} ouro
+                      </span>
+                      <span className="text-sky-300 font-mono-num">
+                        +{ach.rewardCrystals} cristais
+                      </span>
+                      {unlockedTitle && (
+                        <span
+                          className="font-semibold"
+                          style={{ color: unlockedTitle.color }}
+                        >
+                          Título: {unlockedTitle.name}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0">
+                    {claimed ? (
+                      <div className="min-h-[40px] px-3.5 rounded-xl bg-emerald-950/50 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Resgatada</span>
+                      </div>
+                    ) : ready ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playChestOpen();
+                          onClaimAchievement(ach.id);
+                        }}
+                        className="w-full sm:w-auto min-h-[40px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Gift className="w-4 h-4" />
+                        <span>Resgatar</span>
+                      </button>
+                    ) : (
+                      <div className="min-h-[40px] px-3.5 rounded-xl bg-[#110D1B] border border-white/10 text-slate-400 text-xs font-medium flex items-center justify-center whitespace-nowrap">
+                        Em progresso
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Match History */}
+        <section className="rounded-2xl bg-[#120F1D] border border-purple-500/20 p-5">
+          <h3 className="font-display text-base font-bold text-amber-200 mb-3">
+            Histórico Recente de Partidas
+          </h3>
+          {profile.matchHistory.length === 0 ? (
+            <p className="text-sm text-slate-400">
+              Nenhuma partida concluída ainda. Inicie uma caçada em Darkoria Hunt para registrar seu histórico.
+            </p>
+          ) : (
+            <div className="divide-y divide-white/10">
+              {profile.matchHistory.map((m) => {
+                const hero = HERO_MAP[m.heroId];
+                const map = MAP_LOOKUP[m.mapId];
+                return (
+                  <div
+                    key={m.id}
+                    className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+                  >
+                    <div className="flex items-center gap-3">
+                      <HeroAvatar heroId={m.heroId} size="sm" />
+                      <div>
+                        <div className="font-semibold text-slate-100">
+                          {hero.name} · {map.name}
+                        </div>
+                        <div className="text-xs text-slate-400 font-mono-num">
+                          {m.kills} abates · Nv.{m.levelReached} ·{' '}
+                          {m.bossDefeated ? 'Chefe derrotado' : `${m.durationPlayedSec}s`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <div
+                        className={`text-xs font-bold ${
+                          m.victory ? 'text-emerald-400' : 'text-red-400'
+                        }`}
+                      >
+                        {m.victory ? 'VITÓRIA' : 'DERROTA'}
+                      </div>
+                      <div className="text-xs text-amber-300 font-mono-num">
+                        +{m.coinsEarned} ouro · +{m.crystalsEarned} cristais
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Persistence Architecture Note */}
+        <section className="rounded-xl bg-[#100D19] border border-white/10 p-4 flex items-start gap-3 text-xs text-slate-400">
+          <Database className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+          <div>
+            <strong className="text-slate-200">Armazenamento Local Ativo:</strong> Seu progresso está salvo no navegador por meio do repositório versionado de dados, estruturado com interface desacoplada para futura conexão com banco de dados em nuvem, autenticação e servidor multiplayer.
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

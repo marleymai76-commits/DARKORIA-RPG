@@ -1,0 +1,6 @@
+{
+  "name": "DARKORIA",
+  "description": "RPG de ação 3D multiplayer em mundo sombrio com 5 heróis lendários, 5 dragões companheiros, mundo aberto explorável, chefes em 3 fases, guildas, raids, arena PvP, trilha sonora dinâmica e otimização para Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
