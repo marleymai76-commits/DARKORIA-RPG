@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  Award,
   BookOpen,
   CheckCircle2,
   Compass,
+  Crown,
   Flame,
   Lock,
   Map as MapIcon,
@@ -21,6 +23,7 @@ import { CampaignRegionId, PlayerProfile, ScreenId } from '../types/game';
 interface CampaignScreenProps {
   profile: PlayerProfile;
   onStartRegionExpedition: (regionId: CampaignRegionId) => void;
+  onClaimFiveDragonsMastery: () => void;
   onNavigate: (screen: ScreenId) => void;
   onBack: () => void;
 }
@@ -28,6 +31,7 @@ interface CampaignScreenProps {
 export function CampaignScreen({
   profile,
   onStartRegionExpedition,
+  onClaimFiveDragonsMastery,
   onNavigate,
   onBack,
 }: CampaignScreenProps) {
@@ -186,6 +190,46 @@ export function CampaignScreen({
                 </span>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* Marco de Conclusão da Fase 1: Mestre dos Cinco Dragões */}
+        <section className="rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1D132B] via-[#26162E] to-[#2C1A12] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Marco da Fase 1 · Mestre dos Cinco Dragões ({hatchedCount}/5)</span>
+            </div>
+            <h3 className="font-display text-base sm:text-lg font-bold text-amber-100">
+              Título “Senhor dos Cinco Dragões” + 10% em Todos os Atributos
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Desperte os 5 dragões lendários para reivindicar o título exclusivo e o bônus permanente de +10% em Dano, Vida, Armadura, Crítico, Vel. Ataque e Movimento até a Fase 2.
+            </p>
+          </div>
+          <div className="shrink-0">
+            {profile.campaign.fiveDragonsMasteryClaimed ? (
+              <div className="px-4 py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center gap-2">
+                <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span>Ativo: Senhor dos Cinco Dragões · +10% Atributos</span>
+              </div>
+            ) : hatchedCount === 5 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playChestOpen();
+                  onClaimFiveDragonsMastery();
+                }}
+                className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer whitespace-nowrap"
+              >
+                RESGATAR TÍTULO &amp; +10% ATRIBUTOS
+              </button>
+            ) : (
+              <div className="px-4 py-2.5 rounded-xl bg-black/35 border border-amber-500/20 text-amber-200/75 text-xs font-semibold flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                <span>Desperte {5 - hatchedCount} dragão(ões)</span>
+              </div>
+            )}
           </div>
         </section>
 

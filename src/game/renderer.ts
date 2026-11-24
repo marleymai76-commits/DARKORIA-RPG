@@ -19,7 +19,8 @@ export function renderDarkoriaFrame(
   ctx: CanvasRenderingContext2D,
   engine: DarkoriaEngine,
   width: number,
-  height: number
+  height: number,
+  showMinimap = true
 ): void {
   const visuals = getVisualState(engine);
   visuals.update(engine, width, height);
@@ -147,7 +148,42 @@ export function renderDarkoriaFrame(
   drawAtmosphericOverlay(ctx, engine, width, height);
 
   // 14. Modernized Dark Fantasy Minimap Radar
-  drawMinimap(ctx, engine, width, height);
+  if (showMinimap) {
+    drawMinimap(ctx, engine, width, height);
+  }
+}
+
+export function renderFallbackMinimap(
+  ctx: CanvasRenderingContext2D,
+  engine: DarkoriaEngine,
+  size: number
+): void {
+  ctx.clearRect(0, 0, size, size);
+  const scale = size / engine.worldSize;
+  ctx.save();
+  ctx.fillStyle = engine.map.groundBase;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(147, 51, 234, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 0);
+  ctx.lineTo(size / 2, size);
+  ctx.moveTo(0, size / 2);
+  ctx.lineTo(size, size / 2);
+  ctx.stroke();
+
+  for (const e of engine.enemies) {
+    ctx.fillStyle = e.kind === 'boss' ? '#F59E0B' : '#EF4444';
+    ctx.beginPath();
+    ctx.arc(e.x * scale, e.y * scale, e.kind === 'boss' ? 3.5 : 1.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#FDE047';
+  ctx.beginPath();
+  ctx.arc(engine.player.x * scale, engine.player.y * scale, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 function isOffScreen(

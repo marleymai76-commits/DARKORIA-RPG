@@ -16,8 +16,10 @@ import {
   RefreshCw,
   Send,
   Shield,
+  ShieldCheck,
   Sparkles,
   Swords,
+  Trash2,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -27,12 +29,15 @@ import { MAPS } from '../data/maps';
 import { getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
 import {
+  adminDeleteLeaderboardEntry,
+  adminDeleteWorldBossHistory,
   computeHunterPowerScore,
   createGuild,
   fetchGlobalLeaderboard,
   fetchGuildMembers,
   fetchPublicGuilds,
   fetchWorldBossHistory,
+  isAdminUser,
   joinGuild,
   leaveGuild,
   loadCloudProfile,
@@ -126,6 +131,7 @@ export function MultiplayerScreen({
 
   const powerScore = useMemo(() => computeHunterPowerScore(profile), [profile]);
   const equippedTitle = useMemo(() => getEquippedTitle(profile), [profile]);
+  const isAdmin = useMemo(() => isAdminUser(firebaseUser), [firebaseUser]);
   const currentRoom = useMemo(
     () => rtSnap.rooms.find((r) => r.roomId === rtSnap.currentRoomId) ?? null,
     [rtSnap.rooms, rtSnap.currentRoomId]
@@ -1075,7 +1081,32 @@ export function MultiplayerScreen({
                       key={h.entryId}
                       className="rounded-xl bg-[#181329] border border-white/10 p-3 space-y-1 text-xs"
                     >
-                      <div className="font-display font-bold text-amber-200">{h.bossName}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-display font-bold text-amber-200">{h.bossName}</div>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playUiClick();
+                              void adminDeleteWorldBossHistory(h.entryId)
+                                .then(() => {
+                                  setWbHistory((prev) =>
+                                    prev.filter((item) => item.entryId !== h.entryId)
+                                  );
+                                  showTempNotice('Registro removido do Hall da Fama pelo Administrador.');
+                                })
+                                .catch(() =>
+                                  showTempNotice('Não foi possível remover o registro.')
+                                );
+                            }}
+                            className="p-1 rounded-md text-red-400 hover:text-red-300 hover:bg-red-950/50 cursor-pointer"
+                            title="Remover registro (Admin)"
+                            aria-label="Remover registro do Hall da Fama"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                       <div className="text-slate-300">
                         MVP: <strong className="text-white">{h.topContributorName}</strong> ·{' '}
                         {h.participantCount} caçadores
@@ -1313,6 +1344,12 @@ export function MultiplayerScreen({
                 <h2 className="font-display text-xl font-bold text-amber-100 flex items-center gap-2">
                   <Trophy className="w-5 h-5 text-amber-400" />
                   <span>Ranking Global de Caçadores</span>
+                  {isAdmin && (
+                    <span className="inline-flex items-center gap-1 text-xs font-sans font-bold text-emerald-300">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Modo Admin</span>
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Classificação persistente por Poder de Combate, Chefes Abatidos e Dragões Despertos
@@ -1391,6 +1428,15 @@ export function MultiplayerScreen({
                             {entry.powerScore.toLocaleString('pt-BR')}
                           </div>
                         </div>
+                        <div className="text-right hidden md:block">
+                          <div className="text-[10px] text-slate-400">Survival</div>
+                          <div className="font-bold text-orange-300">
+                            {`${String(Math.floor((entry.bestSurvivalSec ?? 0) / 60)).padStart(2, '0')}:${String(Math.floor((entry.bestSurvivalSec ?? 0) % 60)).padStart(2, '0')}`}{' '}
+                            <span className="text-[10px] text-slate-400">
+                              ({entry.bestSurvivalKills ?? 0})
+                            </span>
+                          </div>
+                        </div>
                         <div className="text-right hidden sm:block">
                           <div className="text-[10px] text-slate-400">Chefes</div>
                           <div className="font-bold text-rose-300">{entry.bossesDefeated}</div>
@@ -1399,6 +1445,31 @@ export function MultiplayerScreen({
                           <div className="text-[10px] text-slate-400">Dragões</div>
                           <div className="font-bold text-purple-300">{entry.dragonCount}/5</div>
                         </div>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playUiClick();
+                              void adminDeleteLeaderboardEntry(entry.uid)
+                                .then(() => {
+                                  setLeaderboard((prev) =>
+                                    prev.filter((item) => item.uid !== entry.uid)
+                                  );
+                                  showTempNotice(
+                                    `Entrada de ${entry.playerName} removida do Ranking.`
+                                  );
+                                })
+                                .catch(() =>
+                                  showTempNotice('Não foi possível remover a entrada do Ranking.')
+                                );
+                            }}
+                            className="p-1.5 rounded-lg bg-red-950/50 border border-red-500/35 text-red-300 hover:text-red-200 hover:bg-red-900/60 cursor-pointer"
+                            title="Moderar / Remover do Ranking (Admin)"
+                            aria-label={`Remover ${entry.playerName} do Ranking`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

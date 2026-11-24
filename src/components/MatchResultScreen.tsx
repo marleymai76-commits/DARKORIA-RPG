@@ -78,19 +78,23 @@ export function MatchResultScreen({
               isVictory ? 'text-amber-300' : 'text-red-400'
             }`}
           >
-            {result.victoryType === 'boss_slain'
-              ? 'VITÓRIA SUPREMA'
-              : isVictory
-                ? 'VITÓRIA NA CAÇADA'
-                : 'CAÇADOR DERROTADO'}
+            {result.isSurvival
+              ? `SOBREVIVÊNCIA · ONDA ${result.survivalWaveReached ?? 1}`
+              : result.victoryType === 'boss_slain'
+                ? 'VITÓRIA SUPREMA'
+                : isVictory
+                  ? 'VITÓRIA NA CAÇADA'
+                  : 'CAÇADOR DERROTADO'}
           </h1>
 
           <p className="text-sm text-slate-300 mt-1.5">
-            {result.victoryType === 'boss_slain'
-              ? `${hero.name} derrotou ${boss.name}, ${boss.title}, em ${map.name}!`
-              : isVictory
-                ? `${hero.name} sobreviveu até o fim da caçada em ${map.name}.`
-                : `${hero.name} caiu em ${map.name}. Evolua seus equipamentos e tente novamente.`}
+            {result.isSurvival
+              ? `${hero.name} resistiu por ${formatDuration(result.durationPlayedSec)} e abateu ${result.kills} inimigos até a Onda ${result.survivalWaveReached ?? 1} em ${map.name}.`
+              : result.victoryType === 'boss_slain'
+                ? `${hero.name} derrotou ${boss.name}, ${boss.title}, em ${map.name}!`
+                : isVictory
+                  ? `${hero.name} sobreviveu até o fim da caçada em ${map.name}.`
+                  : `${hero.name} caiu em ${map.name}. Evolua seus equipamentos e tente novamente.`}
           </p>
         </div>
 

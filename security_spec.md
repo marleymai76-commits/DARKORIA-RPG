@@ -11,10 +11,11 @@
    - Only the guild leader (`existing().leaderUid == request.auth.uid`) may edit `description` or disband/delete the guild when `memberCount <= 1`.
 4. **Immutable World Boss History (`/worldBossHistory/{entryId}`)**: Once a raid victory is logged with `reporterUid == request.auth.uid` and `defeatedAt == request.time`, it is permanently immutable (`update` and `delete` forbidden).
 5. **Temporal Integrity & Path Hardening**: Every single-document operation validates `isValidId()` regex + length <= 128; every string validates `.size()`; every timestamp equals `request.time`; immutable fields (`uid`, `leaderUid`, `createdAt`, `guildId`) cannot change on update.
+6. **Verified Admin RBAC (`/admins/{adminId}`)**: `isAdmin()` requires `request.auth.token.email_verified == true` AND either `request.auth.token.email == 'marleymai76@gmail.com'` or an existing `/admins/{uid}` document. Grants moderation read/update/delete overrides across collections without allowing unverified email spoofing or non-admin self-promotion.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **PII Cross-Read**: User B calls `get /users/userA` -> DENIED (`uid != userId`).
-2. **User Collection Scraping**: User A calls `list /users` -> DENIED (`allow list: if false`).
+2. **User Collection Scraping**: User A calls `list /users` -> DENIED (`allow list: if isAdmin()`).
 3. **Shadow Field Injection on User Create**: User A creates `/users/userA` with extra field `isAdmin: true` -> DENIED (`keys().hasOnly(...)`).
 4. **Timestamp Forgery**: User A creates `/leaderboard/userA` with client-forged `createdAt: 2020-01-01` -> DENIED (`createdAt == request.time`).
 5. **Identity Spoofing on Leaderboard**: User A writes `/leaderboard/userB` with `uid: "userB"` -> DENIED (`userId == request.auth.uid`).
@@ -24,4 +25,4 @@
 9. **Member Count Tampering**: User B joins `/guilds/g1` and sets `memberCount: 999` or modifies `leaderUid` -> DENIED (`affectedKeys().hasOnly(...)` + `incoming().memberCount == existing().memberCount + 1`).
 10. **Non-Leader Guild Description Edit**: Regular member tries to update `description` on `/guilds/g1` -> DENIED (`existing().leaderUid == request.auth.uid`).
 11. **Value Poisoning on Update**: Guild leader updates `description` with a 5,000-char string -> DENIED (`isValidGuild()` enforces `description.size() <= 180`).
-12. **Terminal State Tampering on World Boss History**: User attempts `update` or `delete` on `/worldBossHistory/raid_1` -> DENIED (`allow update, delete: if false`).
+12. **Terminal State Tampering & Admin Email Spoofing**: Non-admin user attempts `update`/`delete` on `/worldBossHistory/raid_1`, or an unverified user (`email_verified == false`) with email `'marleymai76@gmail.com'` attempts admin read/write -> DENIED (`isAdmin()` enforces `email_verified == true`).

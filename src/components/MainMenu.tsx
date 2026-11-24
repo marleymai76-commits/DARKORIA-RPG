@@ -1,41 +1,55 @@
 import { useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Backpack,
   ChevronRight,
+  Cloud,
   Coins,
   Compass,
   Crown,
   Flame,
   Gem,
   Globe,
+  LogIn,
   Map as MapIcon,
   Music,
   Play,
   ScrollText,
   Settings,
+  Shield,
   ShoppingBag,
   Sparkles,
+  Swords,
   Users,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
+import {
+  BATTLE_PASS_MAX_LEVEL,
+  getBattlePassXpForLevel,
+  getClaimableBattlePassCount,
+  normalizeBattlePassState,
+} from '../data/battlePass';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { getClaimableAchievementsCount, getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { getAccountXpForLevel } from '../services/storage';
+import { getAccountXpForLevel, normalizeEconomyState } from '../services/storage';
 import { GameSettings, PlayerProfile, ScreenId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
 
 interface MainMenuProps {
   profile: PlayerProfile;
+  firebaseUser: User | null;
   onNavigate: (screen: ScreenId) => void;
   onStartHunt: () => void;
   onOpenSettings: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onOpenLogin: () => void;
 }
 
 interface MenuDestination {
@@ -49,10 +63,12 @@ interface MenuDestination {
 
 export function MainMenu({
   profile,
+  firebaseUser,
   onNavigate,
   onStartHunt,
   onOpenSettings,
   onUpdateSettings,
+  onOpenLogin,
 }: MainMenuProps) {
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +94,13 @@ export function MainMenu({
   const activeDragonDef = profile.campaign.activeDragonId
     ? DRAGON_EGG_MAP[profile.campaign.activeDragonId]
     : null;
+  const economy = normalizeEconomyState(profile.economy);
+  const activePotionBuffs = economy.activePotionBuffs;
+  const bp = normalizeBattlePassState(profile.battlePass);
+  const bpXpReq = getBattlePassXpForLevel(bp.level);
+  const bpXpPct =
+    bp.level >= BATTLE_PASS_MAX_LEVEL ? 100 : Math.min(100, Math.round((bp.xp / bpXpReq) * 100));
+  const bpClaimable = getClaimableBattlePassCount(bp);
 
   const isAudioMuted = !profile.settings.bgmEnabled && !profile.settings.sfxEnabled;
 
@@ -226,11 +249,90 @@ export function MainMenu({
                   Nv.{profile.accountLevel} · {xpPct}%
                 </span>
               </div>
+
+              {(activePotionBuffs.strength ||
+                activePotionBuffs.speed ||
+                activePotionBuffs.resistance ||
+                activePotionBuffs.mana ||
+                activePotionBuffs.heal) && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  {(activePotionBuffs.strength ?? 0) > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-rose-300 font-semibold"
+                      title="Poção de Força (+12% Dano por carga)"
+                    >
+                      <Swords className="w-3 h-3" />+{12 * Math.min(5, activePotionBuffs.strength!)}%
+                    </span>
+                  )}
+                  {(activePotionBuffs.speed ?? 0) > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-amber-300 font-semibold"
+                      title="Poção de Velocidade (+10% Vel. Ataque/Mov.)"
+                    >
+                      <Zap className="w-3 h-3" />+10%
+                    </span>
+                  )}
+                  {(activePotionBuffs.resistance ?? 0) > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-emerald-300 font-semibold"
+                      title="Poção de Resistência (+15% Vida/Defesa)"
+                    >
+                      <Shield className="w-3 h-3" />+15%
+                    </span>
+                  )}
+                  {(activePotionBuffs.mana ?? 0) > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-sky-300 font-semibold"
+                      title="Poção de Mana (-15% Recarga)"
+                    >
+                      <Sparkles className="w-3 h-3" />-15%
+                    </span>
+                  )}
+                  {(activePotionBuffs.heal ?? 0) > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-rose-200 font-semibold"
+                      title="Poção de Vida (+15% Vida Máx.)"
+                    >
+                      <Flame className="w-3 h-3" />+15% HP
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </button>
 
-          {/* Right: Coins, Crystals & Quick Audio Controls */}
-          <div className="flex items-center gap-2.5 sm:gap-5 shrink-0">
+          {/* Right: Link Account CTA (Guest), Coins, Crystals & Quick Audio Controls */}
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            {!firebaseUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onOpenLogin();
+                }}
+                className="darkoria-btn-press min-h-[36px] px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/60 text-amber-200 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                title="Vincular conta Google ou E-mail para salvar progresso na nuvem"
+              >
+                <LogIn className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="hidden sm:inline">Vincular Conta / Login</span>
+                <span className="sm:hidden">Login</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleMenuAction('profile')}
+                className="hidden md:flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer whitespace-nowrap shrink-0"
+                title={
+                  firebaseUser.emailVerified
+                    ? `Conectado: ${firebaseUser.email ?? firebaseUser.displayName ?? 'Conta Nuvem'}`
+                    : 'Confirme seu e-mail no Perfil para ativar o Cloud Save'
+                }
+              >
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
+                <span>{firebaseUser.emailVerified ? 'Nuvem Ativa' : 'Verificar E-mail'}</span>
+              </button>
+            )}
+
             <div
               className="flex items-center gap-1.5 text-xs sm:text-sm"
               title="Moedas de Ouro"
@@ -439,11 +541,11 @@ export function MainMenu({
             className="animate-darkoria-menu-enter lg:col-span-5 rounded-2xl p-[1.5px] bg-gradient-to-br from-amber-400/60 via-purple-500/35 to-rose-600/45 shadow-[0_18px_42px_rgba(0,0,0,0.75)]"
             style={{ animationDelay: '70ms' }}
           >
-            <div className="rounded-[15px] bg-[#0D0919]/84 backdrop-blur-md p-4 sm:p-5 space-y-3">
+            <div className="rounded-[15px] bg-[#0D0919]/84 backdrop-blur-md p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                  <h2 className="font-display text-sm sm:text-base font-bold tracking-wider text-amber-200 truncate">
+                  <h2 className="font-display text-[13px] sm:text-base font-bold tracking-wider text-amber-200 truncate">
                     A LENDA DOS CINCO DRAGÕES
                   </h2>
                 </div>
@@ -452,7 +554,7 @@ export function MainMenu({
                 </span>
               </div>
 
-              <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed">
+              <p className="text-xs text-slate-200/90 leading-snug">
                 Cinco ovos ancestrais foram perdidos pelo mundo. Encontre-os, desperte seus
                 dragões e impeça o retorno de Azrak, o Devorador de Almas.
               </p>
@@ -476,10 +578,10 @@ export function MainMenu({
               <button
                 type="button"
                 onClick={handleContinueCampaign}
-                className="darkoria-btn-press relative overflow-hidden w-full min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-[#2D1A4B] via-[#4A1D42] to-[#78350F] hover:brightness-115 border border-amber-400/65 text-amber-100 font-display font-bold text-xs sm:text-sm tracking-[0.12em] flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_22px_rgba(245,158,11,0.22)]"
+                className="darkoria-btn-press relative overflow-hidden w-full max-w-[230px] mx-auto py-2 px-4 rounded-xl bg-gradient-to-r from-[#2D1A4B] via-[#4A1D42] to-[#78350F] hover:brightness-115 border border-amber-400/65 text-amber-100 font-display font-semibold text-xs tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_22px_rgba(245,158,11,0.22)]"
               >
                 <span>CONTINUAR A JORNADA</span>
-                <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               </button>
             </div>
           </section>
@@ -495,13 +597,13 @@ export function MainMenu({
               <button
                 type="button"
                 onClick={handleStartPlay}
-                className="darkoria-cta-play animate-darkoria-gold-pulse relative overflow-hidden w-full min-h-[58px] sm:min-h-[62px] px-7 rounded-2xl border-2 border-amber-200/80 bg-gradient-to-r from-[#991B1B] via-[#D97706] to-[#F59E0B] text-[#0A0710] font-display font-extrabold text-lg sm:text-xl tracking-[0.2em] flex items-center justify-center gap-3 cursor-pointer whitespace-nowrap"
+                className="darkoria-cta-play animate-darkoria-gold-pulse relative overflow-hidden w-full max-w-[240px] mx-auto py-2.5 px-6 rounded-2xl border-2 border-amber-200/80 bg-gradient-to-r from-[#991B1B] via-[#D97706] to-[#F59E0B] text-[#0A0710] font-display font-bold text-base tracking-[0.18em] flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap"
               >
                 <div
                   className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
                   aria-hidden="true"
                 />
-                <Play className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 fill-current shrink-0" />
+                <Play className="relative z-10 w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
                 <span className="relative z-10">JOGAR</span>
               </button>
             </div>
@@ -526,9 +628,46 @@ export function MainMenu({
                 onClick={() => handleMenuAction('maps')}
                 className="text-amber-300 hover:text-amber-200 font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap"
               >
-                Alterar Arena
+                Alterar Arena ({profile.selectedGameMode === 'survival' ? 'Survival' : 'Hunt'})
               </button>
             </div>
+
+            {/* Highlighted Seasonal Battle Pass Bar */}
+            <button
+              type="button"
+              onClick={() => handleMenuAction('battle_pass')}
+              className="darkoria-btn-press w-full rounded-xl px-3.5 py-2.5 bg-gradient-to-r from-[#1E1334]/92 via-[#2B173E]/92 to-[#3A1E14]/90 hover:brightness-115 border border-amber-400/45 flex items-center justify-between gap-3 cursor-pointer shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                <div className="text-left min-w-0">
+                  <div className="font-display text-xs font-bold tracking-wide text-amber-100 leading-snug whitespace-normal break-words">
+                    PASSE DE BATALHA • TEMPORADA 1
+                  </div>
+                  <div className="text-[10px] text-slate-300 leading-snug">
+                    {bp.isPremium ? 'Passe Dracônico Ativo · ' : 'Libere os Dragões 2 a 5 · '}
+                    <span className="font-mono-num text-amber-200">
+                      Nível {bp.level}/{BATTLE_PASS_MAX_LEVEL}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="hidden sm:block w-24 h-1.5 rounded-full bg-black/60 border border-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-300"
+                    style={{ width: `${Math.max(8, bpXpPct)}%` }}
+                  />
+                </div>
+                {bpClaimable > 0 ? (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-[#07120E] font-mono-num text-[10px] font-extrabold">
+                    {bpClaimable} Resgate(s)
+                  </span>
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-amber-300" />
+                )}
+              </div>
+            </button>
 
             {/* Official Menu Buttons Grid (7 Destinations — Total 8 with JOGAR) */}
             <nav

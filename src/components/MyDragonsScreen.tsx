@@ -83,6 +83,7 @@ interface MyDragonsScreenProps {
   onClaimIncubationMission: (eggId: DragonId, missionId: string) => void;
   onHatchEgg: (eggId: DragonId) => void;
   onClaimAchievement: (achievementId: string) => void;
+  onClaimFiveDragonsMastery: () => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;
   onStartHunt: () => void;
@@ -128,6 +129,7 @@ export function MyDragonsScreen({
   onClaimIncubationMission,
   onHatchEgg,
   onClaimAchievement,
+  onClaimFiveDragonsMastery,
   onExploreRegion,
   onNavigate,
   onStartHunt,
@@ -325,6 +327,43 @@ export function MyDragonsScreen({
       {/* TAB 1: Santuário & Dragões */}
       {activeTab === 'dragons' && (
         <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+          {/* Marco de Conclusão da Fase 1: Mestre dos Cinco Dragões */}
+          <div className="rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1D132B] via-[#26162E] to-[#2C1A12] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="font-display text-xs sm:text-sm font-bold text-amber-200 flex items-center gap-2">
+                <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Mestre dos Cinco Dragões ({unlockedCount}/5) · Bônus Permanente da Fase 1</span>
+              </div>
+              <p className="text-xs text-slate-300">
+                Desperte todos os 5 dragões para liberar o título exclusivo <strong>“Senhor dos Cinco Dragões”</strong> e +10% em todos os atributos.
+              </p>
+            </div>
+            <div className="shrink-0">
+              {profile.campaign.fiveDragonsMasteryClaimed ? (
+                <div className="px-3.5 py-2 rounded-xl bg-emerald-950/60 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>Ativo: Senhor dos Cinco Dragões (+10%)</span>
+                </div>
+              ) : unlockedCount >= 5 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playChestOpen();
+                    onClaimFiveDragonsMastery();
+                  }}
+                  className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  RESGATAR TÍTULO &amp; +10% ATRIBUTOS
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/35 border border-amber-500/20 text-xs font-semibold text-amber-200/75">
+                  <Lock className="w-3.5 h-3.5 text-amber-400/80" />
+                  <span>Faltam {5 - unlockedCount} dragão(ões)</span>
+                </span>
+              )}
+            </div>
+          </div>
+
           {/* Evolving Sanctuary Evolution Banner */}
           <div
             className="rounded-2xl border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#110D1D]"

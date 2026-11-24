@@ -1,14 +1,20 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -151,6 +157,89 @@ export async function signInWithGoogle(): Promise<User> {
   return result.user;
 }
 
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  const cleanEmail = email.trim();
+  const result = await signInWithEmailAndPassword(auth, cleanEmail, password);
+  return result.user;
+}
+
+export async function registerWithEmail(
+  email: string,
+  password: string,
+  heroName: string
+): Promise<User> {
+  const cleanEmail = email.trim();
+  const cleanName = heroName.trim().slice(0, 24) || 'Caçador';
+  const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  try {
+    await updateProfile(result.user, { displayName: cleanName });
+  } catch {
+    // Non-fatal profile name update
+  }
+  try {
+    await sendEmailVerification(result.user);
+  } catch {
+    // Non-fatal if rate-limited or template unavailable
+  }
+  return result.user;
+}
+
+export async function resetPasswordWithEmail(email: string): Promise<void> {
+  const cleanEmail = email.trim();
+  await sendPasswordResetEmail(auth, cleanEmail);
+}
+
+export async function resendVerificationEmail(user: User): Promise<void> {
+  await sendEmailVerification(user);
+}
+
+export function getFirebaseAuthErrorMessage(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+
+  if (
+    code === 'auth/wrong-password' ||
+    code === 'auth/invalid-credential' ||
+    code === 'auth/invalid-login-credentials'
+  ) {
+    return 'Senha incorreta ou e-mail não corresponde à conta.';
+  }
+  if (code === 'auth/user-not-found') {
+    return 'Nenhuma conta encontrada com este e-mail.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'E-mail já cadastrado. Use a aba "Entrar" ou recupere sua senha.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Endereço de e-mail inválido. Verifique o formato digitado.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'A senha é muito fraca. Utilize pelo menos 6 caracteres.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Login com Google cancelado.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'O navegador bloqueou a janela do Google. Permita pop-ups para continuar.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'O provedor E-mail/Senha ainda não foi ativado no Firebase Console. Use "Continuar com Google" ou habilite Email/Password em Authentication > Sign-in method.';
+  }
+  if (code === 'auth/network-request-failed' || msg.includes('network')) {
+    return 'Sem conexão com a internet. Verifique sua rede e tente novamente.';
+  }
+  if (code === 'auth/user-disabled') {
+    return 'Esta conta foi desativada.';
+  }
+  return 'Não foi possível autenticar no momento. Verifique os dados e tente novamente.';
+}
+
 export async function signOutUser(): Promise<void> {
   await signOut(auth);
 }
@@ -161,6 +250,9 @@ export interface CloudUserRecord {
 }
 
 export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | null> {
+  if (auth.currentUser?.uid === uid && !auth.currentUser.emailVerified) {
+    return null;
+  }
   const path = `users/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'users', uid));
@@ -276,26 +368,52 @@ export async function syncCloudProfile(
   // 2. Public Global Leaderboard Entry (zero PII)
   try {
     const existingLb = await getDoc(lbRef);
-    const currentGuildTag =
+    const currentGuildTag = (
       options?.guildTag !== undefined
-        ? options.guildTag.slice(0, 6)
+        ? options.guildTag
         : existingLb.exists() && typeof existingLb.data().guildTag === 'string'
           ? existingLb.data().guildTag
-          : '';
+          : ''
+    ).slice(0, 6);
 
-    const bestSurvivalSec = Math.max(0, Math.round(profile.stats.bestSurvivalSec ?? 0));
-    const bestSurvivalKills = Math.max(0, Math.round(profile.stats.bestSurvivalKills ?? 0));
+    const safeHeroId = (
+      ['kael', 'lunara', 'morvan', 'ryker', 'theron'].includes(profile.selectedHeroId)
+        ? profile.selectedHeroId
+        : 'kael'
+    );
+    const safeAccountLevel = Math.max(
+      1,
+      Math.min(999, Math.round(Number(profile.accountLevel) || 1))
+    );
+    const safePowerScore = Math.max(0, Math.min(10000000, Math.round(Number(powerScore) || 0)));
+    const safeBossesDefeated = Math.max(
+      0,
+      Math.min(1000000, Math.round(Number(profile.stats.bossesDefeated) || 0))
+    );
+    const safeTotalKills = Math.max(
+      0,
+      Math.min(100000000, Math.round(Number(profile.stats.totalKills) || 0))
+    );
+    const safeDragonCount = Math.max(0, Math.min(5, Math.round(Number(dragonCount) || 0)));
+    const bestSurvivalSec = Math.max(
+      0,
+      Math.min(10000000, Math.round(Number(profile.stats.bestSurvivalSec) || 0))
+    );
+    const bestSurvivalKills = Math.max(
+      0,
+      Math.min(100000000, Math.round(Number(profile.stats.bestSurvivalKills) || 0))
+    );
 
     if (existingLb.exists()) {
       await updateDoc(lbRef, {
         playerName,
         titleName,
-        heroId: profile.selectedHeroId,
-        accountLevel: Math.max(1, Math.min(999, Math.round(profile.accountLevel))),
-        powerScore,
-        bossesDefeated: Math.max(0, Math.round(profile.stats.bossesDefeated)),
-        totalKills: Math.max(0, Math.round(profile.stats.totalKills)),
-        dragonCount: Math.max(0, Math.min(5, dragonCount)),
+        heroId: safeHeroId,
+        accountLevel: safeAccountLevel,
+        powerScore: safePowerScore,
+        bossesDefeated: safeBossesDefeated,
+        totalKills: safeTotalKills,
+        dragonCount: safeDragonCount,
         guildTag: currentGuildTag,
         bestSurvivalSec,
         bestSurvivalKills,
@@ -306,12 +424,12 @@ export async function syncCloudProfile(
         uid,
         playerName,
         titleName,
-        heroId: profile.selectedHeroId,
-        accountLevel: Math.max(1, Math.min(999, Math.round(profile.accountLevel))),
-        powerScore,
-        bossesDefeated: Math.max(0, Math.round(profile.stats.bossesDefeated)),
-        totalKills: Math.max(0, Math.round(profile.stats.totalKills)),
-        dragonCount: Math.max(0, Math.min(5, dragonCount)),
+        heroId: safeHeroId,
+        accountLevel: safeAccountLevel,
+        powerScore: safePowerScore,
+        bossesDefeated: safeBossesDefeated,
+        totalKills: safeTotalKills,
+        dragonCount: safeDragonCount,
         guildTag: currentGuildTag,
         bestSurvivalSec,
         bestSurvivalKills,
@@ -652,5 +770,30 @@ export async function fetchWorldBossHistory(maxRows = 15): Promise<WorldBossHist
     return rows.slice(0, maxRows);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export const ADMIN_EMAIL = 'marleymai76@gmail.com';
+
+export function isAdminUser(user: User | null): boolean {
+  if (!user || !user.emailVerified || !user.email) return false;
+  return user.email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+export async function adminDeleteLeaderboardEntry(uid: string): Promise<void> {
+  const path = `leaderboard/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'leaderboard', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function adminDeleteWorldBossHistory(entryId: string): Promise<void> {
+  const path = `worldBossHistory/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'worldBossHistory', entryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

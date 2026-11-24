@@ -12,9 +12,9 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
   ScrollText,
   Shield,
-  ShieldCheck,
   Skull,
   Sliders,
   Sparkles,
@@ -34,7 +34,7 @@ import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../data/villains';
 import { DarkoriaEngine } from '../game/engine';
-import { renderDarkoriaFrame } from '../game/renderer';
+import { renderDarkoriaFrame, renderFallbackMinimap } from '../game/renderer';
 import { DarkoriaScene3D } from '../game/three/DarkoriaScene3D';
 import { audioEngine, getBgmTrackForMap } from '../services/audio';
 import { auth, recordWorldBossVictory } from '../services/firebase';
@@ -44,10 +44,16 @@ import {
   RealtimeSnapshot,
   WorldBossDefeatedNotice,
 } from '../services/multiplayer';
-import { getCombinedHeroCombatStats } from '../services/storage';
+import {
+  getActivePotionCooldownMultiplier,
+  getCombinedHeroCombatStats,
+  getEquippedWeaponEnchantment,
+  normalizeEconomyState,
+} from '../services/storage';
 import {
   CampaignRegionId,
   DragonId,
+  GameSettings,
   HudSnapshot,
   MatchResult,
   PlayerProfile,
@@ -72,6 +78,7 @@ interface GameplayScreenProps {
   onExitToMenu: () => void;
   onExitToMultiplayer?: () => void;
   onOpenSettings?: () => void;
+  onUpdateSettings?: (patch: Partial<GameSettings>) => void;
   onRestartMatch: () => void;
 }
 
@@ -91,10 +98,12 @@ export function GameplayScreen({
   onExitToMenu,
   onExitToMultiplayer,
   onOpenSettings,
+  onUpdateSettings,
   onRestartMatch,
 }: GameplayScreenProps) {
   const webglMountRef = useRef<HTMLDivElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scene3DRef = useRef<DarkoriaScene3D | null>(null);
   const engineRef = useRef<DarkoriaEngine | null>(null);
   const joystickVecRef = useRef({ x: 0, y: 0 });
@@ -115,7 +124,7 @@ export function GameplayScreen({
     hp: 100,
     maxHp: 100,
     xp: 0,
-    xpToNext: 75,
+    xpToNext: 165,
     level: 1,
     kills: 0,
     timeRemainingSec: profile.settings.matchDurationSec,
@@ -152,6 +161,7 @@ export function GameplayScreen({
     activeEvolutions: [],
     isPaused: false,
     pendingLevelUpChoices: null,
+    autoLevelNotice: null,
     fps: 60,
     expedition: null,
     companion: null,
@@ -183,7 +193,8 @@ export function GameplayScreen({
   const [pvpResult, setPvpResult] = useState<PvPMatchEndedNotice | null>(null);
   const [wbVictoryBanner, setWbVictoryBanner] = useState<WorldBossDefeatedNotice | null>(null);
   const [isMobilePortrait, setIsMobilePortrait] = useState(false);
-  const [landscapeTipDismissed, setLandscapeTipDismissed] = useState(false);
+  const [rotateToast, setRotateToast] = useState<string | null>(null);
+  const rotateToastTimerRef = useRef<number | null>(null);
   const prevEngineDamageRef = useRef(0);
   const lastPvpStrikeSentRef = useRef(0);
 
@@ -202,9 +213,13 @@ export function GameplayScreen({
       | (ScreenOrientation & { lock?: (orientation: string) => Promise<void>; unlock?: () => void })
       | undefined;
     if (isTouch && orientApi?.lock) {
-      orientApi.lock('landscape').catch(() => {
-        // Browsers outside fullscreen/PWA reject orientation lock silently
-      });
+      try {
+        void orientApi.lock('landscape').catch(() => {
+          // Browsers outside fullscreen/PWA reject orientation lock silently
+        });
+      } catch {
+        // Ignore synchronous orientation lock rejections
+      }
     }
 
     window.addEventListener('resize', checkOrientation, { passive: true });
@@ -212,6 +227,9 @@ export function GameplayScreen({
     return () => {
       window.removeEventListener('resize', checkOrientation);
       window.removeEventListener('orientationchange', checkOrientation);
+      if (rotateToastTimerRef.current) {
+        window.clearTimeout(rotateToastTimerRef.current);
+      }
       try {
         orientApi?.unlock?.();
       } catch {
@@ -219,6 +237,32 @@ export function GameplayScreen({
       }
     };
   }, []);
+
+  const handleRotateToLandscape = async () => {
+    audioEngine.playUiClick();
+    const orientApi = window.screen?.orientation as
+      | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+      | undefined;
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen().catch(() => undefined);
+      }
+      if (orientApi?.lock) {
+        await orientApi.lock('landscape');
+        setRotateToast(null);
+        return;
+      }
+    } catch {
+      // Browser blocked programmatic rotation (e.g. iOS Safari)
+    }
+    setRotateToast('Gire o aparelho para o modo horizontal.');
+    if (rotateToastTimerRef.current) {
+      window.clearTimeout(rotateToastTimerRef.current);
+    }
+    rotateToastTimerRef.current = window.setTimeout(() => {
+      setRotateToast(null);
+    }, 3000);
+  };
 
   useEffect(() => {
     npcModalOpenRef.current = npcModalOpen;
@@ -388,6 +432,9 @@ export function GameplayScreen({
 
     const isCampaignRegion = Boolean(map.isCampaignRegion && map.eggId);
     const campaignRegionId = isCampaignRegion ? (map.id as CampaignRegionId) : null;
+    const isSurvivalMode =
+      profile.selectedGameMode === 'survival' && !isCampaignRegion && !activeMultiplayerMatch;
+    const eco = normalizeEconomyState(profile.economy);
     const eggAlreadyOwned =
       isCampaignRegion && map.eggId
         ? profile.campaign.eggs[map.eggId].status !== 'not_found'
@@ -404,6 +451,10 @@ export function GameplayScreen({
       settings: profile.settings,
       activeDragon,
       eggAlreadyOwned,
+      isSurvivalMode,
+      weaponEnchantment: getEquippedWeaponEnchantment(profile),
+      skillCooldownMultiplier: getActivePotionCooldownMultiplier(profile),
+      dungeonKeysCount: eco.bag['spc_dungeon_key'] ?? 0,
       onClueCollected: (regionId, clueIndex) => {
         void multiplayerService.recordClueFound(profile.playerId, regionId, clueIndex);
       },
@@ -750,12 +801,34 @@ export function GameplayScreen({
           ctx.save();
           ctx.scale(dpr, dpr);
           if (scene3D) {
-            scene3D.renderOverlay2D(ctx, engine, cssW, cssH);
+            scene3D.renderOverlay2D(ctx, engine, cssW, cssH, false);
           } else {
             // Graceful fallback if WebGL is disabled in browser
-            renderDarkoriaFrame(ctx, engine, cssW, cssH);
+            renderDarkoriaFrame(ctx, engine, cssW, cssH, false);
           }
           ctx.restore();
+        }
+      }
+
+      const minimapCanvas = minimapCanvasRef.current;
+      if (minimapCanvas) {
+        const mCssSize = minimapCanvas.clientWidth || 96;
+        const mDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        const mTarget = Math.round(mCssSize * mDpr);
+        if (minimapCanvas.width !== mTarget || minimapCanvas.height !== mTarget) {
+          minimapCanvas.width = mTarget;
+          minimapCanvas.height = mTarget;
+        }
+        const mCtx = minimapCanvas.getContext('2d');
+        if (mCtx) {
+          mCtx.save();
+          mCtx.scale(mDpr, mDpr);
+          if (scene3D) {
+            scene3D.renderMinimapStandalone(mCtx, engine, mCssSize);
+          } else {
+            renderFallbackMinimap(mCtx, engine, mCssSize);
+          }
+          mCtx.restore();
         }
       }
 
@@ -922,8 +995,9 @@ export function GameplayScreen({
     ? 100
     : Math.max(0, Math.min(100, (1 - hud.dodge.cooldown / Math.max(0.1, hud.dodge.maxCooldown)) * 100));
 
-  const isFinalSeconds = hud.timeRemainingSec <= 15;
+  const isFinalSeconds = !hud.isSurvival && hud.timeRemainingSec <= 15;
   const isLowHp = hpPct <= 25;
+  const activePotionBuffs = normalizeEconomyState(profile.economy).activePotionBuffs;
 
   const BasicAttackIcon =
     hero.id === 'kael'
@@ -963,35 +1037,20 @@ export function GameplayScreen({
         className="pointer-events-none absolute inset-0 block w-full h-full z-10"
       />
 
-      {/* 1. Fixed Top Player HUD — Locked at top: 8px, z-50, never pushed by Boss or Sanctum banners */}
+      {/* 1. Unified Top Combat HUD — Respects env(safe-area-inset-top), Two Clean Non-Overlapping Rows + Top-Right Minimap & Combo */}
       <div
-        className="pointer-events-none fixed left-0 right-0 z-50 box-border"
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 box-border flex flex-col gap-1.5"
         style={{
-          position: 'fixed',
-          top: 'max(8px, env(safe-area-inset-top, 0px))',
-          left: 0,
-          right: 0,
-          zIndex: 50,
-          paddingTop: 0,
-          paddingBottom: 0,
-          paddingLeft: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
-          paddingRight: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
-          boxSizing: 'border-box',
+          paddingTop: 'max(8px, calc(8px + env(safe-area-inset-top, 0px)))',
+          paddingLeft: 'max(10px, calc(10px + env(safe-area-inset-left, 0px)))',
+          paddingRight: 'max(10px, calc(10px + env(safe-area-inset-right, 0px)))',
         }}
       >
-        <div
-          className="w-full max-w-5xl mx-auto box-border flex items-center justify-between gap-2 sm:gap-4"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            width: '100%',
-            boxSizing: 'border-box',
-          }}
-        >
-          {/* Left: Ornate Hero Medallion + HP & XP Bars (min-w-0 prevents horizontal overflow/clipping on mobile) */}
+        {/* Row 1 (Left -> Right): Hero Portrait & Bars | Timer & Kills | Compact Map, Rotate & Pause Buttons */}
+        <div className="w-full max-w-6xl mx-auto box-border flex items-center justify-between gap-1.5 sm:gap-3">
+          {/* Left: Ornate Hero Medallion + HP & XP Bars */}
           <div
-            className={`darkoria-panel relative min-w-0 flex-1 max-w-[260px] sm:max-w-[285px] box-border rounded-2xl border p-2 sm:p-2.5 transition-colors duration-200 ${
+            className={`darkoria-panel relative min-w-0 flex-1 max-w-[188px] sm:max-w-[270px] box-border rounded-xl sm:rounded-2xl border p-1.5 sm:p-2 transition-colors duration-200 ${
               isLowHp
                 ? 'border-red-500/65 shadow-[0_0_18px_rgba(220,38,38,0.24)]'
                 : hud.shieldActiveSec > 0
@@ -1004,7 +1063,7 @@ export function GameplayScreen({
               aria-hidden="true"
             />
 
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               {/* Hero Portrait with Forged Level Crest */}
               <div className="relative shrink-0">
                 <HeroAvatar
@@ -1017,10 +1076,10 @@ export function GameplayScreen({
                   }`}
                 />
                 <div
-                  className="absolute -bottom-1 -right-1 min-w-[20px] h-[19px] px-1 rounded-md bg-gradient-to-b from-amber-400 to-amber-700 border border-amber-200/80 shadow-md flex items-center justify-center"
+                  className="absolute -bottom-1 -right-1 min-w-[18px] sm:min-w-[20px] h-[17px] sm:h-[19px] px-1 rounded-md bg-gradient-to-b from-amber-400 to-amber-700 border border-amber-200/80 shadow-md flex items-center justify-center"
                   title={`Nível ${hud.level}`}
                 >
-                  <span className="font-mono-num text-[10px] font-extrabold text-[#120A1A] leading-none">
+                  <span className="font-mono-num text-[9px] sm:text-[10px] font-extrabold text-[#120A1A] leading-none">
                     {hud.level}
                   </span>
                 </div>
@@ -1028,12 +1087,12 @@ export function GameplayScreen({
 
               {/* Hero Name + HP + XP Bars */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-baseline justify-between gap-1.5 mb-1">
-                  <span className="font-display text-[11px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate">
+                <div className="flex items-baseline justify-between gap-1 mb-0.5 sm:mb-1 leading-tight">
+                  <span className="font-display text-[11px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate leading-tight">
                     {hero.name}
                   </span>
                   <span
-                    className={`font-mono-num text-[10px] sm:text-[11px] font-semibold shrink-0 ${
+                    className={`font-mono-num text-[10px] sm:text-[11px] font-semibold shrink-0 leading-tight ${
                       isLowHp ? 'text-red-300' : 'text-slate-200'
                     }`}
                   >
@@ -1041,8 +1100,8 @@ export function GameplayScreen({
                   </span>
                 </div>
 
-                {/* Modernized HP Bar with trailing damage bar & notch dividers */}
-                <div className="relative h-2.5 sm:h-3 w-full rounded-md bg-[#090711] border border-white/10 overflow-hidden shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] mb-1.5">
+                {/* HP Bar */}
+                <div className="relative h-2 sm:h-2.5 w-full rounded-md bg-[#090711] border border-white/10 overflow-hidden shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] mb-1">
                   <div
                     className="absolute inset-y-0 left-0 bg-amber-300/70 transition-[width] duration-300 ease-out"
                     style={{ width: `${delayedHpPct}%` }}
@@ -1069,12 +1128,12 @@ export function GameplayScreen({
                   </div>
                 </div>
 
-                {/* Modernized Crystalline XP Bar */}
-                <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-                  <span className="text-[9px] font-bold tracking-wider text-sky-300/90 uppercase shrink-0">
+                {/* Crystalline XP Bar */}
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-[8px] sm:text-[9px] font-bold tracking-wider text-sky-300/90 uppercase shrink-0">
                     XP
                   </span>
-                  <div className="relative flex-1 min-w-[28px] h-2 rounded-sm bg-[#090711] border border-sky-400/20 overflow-hidden shadow-[inset_0_1px_3px_rgba(0,0,0,0.85)]">
+                  <div className="relative flex-1 min-w-[24px] h-1.5 sm:h-2 rounded-sm bg-[#090711] border border-sky-400/20 overflow-hidden shadow-[inset_0_1px_3px_rgba(0,0,0,0.85)]">
                     <div
                       className="relative h-full bg-gradient-to-r from-blue-600 via-sky-400 to-purple-400 transition-[width] duration-150 overflow-hidden"
                       style={{ width: `${xpPct}%` }}
@@ -1085,7 +1144,7 @@ export function GameplayScreen({
                       )}
                     </div>
                   </div>
-                  <span className="font-mono-num text-[9px] sm:text-[10px] text-sky-200/90 shrink-0">
+                  <span className="hidden sm:inline font-mono-num text-[9px] sm:text-[10px] text-sky-200/90 shrink-0">
                     {hud.xp}/{hud.xpToNext}
                   </span>
                 </div>
@@ -1093,9 +1152,9 @@ export function GameplayScreen({
             </div>
           </div>
 
-          {/* Center: Forged Match Plaque (Timer & Kills — strictly aligned on horizontal centerline, zero translateY or negative margin) */}
+          {/* Center: Timer & Kill Counter (+ Survival Wave / Shield) */}
           <div
-            className={`darkoria-panel relative shrink-0 box-border flex items-center gap-2 sm:gap-3.5 rounded-2xl border px-2.5 sm:px-4 py-2 sm:py-2.5 ${
+            className={`darkoria-panel relative shrink-0 box-border flex items-center gap-1.5 sm:gap-3 rounded-xl sm:rounded-2xl border px-2 sm:px-3.5 py-1.5 sm:py-2 ${
               isFinalSeconds
                 ? 'border-red-500/60 shadow-[0_0_16px_rgba(239,68,68,0.24)]'
                 : 'border-amber-500/30'
@@ -1105,6 +1164,14 @@ export function GameplayScreen({
               className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent"
               aria-hidden="true"
             />
+            {hud.isSurvival && (
+              <>
+                <span className="font-display text-[9px] sm:text-xs font-extrabold tracking-wider text-orange-300 whitespace-nowrap">
+                  O{hud.survivalWave ?? 1}
+                </span>
+                <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
+              </>
+            )}
             <div className="flex items-center gap-1 sm:gap-1.5">
               <Timer
                 className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
@@ -1112,7 +1179,7 @@ export function GameplayScreen({
                 }`}
               />
               <span
-                className={`font-mono-num text-xs sm:text-base font-bold tracking-tight leading-none whitespace-nowrap ${
+                className={`font-mono-num text-[11px] sm:text-sm font-bold tracking-tight leading-none whitespace-nowrap ${
                   isFinalSeconds ? 'text-red-200' : 'text-amber-100'
                 }`}
               >
@@ -1124,7 +1191,7 @@ export function GameplayScreen({
 
             <div className="flex items-center gap-1 sm:gap-1.5">
               <Skull className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
-              <span className="font-mono-num text-xs sm:text-base font-bold text-slate-100 leading-none whitespace-nowrap">
+              <span className="font-mono-num text-[11px] sm:text-sm font-bold text-slate-100 leading-none whitespace-nowrap">
                 {hud.kills}
               </span>
             </div>
@@ -1132,9 +1199,9 @@ export function GameplayScreen({
             {hud.shieldActiveSec > 0 && (
               <>
                 <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
-                <div className="flex items-center gap-1 text-amber-300">
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
-                  <span className="font-mono-num text-[11px] sm:text-xs font-bold leading-none whitespace-nowrap">
+                <div className="flex items-center gap-0.5 text-amber-300">
+                  <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <span className="font-mono-num text-[10px] sm:text-xs font-bold leading-none whitespace-nowrap">
                     {hud.shieldActiveSec.toFixed(0)}s
                   </span>
                 </div>
@@ -1142,11 +1209,11 @@ export function GameplayScreen({
             )}
           </div>
 
-          {/* Right: Optional FPS Readout + Camera Zoom + Ornate Pause Button */}
-          <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
+          {/* Right: Optional FPS + Desktop Zoom + Map + Compact Girar Tela + Chat + Pause */}
+          <div className="pointer-events-auto shrink-0 flex items-center gap-1 sm:gap-1.5">
             {profile.settings.showFpsCounter && (
               <div
-                className={`darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
+                className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
                   hud.fps >= 48
                     ? 'border-emerald-400/50 text-emerald-300'
                     : hud.fps >= 26
@@ -1161,7 +1228,7 @@ export function GameplayScreen({
             <button
               type="button"
               onClick={() => scene3DRef.current?.adjustZoom(-0.1)}
-              className="hidden sm:flex darkoria-panel min-w-[40px] min-h-[44px] items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+              className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
               aria-label="Aproximar câmera 3D"
             >
               <ZoomIn className="w-4 h-4" />
@@ -1169,7 +1236,7 @@ export function GameplayScreen({
             <button
               type="button"
               onClick={() => scene3DRef.current?.adjustZoom(0.1)}
-              className="hidden sm:flex darkoria-panel min-w-[40px] min-h-[44px] items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+              className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
               aria-label="Afastar câmera 3D"
             >
               <ZoomOut className="w-4 h-4" />
@@ -1177,15 +1244,26 @@ export function GameplayScreen({
             <button
               type="button"
               onClick={handleToggleTacticalMap}
-              className={`darkoria-panel min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
+              className={`darkoria-panel w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
                 mapModalOpen
                   ? 'border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
                   : 'border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200'
               }`}
               aria-label="Abrir Mapa Tático da Região"
             >
-              <MapIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+              <MapIcon className="w-4 h-4" />
             </button>
+            {isMobilePortrait && (
+              <button
+                type="button"
+                onClick={handleRotateToLandscape}
+                className="darkoria-panel w-9 h-9 flex items-center justify-center rounded-xl border border-amber-400/45 text-amber-200 hover:border-amber-300 active:scale-95 transition-all cursor-pointer"
+                title="Girar Tela para Modo Horizontal"
+                aria-label="Girar Tela para Modo Horizontal"
+              >
+                <RotateCw className="w-4 h-4" />
+              </button>
+            )}
             {activeMultiplayerMatch && (
               <button
                 type="button"
@@ -1193,425 +1271,151 @@ export function GameplayScreen({
                   audioEngine.playUiClick();
                   setMpChatOpen((v) => !v);
                 }}
-                className={`darkoria-panel min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
+                className={`darkoria-panel w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
                   mpChatOpen
                     ? 'border-sky-300 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
                     : 'border-sky-500/35 text-sky-200 hover:border-sky-300'
                 }`}
                 aria-label="Abrir Chat da Sala Multiplayer"
               >
-                <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
+                <MessageSquare className="w-4 h-4" />
               </button>
             )}
             <button
               type="button"
               onClick={handleTogglePause}
-              className="darkoria-panel min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer"
+              className="darkoria-panel w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer"
               aria-label="Pausar partida"
             >
-              <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Pause className="w-4 h-4" />
             </button>
           </div>
         </div>
-      </div>
 
-      {/* 2. Separate Fixed Container Below Top HUD for Boss Bar, Expedition Strip & Sanctum Alerts */}
-      <div
-        className="pointer-events-none fixed z-40 box-border flex flex-col gap-2"
-        style={{
-          position: 'fixed',
-          top: 'max(76px, calc(76px + env(safe-area-inset-top, 0px)))',
-          left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
-          right: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
-          zIndex: 40,
-          boxSizing: 'border-box',
-        }}
-      >
-        {/* Live Multiplayer Mode Banner (World Boss Raid Bar / Co-op / PvP Arena Status) */}
-        {activeMultiplayerMatch && (
-          <div className="w-full max-w-xl mx-auto flex flex-col gap-1.5">
-            {activeMultiplayerMatch.mode === 'world_boss' && rtSnap.worldBoss && (
-              <div className="relative w-full rounded-2xl border border-fuchsia-400/70 bg-gradient-to-b from-[#230922]/96 to-[#110615]/96 px-3.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)]">
-                <div className="flex items-center justify-between gap-2 text-xs mb-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <Crown className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span className="font-display font-bold text-fuchsia-100 truncate">
-                      CHEFE MUNDIAL: {rtSnap.worldBoss.name} — {rtSnap.worldBoss.title}
-                    </span>
-                  </div>
-                  <span className="font-mono-num text-[11px] font-bold text-amber-200 shrink-0">
-                    {rtSnap.worldBoss.hp.toLocaleString('pt-BR')} /{' '}
-                    {rtSnap.worldBoss.maxHp.toLocaleString('pt-BR')}
-                  </span>
-                </div>
-                <div className="relative h-2.5 w-full rounded-md bg-[#08040A] border border-fuchsia-400/30 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-fuchsia-700 via-rose-500 to-amber-400 transition-[width] duration-150"
-                    style={{
-                      width: `${Math.max(
-                        0,
-                        Math.min(
-                          100,
-                          (rtSnap.worldBoss.hp / Math.max(1, rtSnap.worldBoss.maxHp)) * 100
-                        )
-                      )}%`,
-                    }}
-                  />
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
-                  <span>
-                    Fase {rtSnap.worldBoss.phase} · {rtSnap.worldBoss.totalParticipants} caçador(es) na Raid
-                  </span>
-                  {rtSnap.worldBoss.contributors[0] && (
-                    <span className="text-amber-300 font-semibold">
-                      Top Dano: {rtSnap.worldBoss.contributors[0].playerName} (
-                      {rtSnap.worldBoss.contributors[0].damage.toLocaleString('pt-BR')})
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeMultiplayerMatch.mode !== 'world_boss' && (
-              <div className="w-fit mx-auto rounded-xl border border-sky-400/50 bg-[#0E1326]/92 px-3 py-1 text-[11px] font-semibold text-sky-200 flex items-center gap-2">
-                <Swords className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                <span>
-                  {activeMultiplayerMatch.mode === 'pvp_arena'
-                    ? `ARENA PVP · ${activeMultiplayerMatch.roomName}`
-                    : `MASMORRA CO-OP · ${activeMultiplayerMatch.roomName}`}
+        {/* Below Row 1: Left/Center Row 2 + Banners | Top-Right Minimap + Compact Combo */}
+        <div className="w-full max-w-6xl mx-auto flex items-start justify-between gap-2">
+          {/* Left/Center Main Column (never collides with top-right Minimap or Combo) */}
+          <div className="min-w-0 flex-1 flex flex-col items-start gap-1.5">
+            {/* Row 2: Active Potion Buff Badges + Objective Bar + Baús + Secondary Quest / Portal */}
+            <div className="w-full flex flex-wrap items-center gap-1.5">
+              {(activePotionBuffs.heal ?? 0) > 0 && (
+                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-rose-400/35 px-2 py-0.5 text-[10px] font-semibold text-rose-200 whitespace-nowrap">
+                  <Flame className="w-3 h-3 text-rose-300 shrink-0" />
+                  +15% HP
                 </span>
-                <span className="text-amber-300 font-mono-num">
-                  · {multiplayerService.getRemotePlayers().length + 1} online na sala
+              )}
+              {(activePotionBuffs.strength ?? 0) > 0 && (
+                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-rose-500/35 px-2 py-0.5 text-[10px] font-semibold text-rose-300 whitespace-nowrap">
+                  <Swords className="w-3 h-3 shrink-0" />+{12 * Math.min(5, activePotionBuffs.strength!)}% ATQ
                 </span>
-              </div>
-            )}
-
-            {wbVictoryBanner && (
-              <div className="w-full rounded-xl border border-amber-400/80 bg-[#231608]/96 px-3.5 py-2 text-center shadow-lg">
-                <div className="font-display text-xs font-bold text-amber-200">
-                  CHEFE MUNDIAL DERROTADO! {wbVictoryBanner.bossName}
-                </div>
-                <div className="text-[11px] text-slate-200 mt-0.5">
-                  Maior contribuidor: <strong>{wbVictoryBanner.topContributorName}</strong> ·{' '}
-                  {wbVictoryBanner.participantCount} caçadores!
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Boss Warning Banner */}
-        {hud.bossWarningSec > 0 && !hud.bossActive && (
-          <div className="relative w-full max-w-md mx-auto rounded-2xl border border-red-500/70 bg-gradient-to-b from-[#2A0B14]/95 to-[#14070D]/95 px-4 py-2 text-center shadow-[0_0_32px_rgba(220,38,38,0.35)] overflow-hidden">
-            <div
-              className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/75 to-transparent"
-              aria-hidden="true"
-            />
-            <div
-              className="flex items-center justify-center gap-2 text-red-100 font-display font-bold tracking-wider"
-              style={{ fontSize: 'clamp(11px, 3vw, 14px)', lineHeight: 1.25 }}
-            >
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>CHEFE SE APROXIMANDO EM {Math.ceil(hud.bossWarningSec)}S</span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-red-200/80 mt-0.5">
-              Prepare-se para enfrentar o guardião de {map.name}
-            </p>
-          </div>
-        )}
-
-        {/* Active Boss Health Bar (3-Phase Combat with Threshold Markers & Phase Transition Alert) */}
-        {hud.bossActive && (
-          <div className="w-full max-w-xl mx-auto flex flex-col gap-1.5">
-            <div
-              className={`relative w-full rounded-2xl border bg-gradient-to-b from-[#200B18]/96 to-[#10060D]/96 px-3.5 sm:px-4 py-2 sm:py-2.5 overflow-hidden transition-colors duration-300 ${
-                hud.bossActive.phase === 3
-                  ? 'border-fuchsia-400/80 shadow-[0_10px_28px_rgba(0,0,0,0.7),0_0_28px_rgba(192,38,211,0.34)]'
-                  : hud.bossActive.phase === 2
-                    ? 'border-amber-400/75 shadow-[0_10px_28px_rgba(0,0,0,0.68),0_0_26px_rgba(245,158,11,0.28)]'
-                    : 'border-red-500/60 shadow-[0_10px_28px_rgba(0,0,0,0.65),0_0_24px_rgba(220,38,38,0.24)]'
-              }`}
-            >
-              <div
-                className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/65 to-transparent"
-                aria-hidden="true"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 mb-1.5">
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-                  <Crown
-                    className={`w-4 h-4 shrink-0 ${
-                      hud.bossActive.phase === 3
-                        ? 'text-fuchsia-300'
-                        : hud.bossActive.phase === 2
-                          ? 'text-amber-300'
-                          : 'text-amber-400'
-                    }`}
-                  />
-                  <span
-                    className="font-display font-bold text-red-100 tracking-wide whitespace-normal"
-                    style={{
-                      fontSize: 'clamp(11px, 3vw, 14px)',
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {hud.bossActive.name} — {hud.bossActive.title}
-                  </span>
-                  {hud.bossActive.category && (
-                    <span
-                      className="font-display text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
-                      style={{
-                        borderColor: `${ENEMY_CATEGORY_META[hud.bossActive.category].color}88`,
-                        color: ENEMY_CATEGORY_META[hud.bossActive.category].color,
-                        backgroundColor: 'rgba(10, 6, 16, 0.78)',
-                      }}
-                    >
-                      {hud.bossActive.isEggGuardian
-                        ? 'GUARDIÃO DO OVO'
-                        : ENEMY_CATEGORY_META[hud.bossActive.category].label}
-                    </span>
-                  )}
-                  <span
-                    className={`font-display text-[9px] sm:text-[10px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap ${
-                      hud.bossActive.phase === 3
-                        ? 'bg-fuchsia-950/90 border-fuchsia-400/70 text-fuchsia-200'
-                        : hud.bossActive.phase === 2
-                          ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
-                          : 'bg-red-950/85 border-red-400/50 text-red-200'
-                    }`}
-                  >
-                    FASE {hud.bossActive.phase === 1 ? 'I' : hud.bossActive.phase === 2 ? 'II' : 'III'}
-                  </span>
-                  {hud.bossActive.modifiers &&
-                    hud.bossActive.modifiers.map((mod) => {
-                      const meta = ELITE_MODIFIER_META[mod];
-                      return (
-                        <span
-                          key={mod}
-                          className="text-[9px] font-bold tracking-wide uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
-                          style={{
-                            borderColor: `${meta.color}88`,
-                            color: meta.color,
-                            backgroundColor: 'rgba(12, 8, 22, 0.85)',
-                          }}
-                          title={meta.description}
-                        >
-                          {meta.shortTag} · {meta.label}
-                        </span>
-                      );
-                    })}
-                </div>
-                <span
-                  className="font-mono-num text-amber-200 font-semibold shrink-0 whitespace-nowrap"
-                  style={{ fontSize: 'clamp(11px, 2.8vw, 13px)' }}
-                >
-                  {hud.bossActive.hp} / {hud.bossActive.maxHp}
+              )}
+              {(activePotionBuffs.speed ?? 0) > 0 && (
+                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-amber-400/35 px-2 py-0.5 text-[10px] font-semibold text-amber-200 whitespace-nowrap">
+                  <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                  +10% VEL
                 </span>
-              </div>
-
-              {hud.bossActive.mechanicNote && (
-                <p className="text-[10px] sm:text-[11px] text-amber-200/85 mb-1 leading-tight">
-                  {hud.bossActive.mechanicNote}
-                </p>
+              )}
+              {(activePotionBuffs.resistance ?? 0) > 0 && (
+                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 whitespace-nowrap">
+                  <Shield className="w-3 h-3 text-emerald-300 shrink-0" />
+                  +15% DEF
+                </span>
+              )}
+              {(activePotionBuffs.mana ?? 0) > 0 && (
+                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-sky-400/35 px-2 py-0.5 text-[10px] font-semibold text-sky-200 whitespace-nowrap">
+                  <Sparkles className="w-3 h-3 text-sky-300 shrink-0" />
+                  -15% CD
+                </span>
               )}
 
-              {/* Golden Magic Shield Bar (e.g., Aetherion Guardian / Shielded Bosses) */}
-              {hud.bossActive.shieldHp !== undefined &&
-                hud.bossActive.shieldMaxHp !== undefined &&
-                hud.bossActive.shieldHp > 0 &&
-                hud.bossActive.shieldMaxHp > 0 && (
-                  <div className="mb-1 flex items-center gap-2">
-                    <span className="font-display text-[9px] font-bold tracking-wider uppercase text-amber-300 whitespace-nowrap">
-                      ESCUDO MÁGICO {hud.bossActive.shieldHp}
-                    </span>
-                    <div className="relative h-1.5 flex-1 rounded bg-[#140E05] border border-amber-400/45 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-100 transition-[width] duration-150"
-                        style={{
-                          width: `${Math.max(
-                            0,
-                            Math.min(
-                              100,
-                              (hud.bossActive.shieldHp / hud.bossActive.shieldMaxHp) * 100
-                            )
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-              <div className="relative h-3 sm:h-3.5 w-full rounded-md bg-[#08040A] border border-red-400/25 overflow-hidden shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]">
-                <div
-                  className="absolute inset-y-0 left-0 bg-amber-300/75 transition-[width] duration-300 ease-out"
-                  style={{ width: `${delayedBossHpPct}%` }}
-                />
-                <div
-                  className={`relative h-full transition-[width] duration-100 overflow-hidden ${
-                    hud.bossActive.phase === 3
-                      ? 'bg-gradient-to-r from-fuchsia-900 via-rose-600 to-amber-400'
-                      : hud.bossActive.phase === 2
-                        ? 'bg-gradient-to-r from-red-900 via-orange-600 to-amber-400'
-                        : 'bg-gradient-to-r from-red-900 via-red-600 to-amber-500'
-                  }`}
-                  style={{ width: `${bossHpPct}%` }}
-                >
-                  <div className="absolute inset-x-0 top-0 h-[38%] bg-white/25" />
-                  <div className="animate-darkoria-sheen absolute inset-y-0 w-12 bg-gradient-to-r from-transparent via-amber-200/40 to-transparent" />
+              {hud.expedition && (
+                <div className="darkoria-panel rounded-lg border border-amber-500/35 px-2.5 py-0.5 flex items-center gap-1.5 max-w-full">
+                  <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="font-display text-[10px] sm:text-[11px] font-bold text-amber-100 tracking-wide leading-snug">
+                    {hud.expedition.eggCollectedThisMatch
+                      ? `${hud.expedition.eggName} Recuperado!`
+                      : hud.expedition.eggManifested
+                        ? 'Toque no Ovo Ancestral no Altar!'
+                        : hud.expedition.guardianSpawned
+                          ? 'Derrote o Guardião do Ovo!'
+                          : hud.expedition.dungeonUnlocked
+                            ? 'Altar Revelado — Entre na Masmorra'
+                            : `PISTAS ${hud.expedition.cluesFound}/${hud.expedition.cluesTotal} • BÚSSOLA ARCANA`}
+                  </span>
                 </div>
-                {/* 30% and 65% Boss Phase Threshold Markers */}
-                <span
-                  className="pointer-events-none absolute inset-y-0 w-[2px] bg-amber-100/65 shadow-[0_0_4px_rgba(0,0,0,0.95)]"
-                  style={{ left: '30%' }}
-                  aria-hidden="true"
-                />
-                <span
-                  className="pointer-events-none absolute inset-y-0 w-[2px] bg-amber-100/65 shadow-[0_0_4px_rgba(0,0,0,0.95)]"
-                  style={{ left: '65%' }}
-                  aria-hidden="true"
-                />
+              )}
+
+              {!hud.expedition && hud.isSurvival && (
+                <div className="darkoria-panel rounded-lg border border-orange-500/40 px-2.5 py-0.5 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                  <span className="font-display text-[10px] sm:text-[11px] font-bold text-orange-200 whitespace-nowrap">
+                    SOBREVIVÊNCIA • ONDA {hud.survivalWave ?? 1}
+                  </span>
+                </div>
+              )}
+
+              <div className="darkoria-panel rounded-lg border border-amber-500/30 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-amber-100 whitespace-nowrap">
+                <PackageOpen className="w-3 h-3 text-amber-400 shrink-0" />
+                <span className="font-semibold">
+                  Baús {hud.openWorld.chestsOpened}/{hud.openWorld.chestsTotal}
+                </span>
               </div>
+
+              {hud.openWorld.npc && hud.openWorld.npc.quest.status === 'active' && (
+                <div className="darkoria-panel rounded-lg border border-emerald-400/45 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-emerald-100">
+                  <ScrollText className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span className="font-semibold truncate max-w-[165px] sm:max-w-[230px]">
+                    {hud.openWorld.npc.quest.title}: {hud.openWorld.npc.quest.progress}/
+                    {hud.openWorld.npc.quest.target}
+                  </span>
+                </div>
+              )}
+
+              {hud.openWorld.npc && hud.openWorld.npc.quest.status === 'completed' && (
+                <div className="darkoria-panel rounded-lg border border-emerald-500/35 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-emerald-200 whitespace-nowrap">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span className="font-semibold">Missão Concluída</span>
+                </div>
+              )}
+
+              {hud.openWorld.portal?.engaged && !hud.openWorld.portal.cleared && (
+                <div className="darkoria-panel rounded-lg border border-purple-400/55 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-purple-100 whitespace-nowrap">
+                  <Sparkles className="w-3 h-3 text-purple-300 shrink-0" />
+                  <span className="font-semibold">
+                    Fenda: {hud.openWorld.portal.remainingEnemies} guardiões
+                  </span>
+                </div>
+              )}
             </div>
 
-            {hud.bossActive.phaseBannerTimerSec > 0 && hud.bossActive.phase > 1 && (
-              <div
-                className={`w-full max-w-md mx-auto rounded-xl border px-3.5 py-1.5 text-center shadow-lg ${
-                  hud.bossActive.phase === 3
-                    ? 'border-fuchsia-400/80 bg-[#23071E]/95 text-fuchsia-100'
-                    : 'border-amber-400/80 bg-[#261108]/95 text-amber-100'
-                }`}
-              >
-                <span className="font-display text-[11px] sm:text-xs font-bold tracking-widest uppercase">
-                  FASE {hud.bossActive.phase} — {hud.bossActive.phaseName}!
-                </span>
+            {/* Non-blocking Rotate Hint Toast (when browser blocks programmatic landscape lock) */}
+            {rotateToast && (
+              <div className="rounded-lg border border-amber-400/55 bg-[#140D24]/95 px-2.5 py-1 text-[11px] font-medium text-amber-100 shadow-lg">
+                {rotateToast}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Active Regional Mini-Boss Health Bar */}
-        {hud.miniBossActive && (
-          <div className="w-full max-w-md mx-auto rounded-xl border border-orange-500/60 bg-gradient-to-b from-[#231209]/94 to-[#120906]/94 px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.6),0_0_18px_rgba(249,115,22,0.22)]">
-            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <Skull className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                <span className="font-display text-[11px] sm:text-xs font-bold text-orange-100 tracking-wide">
-                  {hud.miniBossActive.name}
-                </span>
-                <span className="font-display text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-orange-400/55 bg-orange-950/80 text-orange-200">
-                  MINI-CHEFE
-                </span>
-                {hud.miniBossActive.modifiers.map((mod) => {
-                  const meta = ELITE_MODIFIER_META[mod];
-                  return (
-                    <span
-                      key={mod}
-                      className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border"
-                      style={{
-                        borderColor: `${meta.color}88`,
-                        color: meta.color,
-                        backgroundColor: 'rgba(12, 8, 20, 0.85)',
-                      }}
-                    >
-                      {meta.shortTag} · {meta.label}
-                    </span>
-                  );
-                })}
-              </div>
-              <span className="font-mono-num text-[11px] font-semibold text-orange-200 whitespace-nowrap">
-                {hud.miniBossActive.hp} / {hud.miniBossActive.maxHp}
-              </span>
-            </div>
-            <div className="relative h-2 w-full rounded bg-[#0A0504] border border-orange-400/30 overflow-hidden">
+            {/* Discrete Auto-LevelUp Notification Toast (when Auto: ON picks without pausing combat) */}
+            {hud.autoLevelNotice && hud.autoLevelNotice.timerSec > 0 && (
               <div
-                className="h-full bg-gradient-to-r from-orange-800 via-orange-500 to-amber-300 transition-[width] duration-100"
+                className="darkoria-panel rounded-lg border px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-100 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
                 style={{
-                  width: `${Math.max(
-                    0,
-                    Math.min(100, (hud.miniBossActive.hp / Math.max(1, hud.miniBossActive.maxHp)) * 100)
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Active Elemental Debuffs on Hero & High-Rarity Loot Drop Toast */}
-        {(hud.playerDebuffs &&
-          (hud.playerDebuffs.slowSec > 0 ||
-            hud.playerDebuffs.poisonSec > 0 ||
-            hud.playerDebuffs.burnSec > 0)) ||
-        hud.latestLootBanner ? (
-          <div className="w-full max-w-xl mx-auto flex flex-wrap items-center justify-center gap-2">
-            {hud.playerDebuffs && hud.playerDebuffs.slowSec > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-lg border border-sky-400/70 bg-sky-950/90 px-2.5 py-1 text-[11px] font-bold text-sky-200 shadow-md">
-                ❄ Congelado {hud.playerDebuffs.slowSec.toFixed(1)}s
-              </span>
-            )}
-            {hud.playerDebuffs && hud.playerDebuffs.poisonSec > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-lg border border-lime-400/70 bg-lime-950/90 px-2.5 py-1 text-[11px] font-bold text-lime-200 shadow-md">
-                ☠ Veneno {hud.playerDebuffs.poisonSec.toFixed(1)}s
-              </span>
-            )}
-            {hud.playerDebuffs && hud.playerDebuffs.burnSec > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-lg border border-orange-400/70 bg-orange-950/90 px-2.5 py-1 text-[11px] font-bold text-orange-200 shadow-md">
-                🔥 Queimadura {hud.playerDebuffs.burnSec.toFixed(1)}s
-              </span>
-            )}
-            {hud.latestLootBanner && (
-              <div
-                className="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm"
-                style={{
-                  borderColor: `${RARITY_META[hud.latestLootBanner.rarity].color}B0`,
-                  backgroundColor: 'rgba(13, 9, 24, 0.94)',
-                  boxShadow: `0 0 18px ${RARITY_META[hud.latestLootBanner.rarity].color}44`,
+                  borderColor: `${hud.autoLevelNotice.accentColor}99`,
                 }}
               >
                 <Sparkles
                   className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: RARITY_META[hud.latestLootBanner.rarity].color }}
+                  style={{ color: hud.autoLevelNotice.accentColor }}
                 />
-                <span
-                  className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wider"
-                  style={{ color: RARITY_META[hud.latestLootBanner.rarity].color }}
-                >
-                  {RARITY_META[hud.latestLootBanner.rarity].label}
-                </span>
-                <span className="text-[11px] sm:text-xs font-semibold text-amber-50">
-                  {hud.latestLootBanner.name}
-                </span>
-                <span className="hidden sm:inline text-[10px] text-slate-300/80">
-                  ({hud.latestLootBanner.sourceName})
+                <span className="whitespace-nowrap">
+                  Nível {hud.autoLevelNotice.level}: {hud.autoLevelNotice.summary}
                 </span>
               </div>
             )}
-          </div>
-        ) : null}
 
-        {/* Compact Expedition & Companion Dragon HUD Strip */}
-        {(hud.expedition || hud.companion) && (
-          <div className="w-full max-w-5xl mx-auto flex flex-wrap items-start justify-between gap-2">
-            {hud.expedition && (
-              <div className="darkoria-panel rounded-xl border border-amber-500/35 px-3 py-1.5 flex items-center gap-2 max-w-full sm:max-w-[380px]">
-                <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <div
-                  className="font-display font-bold text-amber-100 whitespace-normal"
-                  style={{ fontSize: 'clamp(10px, 2.8vw, 12px)', lineHeight: 1.25 }}
-                >
-                  {hud.expedition.eggCollectedThisMatch
-                    ? `${hud.expedition.eggName} Recuperado!`
-                    : hud.expedition.eggManifested
-                      ? 'Toque no Ovo Ancestral no Altar!'
-                      : hud.expedition.guardianSpawned
-                        ? 'Derrote o Guardião do Ovo!'
-                        : hud.expedition.dungeonUnlocked
-                          ? 'Masmorra Secreta Revelada — Entre no Altar'
-                          : `Pistas: ${hud.expedition.cluesFound}/${hud.expedition.cluesTotal} — Siga a Bússola Arcana`}
-                </div>
-              </div>
-            )}
-
+            {/* Companion Dragon Status & Skills (Left-Aligned so Right Combat Buttons stay completely clear) */}
             {hud.companion && (
-              <div className="pointer-events-auto ml-auto flex flex-col items-end gap-1.5">
+              <div className="pointer-events-auto flex flex-col items-start gap-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1619,9 +1423,9 @@ export function GameplayScreen({
                       dragonCommandQueuedRef.current = true;
                     }
                   }}
-                  className={`darkoria-panel rounded-xl border px-3 py-1.5 text-[11px] sm:text-xs flex items-center gap-2 transition-all ${
+                  className={`darkoria-panel rounded-lg border px-2.5 py-1 text-[10px] sm:text-[11px] flex items-center gap-1.5 transition-all ${
                     hud.companion.commandReady
-                      ? 'cursor-pointer shadow-[0_0_18px_rgba(251,191,36,0.35)] hover:brightness-110'
+                      ? 'cursor-pointer shadow-[0_0_14px_rgba(251,191,36,0.32)] hover:brightness-110'
                       : 'cursor-default opacity-90'
                   }`}
                   style={{
@@ -1632,13 +1436,13 @@ export function GameplayScreen({
                   title={`${hud.companion.synergyName} — Clique ou pressione V quando pronto para Comando Dracônico (+35%)`}
                 >
                   <Flame
-                    className="w-3.5 h-3.5 shrink-0"
+                    className="w-3 h-3 shrink-0"
                     style={{ color: hud.companion.accentColor }}
                   />
                   <span className="font-display font-bold text-slate-100 whitespace-nowrap">
                     {hud.companion.name} Nv.{hud.companion.level}
                   </span>
-                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-black/55 border border-white/15 text-[10px] font-semibold text-amber-200 whitespace-nowrap">
+                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-black/55 border border-white/15 text-[9px] font-semibold text-amber-200 whitespace-nowrap">
                     {hud.companion.evolutionLabel}
                   </span>
                   <span
@@ -1651,16 +1455,15 @@ export function GameplayScreen({
                       : `${hud.companion.skillCooldown.toFixed(1)}s`}
                   </span>
                   {hud.companion.stealthActiveSec > 0 && (
-                    <span className="flex items-center gap-1 text-purple-300 font-semibold whitespace-nowrap">
+                    <span className="flex items-center gap-0.5 text-purple-300 font-semibold whitespace-nowrap">
                       <EyeOff className="w-3 h-3" />
                       {hud.companion.stealthActiveSec.toFixed(1)}s
                     </span>
                   )}
                 </button>
 
-                {/* 3 Companion Dragon Combat Skill Triggers */}
                 {hud.companion.skills && hud.companion.skills.length > 0 && (
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {hud.companion.skills.map((sk) => (
                       <button
                         key={sk.id}
@@ -1676,7 +1479,7 @@ export function GameplayScreen({
                             ? `${sk.name} — Toque para ativar (+35% Vínculo)`
                             : `${sk.name} — Desbloqueia no Nível ${sk.unlockLevel}`
                         }
-                        className={`px-2 py-1 rounded-lg border text-[10px] font-display font-bold flex items-center gap-1 transition-all ${
+                        className={`px-2 py-0.5 rounded-lg border text-[9px] sm:text-[10px] font-display font-bold flex items-center gap-1 transition-all ${
                           sk.ready
                             ? 'bg-[#19122B]/95 text-amber-100 cursor-pointer hover:brightness-110 shadow-[0_0_10px_rgba(251,191,36,0.28)]'
                             : sk.unlocked
@@ -1713,118 +1516,455 @@ export function GameplayScreen({
                 )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Dynamic Open-World Event Banner (Rare Creature / Invasion) */}
-        {hud.openWorld.worldEvent && (
-          <div
-            className="w-full max-w-md mx-auto rounded-xl border px-3.5 py-1.5 text-center shadow-lg"
-            style={{
-              borderColor: `${hud.openWorld.worldEvent.accentColor}99`,
-              background:
-                hud.openWorld.worldEvent.kind === 'invasion'
-                  ? 'linear-gradient(180deg, rgba(36, 12, 54, 0.95), rgba(16, 8, 28, 0.95))'
-                  : 'linear-gradient(180deg, rgba(44, 24, 8, 0.95), rgba(18, 10, 6, 0.95))',
-            }}
-          >
-            <div className="flex items-center justify-center gap-2">
-              <Sparkles
-                className="w-3.5 h-3.5 shrink-0"
-                style={{ color: hud.openWorld.worldEvent.accentColor }}
-              />
-              <span
-                className="font-display font-bold tracking-wider uppercase"
+            {/* Live Multiplayer Mode Banner (World Boss Raid Bar / Co-op / PvP Arena Status) */}
+            {activeMultiplayerMatch && (
+              <div className="w-full max-w-xl flex flex-col gap-1.5">
+                {activeMultiplayerMatch.mode === 'world_boss' && rtSnap.worldBoss && (
+                  <div className="relative w-full rounded-2xl border border-fuchsia-400/70 bg-gradient-to-b from-[#230922]/96 to-[#110615]/96 px-3 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)]">
+                    <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+                        <span className="font-display font-bold text-fuchsia-100 truncate">
+                          CHEFE MUNDIAL: {rtSnap.worldBoss.name} — {rtSnap.worldBoss.title}
+                        </span>
+                      </div>
+                      <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-amber-200 shrink-0">
+                        {rtSnap.worldBoss.hp.toLocaleString('pt-BR')} /{' '}
+                        {rtSnap.worldBoss.maxHp.toLocaleString('pt-BR')}
+                      </span>
+                    </div>
+                    <div className="relative h-2 w-full rounded-md bg-[#08040A] border border-fuchsia-400/30 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-fuchsia-700 via-rose-500 to-amber-400 transition-[width] duration-150"
+                        style={{
+                          width: `${Math.max(
+                            0,
+                            Math.min(
+                              100,
+                              (rtSnap.worldBoss.hp / Math.max(1, rtSnap.worldBoss.maxHp)) * 100
+                            )
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
+                      <span>
+                        Fase {rtSnap.worldBoss.phase} · {rtSnap.worldBoss.totalParticipants} caçador(es)
+                      </span>
+                      {rtSnap.worldBoss.contributors[0] && (
+                        <span className="text-amber-300 font-semibold truncate">
+                          Top: {rtSnap.worldBoss.contributors[0].playerName} (
+                          {rtSnap.worldBoss.contributors[0].damage.toLocaleString('pt-BR')})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {activeMultiplayerMatch.mode !== 'world_boss' && (
+                  <div className="w-fit rounded-xl border border-sky-400/50 bg-[#0E1326]/92 px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-sky-200 flex items-center gap-1.5">
+                    <Swords className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                    <span>
+                      {activeMultiplayerMatch.mode === 'pvp_arena'
+                        ? `ARENA PVP · ${activeMultiplayerMatch.roomName}`
+                        : `MASMORRA CO-OP · ${activeMultiplayerMatch.roomName}`}
+                    </span>
+                    <span className="text-amber-300 font-mono-num">
+                      · {multiplayerService.getRemotePlayers().length + 1} online
+                    </span>
+                  </div>
+                )}
+
+                {wbVictoryBanner && (
+                  <div className="w-full rounded-xl border border-amber-400/80 bg-[#231608]/96 px-3 py-1.5 text-left shadow-lg">
+                    <div className="font-display text-xs font-bold text-amber-200">
+                      CHEFE MUNDIAL DERROTADO! {wbVictoryBanner.bossName}
+                    </div>
+                    <div className="text-[11px] text-slate-200 mt-0.5">
+                      Maior contribuidor: <strong>{wbVictoryBanner.topContributorName}</strong> ·{' '}
+                      {wbVictoryBanner.participantCount} caçadores!
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Boss Warning Banner */}
+            {hud.bossWarningSec > 0 && !hud.bossActive && (
+              <div className="relative w-full max-w-md rounded-xl border border-red-500/70 bg-gradient-to-b from-[#2A0B14]/95 to-[#14070D]/95 px-3 py-1.5 shadow-[0_0_24px_rgba(220,38,38,0.32)] overflow-hidden">
+                <div className="flex items-center gap-1.5 text-red-100 font-display text-[11px] sm:text-xs font-bold tracking-wider">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>CHEFE SE APROXIMANDO EM {Math.ceil(hud.bossWarningSec)}S</span>
+                </div>
+                <p className="text-[10px] sm:text-[11px] text-red-200/80 mt-0.5">
+                  Prepare-se para enfrentar o guardião de {map.name}
+                </p>
+              </div>
+            )}
+
+            {/* Active Boss Health Bar (3-Phase Combat) */}
+            {hud.bossActive && (
+              <div className="w-full max-w-xl flex flex-col gap-1">
+                <div
+                  className={`relative w-full rounded-xl sm:rounded-2xl border bg-gradient-to-b from-[#200B18]/96 to-[#10060D]/96 px-3 py-1.5 sm:px-3.5 sm:py-2 overflow-hidden transition-colors duration-300 ${
+                    hud.bossActive.phase === 3
+                      ? 'border-fuchsia-400/80 shadow-[0_10px_28px_rgba(0,0,0,0.7),0_0_28px_rgba(192,38,211,0.34)]'
+                      : hud.bossActive.phase === 2
+                        ? 'border-amber-400/75 shadow-[0_10px_28px_rgba(0,0,0,0.68),0_0_26px_rgba(245,158,11,0.28)]'
+                        : 'border-red-500/60 shadow-[0_10px_28px_rgba(0,0,0,0.65),0_0_24px_rgba(220,38,38,0.24)]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-1">
+                    <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
+                      <Crown
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          hud.bossActive.phase === 3
+                            ? 'text-fuchsia-300'
+                            : hud.bossActive.phase === 2
+                              ? 'text-amber-300'
+                              : 'text-amber-400'
+                        }`}
+                      />
+                      <span className="font-display text-[11px] sm:text-xs font-bold text-red-100 tracking-wide">
+                        {hud.bossActive.name} — {hud.bossActive.title}
+                      </span>
+                      {hud.bossActive.category && (
+                        <span
+                          className="font-display text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
+                          style={{
+                            borderColor: `${ENEMY_CATEGORY_META[hud.bossActive.category].color}88`,
+                            color: ENEMY_CATEGORY_META[hud.bossActive.category].color,
+                            backgroundColor: 'rgba(10, 6, 16, 0.78)',
+                          }}
+                        >
+                          {hud.bossActive.isEggGuardian
+                            ? 'GUARDIÃO DO OVO'
+                            : ENEMY_CATEGORY_META[hud.bossActive.category].label}
+                        </span>
+                      )}
+                      <span
+                        className={`font-display text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                          hud.bossActive.phase === 3
+                            ? 'bg-fuchsia-950/90 border-fuchsia-400/70 text-fuchsia-200'
+                            : hud.bossActive.phase === 2
+                              ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                              : 'bg-red-950/85 border-red-400/50 text-red-200'
+                        }`}
+                      >
+                        FASE {hud.bossActive.phase === 1 ? 'I' : hud.bossActive.phase === 2 ? 'II' : 'III'}
+                      </span>
+                      {hud.bossActive.modifiers &&
+                        hud.bossActive.modifiers.map((mod) => {
+                          const meta = ELITE_MODIFIER_META[mod];
+                          return (
+                            <span
+                              key={mod}
+                              className="text-[9px] font-bold tracking-wide uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
+                              style={{
+                                borderColor: `${meta.color}88`,
+                                color: meta.color,
+                                backgroundColor: 'rgba(12, 8, 22, 0.85)',
+                              }}
+                              title={meta.description}
+                            >
+                              {meta.shortTag} · {meta.label}
+                            </span>
+                          );
+                        })}
+                    </div>
+                    <span className="font-mono-num text-[11px] text-amber-200 font-semibold shrink-0 whitespace-nowrap">
+                      {hud.bossActive.hp} / {hud.bossActive.maxHp}
+                    </span>
+                  </div>
+
+                  {hud.bossActive.mechanicNote && (
+                    <p className="text-[10px] text-amber-200/85 mb-1 leading-tight">
+                      {hud.bossActive.mechanicNote}
+                    </p>
+                  )}
+
+                  {hud.bossActive.shieldHp !== undefined &&
+                    hud.bossActive.shieldMaxHp !== undefined &&
+                    hud.bossActive.shieldHp > 0 &&
+                    hud.bossActive.shieldMaxHp > 0 && (
+                      <div className="mb-1 flex items-center gap-2">
+                        <span className="font-display text-[9px] font-bold tracking-wider uppercase text-amber-300 whitespace-nowrap">
+                          ESCUDO MÁGICO {hud.bossActive.shieldHp}
+                        </span>
+                        <div className="relative h-1.5 flex-1 rounded bg-[#140E05] border border-amber-400/45 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-100 transition-[width] duration-150"
+                            style={{
+                              width: `${Math.max(
+                                0,
+                                Math.min(
+                                  100,
+                                  (hud.bossActive.shieldHp / hud.bossActive.shieldMaxHp) * 100
+                                )
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                  <div className="relative h-2.5 sm:h-3 w-full rounded-md bg-[#08040A] border border-red-400/25 overflow-hidden shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]">
+                    <div
+                      className="absolute inset-y-0 left-0 bg-amber-300/75 transition-[width] duration-300 ease-out"
+                      style={{ width: `${delayedBossHpPct}%` }}
+                    />
+                    <div
+                      className={`relative h-full transition-[width] duration-100 overflow-hidden ${
+                        hud.bossActive.phase === 3
+                          ? 'bg-gradient-to-r from-fuchsia-900 via-rose-600 to-amber-400'
+                          : hud.bossActive.phase === 2
+                            ? 'bg-gradient-to-r from-red-900 via-orange-600 to-amber-400'
+                            : 'bg-gradient-to-r from-red-900 via-red-600 to-amber-500'
+                      }`}
+                      style={{ width: `${bossHpPct}%` }}
+                    >
+                      <div className="absolute inset-x-0 top-0 h-[38%] bg-white/25" />
+                      <div className="animate-darkoria-sheen absolute inset-y-0 w-12 bg-gradient-to-r from-transparent via-amber-200/40 to-transparent" />
+                    </div>
+                    <span
+                      className="pointer-events-none absolute inset-y-0 w-[2px] bg-amber-100/65 shadow-[0_0_4px_rgba(0,0,0,0.95)]"
+                      style={{ left: '30%' }}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="pointer-events-none absolute inset-y-0 w-[2px] bg-amber-100/65 shadow-[0_0_4px_rgba(0,0,0,0.95)]"
+                      style={{ left: '65%' }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </div>
+
+                {hud.bossActive.phaseBannerTimerSec > 0 && hud.bossActive.phase > 1 && (
+                  <div
+                    className={`w-fit rounded-xl border px-3 py-1 shadow-lg ${
+                      hud.bossActive.phase === 3
+                        ? 'border-fuchsia-400/80 bg-[#23071E]/95 text-fuchsia-100'
+                        : 'border-amber-400/80 bg-[#261108]/95 text-amber-100'
+                    }`}
+                  >
+                    <span className="font-display text-[10px] sm:text-xs font-bold tracking-widest uppercase">
+                      FASE {hud.bossActive.phase} — {hud.bossActive.phaseName}!
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Active Regional Mini-Boss Health Bar */}
+            {hud.miniBossActive && (
+              <div className="w-full max-w-md rounded-xl border border-orange-500/60 bg-gradient-to-b from-[#231209]/94 to-[#120906]/94 px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.6),0_0_18px_rgba(249,115,22,0.22)]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <Skull className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                    <span className="font-display text-[11px] sm:text-xs font-bold text-orange-100 tracking-wide">
+                      {hud.miniBossActive.name}
+                    </span>
+                    <span className="font-display text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-orange-400/55 bg-orange-950/80 text-orange-200">
+                      MINI-CHEFE
+                    </span>
+                    {hud.miniBossActive.modifiers.map((mod) => {
+                      const meta = ELITE_MODIFIER_META[mod];
+                      return (
+                        <span
+                          key={mod}
+                          className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border"
+                          style={{
+                            borderColor: `${meta.color}88`,
+                            color: meta.color,
+                            backgroundColor: 'rgba(12, 8, 20, 0.85)',
+                          }}
+                        >
+                          {meta.shortTag} · {meta.label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <span className="font-mono-num text-[11px] font-semibold text-orange-200 whitespace-nowrap">
+                    {hud.miniBossActive.hp} / {hud.miniBossActive.maxHp}
+                  </span>
+                </div>
+                <div className="relative h-2 w-full rounded bg-[#0A0504] border border-orange-400/30 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-orange-800 via-orange-500 to-amber-300 transition-[width] duration-100"
+                    style={{
+                      width: `${Math.max(
+                        0,
+                        Math.min(100, (hud.miniBossActive.hp / Math.max(1, hud.miniBossActive.maxHp)) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Active Elemental Debuffs on Hero & High-Rarity Loot Drop Toast */}
+            {((hud.playerDebuffs &&
+              (hud.playerDebuffs.slowSec > 0 ||
+                hud.playerDebuffs.poisonSec > 0 ||
+                hud.playerDebuffs.burnSec > 0)) ||
+              hud.latestLootBanner) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hud.playerDebuffs && hud.playerDebuffs.slowSec > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-sky-400/70 bg-sky-950/90 px-2 py-0.5 text-[10px] font-bold text-sky-200 shadow-md">
+                    ❄ Congelado {hud.playerDebuffs.slowSec.toFixed(1)}s
+                  </span>
+                )}
+                {hud.playerDebuffs && hud.playerDebuffs.poisonSec > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-lime-400/70 bg-lime-950/90 px-2 py-0.5 text-[10px] font-bold text-lime-200 shadow-md">
+                    ☠ Veneno {hud.playerDebuffs.poisonSec.toFixed(1)}s
+                  </span>
+                )}
+                {hud.playerDebuffs && hud.playerDebuffs.burnSec > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-orange-400/70 bg-orange-950/90 px-2 py-0.5 text-[10px] font-bold text-orange-200 shadow-md">
+                    🔥 Queimadura {hud.playerDebuffs.burnSec.toFixed(1)}s
+                  </span>
+                )}
+                {hud.latestLootBanner && (
+                  <div
+                    className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
+                    style={{
+                      borderColor: `${RARITY_META[hud.latestLootBanner.rarity].color}B0`,
+                      backgroundColor: 'rgba(13, 9, 24, 0.94)',
+                      boxShadow: `0 0 16px ${RARITY_META[hud.latestLootBanner.rarity].color}44`,
+                    }}
+                  >
+                    <Sparkles
+                      className="w-3 h-3 shrink-0"
+                      style={{ color: RARITY_META[hud.latestLootBanner.rarity].color }}
+                    />
+                    <span
+                      className="font-display text-[10px] font-bold uppercase tracking-wider"
+                      style={{ color: RARITY_META[hud.latestLootBanner.rarity].color }}
+                    >
+                      {RARITY_META[hud.latestLootBanner.rarity].label}
+                    </span>
+                    <span className="text-[11px] font-semibold text-amber-50">
+                      {hud.latestLootBanner.name}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dynamic Open-World Event Banner (Rare Creature / Invasion) */}
+            {hud.openWorld.worldEvent && (
+              <div
+                className="w-full max-w-md rounded-xl border px-3 py-1 shadow-lg"
                 style={{
-                  color: hud.openWorld.worldEvent.accentColor,
-                  fontSize: 'clamp(10px, 2.8vw, 12px)',
+                  borderColor: `${hud.openWorld.worldEvent.accentColor}99`,
+                  background:
+                    hud.openWorld.worldEvent.kind === 'invasion'
+                      ? 'linear-gradient(180deg, rgba(36, 12, 54, 0.95), rgba(16, 8, 28, 0.95))'
+                      : 'linear-gradient(180deg, rgba(44, 24, 8, 0.95), rgba(18, 10, 6, 0.95))',
                 }}
               >
-                {hud.openWorld.worldEvent.title} · {Math.ceil(hud.openWorld.worldEvent.remainingSec)}s
-              </span>
-            </div>
-            <div className="text-[10px] sm:text-[11px] text-slate-200/90 mt-0.5 leading-snug">
-              {hud.openWorld.worldEvent.subtitle}
-            </div>
+                <div className="flex items-center gap-1.5">
+                  <Sparkles
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: hud.openWorld.worldEvent.accentColor }}
+                  />
+                  <span
+                    className="font-display text-[10px] sm:text-xs font-bold tracking-wider uppercase"
+                    style={{ color: hud.openWorld.worldEvent.accentColor }}
+                  >
+                    {hud.openWorld.worldEvent.title} · {Math.ceil(hud.openWorld.worldEvent.remainingSec)}s
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-200/90 mt-0.5 leading-snug">
+                  {hud.openWorld.worldEvent.subtitle}
+                </div>
+              </div>
+            )}
+
+            {/* Clue / Sanctum Discovery or Open-World Narrative Toast */}
+            {hud.expedition?.latestNotice && hud.expedition.noticeTimerSec > 0 ? (
+              <div className="w-full max-w-md rounded-xl border border-amber-400/55 bg-[#160F26]/95 px-3 py-1.5 shadow-[0_0_20px_rgba(245,158,11,0.24)]">
+                <div className="font-display text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
+                  {hud.expedition.latestNotice}
+                </div>
+                {hud.expedition.latestClueText && (
+                  <div className="text-[10px] sm:text-[11px] text-slate-300 mt-0.5 leading-snug">
+                    {hud.expedition.latestClueText}
+                  </div>
+                )}
+              </div>
+            ) : hud.openWorld.worldNotice && hud.openWorld.worldNoticeTimerSec > 0 ? (
+              <div className="w-full max-w-md rounded-xl border border-purple-400/50 bg-[#140D24]/95 px-3 py-1 shadow-[0_0_18px_rgba(168,85,247,0.22)]">
+                <div className="font-display text-[10px] sm:text-xs font-bold text-amber-100 tracking-wide">
+                  {hud.openWorld.worldNotice}
+                </div>
+              </div>
+            ) : null}
           </div>
-        )}
 
-        {/* Open-World Exploration Strip (Hidden Chests, Active NPC Quest & Arcane Portal Status) */}
-        <div className="w-full max-w-5xl mx-auto flex flex-wrap items-center gap-1.5 pr-[102px] sm:pr-[138px]">
-          <div className="darkoria-panel rounded-lg border border-amber-500/30 px-2.5 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] text-amber-100">
-            <PackageOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="font-semibold whitespace-nowrap">
-              Baús {hud.openWorld.chestsOpened}/{hud.openWorld.chestsTotal}
-            </span>
-          </div>
-
-          {hud.openWorld.npc && hud.openWorld.npc.quest.status === 'active' && (
-            <div className="darkoria-panel rounded-lg border border-emerald-400/45 px-2.5 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] text-emerald-100">
-              <ScrollText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="font-semibold whitespace-nowrap">
-                {hud.openWorld.npc.quest.title}: {hud.openWorld.npc.quest.progress}/
-                {hud.openWorld.npc.quest.target}
-              </span>
-            </div>
-          )}
-
-          {hud.openWorld.npc && hud.openWorld.npc.quest.status === 'completed' && (
-            <div className="darkoria-panel rounded-lg border border-emerald-500/35 px-2.5 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] text-emerald-200">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="font-semibold whitespace-nowrap">Missão Concluída</span>
-            </div>
-          )}
-
-          {hud.openWorld.portal?.engaged && !hud.openWorld.portal.cleared && (
-            <div className="darkoria-panel rounded-lg border border-purple-400/55 px-2.5 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] text-purple-100">
-              <Sparkles className="w-3.5 h-3.5 text-purple-300 shrink-0" />
-              <span className="font-semibold whitespace-nowrap">
-                Fenda: {hud.openWorld.portal.remainingEnemies} guardiões
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Clue / Sanctum Discovery or Open-World Narrative Toast */}
-        {hud.expedition?.latestNotice && hud.expedition.noticeTimerSec > 0 ? (
-          <div className="w-full max-w-md mx-auto rounded-xl border border-amber-400/55 bg-[#160F26]/95 px-4 py-2 text-center shadow-[0_0_24px_rgba(245,158,11,0.28)]">
-            <div
-              className="font-display font-bold text-amber-200 tracking-wide whitespace-normal"
-              style={{ fontSize: 'clamp(11px, 3vw, 13px)', lineHeight: 1.25 }}
+          {/* Top-Right Column Directly Below Map/Pause Buttons: Compact Minimap + Slim Combo Banner */}
+          <div className="shrink-0 flex flex-col items-end gap-1.5">
+            <button
+              type="button"
+              onClick={handleToggleTacticalMap}
+              className={`pointer-events-auto relative rounded-xl overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.72)] cursor-pointer transition-transform active:scale-95 ${
+                isMobilePortrait ? 'w-24 h-24' : 'w-28 h-28'
+              }`}
+              title="Toque para abrir o Mapa Tático"
+              aria-label="Minimapa Tático — Toque para expandir"
             >
-              {hud.expedition.latestNotice}
-            </div>
-            {hud.expedition.latestClueText && (
-              <div className="text-[11px] text-slate-300 mt-0.5 leading-snug">
-                {hud.expedition.latestClueText}
+              <canvas ref={minimapCanvasRef} className="block w-full h-full" />
+            </button>
+
+            {/* Slimmer Combo Counter Pinned Directly Beneath the Minimap */}
+            {hud.combo.count >= 2 && (
+              <div className="pointer-events-none origin-top-right scale-75 sm:scale-90">
+                <div className="darkoria-panel rounded-lg border border-amber-400/45 px-2.5 py-1 text-right shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
+                  <div className="flex items-baseline justify-end gap-1">
+                    <span
+                      className={`font-display text-lg sm:text-xl font-black leading-none tracking-tight ${
+                        hud.combo.count >= 50
+                          ? 'text-fuchsia-300'
+                          : hud.combo.count >= 30
+                            ? 'text-rose-300'
+                            : hud.combo.count >= 15
+                              ? 'text-amber-300'
+                              : 'text-amber-100'
+                      }`}
+                    >
+                      {hud.combo.count}X
+                    </span>
+                    <span className="font-display text-[9px] font-bold tracking-wider text-amber-200/90 uppercase whitespace-nowrap">
+                      {hud.combo.tierLabel}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1 w-24 sm:w-28 rounded-full bg-[#090611] border border-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-200 transition-[width] duration-75"
+                      style={{ width: `${Math.max(4, Math.min(100, hud.combo.timerPct))}%` }}
+                    />
+                  </div>
+                </div>
               </div>
             )}
           </div>
-        ) : hud.openWorld.worldNotice && hud.openWorld.worldNoticeTimerSec > 0 ? (
-          <div className="w-full max-w-md mx-auto rounded-xl border border-purple-400/50 bg-[#140D24]/95 px-4 py-1.5 text-center shadow-[0_0_20px_rgba(168,85,247,0.24)]">
-            <div
-              className="font-display font-bold text-amber-100 tracking-wide whitespace-normal"
-              style={{ fontSize: 'clamp(10px, 2.8vw, 12px)', lineHeight: 1.25 }}
-            >
-              {hud.openWorld.worldNotice}
-            </div>
-          </div>
-        ) : null}
+        </div>
       </div>
 
-      {/* Contextual Open-World Interaction Prompt (NPC Dialogue / Arcane Portal) */}
+      {/* Contextual Open-World Interaction Prompt (Above Left Joystick on Mobile, Centered on Desktop — Never Covers Right Combat Buttons) */}
       {!npcModalOpen && !mapModalOpen && (hud.openWorld.npc?.nearby || hud.openWorld.portal?.nearby) && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 z-40"
+          className="fixed left-3 sm:left-1/2 sm:-translate-x-1/2 z-40 bottom-[154px] sm:bottom-6"
           style={{
-            bottom: 'max(28px, calc(28px + env(safe-area-inset-bottom, 0px)))',
+            paddingLeft: 'env(safe-area-inset-left, 0px)',
           }}
         >
           {hud.openWorld.npc?.nearby ? (
             <button
               type="button"
               onClick={handleOpenNpcDialogue}
-              className="flex items-center gap-2 rounded-2xl border-2 border-emerald-300/85 bg-[#0F1F1B]/95 px-4 py-2.5 text-emerald-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              className="flex items-center gap-2 rounded-2xl border-2 border-emerald-300/85 bg-[#0F1F1B]/95 px-3.5 py-2 text-emerald-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
             >
               <MessageSquare className="w-4 h-4 text-emerald-300 shrink-0" />
               <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
@@ -1838,7 +1978,7 @@ export function GameplayScreen({
             <button
               type="button"
               onClick={handleActivatePortal}
-              className="flex items-center gap-2 rounded-2xl border-2 border-purple-300/85 bg-[#1B0E2E]/95 px-4 py-2.5 text-purple-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              className="flex items-center gap-2 rounded-2xl border-2 border-purple-300/85 bg-[#1B0E2E]/95 px-3.5 py-2 text-purple-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
             >
               <Sparkles className="w-4 h-4 text-purple-300 shrink-0" />
               <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
@@ -1854,7 +1994,7 @@ export function GameplayScreen({
 
       {/* Subtle Active Evolutions Strip (bottom-center on larger screens) */}
       {hud.activeEvolutions.length > 0 && !hud.openWorld.npc?.nearby && !hud.openWorld.portal?.nearby && (
-        <div className="pointer-events-none hidden sm:flex items-center gap-3 absolute bottom-4 left-1/2 -translate-x-1/2 z-20 darkoria-panel border border-amber-500/25 rounded-xl px-3.5 py-1.5 text-xs text-slate-300">
+        <div className="pointer-events-none hidden md:flex items-center gap-3 absolute bottom-4 left-1/2 -translate-x-1/2 z-20 darkoria-panel border border-amber-500/25 rounded-xl px-3.5 py-1.5 text-xs text-slate-300">
           {hud.activeEvolutions.slice(0, 5).map((evo) => (
             <span key={evo.id} className="whitespace-nowrap">
               <strong style={{ color: evo.accentColor }}>{evo.name}</strong> ×{evo.stacks}
@@ -1871,59 +2011,22 @@ export function GameplayScreen({
         }}
       />
 
-      {/* Dynamic ARPG Combo Counter Widget (anchored cleanly below the top-right Minimap) */}
-      {hud.combo.count >= 2 && (
-        <div
-          className="pointer-events-none fixed z-30 flex flex-col items-end top-[174px] sm:top-[214px]"
-          style={{
-            right: 'max(14px, calc(14px + env(safe-area-inset-right, 0px)))',
-          }}
-        >
-          <div className="darkoria-panel rounded-xl border border-amber-400/45 px-3 py-1.5 text-right shadow-[0_6px_20px_rgba(0,0,0,0.65)]">
-            <div className="flex items-baseline justify-end gap-1.5">
-              <span
-                className={`font-display text-2xl sm:text-3xl font-black leading-none tracking-tight ${
-                  hud.combo.count >= 50
-                    ? 'text-fuchsia-300'
-                    : hud.combo.count >= 30
-                      ? 'text-rose-300'
-                      : hud.combo.count >= 15
-                        ? 'text-amber-300'
-                        : 'text-amber-100'
-                }`}
-              >
-                {hud.combo.count}x
-              </span>
-              <span className="font-display text-[10px] font-bold tracking-widest text-amber-200/90 uppercase">
-                {hud.combo.tierLabel}
-              </span>
-            </div>
-            <div className="mt-1 h-1.5 w-28 sm:w-32 rounded-full bg-[#090611] border border-white/10 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-200 transition-[width] duration-75"
-                style={{ width: `${Math.max(4, Math.min(100, hud.combo.timerPct))}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Basic Attack, Dodge, 3 Active Skills & Chargeable Ultimate */}
+      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Clean Spacing, Safe Margins & Zero Overlapping Alerts */}
       <div
-        className="pointer-events-none fixed z-40 box-border select-none"
+        className="pointer-events-none fixed z-40 box-border select-none origin-bottom-right [@media(max-height:430px)]:scale-[0.86]"
         style={{
           position: 'fixed',
-          right: 'max(16px, calc(16px + env(safe-area-inset-right, 0px)))',
+          right: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
           bottom: 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
-          width: '176px',
-          height: '226px',
+          width: '184px',
+          height: '232px',
         }}
       >
         {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor */}
         {ultimateSkill && (
           <div
             className="pointer-events-auto absolute"
-            style={{ right: '6px', bottom: '162px' }}
+            style={{ right: '6px', bottom: '164px' }}
           >
             <div className="relative flex items-center justify-center">
               {ultimateReady && (
@@ -1960,7 +2063,7 @@ export function GameplayScreen({
                   handleTriggerSkill(4);
                 }}
                 disabled={!ultimateReady}
-                className={`relative z-10 w-[60px] h-[60px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+                className={`relative z-10 w-[58px] h-[58px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
                   ultimateReady
                     ? 'border-amber-200 text-white'
                     : 'border-amber-500/35 bg-[#120D1F]/94 text-slate-300 shadow-[inset_0_4px_10px_rgba(0,0,0,0.85)]'
@@ -2026,9 +2129,9 @@ export function GameplayScreen({
 
         {/* Active Skills 1, 2, 3 in Crescent Arc */}
         {([
-          { skill: skill1, slot: 1 as const, right: 118, bottom: 62, keyHint: '1' },
-          { skill: skill2, slot: 2 as const, right: 72, bottom: 108, keyHint: '2' },
-          { skill: skill3, slot: 3 as const, right: 6, bottom: 92, keyHint: '3' },
+          { skill: skill1, slot: 1 as const, right: 126, bottom: 64, keyHint: '1' },
+          { skill: skill2, slot: 2 as const, right: 76, bottom: 112, keyHint: '2' },
+          { skill: skill3, slot: 3 as const, right: 4, bottom: 92, keyHint: '3' },
         ]).map(({ skill, slot, right, bottom, keyHint }) => {
           if (!skill) return null;
           const isReady = skill.cooldown <= 0.05;
@@ -2036,7 +2139,7 @@ export function GameplayScreen({
             ? 100
             : Math.max(0, Math.min(100, (1 - skill.cooldown / Math.max(0.1, skill.maxCooldown)) * 100));
           const IconComp = getSkillIcon(slot);
-          const sizeClass = slot === 3 ? 'w-[54px] h-[54px]' : 'w-[52px] h-[52px]';
+          const sizeClass = slot === 3 ? 'w-[52px] h-[52px]' : 'w-[50px] h-[50px]';
 
           return (
             <div
@@ -2126,7 +2229,7 @@ export function GameplayScreen({
                 handleTriggerDodge();
               }}
               disabled={!dodgeReady}
-              className={`relative w-[52px] h-[52px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+              className={`relative w-[50px] h-[50px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
                 hud.dodge.active
                   ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_16px_rgba(56,189,248,0.85)]'
                   : dodgeReady
@@ -2206,7 +2309,7 @@ export function GameplayScreen({
             onPointerCancel={() => {
               basicAttackHeldRef.current = false;
             }}
-            className={`relative w-[74px] h-[74px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+            className={`relative w-[72px] h-[72px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
               hud.combo.basicStep === 3
                 ? 'border-amber-200 text-white'
                 : 'border-amber-400/80 text-amber-50'
@@ -2250,36 +2353,61 @@ export function GameplayScreen({
         WASD · J Ataque · Shift Esquiva · 1/2/3 Habilidades · 4/Espaço Suprema · G Interagir · M Mapa
       </div>
 
-      {/* Level-Up 3-Card Evolution Modal */}
+      {/* Compact Level-Up 3-Card Evolution Modal (Fits in single mobile view without clipping or scroll) */}
       {hud.pendingLevelUpChoices && (
-        <div className="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-3xl border border-amber-400/55 rounded-2xl p-5 sm:p-7 shadow-[0_24px_65px_rgba(0,0,0,0.88),0_0_48px_rgba(245,158,11,0.22)] overflow-hidden">
+        <div
+          className="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-2 sm:p-4"
+          style={{
+            paddingTop: 'max(8px, calc(8px + env(safe-area-inset-top, 0px)))',
+            paddingBottom: 'max(8px, calc(8px + env(safe-area-inset-bottom, 0px)))',
+          }}
+        >
+          <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-2xl max-h-[82vh] border border-amber-400/55 rounded-2xl p-3 sm:p-4 shadow-[0_24px_65px_rgba(0,0,0,0.88),0_0_48px_rgba(245,158,11,0.22)] flex flex-col overflow-hidden">
             <div
               className="pointer-events-none absolute inset-x-10 top-0 h-[2px] bg-gradient-to-r from-transparent via-amber-300/90 to-transparent"
               aria-hidden="true"
             />
-            <div
-              className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-80 h-36 rounded-full opacity-25"
-              style={{
-                background: 'radial-gradient(circle, rgba(251,191,36,0.75) 0%, transparent 70%)',
-              }}
-              aria-hidden="true"
-            />
 
-            <div className="relative text-center mb-5">
-              <div className="inline-flex items-center gap-2 text-amber-300 text-xs font-semibold tracking-widest mb-1">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>NÍVEL {hud.level} ALCANÇADO</span>
+            <div className="relative flex items-center justify-between gap-2 mb-2.5 shrink-0">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-amber-300 text-[10px] sm:text-xs font-bold tracking-widest uppercase">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>NÍVEL {hud.level} ALCANÇADO</span>
+                </div>
+                <h2 className="font-display text-base sm:text-xl font-bold text-amber-100 leading-tight truncate">
+                  Escolha sua Evolução
+                </h2>
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-amber-100">
-                Escolha sua Evolução
-              </h2>
-              <p className="text-sm text-slate-300 mt-1">
-                Selecione 1 das 3 melhorias para fortalecer {hero.name} durante esta caçada.
-              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  const nextAuto = !Boolean(profile.settings.autoLevelUp);
+                  onUpdateSettings?.({ autoLevelUp: nextAuto });
+                  if (engineRef.current) {
+                    engineRef.current.settings = {
+                      ...engineRef.current.settings,
+                      autoLevelUp: nextAuto,
+                    };
+                    if (nextAuto) {
+                      engineRef.current.autoSelectPendingEvolution();
+                      setHud(engineRef.current.getHudSnapshot());
+                    }
+                  }
+                }}
+                className={`shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+                  profile.settings.autoLevelUp
+                    ? 'bg-emerald-950/85 border-emerald-400/75 text-emerald-200'
+                    : 'bg-[#120D1F]/90 border-amber-400/40 text-amber-200 hover:border-amber-300'
+                }`}
+                title="Quando ON, escolhe automaticamente a melhor melhoria de raridade/sinergia sem pausar a luta"
+              >
+                Auto: {profile.settings.autoLevelUp ? 'ON' : 'OFF'}
+              </button>
             </div>
 
-            <div className="relative grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="relative grid grid-cols-1 landscape:grid-cols-3 sm:grid-cols-3 gap-2 sm:gap-2.5 overflow-y-auto pr-0.5">
               {hud.pendingLevelUpChoices.map((evo, index) => {
                 const rarityLabel =
                   evo.rarity === 'epico'
@@ -2289,21 +2417,21 @@ export function GameplayScreen({
                       : 'Comum';
                 const frameClass =
                   evo.rarity === 'epico'
-                    ? 'darkoria-rarity-epico shadow-[0_0_24px_rgba(168,85,247,0.26)] hover:shadow-[0_0_32px_rgba(192,132,252,0.48)]'
+                    ? 'darkoria-rarity-epico shadow-[0_0_18px_rgba(168,85,247,0.24)] hover:shadow-[0_0_24px_rgba(192,132,252,0.44)]'
                     : evo.rarity === 'raro'
-                      ? 'darkoria-rarity-raro shadow-[0_0_22px_rgba(56,189,248,0.22)] hover:shadow-[0_0_30px_rgba(56,189,248,0.42)]'
-                      : 'darkoria-rarity-lendario shadow-[0_0_20px_rgba(245,158,11,0.18)] hover:shadow-[0_0_28px_rgba(251,191,36,0.38)]';
+                      ? 'darkoria-rarity-raro shadow-[0_0_16px_rgba(56,189,248,0.2)] hover:shadow-[0_0_24px_rgba(56,189,248,0.38)]'
+                      : 'darkoria-rarity-lendario shadow-[0_0_14px_rgba(245,158,11,0.16)] hover:shadow-[0_0_22px_rgba(251,191,36,0.34)]';
 
                 return (
                   <div
                     key={evo.id}
-                    style={{ animationDelay: `${index * 65}ms` }}
-                    className={`animate-darkoria-rise rounded-xl p-[1.5px] transition-all duration-150 hover:-translate-y-1 active:scale-[0.98] ${frameClass}`}
+                    style={{ animationDelay: `${index * 45}ms` }}
+                    className={`animate-darkoria-rise rounded-xl p-[1.5px] transition-all duration-150 active:scale-[0.98] ${frameClass}`}
                   >
                     <button
                       type="button"
                       onClick={() => handlePickEvolution(evo.id)}
-                      className="group relative w-full h-full text-left bg-gradient-to-b from-[#1E1733] via-[#151026] to-[#0F0B1C] rounded-[11px] p-4 flex flex-col justify-between cursor-pointer overflow-hidden"
+                      className="group relative w-full h-full text-left bg-gradient-to-b from-[#1E1733] via-[#151026] to-[#0F0B1C] rounded-[11px] p-2.5 flex flex-col justify-between cursor-pointer overflow-hidden"
                     >
                       <div
                         className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-90"
@@ -2312,34 +2440,27 @@ export function GameplayScreen({
                         }}
                         aria-hidden="true"
                       />
-                      <div
-                        className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full opacity-20 group-hover:opacity-35 transition-opacity"
-                        style={{
-                          background: `radial-gradient(circle, ${evo.accentColor} 0%, transparent 70%)`,
-                        }}
-                        aria-hidden="true"
-                      />
                       <div className="relative">
-                        <div className="flex items-center justify-between text-xs text-slate-400 mb-3">
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
                           <span
                             style={{ color: evo.accentColor }}
                             className="font-display font-bold tracking-wider uppercase"
                           >
                             {rarityLabel}
                           </span>
-                          <Swords className="w-4 h-4 text-amber-300/85" />
+                          <Swords className="w-3.5 h-3.5 text-amber-300/85 shrink-0" />
                         </div>
-                        <h3 className="font-display text-lg font-bold text-slate-50 group-hover:text-amber-200 transition-colors">
+                        <h3 className="font-display text-sm font-bold text-slate-50 group-hover:text-amber-200 transition-colors leading-tight mt-1">
                           {evo.name}
                         </h3>
-                        <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                        <p className="text-xs text-slate-300 mt-1 leading-snug line-clamp-2">
                           {evo.description}
                         </p>
                       </div>
 
-                      <div className="relative mt-4 pt-3 border-t border-white/10 text-xs font-semibold text-amber-300 flex items-center justify-between">
-                        <span>Aplicar Melhoria</span>
-                        <span className="transition-transform group-hover:translate-x-1">→</span>
+                      <div className="relative mt-2 pt-1.5 border-t border-white/10 text-[11px] font-semibold text-amber-300 flex items-center justify-between">
+                        <span>Aplicar</span>
+                        <span className="transition-transform group-hover:translate-x-0.5">→</span>
                       </div>
                     </button>
                   </div>
@@ -2788,9 +2909,9 @@ export function GameplayScreen({
         </div>
       )}
 
-      {/* Quick In-Match Multiplayer Room Chat Drawer */}
+      {/* Quick In-Match Multiplayer Room Chat Drawer (Left-Aligned so Right Combat Buttons stay unobstructed) */}
       {activeMultiplayerMatch && mpChatOpen && (
-        <div className="fixed right-3 bottom-24 z-[58] w-72 sm:w-80 rounded-2xl border border-sky-400/45 bg-[#0C0B18]/96 shadow-2xl overflow-hidden flex flex-col max-h-72">
+        <div className="fixed left-3 bottom-[154px] sm:bottom-20 z-[58] w-72 sm:w-80 rounded-2xl border border-sky-400/45 bg-[#0C0B18]/96 shadow-2xl overflow-hidden flex flex-col max-h-64 sm:max-h-72">
           <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between bg-[#141126]">
             <span className="font-display text-xs font-bold text-sky-200 tracking-wide">
               CHAT DA SALA ({activeMultiplayerMatch.roomName})
@@ -2875,20 +2996,6 @@ export function GameplayScreen({
               VOLTAR AO HUB MULTIPLAYER
             </button>
           </div>
-        </div>
-      )}
-      {/* Mobile Landscape Combat Hint (Non-Blocking & Dismissible) */}
-      {isMobilePortrait && !landscapeTipDismissed && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[55] max-w-[92vw] px-3.5 py-2 rounded-xl bg-[#100B1E]/92 border border-amber-400/50 text-[11px] text-amber-100 flex items-center gap-2.5 shadow-xl">
-          <span>Modo horizontal recomendado no celular para melhor visão de combate.</span>
-          <button
-            type="button"
-            onClick={() => setLandscapeTipDismissed(true)}
-            className="text-amber-300 hover:text-white font-bold px-1.5 py-0.5 cursor-pointer shrink-0"
-            aria-label="Dispensar aviso de orientação"
-          >
-            OK
-          </button>
         </div>
       )}
     </div>

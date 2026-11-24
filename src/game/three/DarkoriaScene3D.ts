@@ -5,6 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { getDragonEvolutionStage } from '../../data/dragons';
+import { ENCHANTMENT_COLORS } from '../../data/equipment';
 import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../../data/villains';
 import { DragonEvolutionStage, DragonId, HeroId } from '../../types/game';
 import { RemotePlayer3DState } from '../../types/multiplayer';
@@ -60,6 +61,10 @@ export class DarkoriaScene3D {
   private readonly openWorld3D: OpenWorldObjects3D;
   private readonly modelFactory: ModelFactory3D;
   private readonly heroRig: HeroRig3D;
+  private readonly weaponAuraGroup: THREE.Group | null = null;
+  private readonly weaponAuraMotes: THREE.Mesh[] = [];
+  private readonly weaponAuraGeo: THREE.BufferGeometry[] = [];
+  private readonly weaponAuraMat: THREE.Material[] = [];
   private readonly companionRig: CompanionDragonRig3D | null = null;
   private readonly vfx: VfxManager3D;
   private readonly enemyRigs = new Map<number, { rig: EnemyRig3D; isBoss: boolean }>();
@@ -252,6 +257,53 @@ export class DarkoriaScene3D {
     );
     this.heroRig = this.modelFactory.createHeroRig(engine.hero.id);
     this.scene.add(this.heroRig.root);
+
+    if (engine.weaponEnchantment) {
+      const hexStr = ENCHANTMENT_COLORS[engine.weaponEnchantment.element] ?? '#FBBF24';
+      const elemColor = new THREE.Color(hexStr);
+      this.heroLight.color.lerp(elemColor, 0.58);
+
+      const auraGroup = new THREE.Group();
+      const ringGeo = new THREE.TorusGeometry(0.32, 0.028, 8, 24);
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: elemColor,
+        emissive: elemColor,
+        emissiveIntensity: 2.15,
+        roughness: 0.2,
+        metalness: 0.6,
+        transparent: true,
+        opacity: 0.88,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = Math.PI * 0.5;
+      ringMesh.position.y = 0.25;
+      auraGroup.add(ringMesh);
+      this.weaponAuraGeo.push(ringGeo);
+      this.weaponAuraMat.push(ringMat);
+
+      const moteGeo = new THREE.OctahedronGeometry(0.065, 0);
+      const moteMat = new THREE.MeshStandardMaterial({
+        color: elemColor,
+        emissive: elemColor,
+        emissiveIntensity: 2.4,
+        roughness: 0.15,
+        metalness: 0.3,
+      });
+      this.weaponAuraGeo.push(moteGeo);
+      this.weaponAuraMat.push(moteMat);
+
+      const moteCount = quality === 'mobile_eco' ? 2 : 4;
+      for (let m = 0; m < moteCount; m++) {
+        const mote = new THREE.Mesh(moteGeo, moteMat);
+        const angle = (Math.PI * 2 * m) / moteCount;
+        mote.position.set(Math.cos(angle) * 0.34, 0.22 + m * 0.14, Math.sin(angle) * 0.34);
+        auraGroup.add(mote);
+        this.weaponAuraMotes.push(mote);
+      }
+
+      this.heroRig.weaponPivot.add(auraGroup);
+      this.weaponAuraGroup = auraGroup;
+    }
 
     if (engine.companion) {
       const evoStage = getDragonEvolutionStage(engine.companion.level).stage;
@@ -462,6 +514,19 @@ export class DarkoriaScene3D {
     const pz = toWorldZ(engine.player.y);
     this.heroRig.root.position.set(px, 0, pz);
     this.heroRig.update(engine.player, elapsed, simDt);
+    if (this.weaponAuraGroup) {
+      this.weaponAuraGroup.rotation.y = elapsed * 2.8;
+      for (let m = 0; m < this.weaponAuraMotes.length; m++) {
+        const mote = this.weaponAuraMotes[m];
+        const a = elapsed * 3.4 + (Math.PI * 2 * m) / Math.max(1, this.weaponAuraMotes.length);
+        mote.position.set(
+          Math.cos(a) * 0.34,
+          0.22 + Math.sin(elapsed * 4.2 + m * 1.4) * 0.16,
+          Math.sin(a) * 0.34
+        );
+        mote.rotation.y = elapsed * 4.0 + m;
+      }
+    }
 
     if (this.companionRig && engine.companion) {
       this.companionRig.root.position.set(
@@ -895,7 +960,8 @@ export class DarkoriaScene3D {
     ctx: CanvasRenderingContext2D,
     engine: DarkoriaEngine,
     width: number,
-    height: number
+    height: number,
+    showMinimap = true
   ): void {
     ctx.clearRect(0, 0, width, height);
 
@@ -1104,8 +1170,22 @@ export class DarkoriaScene3D {
       ctx.restore();
     }
 
-    // 4. Ornate Dark Fantasy Minimap (top-right below Pause button)
-    this.drawMinimap(ctx, engine, width, height);
+    // 4. Ornate Dark Fantasy Minimap (optional when rendered inside DOM HUD container)
+    if (showMinimap) {
+      this.drawMinimap(ctx, engine, width, height);
+    }
+  }
+
+  /**
+   * Renders the live tactical minimap into an exact square HUD canvas (x0=0, y0=0).
+   */
+  public renderMinimapStandalone(
+    ctx: CanvasRenderingContext2D,
+    engine: DarkoriaEngine,
+    size: number
+  ): void {
+    ctx.clearRect(0, 0, size, size);
+    this.drawMinimapBox(ctx, engine, 1, 1, Math.max(24, size - 2), size >= 104);
   }
 
   private drawMinimap(
@@ -1118,6 +1198,17 @@ export class DarkoriaScene3D {
     const size = compact ? 88 : 118;
     const x0 = width - size - (compact ? 14 : 20);
     const y0 = compact ? 76 : 86;
+    this.drawMinimapBox(ctx, engine, x0, y0, size, !compact && height > 520);
+  }
+
+  private drawMinimapBox(
+    ctx: CanvasRenderingContext2D,
+    engine: DarkoriaEngine,
+    x0: number,
+    y0: number,
+    size: number,
+    showLabel: boolean
+  ): void {
     const scale = size / engine.worldSize;
 
     ctx.save();
@@ -1311,7 +1402,7 @@ export class DarkoriaScene3D {
     ctx.stroke();
     ctx.restore();
 
-    if (!compact && height > 520) {
+    if (showLabel) {
       ctx.font = '700 9px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillStyle = 'rgba(253, 230, 138, 0.72)';
       ctx.textAlign = 'center';
@@ -1369,6 +1460,14 @@ export class DarkoriaScene3D {
     }
     this.dyingRigs.length = 0;
     this.heroRig.dispose();
+    if (this.weaponAuraGroup && this.weaponAuraGroup.parent) {
+      this.weaponAuraGroup.parent.remove(this.weaponAuraGroup);
+    }
+    for (const geo of this.weaponAuraGeo) geo.dispose();
+    for (const mat of this.weaponAuraMat) mat.dispose();
+    this.weaponAuraGeo.length = 0;
+    this.weaponAuraMat.length = 0;
+    this.weaponAuraMotes.length = 0;
     this.remoteHeroRigs.forEach((entry) => {
       this.scene.remove(entry.rig.root);
       entry.rig.dispose();

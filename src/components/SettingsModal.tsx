@@ -341,13 +341,28 @@ export function SettingsModal({
                   audioEngine.playUiClick();
                   onUpdateSettings({ showFpsCounter: !settings.showFpsCounter });
                 }}
-                className={`col-span-2 min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
                   settings.showFpsCounter
                     ? 'bg-[#1E1733] border-emerald-400/60 text-emerald-100'
                     : 'bg-[#090710] border-white/10 text-slate-400'
                 }`}
               >
-                Exibir Contador de FPS na Arena: {settings.showFpsCounter ? 'Sim' : 'Não'}
+                Exibir FPS na Arena: {settings.showFpsCounter ? 'Sim' : 'Não'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onUpdateSettings({ autoLevelUp: !settings.autoLevelUp });
+                }}
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  settings.autoLevelUp
+                    ? 'bg-[#1E1733] border-amber-400/65 text-amber-100'
+                    : 'bg-[#090710] border-white/10 text-slate-400'
+                }`}
+              >
+                Auto-Melhoria: {settings.autoLevelUp ? 'ON' : 'OFF'}
               </button>
             </div>
           </div>

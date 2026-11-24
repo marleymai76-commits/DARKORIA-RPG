@@ -8,6 +8,7 @@ import {
 } from '../data/dragons';
 import { BIOME_MONSTER_POOLS, BOSS_MAP, MONSTER_MAP, MONSTERS } from '../data/enemies';
 import { EVOLUTIONS } from '../data/evolutions';
+import { ENCHANTMENT_COLORS } from '../data/equipment';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { REGIONAL_WORLD_CONFIG } from '../data/worldEvents';
@@ -32,6 +33,7 @@ import {
   DragonTrainingStats,
   EliteModifierId,
   EnemyCategory,
+  EquipmentEnchantment,
   EvolutionDefinition,
   GameSettings,
   HeroDefinition,
@@ -322,6 +324,9 @@ export class DarkoriaEngine {
   public elapsedSec = 0;
   public totalDurationSec: number;
   public readonly isSurvivalMode: boolean;
+  public readonly weaponEnchantment: EquipmentEnchantment | null;
+  public readonly skillCooldownMultiplier: number;
+  private readonly dungeonKeysCount: number;
   public survivalWave = 1;
   public bossSpawnAtSec: number;
   public bossWarningSec = 0;
@@ -369,6 +374,7 @@ export class DarkoriaEngine {
   public coinsCollectedInMatch = 0;
   public evolutionStacks: Record<string, number> = {};
   public pendingLevelUpChoices: EvolutionDefinition[] | null = null;
+  public autoLevelNotice: HudSnapshot['autoLevelNotice'] = null;
   public isPaused = false;
   public isFinished = false;
 
@@ -436,6 +442,9 @@ export class DarkoriaEngine {
     } | null;
     eggAlreadyOwned?: boolean;
     isSurvivalMode?: boolean;
+    weaponEnchantment?: EquipmentEnchantment | null;
+    skillCooldownMultiplier?: number;
+    dungeonKeysCount?: number;
     onClueCollected?: (regionId: CampaignRegionId, clueIndex: number) => void;
     onGuardianDefeated?: (regionId: CampaignRegionId) => void;
     onEggCollected?: (
@@ -450,6 +459,9 @@ export class DarkoriaEngine {
     this.bossDef = BOSS_MAP[this.map.bossId];
     this.settings = options.settings;
     this.isSurvivalMode = Boolean(options.isSurvivalMode);
+    this.weaponEnchantment = options.weaponEnchantment ?? null;
+    this.skillCooldownMultiplier = Math.max(0.5, Math.min(1, options.skillCooldownMultiplier ?? 1));
+    this.dungeonKeysCount = Math.max(0, options.dungeonKeysCount ?? 0);
     this.totalDurationSec = options.settings.matchDurationSec;
     this.bossSpawnAtSec = this.isSurvivalMode
       ? 120
@@ -499,7 +511,7 @@ export class DarkoriaEngine {
       invulnerableTimer: 0,
       stealthTimer: 0,
       xp: 0,
-      xpToNext: 75,
+      xpToNext: this.getXpToNextLevel(1),
       level: 1,
     };
 
@@ -658,13 +670,17 @@ export class DarkoriaEngine {
       },
     };
 
-    // 2. Place 4 Hidden Treasure Chests across outer biomes (2 comum, 1 raro, 1 epico)
+    // 2. Place 4 Hidden Treasure Chests across outer biomes (+1 bonus Epic chest & +35% loot with Chave de Masmorra Sombria)
     const chestSpecs: Array<{ angle: number; dist: number; rarity: ChestRarity; coins: number; xp: number }> = [
       { angle: Math.PI * 0.44, dist: 460, rarity: 'comum', coins: 42, xp: 60 },
       { angle: Math.PI * 1.66, dist: 540, rarity: 'comum', coins: 48, xp: 70 },
       { angle: Math.PI * 0.96, dist: 720, rarity: 'raro', coins: 82, xp: 105 },
       { angle: Math.PI * 0.08, dist: 810, rarity: 'epico', coins: 130, xp: 160 },
     ];
+    if (this.dungeonKeysCount > 0) {
+      chestSpecs.push({ angle: Math.PI * 1.38, dist: 510, rarity: 'epico', coins: 155, xp: 185 });
+    }
+    const keyLootMult = this.dungeonKeysCount > 0 ? 1.35 : 1.0;
     this.chests = chestSpecs.map((spec, idx) => {
       const pt = this.findClearWorldPoint(spec.angle + (Math.random() - 0.5) * 0.16, spec.dist);
       return {
@@ -674,8 +690,8 @@ export class DarkoriaEngine {
         rarity: spec.rarity,
         opened: false,
         openAnim: 0,
-        rewardCoins: Math.round(spec.coins * this.map.rewardMultiplier),
-        rewardXp: Math.round(spec.xp * this.map.rewardMultiplier),
+        rewardCoins: Math.round(spec.coins * this.map.rewardMultiplier * keyLootMult),
+        rewardXp: Math.round(spec.xp * this.map.rewardMultiplier * keyLootMult),
       };
     });
 
@@ -1137,11 +1153,12 @@ export class DarkoriaEngine {
     this.isPaused = paused;
   }
 
-  public selectEvolution(evolutionId: string): void {
-    if (!this.pendingLevelUpChoices) return;
-    const chosen = this.pendingLevelUpChoices.find((e) => e.id === evolutionId);
-    if (!chosen) return;
+  private getXpToNextLevel(level: number): number {
+    // 2.2x base XP (75 -> 165) with smooth 16% scaling per level so upgrades land every ~35-50s
+    return Math.round(165 * Math.pow(1.16, Math.max(0, level - 1)));
+  }
 
+  private applyEvolution(chosen: EvolutionDefinition): void {
     this.evolutionStacks[chosen.id] = (this.evolutionStacks[chosen.id] ?? 0) + 1;
 
     switch (chosen.effect) {
@@ -1196,8 +1213,102 @@ export class DarkoriaEngine {
 
     this.spawnRing(this.player.x, this.player.y, 20, 120, chosen.accentColor, 0.45, 5);
     this.addFloatingText(this.player.x, this.player.y - 36, chosen.name, chosen.accentColor, 1.15);
+  }
+
+  private pickBestAutoEvolution(choices: EvolutionDefinition[]): EvolutionDefinition {
+    const hpRatio = this.player.hp / Math.max(1, this.player.maxHp);
+    const isRanged = this.hero.id === 'lunara' || this.hero.id === 'morvan';
+    const isVanguard = this.hero.id === 'theron';
+    const isCritOrSpeed = this.hero.id === 'ryker' || this.hero.id === 'kael';
+
+    let best = choices[0];
+    let bestScore = -Infinity;
+
+    for (const evo of choices) {
+      let score = evo.rarity === 'epico' ? 300 : evo.rarity === 'raro' ? 160 : 60;
+      const stacks = this.evolutionStacks[evo.id] ?? 0;
+      score += stacks * 12;
+
+      if (isRanged) {
+        if (evo.effect === 'multi_shot') score += 90;
+        else if (evo.effect === 'range') score += 60;
+        else if (evo.effect === 'attack_speed') score += 50;
+        else if (evo.effect === 'special_mastery') score += 45;
+      } else if (isVanguard) {
+        if (evo.effect === 'runic_shield') score += 85;
+        else if (evo.effect === 'max_hp') score += 75;
+        else if (evo.effect === 'vampirism') score += 60;
+        else if (evo.effect === 'damage') score += 45;
+      } else if (isCritOrSpeed) {
+        if (evo.effect === 'crit_strike') score += 80;
+        else if (evo.effect === 'damage') score += 65;
+        else if (evo.effect === 'attack_speed') score += 60;
+        else if (evo.effect === 'vampirism') score += 55;
+      }
+
+      if (hpRatio < 0.55) {
+        if (evo.effect === 'vampirism') score += 70;
+        else if (evo.effect === 'max_hp') score += 65;
+        else if (evo.effect === 'runic_shield') score += 55;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = evo;
+      }
+    }
+
+    return best;
+  }
+
+  private formatEvolutionSummary(evo: EvolutionDefinition): string {
+    switch (evo.effect) {
+      case 'damage':
+        return `+${Math.round(evo.value * 100)}% ${evo.name}`;
+      case 'attack_speed':
+        return `+${Math.round(evo.value * 100)}% ${evo.name}`;
+      case 'move_speed':
+        return `+${Math.round(evo.value * 100)}% ${evo.name}`;
+      case 'max_hp':
+        return `+${Math.round(evo.value * 100)}% ${evo.name}`;
+      case 'range':
+        return `+${Math.round(evo.value * 100)}% ${evo.name}`;
+      case 'multi_shot':
+        return `+${evo.value} ${evo.name}`;
+      case 'special_mastery':
+        return `-${Math.round(evo.value * 100)}% CD ${evo.name}`;
+      case 'crit_strike':
+        return `+${Math.round(evo.value * 100)}% Crítico ${evo.name}`;
+      case 'vampirism':
+        return `+${evo.value} HP ${evo.name}`;
+      case 'runic_shield':
+        return `-${Math.round(evo.value * 100)}% Dano ${evo.name}`;
+    }
+  }
+
+  public selectEvolution(evolutionId: string): void {
+    if (!this.pendingLevelUpChoices) return;
+    const chosen = this.pendingLevelUpChoices.find((e) => e.id === evolutionId);
+    if (!chosen) return;
+
+    this.applyEvolution(chosen);
     audioEngine.playUiClick();
 
+    this.pendingLevelUpChoices = null;
+  }
+
+  public autoSelectPendingEvolution(): void {
+    if (!this.pendingLevelUpChoices || this.pendingLevelUpChoices.length === 0) return;
+    const best = this.pickBestAutoEvolution(this.pendingLevelUpChoices);
+    this.applyEvolution(best);
+    this.autoLevelNotice = {
+      level: this.player.level,
+      evolutionName: best.name,
+      summary: this.formatEvolutionSummary(best),
+      accentColor: best.accentColor,
+      timerSec: 3.8,
+    };
+    audioEngine.playUiClick();
     this.pendingLevelUpChoices = null;
   }
 
@@ -1213,6 +1324,12 @@ export class DarkoriaEngine {
     this.elapsedSec += dt;
     if (this.noticeTimerSec > 0) {
       this.noticeTimerSec = Math.max(0, this.noticeTimerSec - dt);
+    }
+    if (this.autoLevelNotice) {
+      this.autoLevelNotice.timerSec = Math.max(0, this.autoLevelNotice.timerSec - dt);
+      if (this.autoLevelNotice.timerSec <= 0) {
+        this.autoLevelNotice = null;
+      }
     }
 
     if (!this.isSurvivalMode && this.elapsedSec >= this.totalDurationSec) {
@@ -2225,7 +2342,8 @@ export class DarkoriaEngine {
               dmg,
               isCrit,
               Math.cos(enemyAngle) * 110,
-              Math.sin(enemyAngle) * 110
+              Math.sin(enemyAngle) * 110,
+              true
             );
           }
         }
@@ -2307,7 +2425,9 @@ export class DarkoriaEngine {
     if (slot === 4 && this.ultimateCharge < 100) return;
 
     const p = this.player;
-    const cdScale = Math.max(0.55, p.specialMaxCooldown / Math.max(1, this.hero.specialSkill.cooldown));
+    const cdScale =
+      Math.max(0.55, p.specialMaxCooldown / Math.max(1, this.hero.specialSkill.cooldown)) *
+      this.skillCooldownMultiplier;
     this.skillCooldowns[idx] = skillDef.cooldown * cdScale;
     if (slot === 4) {
       this.ultimateCharge = 0;
@@ -4027,7 +4147,8 @@ export class DarkoriaEngine {
               proj.damage,
               proj.isCrit,
               Math.cos(kbAngle) * 70,
-              Math.sin(kbAngle) * 70
+              Math.sin(kbAngle) * 70,
+              true
             );
 
             if (proj.splashRadius > 0) {
@@ -4067,7 +4188,8 @@ export class DarkoriaEngine {
     amount: number,
     isCrit: boolean,
     knockX: number,
-    knockY: number
+    knockY: number,
+    isHeroDirectHit = false
   ): void {
     const idx = this.enemies.findIndex((item) => item.id === enemy.id);
     if (idx === -1) return;
@@ -4094,6 +4216,22 @@ export class DarkoriaEngine {
     let finalAmount = amount;
     if (enemy.modifiers?.includes('blindado')) {
       finalAmount = Math.max(1, Math.round(finalAmount * (1 - (ELITE_MODIFIER_META.blindado.armorBonus ?? 0.32))));
+    }
+
+    // Elemental Weapon Enchantment proc on direct hero weapon attacks
+    if (isHeroDirectHit && this.weaponEnchantment) {
+      const ench = this.weaponEnchantment;
+      const elemMult = ench.element === 'fogo' ? 0.65 : ench.element === 'natureza' || ench.element === 'vampirico' ? 0.42 : 0.52;
+      const elemBonus = Math.max(2, Math.round(finalAmount * ench.bonusPct * elemMult));
+      finalAmount += elemBonus;
+      const elemColor = ENCHANTMENT_COLORS[ench.element] ?? '#FBBF24';
+      this.spawnBurst(enemy.x, enemy.y, elemColor, 4);
+      if (ench.element === 'gelo') {
+        enemy.slowTimer = Math.max(enemy.slowTimer, 1.8);
+      } else if (ench.element === 'natureza' || ench.element === 'vampirico') {
+        const leach = Math.max(1, Math.min(5, Math.round(elemBonus * 0.35)));
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + leach);
+      }
     }
 
     // Aetherion Guardian / Magic Shield absorption
@@ -4454,12 +4592,27 @@ export class DarkoriaEngine {
     if (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
-      p.xpToNext = Math.round(75 * Math.pow(1.28, p.level - 1));
+      p.xpToNext = this.getXpToNextLevel(p.level);
       p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12));
 
       audioEngine.playLevelUp();
       this.spawnRing(p.x, p.y, 16, 140, '#F59E0B', 0.5, 6);
-      this.pendingLevelUpChoices = this.rollEvolutionChoices();
+
+      const choices = this.rollEvolutionChoices();
+      if (this.settings.autoLevelUp && choices.length > 0) {
+        const best = this.pickBestAutoEvolution(choices);
+        this.applyEvolution(best);
+        this.autoLevelNotice = {
+          level: p.level,
+          evolutionName: best.name,
+          summary: this.formatEvolutionSummary(best),
+          accentColor: best.accentColor,
+          timerSec: 3.8,
+        };
+        this.pendingLevelUpChoices = null;
+      } else {
+        this.pendingLevelUpChoices = choices;
+      }
     }
   }
 
@@ -4816,10 +4969,11 @@ export class DarkoriaEngine {
             ? 'FASE I · GUARDIÃO DO OVO'
             : 'FASE I · DESPERTAR';
 
-    const cdScale = Math.max(
-      0.55,
-      this.player.specialMaxCooldown / Math.max(1, this.hero.specialSkill.cooldown)
-    );
+    const cdScale =
+      Math.max(
+        0.55,
+        this.player.specialMaxCooldown / Math.max(1, this.hero.specialSkill.cooldown)
+      ) * this.skillCooldownMultiplier;
 
     const skills = this.hero.skills.map((s, idx) => ({
       slot: s.slot,
@@ -4916,6 +5070,7 @@ export class DarkoriaEngine {
       activeEvolutions,
       isPaused: this.isPaused,
       pendingLevelUpChoices: this.pendingLevelUpChoices,
+      autoLevelNotice: this.autoLevelNotice ? { ...this.autoLevelNotice } : null,
       fps: this.lastFps,
       expedition,
       companion: companionHud,

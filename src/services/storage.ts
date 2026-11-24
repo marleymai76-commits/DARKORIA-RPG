@@ -42,6 +42,7 @@ import {
   DragonPersistenceStatus,
   EconomyState,
   EggProgressState,
+  EquipmentEnchantment,
   EquipmentItem,
   HeroId,
   HeroStats,
@@ -263,6 +264,7 @@ export function createDefaultProfile(): PlayerProfile {
       shadowsEnabled: true,
       showFpsCounter: false,
       matchDurationSec: 180,
+      autoLevelUp: false,
     },
     campaign: createDefaultCampaignState(playerId),
     economy: createDefaultEconomyState(),
@@ -606,6 +608,10 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           ? raw.settings.showFpsCounter
           : false,
       matchDurationSec: safeDuration,
+      autoLevelUp:
+        typeof raw.settings?.autoLevelUp === 'boolean'
+          ? raw.settings.autoLevelUp
+          : false,
     },
     campaign: normalizeCampaignState(raw.campaign, playerId),
     economy: normalizeEconomyState(raw.economy),
@@ -866,10 +872,17 @@ export function getCombinedHeroCombatStats(
   const potionBuffs = profile.economy?.activePotionBuffs;
   if (potionBuffs) {
     if ((potionBuffs.heal ?? 0) > 0) maxHpPct += 0.15;
-    if ((potionBuffs.strength ?? 0) > 0) damagePct += 0.15;
-    if ((potionBuffs.speed ?? 0) > 0) moveSpeedPct += 0.14;
-    if ((potionBuffs.resistance ?? 0) > 0) armorPct += 0.12;
-    if ((potionBuffs.mana ?? 0) > 0) attackSpeedPct += 0.12;
+    if ((potionBuffs.strength ?? 0) > 0) {
+      damagePct += 0.12 * Math.min(5, potionBuffs.strength ?? 0);
+    }
+    if ((potionBuffs.speed ?? 0) > 0) {
+      attackSpeedPct += 0.10;
+      moveSpeedPct += 0.10;
+    }
+    if ((potionBuffs.resistance ?? 0) > 0) {
+      maxHpPct += 0.15;
+      armorPct += 0.15;
+    }
   }
 
   // Apply Phase 1 Completion Milestone ("Mestre dos Cinco Dragões"): permanent +10% to all attributes
@@ -891,6 +904,20 @@ export function getCombinedHeroCombatStats(
     critChance: Math.min(0.85, +(base.critChance + critChancePct).toFixed(3)),
     armor: Math.min(0.65, +(base.armor + armorPct).toFixed(3)),
   };
+}
+
+export function getActivePotionCooldownMultiplier(profile: PlayerProfile): number {
+  const manaCharges = profile.economy?.activePotionBuffs?.mana ?? 0;
+  return manaCharges > 0 ? 0.85 : 1.0;
+}
+
+export function getEquippedWeaponEnchantment(
+  profile: PlayerProfile
+): EquipmentEnchantment | null {
+  const weaponId = profile.equipped?.weapon;
+  if (!weaponId) return null;
+  const item = profile.inventory.find((entry) => entry.instanceId === weaponId);
+  return item?.enchantment ?? null;
 }
 
 export function grantAccountXp(

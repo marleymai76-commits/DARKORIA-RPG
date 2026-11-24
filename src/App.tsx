@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { AdventureJournalScreen } from './components/AdventureJournalScreen';
 import { AncientTreasuresScreen } from './components/AncientTreasuresScreen';
+import { BattlePassScreen } from './components/BattlePassScreen';
 import { CampaignScreen } from './components/CampaignScreen';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { GameplayScreen } from './components/GameplayScreen';
 import { InventoryScreen } from './components/InventoryScreen';
+import { LoginModal } from './components/LoginModal';
 import { MainMenu } from './components/MainMenu';
 import { MapSelectScreen } from './components/MapSelectScreen';
 import { MatchResultScreen } from './components/MatchResultScreen';
@@ -17,6 +19,15 @@ import { SettingsModal } from './components/SettingsModal';
 import { ShopScreen, MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { WorldMapScreen } from './components/WorldMapScreen';
+import {
+  BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
+  BATTLE_PASS_MAX_LEVEL,
+  BATTLE_PASS_PREMIUM_COST_CRYSTALS,
+  BATTLE_PASS_SOVEREIGN_TITLE_ID,
+  BATTLE_PASS_TIERS,
+  BattlePassReward,
+  normalizeBattlePassState,
+} from './data/battlePass';
 import {
   DRAGON_EGG_MAP,
   getDragonEvolutionStage,
@@ -57,8 +68,10 @@ import { dragonPersistenceService } from './services/dragonPersistence';
 import { economyApiService } from './services/economyApi';
 import { multiplayerService } from './services/multiplayer';
 import {
+  auth,
   fetchPublicGuilds,
   loadCloudProfile,
+  signOutUser,
   subscribeAuthState,
   syncCloudProfile,
 } from './services/firebase';
@@ -67,10 +80,12 @@ import {
   applyMatchResultToProfile,
   grantAccountXp,
   grantDragonXp,
+  grantProfileBattlePassXp,
   normalizeEconomyState,
   normalizeProfile,
   playerRepository,
   recordEggDiscoveryInProfile,
+  unlockDragonFromBattlePass,
 } from './services/storage';
 import {
   BuybackEntry,
@@ -85,6 +100,7 @@ import {
   MapId,
   MarketTransaction,
   MatchResult,
+  PlayableArenaMode,
   PlayerProfile,
   ScreenId,
 } from './types/game';
@@ -99,6 +115,9 @@ export default function App() {
   const [matchKey, setMatchKey] = useState(1);
   const [lastResult, setLastResult] = useState<MatchResult | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [, setAuthReloadTick] = useState(0);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [activeGuildId, setActiveGuildId] = useState<string>('');
   const [activeGuildTag, setActiveGuildTag] = useState<string>('');
   const [activeMultiplayerMatch, setActiveMultiplayerMatch] =
@@ -109,6 +128,7 @@ export default function App() {
   const activeGuildIdRef = useRef<string>(activeGuildId);
   const activeGuildTagRef = useRef<string>(activeGuildTag);
   const hasPendingCloudSyncRef = useRef<boolean>(false);
+  const explicitLoginInProgressRef = useRef<boolean>(false);
 
   useEffect(() => {
     latestProfileRef.current = profile;
@@ -241,9 +261,13 @@ export default function App() {
   useEffect(() => {
     const unsub = subscribeAuthState((user) => {
       setFirebaseUser(user);
+      setAuthReady(true);
       if (!user) {
         setActiveGuildId('');
         setActiveGuildTag('');
+        return;
+      }
+      if (!user.emailVerified || explicitLoginInProgressRef.current) {
         return;
       }
       void (async () => {
@@ -976,6 +1000,28 @@ export default function App() {
 
   const handleSelectMap = (mapId: MapId) => {
     setProfile((prev) => ({ ...prev, selectedMapId: mapId }));
+  };
+
+  const handleSelectGameMode = (mode: PlayableArenaMode) => {
+    setProfile((prev) => ({ ...prev, selectedGameMode: mode }));
+  };
+
+  const handleClaimFiveDragonsMastery = () => {
+    setProfile((prev) => {
+      if (prev.campaign.fiveDragonsMasteryClaimed) return prev;
+      const allFiveUnlocked = VALID_DRAGON_IDS.every(
+        (id) => prev.campaign.eggs[id]?.status === 'hatched'
+      );
+      if (!allFiveUnlocked) return prev;
+      return {
+        ...prev,
+        equippedTitleId: 'senhor_cinco_dragoes',
+        campaign: {
+          ...prev.campaign,
+          fiveDragonsMasteryClaimed: true,
+        },
+      };
+    });
   };
 
   const handleUpdateSettings = (patch: Partial<GameSettings>) => {
@@ -1962,6 +2008,36 @@ export default function App() {
       return { ok: true, message: `${def.name} absorvido ao seu estoque global!` };
     }
 
+    if (bagItemId === 'spc_dungeon_key') {
+      const hasSpace = profile.inventory.length < eco.maxEquipmentSlots;
+      const bonusItem = hasSpace ? rollChestEquipment('hunter') : null;
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        const nextBag = { ...prevEco.bag };
+        const rem = (nextBag[bagItemId] ?? 0) - 1;
+        if (rem > 0) nextBag[bagItemId] = rem;
+        else delete nextBag[bagItemId];
+        return {
+          ...prev,
+          coins: prev.coins + 160,
+          inventory: bonusItem ? [bonusItem, ...prev.inventory] : prev.inventory,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: prev.campaign.elementalEssence + 20,
+            ancestralFragments:
+              (prev.campaign.ancestralFragments ?? 0) + (bonusItem ? 0 : 2),
+          },
+          economy: { ...prevEco, bag: nextBag },
+        };
+      });
+      return {
+        ok: true,
+        message: bonusItem
+          ? `Cofre Sombrio aberto! +160 Ouro, +20 Essências e ${bonusItem.name}!`
+          : 'Cofre Sombrio aberto! +160 Ouro, +20 Essências e +2 Fragmentos Ancestrais!',
+      };
+    }
+
     return { ok: false, message: 'Use este material diretamente na Forja do Ferreiro Torin.' };
   };
 
@@ -2004,7 +2080,7 @@ export default function App() {
       const m = prev.missions.find((entry) => entry.id === missionId);
       if (!m || m.claimed || m.progress < m.target) return prev;
       const xpRes = grantAccountXp(prev, m.rewardAccountXp);
-      return {
+      const updated = {
         ...prev,
         accountLevel: xpRes.accountLevel,
         accountXp: xpRes.accountXp,
@@ -2014,6 +2090,7 @@ export default function App() {
           entry.id === missionId ? { ...entry, claimed: true } : entry
         ),
       };
+      return grantProfileBattlePassXp(updated, 65);
     });
   };
 
@@ -2023,7 +2100,7 @@ export default function App() {
       const m = list.find((entry) => entry.id === missionId);
       if (!m || m.claimed || m.progress < m.target) return prev;
       const xpRes = grantAccountXp(prev, m.rewardAccountXp);
-      return {
+      const updated = {
         ...prev,
         accountLevel: xpRes.accountLevel,
         accountXp: xpRes.accountXp,
@@ -2033,7 +2110,228 @@ export default function App() {
           entry.id === missionId ? { ...entry, claimed: true } : entry
         ),
       };
+      return grantProfileBattlePassXp(updated, 140);
     });
+  };
+
+  const applySingleBattlePassReward = (
+    prev: PlayerProfile,
+    reward: BattlePassReward
+  ): PlayerProfile => {
+    const prevEco = normalizeEconomyState(prev.economy);
+    let nextProfile = prev;
+
+    if (reward.kind === 'coins') {
+      nextProfile = { ...nextProfile, coins: nextProfile.coins + (reward.amount ?? 0) };
+    } else if (reward.kind === 'crystals') {
+      nextProfile = { ...nextProfile, crystals: nextProfile.crystals + (reward.amount ?? 0) };
+    } else if (reward.kind === 'essence') {
+      nextProfile = {
+        ...nextProfile,
+        campaign: {
+          ...nextProfile.campaign,
+          elementalEssence: nextProfile.campaign.elementalEssence + (reward.amount ?? 0),
+        },
+      };
+    } else if (reward.kind === 'fragments') {
+      nextProfile = {
+        ...nextProfile,
+        campaign: {
+          ...nextProfile.campaign,
+          ancestralFragments: (nextProfile.campaign.ancestralFragments ?? 0) + (reward.amount ?? 0),
+        },
+      };
+    } else if (reward.kind === 'bag_item' && reward.bagItemId) {
+      const nextBag = { ...prevEco.bag };
+      nextBag[reward.bagItemId] = Math.min(
+        999,
+        (nextBag[reward.bagItemId] ?? 0) + (reward.amount ?? 1)
+      );
+      nextProfile = {
+        ...nextProfile,
+        economy: {
+          ...prevEco,
+          bag: nextBag,
+        },
+      };
+    } else if (reward.kind === 'chest') {
+      if (nextProfile.inventory.length < prevEco.maxEquipmentSlots) {
+        const item = rollChestEquipment(reward.chestTier ?? 'hunter');
+        nextProfile = { ...nextProfile, inventory: [item, ...nextProfile.inventory] };
+      } else {
+        nextProfile = { ...nextProfile, coins: nextProfile.coins + 250 };
+      }
+    } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
+      const tpl = EQUIPMENT_TEMPLATE_MAP[reward.equipmentTemplateId];
+      if (tpl && nextProfile.inventory.length < prevEco.maxEquipmentSlots) {
+        const item = instantiateEquipment(tpl, 1);
+        nextProfile = { ...nextProfile, inventory: [item, ...nextProfile.inventory] };
+      } else {
+        nextProfile = { ...nextProfile, coins: nextProfile.coins + 450 };
+      }
+    } else if (reward.kind === 'dragon_unlock' && reward.dragonId) {
+      nextProfile = unlockDragonFromBattlePass(nextProfile, reward.dragonId);
+      if (reward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
+        nextProfile = { ...nextProfile, equippedTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID };
+      }
+    }
+    return nextProfile;
+  };
+
+  const handleActivateBattlePassPremium = (): { ok: boolean; message: string } => {
+    const bp = normalizeBattlePassState(profile.battlePass);
+    if (bp.isPremium) {
+      return { ok: false, message: 'O Passe Dracônico já está ativo nesta temporada.' };
+    }
+    if (profile.crystals < BATTLE_PASS_PREMIUM_COST_CRYSTALS) {
+      return {
+        ok: false,
+        message: `Você precisa de ${BATTLE_PASS_PREMIUM_COST_CRYSTALS} Cristais para ativar o Passe Dracônico.`,
+      };
+    }
+    setProfile((prev) => {
+      const currBp = normalizeBattlePassState(prev.battlePass);
+      if (currBp.isPremium || prev.crystals < BATTLE_PASS_PREMIUM_COST_CRYSTALS) return prev;
+      return {
+        ...prev,
+        crystals: prev.crystals - BATTLE_PASS_PREMIUM_COST_CRYSTALS,
+        battlePass: {
+          ...currBp,
+          isPremium: true,
+        },
+      };
+    });
+    return {
+      ok: true,
+      message: 'Passe Dracônico desbloqueado! +25% XP ativo e trilha Premium liberada.',
+    };
+  };
+
+  const handleBuyBattlePassLevel = (): { ok: boolean; message: string } => {
+    const bp = normalizeBattlePassState(profile.battlePass);
+    if (bp.level >= BATTLE_PASS_MAX_LEVEL) {
+      return { ok: false, message: 'Você já atingiu o nível máximo do Passe de Batalha!' };
+    }
+    if (profile.crystals < BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS) {
+      return {
+        ok: false,
+        message: `Você precisa de ${BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS} Cristais para avançar +1 nível.`,
+      };
+    }
+    setProfile((prev) => {
+      const currBp = normalizeBattlePassState(prev.battlePass);
+      if (
+        currBp.level >= BATTLE_PASS_MAX_LEVEL ||
+        prev.crystals < BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS
+      ) {
+        return prev;
+      }
+      const nextLevel = Math.min(BATTLE_PASS_MAX_LEVEL, currBp.level + 1);
+      return {
+        ...prev,
+        crystals: prev.crystals - BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
+        battlePass: {
+          ...currBp,
+          level: nextLevel,
+          xp: nextLevel >= BATTLE_PASS_MAX_LEVEL ? 0 : currBp.xp,
+        },
+      };
+    });
+    return { ok: true, message: `Passe de Batalha avançado para o Nível ${bp.level + 1}!` };
+  };
+
+  const handleClaimBattlePassReward = (
+    level: number,
+    track: 'free' | 'premium'
+  ): { ok: boolean; message: string } => {
+    const tier = BATTLE_PASS_TIERS.find((t) => t.level === level);
+    if (!tier) return { ok: false, message: 'Nível de Passe inválido.' };
+    const bp = normalizeBattlePassState(profile.battlePass);
+    if (bp.level < level) return { ok: false, message: 'Nível ainda não alcançado.' };
+    if (track === 'premium' && !bp.isPremium) {
+      return { ok: false, message: 'Desbloqueie o Passe Dracônico para resgatar esta trilha.' };
+    }
+    const claimedArr = track === 'free' ? bp.claimedFreeLevels : bp.claimedPremiumLevels;
+    if (claimedArr.includes(level)) {
+      return { ok: false, message: 'Recompensa já resgatada.' };
+    }
+    const reward = track === 'free' ? tier.free : tier.premium;
+    setProfile((prev) => {
+      const currBp = normalizeBattlePassState(prev.battlePass);
+      if (currBp.level < level) return prev;
+      if (track === 'premium' && !currBp.isPremium) return prev;
+      const arr = track === 'free' ? currBp.claimedFreeLevels : currBp.claimedPremiumLevels;
+      if (arr.includes(level)) return prev;
+      const nextProfile = applySingleBattlePassReward(prev, reward);
+      return {
+        ...nextProfile,
+        battlePass: {
+          ...currBp,
+          claimedFreeLevels:
+            track === 'free' ? [...currBp.claimedFreeLevels, level] : currBp.claimedFreeLevels,
+          claimedPremiumLevels:
+            track === 'premium'
+              ? [...currBp.claimedPremiumLevels, level]
+              : currBp.claimedPremiumLevels,
+        },
+      };
+    });
+    return {
+      ok: true,
+      message:
+        reward.kind === 'dragon_unlock'
+          ? `${reward.label} resgatado! Visite Meus Dragões para incubar o ovo.`
+          : `Recompensa resgatada: ${reward.label}!`,
+    };
+  };
+
+  const handleClaimAllBattlePassRewards = (): { ok: boolean; message: string } => {
+    const bp = normalizeBattlePassState(profile.battlePass);
+    const freeSet = new Set(bp.claimedFreeLevels);
+    const premSet = new Set(bp.claimedPremiumLevels);
+    let claimedCount = 0;
+
+    setProfile((prev) => {
+      let curr = prev;
+      const currBp = normalizeBattlePassState(curr.battlePass);
+      const nextFree = new Set(currBp.claimedFreeLevels);
+      const nextPrem = new Set(currBp.claimedPremiumLevels);
+
+      for (const tier of BATTLE_PASS_TIERS) {
+        if (tier.level > currBp.level) break;
+        if (!nextFree.has(tier.level)) {
+          curr = applySingleBattlePassReward(curr, tier.free);
+          nextFree.add(tier.level);
+        }
+        if (currBp.isPremium && !nextPrem.has(tier.level)) {
+          curr = applySingleBattlePassReward(curr, tier.premium);
+          nextPrem.add(tier.level);
+        }
+      }
+
+      return {
+        ...curr,
+        battlePass: {
+          ...currBp,
+          claimedFreeLevels: Array.from(nextFree).sort((a, b) => a - b),
+          claimedPremiumLevels: Array.from(nextPrem).sort((a, b) => a - b),
+        },
+      };
+    });
+
+    for (const tier of BATTLE_PASS_TIERS) {
+      if (tier.level > bp.level) break;
+      if (!freeSet.has(tier.level)) claimedCount += 1;
+      if (bp.isPremium && !premSet.has(tier.level)) claimedCount += 1;
+    }
+
+    if (claimedCount === 0) {
+      return { ok: false, message: 'Nenhuma recompensa pendente para resgatar.' };
+    }
+    return {
+      ok: true,
+      message: `${claimedCount} recompensa(s) do Passe de Batalha resgatadas!`,
+    };
   };
 
   const handleClaimAchievement = (achievementId: string) => {
@@ -2062,6 +2360,93 @@ export default function App() {
     });
   };
 
+  const handleCompleteAuth = async (
+    user: User,
+    heroName?: string,
+    enterLobby = true
+  ): Promise<void> => {
+    explicitLoginInProgressRef.current = true;
+    try {
+      setFirebaseUser(user);
+      const preferredName =
+        heroName && heroName.trim().length >= 2
+          ? heroName.trim().slice(0, 24)
+          : latestProfileRef.current.playerName === 'Caçador' && user.displayName
+            ? user.displayName.trim().slice(0, 24)
+            : null;
+
+      if (user.emailVerified) {
+        let resolvedGuildId = activeGuildIdRef.current;
+        let resolvedGuildTag = activeGuildTagRef.current;
+
+        const cloud = await loadCloudProfile(user.uid);
+        if (cloud?.guildId) {
+          resolvedGuildId = cloud.guildId;
+          setActiveGuildId(cloud.guildId);
+          try {
+            const guilds = await fetchPublicGuilds(40);
+            const found = guilds.find((g) => g.guildId === cloud.guildId);
+            resolvedGuildTag = found?.tag ?? '';
+            setActiveGuildTag(resolvedGuildTag);
+          } catch {
+            // Non-fatal guild tag lookup
+          }
+        }
+
+        if (cloud?.profileData) {
+          handleApplyCloudProfile(cloud.profileData);
+        } else {
+          const base = latestProfileRef.current;
+          const nextProfile =
+            preferredName && preferredName !== base.playerName
+              ? { ...base, playerName: preferredName }
+              : base;
+          if (nextProfile !== base) {
+            setProfile(nextProfile);
+          }
+          try {
+            await syncCloudProfile(user, nextProfile, {
+              guildId: resolvedGuildId,
+              guildTag: resolvedGuildTag,
+            });
+          } catch {
+            // Non-fatal cloud upload fallback; 4s auto-save will retry
+          }
+        }
+      } else if (preferredName) {
+        setProfile((prev) => ({ ...prev, playerName: preferredName }));
+      }
+
+      setLoginModalOpen(false);
+      if (enterLobby) {
+        setScreen('menu');
+      }
+    } finally {
+      explicitLoginInProgressRef.current = false;
+    }
+  };
+
+  const handleSignOutAccount = async (): Promise<void> => {
+    await signOutUser();
+    setFirebaseUser(null);
+    setActiveGuildId('');
+    setActiveGuildTag('');
+  };
+
+  const handleRefreshEmailVerification = async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    await current.reload();
+    await current.getIdToken(true);
+    setAuthReloadTick((t) => t + 1);
+    setFirebaseUser(auth.currentUser);
+    if (auth.currentUser?.emailVerified) {
+      await handleCompleteAuth(auth.currentUser, undefined, false);
+      return true;
+    }
+    return false;
+  };
+
   const handleResetSave = () => {
     const fresh = playerRepository.resetProfile();
     setProfile(fresh);
@@ -2070,15 +2455,27 @@ export default function App() {
 
   return (
     <>
-      {screen === 'splash' && <SplashScreen onEnter={() => setScreen('menu')} />}
+      {screen === 'splash' && (
+        <SplashScreen
+          profile={profile}
+          firebaseUser={firebaseUser}
+          authReady={authReady}
+          onEnter={() => setScreen('menu')}
+          onAuthenticated={(user, heroName) => handleCompleteAuth(user, heroName, true)}
+          onSignOut={handleSignOutAccount}
+          onRefreshVerification={handleRefreshEmailVerification}
+        />
+      )}
 
       {screen === 'menu' && (
         <MainMenu
           profile={profile}
+          firebaseUser={firebaseUser}
           onNavigate={setScreen}
           onStartHunt={startNewHunt}
           onOpenSettings={() => setSettingsOpen(true)}
           onUpdateSettings={handleUpdateSettings}
+          onOpenLogin={() => setLoginModalOpen(true)}
         />
       )}
 
@@ -2086,6 +2483,7 @@ export default function App() {
         <CampaignScreen
           profile={profile}
           onStartRegionExpedition={handleStartRegionExpedition}
+          onClaimFiveDragonsMastery={handleClaimFiveDragonsMastery}
           onNavigate={setScreen}
           onBack={() => setScreen('menu')}
         />
@@ -2125,9 +2523,22 @@ export default function App() {
           onClaimIncubationMission={handleClaimIncubationMission}
           onHatchEgg={handleHatchEgg}
           onClaimAchievement={handleClaimAchievement}
+          onClaimFiveDragonsMastery={handleClaimFiveDragonsMastery}
           onExploreRegion={handleStartRegionExpedition}
           onNavigate={setScreen}
           onStartHunt={startNewHunt}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {screen === 'battle_pass' && (
+        <BattlePassScreen
+          profile={profile}
+          onActivatePremium={handleActivateBattlePassPremium}
+          onBuyLevel={handleBuyBattlePassLevel}
+          onClaimReward={handleClaimBattlePassReward}
+          onClaimAll={handleClaimAllBattlePassRewards}
+          onGoToDragons={() => setScreen('dragons')}
           onBack={() => setScreen('menu')}
         />
       )}
@@ -2156,9 +2567,11 @@ export default function App() {
         <MapSelectScreen
           profile={profile}
           onSelectMap={handleSelectMap}
+          onSelectGameMode={handleSelectGameMode}
           onSelectDuration={(seconds) =>
             handleUpdateSettings({ matchDurationSec: seconds })
           }
+          onNavigate={setScreen}
           onStartHunt={startNewHunt}
           onBack={() => setScreen('menu')}
         />
@@ -2199,6 +2612,7 @@ export default function App() {
             setScreen('multiplayer');
           }}
           onOpenSettings={() => setSettingsOpen(true)}
+          onUpdateSettings={handleUpdateSettings}
           onRestartMatch={() => {
             setLastResult(null);
             setMatchKey((k) => k + 1);
@@ -2260,6 +2674,8 @@ export default function App() {
           onClaimDailyReward={handleClaimDailyReward}
           onBuyChest={handleBuyChest}
           onExchangeCrystalsForCoins={handleExchangeCrystalsForCoins}
+          onUseBagItem={handleUseBagItem}
+          onOpenBattlePass={() => setScreen('battle_pass')}
           onGoToInventory={() => setScreen('inventory')}
           onBack={() => setScreen('menu')}
         />
@@ -2277,14 +2693,24 @@ export default function App() {
       {screen === 'profile' && (
         <ProfileScreen
           profile={profile}
+          firebaseUser={firebaseUser}
           onUpdateName={(name) =>
             setProfile((prev) => ({ ...prev, playerName: name }))
           }
           onClaimAchievement={handleClaimAchievement}
           onEquipTitle={handleEquipTitle}
+          onOpenLogin={() => setLoginModalOpen(true)}
+          onSignOut={handleSignOutAccount}
+          onRefreshVerification={handleRefreshEmailVerification}
           onBack={() => setScreen('menu')}
         />
       )}
+
+      <LoginModal
+        open={loginModalOpen}
+        onAuthenticated={(user, heroName) => handleCompleteAuth(user, heroName, false)}
+        onClose={() => setLoginModalOpen(false)}
+      />
 
       {settingsOpen && (
         <SettingsModal

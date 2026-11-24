@@ -1,14 +1,22 @@
 import { useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
   Award,
   Check,
   CheckCircle2,
+  Cloud,
   Crown,
   Database,
   Edit3,
+  Flame,
   Gift,
   Lock,
+  LogIn,
+  LogOut,
+  MailWarning,
+  RefreshCw,
+  ShieldCheck,
   Skull,
   Sparkles,
   Swords,
@@ -27,27 +35,38 @@ import {
   TITLE_MAP,
 } from '../data/progression';
 import { audioEngine } from '../services/audio';
+import { isAdminUser, resendVerificationEmail } from '../services/firebase';
 import { getAccountXpForLevel } from '../services/storage';
 import { PlayerProfile } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
+  firebaseUser: FirebaseUser | null;
   onUpdateName: (name: string) => void;
   onClaimAchievement: (achievementId: string) => void;
   onEquipTitle: (titleId: string) => void;
+  onOpenLogin: () => void;
+  onSignOut: () => Promise<void>;
+  onRefreshVerification: () => Promise<boolean>;
   onBack: () => void;
 }
 
 export function ProfileScreen({
   profile,
+  firebaseUser,
   onUpdateName,
   onClaimAchievement,
   onEquipTitle,
+  onOpenLogin,
+  onSignOut,
+  onRefreshVerification,
   onBack,
 }: ProfileScreenProps) {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(profile.playerName);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
 
   const xpNeeded = getAccountXpForLevel(profile.accountLevel);
   const winRate =
@@ -184,8 +203,130 @@ export function ProfileScreen({
           </div>
         </section>
 
+        {/* Cloud Account Binding / Status */}
+        <section className="rounded-2xl bg-[#120F1D] border border-amber-400/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {firebaseUser ? (
+            <>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-sm font-bold text-amber-100">
+                  {firebaseUser.emailVerified ? (
+                    <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <MailWarning className="w-4 h-4 text-amber-400 shrink-0" />
+                  )}
+                  <span>
+                    {firebaseUser.emailVerified
+                      ? isAdminUser(firebaseUser)
+                        ? 'Conta Administradora · Cloud Save Ativo'
+                        : 'Conta Vinculada · Cloud Save Ativo'
+                      : 'Conta Conectada · Aguardando Confirmação de E-mail'}
+                  </span>
+                </div>
+                {isAdminUser(firebaseUser) && (
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Privilégio de Administrador Oficial ativo no Firestore</span>
+                  </div>
+                )}
+                <p className="text-xs text-slate-300">
+                  {firebaseUser.email || firebaseUser.displayName || 'Usuário Firebase'} —{' '}
+                  {firebaseUser.emailVerified
+                    ? 'Seu progresso, dragões, equipamentos e Passe de Batalha estão protegidos na nuvem.'
+                    : 'Clique no link enviado ao seu e-mail para habilitar a sincronização na nuvem e o Ranking Global.'}
+                </p>
+                {accountNotice && (
+                  <p className="text-xs text-emerald-300 font-medium">{accountNotice}</p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!firebaseUser.emailVerified && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={accountBusy}
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        setAccountBusy(true);
+                        setAccountNotice(null);
+                        void onRefreshVerification()
+                          .then((ok) =>
+                            setAccountNotice(
+                              ok
+                                ? 'E-mail verificado! Cloud Save e Ranking Global ativados.'
+                                : 'Ainda não confirmado. Verifique sua caixa de entrada.'
+                            )
+                          )
+                          .finally(() => setAccountBusy(false));
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Já verifiquei</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={accountBusy}
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        setAccountBusy(true);
+                        void resendVerificationEmail(firebaseUser)
+                          .then(() => setAccountNotice('E-mail de confirmação reenviado!'))
+                          .catch(() =>
+                            setAccountNotice('Aguarde alguns instantes antes de reenviar.')
+                          )
+                          .finally(() => setAccountBusy(false));
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Reenviar link
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  disabled={accountBusy}
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setAccountBusy(true);
+                    void onSignOut().finally(() => setAccountBusy(false));
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#1A132B] hover:bg-[#241A3B] border border-purple-400/35 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-slate-300" />
+                  <span>Trocar Conta</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-sm font-bold text-amber-200">
+                  <Database className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Sessão de Convidado (Save Apenas Local)</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Vincule uma conta Google ou E-mail a qualquer momento sem perder seus dragões, equipamentos ou Passe de Batalha, e libere o Ranking Global.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onOpenLogin();
+                }}
+                className="darkoria-btn-press min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-[#0B0812] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_18px_rgba(245,158,11,0.28)]"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Vincular Conta / Login</span>
+              </button>
+            </>
+          )}
+        </section>
+
         {/* Lifetime Stats */}
-        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
           <div className="rounded-xl bg-[#120F1D] border border-purple-500/20 p-4">
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
               <Trophy className="w-4 h-4 text-amber-400" />
@@ -226,6 +367,19 @@ export function ProfileScreen({
             </div>
             <div className="font-mono-num text-xl font-bold text-slate-50 mt-1.5">
               {profile.stats.totalDamageDealt.toLocaleString('pt-BR')}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#120F1D] border border-orange-500/30 p-4 col-span-2 sm:col-span-1">
+            <div className="flex items-center gap-1.5 text-xs text-orange-300">
+              <Flame className="w-4 h-4 text-orange-400" />
+              Recorde Survival
+            </div>
+            <div className="font-mono-num text-xl font-bold text-amber-200 mt-1.5">
+              {`${String(Math.floor((profile.stats.bestSurvivalSec ?? 0) / 60)).padStart(2, '0')}:${String(Math.floor((profile.stats.bestSurvivalSec ?? 0) % 60)).padStart(2, '0')}`}
+            </div>
+            <div className="text-xs text-slate-400 mt-0.5 font-mono-num">
+              {profile.stats.bestSurvivalKills ?? 0} abates máx.
             </div>
           </div>
         </section>
@@ -453,7 +607,14 @@ export function ProfileScreen({
         <section className="rounded-xl bg-[#100D19] border border-white/10 p-4 flex items-start gap-3 text-xs text-slate-400">
           <Database className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
           <div>
-            <strong className="text-slate-200">Armazenamento Local Ativo:</strong> Seu progresso está salvo no navegador por meio do repositório versionado de dados, estruturado com interface desacoplada para futura conexão com banco de dados em nuvem, autenticação e servidor multiplayer.
+            <strong className="text-slate-200">
+              {firebaseUser && firebaseUser.emailVerified
+                ? 'Sincronização Automática em Nuvem Ativa:'
+                : 'Armazenamento Local Ativo:'}
+            </strong>{' '}
+            {firebaseUser && firebaseUser.emailVerified
+              ? 'Seu progresso é salvo automaticamente neste dispositivo e sincronizado com o Firestore em tempo real.'
+              : 'Seu progresso está salvo neste navegador. Vincule uma conta verificada para habilitar backup automático na nuvem e Ranking Global.'}
           </div>
         </section>
       </main>

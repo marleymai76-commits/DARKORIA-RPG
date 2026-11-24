@@ -5,8 +5,19 @@ import {
   EquipmentSlot,
   EquipmentStatsBonus,
   EquipmentSubType,
+  HeroId,
   ItemRarity,
 } from '../types/game';
+
+export const ENCHANTMENT_COLORS: Record<EnchantmentElement, string> = {
+  fogo: '#FB923C',
+  gelo: '#38BDF8',
+  sombras: '#C084FC',
+  natureza: '#34D399',
+  luz: '#FDE047',
+  arcano: '#22D3EE',
+  vampirico: '#FB7185',
+};
 
 export interface EquipmentTemplate {
   templateId: string;
@@ -624,4 +635,63 @@ export function createDailyMissions(): DailyMission[] {
       claimed: false,
     },
   ];
+}
+
+const HERO_DISPLAY_NAMES: Record<HeroId, string> = {
+  kael: 'Kael',
+  lunara: 'Lunara',
+  morvan: 'Morvan',
+  ryker: 'Ryker',
+  theron: 'Theron',
+};
+
+export function getRecommendedHeroesForEquipment(item: {
+  slot: EquipmentSlot;
+  subType?: EquipmentSubType;
+  templateId?: string;
+}): HeroId[] {
+  if (item.slot === 'relic') {
+    return ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
+  }
+  switch (item.subType) {
+    case 'sword':
+    case 'legendary_sword':
+      return ['kael', 'morvan'];
+    case 'two_handed':
+    case 'shield':
+    case 'helmet':
+    case 'chestplate':
+      return ['kael', 'theron'];
+    case 'bow':
+      return ['lunara'];
+    case 'staff':
+      return ['morvan'];
+    case 'dagger':
+    case 'boots':
+    case 'gloves':
+      return ['ryker', 'lunara'];
+    case 'greaves':
+      return ['kael', 'ryker', 'theron'];
+    default:
+      return ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
+  }
+}
+
+export function formatRecommendedHeroesLabel(item: {
+  slot: EquipmentSlot;
+  subType?: EquipmentSubType;
+  templateId?: string;
+}): string {
+  const heroes = getRecommendedHeroesForEquipment(item);
+  if (heroes.length >= 5) {
+    return 'Ideal para: Todos os Heróis';
+  }
+  const names = heroes.map((id) => HERO_DISPLAY_NAMES[id]);
+  if (names.length === 1) {
+    return `Ideal para: ${names[0]}`;
+  }
+  if (names.length === 2) {
+    return `Ideal para: ${names[0]} & ${names[1]}`;
+  }
+  return `Ideal para: ${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
 }

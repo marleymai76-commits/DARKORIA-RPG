@@ -542,6 +542,7 @@ export interface GameSettings {
   shadowsEnabled: boolean;
   showFpsCounter: boolean;
   matchDurationSec: 120 | 180 | 300;
+  autoLevelUp?: boolean;
 }
 
 export interface BattlePassState {
@@ -799,6 +800,13 @@ export interface HudSnapshot {
   activeEvolutions: Array<{ id: string; name: string; stacks: number; accentColor: string }>;
   isPaused: boolean;
   pendingLevelUpChoices: EvolutionDefinition[] | null;
+  autoLevelNotice?: {
+    level: number;
+    evolutionName: string;
+    summary: string;
+    accentColor: string;
+    timerSec: number;
+  } | null;
   fps: number;
   expedition: ExpeditionHudState | null;
   companion: CompanionHudState | null;

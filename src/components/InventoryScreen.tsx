@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { DRAGON_EGGS } from '../data/dragons';
 import {
+  formatRecommendedHeroesLabel,
   getEquipmentAscendCost,
   getEquipmentDismantleValue,
   getEquipmentEffectiveBonuses,
@@ -263,11 +264,11 @@ export function InventoryScreen({
                 <div className="flex flex-wrap gap-1.5">
                   {activeBuffEntries.map(([key, charges]) => {
                     const labels: Record<string, string> = {
-                      heal: '+15% Vida',
-                      strength: '+15% Dano',
-                      speed: '+14% Vel.',
-                      resistance: '+12% Arm.',
-                      mana: '+12% Vel.Atq',
+                      heal: '+15% Vida Máx.',
+                      strength: `+${12 * Math.min(5, charges)}% Dano`,
+                      speed: '+10% Vel. Atq/Mov',
+                      resistance: '+15% Vida/Defesa',
+                      mana: '-15% Recarga',
                     };
                     return (
                       <span
@@ -377,6 +378,7 @@ export function InventoryScreen({
                   const isUsable =
                     def.kind === 'potion' ||
                     def.kind === 'recipe' ||
+                    id === 'spc_dungeon_key' ||
                     Boolean(def.dragonXpGain) ||
                     Boolean(def.incubationEnergyGain) ||
                     Boolean(def.essenceGrant) ||
@@ -422,7 +424,9 @@ export function InventoryScreen({
                                 ? 'Beber Poção (Próxima Batalha)'
                                 : def.kind === 'recipe'
                                   ? 'Aprender Receita'
-                                  : 'Usar Item'}
+                                  : id === 'spc_dungeon_key'
+                                    ? 'Abrir Cofre Sombrio'
+                                    : 'Usar Item'}
                             </button>
                           ) : (
                             <button
@@ -508,6 +512,9 @@ export function InventoryScreen({
 
                         <div className="mt-2.5 text-xs font-semibold text-emerald-300">
                           {formatBonuses(item).join(' · ')}
+                        </div>
+                        <div className="mt-1 text-[11px] font-semibold text-amber-200/90">
+                          {formatRecommendedHeroesLabel(item)}
                         </div>
                       </div>
 

@@ -6,6 +6,7 @@ import {
   Backpack,
   CheckCircle2,
   Coins,
+  Crown,
   Flame,
   Gem,
   History,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   EQUIPMENT_TEMPLATE_MAP,
+  formatRecommendedHeroesLabel,
   getEquipmentEffectiveBonuses,
   getEquipmentSellValue,
   getEquipmentUpgradeCost,
@@ -72,6 +74,8 @@ interface ShopScreenProps {
   onClaimDailyReward: () => Promise<MarketActionFeedback>;
   onBuyChest: (tier: 'hunter' | 'arcane') => EquipmentItem | null;
   onExchangeCrystalsForCoins: (crystalsCost: number, coinsGain: number) => boolean;
+  onUseBagItem?: (bagItemId: string) => { ok: boolean; message: string };
+  onOpenBattlePass?: () => void;
   onGoToInventory: () => void;
   onBack: () => void;
 }
@@ -112,6 +116,8 @@ export function ShopScreen({
   onClaimDailyReward,
   onBuyChest,
   onExchangeCrystalsForCoins,
+  onUseBagItem,
+  onOpenBattlePass,
   onGoToInventory,
   onBack,
 }: ShopScreenProps) {
@@ -145,6 +151,7 @@ export function ShopScreen({
     ok: boolean;
     message: string;
     serverVerified?: boolean;
+    usableBagItemId?: string;
   } | null>(null);
   const [lastPulledChestItem, setLastPulledChestItem] = useState<EquipmentItem | null>(null);
 
@@ -183,11 +190,14 @@ export function ShopScreen({
     window.setTimeout(() => setForgeFlash(false), 620);
   };
 
-  const showNotice = (res: MarketActionFeedback) => {
+  const showNotice = (
+    res: MarketActionFeedback & { usableBagItemId?: string }
+  ) => {
     setFeedback({
       ok: res.ok,
       message: res.message,
       serverVerified: res.serverVerified,
+      usableBagItemId: res.usableBagItemId,
     });
   };
 
@@ -202,18 +212,30 @@ export function ShopScreen({
     setBuyQty(1);
   };
 
+  const isDirectlyUsableMarketItem = (item: MarketItemDefinition): boolean =>
+    item.kind === 'potion' ||
+    item.kind === 'dragon_item' ||
+    item.id === 'spc_dungeon_key' ||
+    Boolean(item.dragonXpGain) ||
+    Boolean(item.incubationEnergyGain);
+
   const handleConfirmBuy = async () => {
     if (!buyModalItem || busy) return;
+    const boughtDef = buyModalItem;
     setBusy(true);
     try {
-      const res = await onBuyMarketItem(buyModalItem.id, buyQty);
+      const res = await onBuyMarketItem(boughtDef.id, buyQty);
       if (res.ok) {
         audioEngine.playChestOpen();
         setBuyModalItem(null);
+        showNotice({
+          ...res,
+          usableBagItemId: isDirectlyUsableMarketItem(boughtDef) ? boughtDef.id : undefined,
+        });
       } else {
         audioEngine.playUiClick();
+        showNotice(res);
       }
-      showNotice(res);
     } finally {
       setBusy(false);
     }
@@ -440,6 +462,20 @@ export function ShopScreen({
                 <span>{canClaimDaily ? 'Bônus Diário!' : `Dia ${economy.dailyRewardStreak}/7`}</span>
               </button>
 
+              {onOpenBattlePass && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenBattlePass();
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-gradient-to-r from-[#2D1A4B] to-[#5B213A] border border-amber-400/50 hover:brightness-115 text-amber-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Crown className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Passe Dracônico</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -534,7 +570,7 @@ export function ShopScreen({
                 : 'bg-red-950/60 border-red-500/40 text-red-100'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{feedback.message}</span>
               {feedback.serverVerified !== undefined && (
@@ -543,14 +579,30 @@ export function ShopScreen({
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setFeedback(null)}
-              className="text-slate-300 hover:text-white cursor-pointer"
-              aria-label="Fechar aviso"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {feedback.ok && feedback.usableBagItemId && onUseBagItem && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = onUseBagItem(feedback.usableBagItemId!);
+                    if (res.ok) audioEngine.playChestOpen();
+                    else audioEngine.playUiClick();
+                    showNotice(res);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  Usar Agora
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Fechar aviso"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -631,6 +683,14 @@ export function ShopScreen({
                         <div className="mt-2.5 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-xs font-semibold text-emerald-300">
                           {item.effectSummary}
                         </div>
+                        {item.equipmentTemplateId &&
+                          EQUIPMENT_TEMPLATE_MAP[item.equipmentTemplateId] && (
+                            <div className="mt-1.5 text-[11px] font-semibold text-amber-200/90">
+                              {formatRecommendedHeroesLabel(
+                                EQUIPMENT_TEMPLATE_MAP[item.equipmentTemplateId]
+                              )}
+                            </div>
+                          )}
                       </div>
 
                       <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
@@ -1112,6 +1172,11 @@ export function ShopScreen({
                           <h3 className="font-display text-base font-bold text-white mt-1">
                             {tpl ? tpl.name : recipe.name}
                           </h3>
+                          {tpl && (
+                            <div className="text-[11px] font-semibold text-amber-200/90 mt-0.5">
+                              {formatRecommendedHeroesLabel(tpl)}
+                            </div>
+                          )}
                           <p className="text-xs text-slate-400 mt-0.5">{recipe.description}</p>
 
                           {/* Requirements List */}
