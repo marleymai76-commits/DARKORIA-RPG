@@ -512,6 +512,10 @@ export interface EggProgressState {
   serverVerified: boolean;
   persistenceStatus?: DragonPersistenceStatus;
   verificationSignature?: string;
+  ritualPaid?: boolean;
+  ritualStartedAt?: number | null;
+  incubationEndsAt?: number | null;
+  bindingDuelWon?: boolean;
 }
 
 export type DragonTrainingAttribute = 'attack' | 'resistance' | 'speed' | 'elemental';
@@ -698,6 +702,9 @@ export interface GameSettings {
   showFpsCounter: boolean;
   matchDurationSec: 120 | 180 | 300 | 600;
   autoLevelUp?: boolean;
+  tipsAndEventsEnabled?: boolean;
+  showTips?: boolean;
+  showEvents?: boolean;
 }
 
 export interface BattlePassState {

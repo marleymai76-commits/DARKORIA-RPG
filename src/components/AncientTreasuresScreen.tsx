@@ -13,6 +13,12 @@ interface AncientTreasuresScreenProps {
   ) => Promise<boolean | void> | void;
   onClaimIncubationMission: (eggId: DragonId, missionId: string) => Promise<boolean | void> | void;
   onHatchEgg: (eggId: DragonId) => Promise<boolean | void> | void;
+  onStartDragonRitual?: (eggId: DragonId) => Promise<boolean | void> | void;
+  onAccelerateIncubation?: (
+    eggId: DragonId,
+    method: 'hourglass' | 'crystals'
+  ) => Promise<boolean | void> | void;
+  onCompleteBindingDuel?: (eggId: DragonId) => Promise<boolean | void> | void;
   onEquipDragon?: (dragonId: DragonId) => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -25,6 +31,9 @@ export function AncientTreasuresScreen({
   onInfuseIncubation,
   onClaimIncubationMission,
   onHatchEgg,
+  onStartDragonRitual,
+  onAccelerateIncubation,
+  onCompleteBindingDuel,
   onEquipDragon,
   onExploreRegion,
   onNavigate,
@@ -94,6 +103,9 @@ export function AncientTreasuresScreen({
           onInfuseIncubation={onInfuseIncubation}
           onClaimIncubationMission={onClaimIncubationMission}
           onHatchEgg={onHatchEgg}
+          onStartDragonRitual={onStartDragonRitual}
+          onAccelerateIncubation={onAccelerateIncubation}
+          onCompleteBindingDuel={onCompleteBindingDuel}
           onEquipDragon={onEquipDragon}
           onExploreRegion={onExploreRegion}
           onNavigate={onNavigate}

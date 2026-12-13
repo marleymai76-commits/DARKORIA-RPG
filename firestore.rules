@@ -602,5 +602,112 @@ service cloud.firestore {
 
       allow delete: if isAdmin() && isValidId(entryId);
     }
+
+    // 5. Store Orders & Fulfillment Ledger (strict owner/admin isolation, no double-claim)
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'orderId',
+          'uid',
+          'productId',
+          'category',
+          'currency',
+          'amount',
+          'provider',
+          'status',
+          'rewardsGranted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId',
+          'uid',
+          'productId',
+          'category',
+          'currency',
+          'amount',
+          'provider',
+          'status',
+          'rewardsGranted',
+          'externalRef',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.orderId is string
+        && isValidId(data.orderId)
+        && data.orderId == orderId
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.productId is string
+        && data.productId.size() >= 1
+        && data.productId.size() <= 64
+        && data.category is string
+        && data.category in ['chest', 'bundle', 'season_pass']
+        && data.currency is string
+        && data.currency in ['BRL', 'COINS', 'CRYSTALS']
+        && data.amount is number
+        && data.amount >= 0
+        && data.amount <= 1000000
+        && data.provider is string
+        && data.provider in ['simulation', 'pix', 'mercadopago', 'stripe', 'google_play']
+        && data.status is string
+        && data.status in ['pending', 'paid', 'delivered']
+        && data.rewardsGranted is bool
+        && (!('externalRef' in data) || (data.externalRef is string && data.externalRef.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser()
+        && isValidId(orderId)
+        && (isAdmin() || resource == null || existing().uid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (isAdmin() || existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().rewardsGranted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().orderId == existing().orderId
+        && incoming().uid == existing().uid
+        && incoming().productId == existing().productId
+        && incoming().category == existing().category
+        && incoming().currency == existing().currency
+        && incoming().amount == existing().amount
+        && incoming().provider == existing().provider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        // Nunca permite reverter ou resgatar novamente um pedido já entregue
+        && existing().status != 'delivered'
+        && existing().rewardsGranted == false
+        && (
+          // Transição 1: pending -> paid (admin ou compras de moeda interna / teste)
+          (
+            existing().status == 'pending'
+            && incoming().status == 'paid'
+            && incoming().rewardsGranted == false
+            && (isAdmin() || (existing().uid == request.auth.uid && (existing().currency != 'BRL' || existing().provider == 'simulation')))
+          )
+          ||
+          // Transição 2: paid -> delivered (dono ou admin, marca rewardsGranted = true)
+          (
+            existing().status == 'paid'
+            && incoming().status == 'delivered'
+            && incoming().rewardsGranted == true
+            && (isAdmin() || existing().uid == request.auth.uid)
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
   }
 }

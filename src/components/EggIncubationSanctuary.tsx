@@ -1,21 +1,29 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   Coins,
   Compass,
+  FastForward,
   Film,
   Flame,
   Gem,
   HardDrive,
   HeartPulse,
+  Hourglass,
   Lock,
   ScrollText,
   Server,
+  ShieldAlert,
   Sparkles,
   Swords,
   Zap,
 } from 'lucide-react';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
+import {
+  evaluateDragonUnlock,
+  formatIncubationTimer,
+} from '../data/dragonRituals';
 import { audioEngine } from '../services/audio';
 import { dragonPersistenceService } from '../services/dragonPersistence';
 import {
@@ -38,6 +46,12 @@ export interface EggIncubationSanctuaryProps {
   ) => Promise<boolean | void> | void;
   onClaimIncubationMission: (eggId: DragonId, missionId: string) => Promise<boolean | void> | void;
   onHatchEgg: (eggId: DragonId) => Promise<boolean | void> | void;
+  onStartDragonRitual?: (eggId: DragonId) => Promise<boolean | void> | void;
+  onAccelerateIncubation?: (
+    eggId: DragonId,
+    method: 'hourglass' | 'crystals'
+  ) => Promise<boolean | void> | void;
+  onCompleteBindingDuel?: (eggId: DragonId) => Promise<boolean | void> | void;
   onEquipDragon?: (dragonId: DragonId) => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -72,6 +86,9 @@ export function EggIncubationSanctuary({
   onInfuseIncubation,
   onClaimIncubationMission,
   onHatchEgg,
+  onStartDragonRitual,
+  onAccelerateIncubation,
+  onCompleteBindingDuel,
   onEquipDragon,
   onExploreRegion,
   onNavigate,
@@ -84,10 +101,19 @@ export function EggIncubationSanctuary({
   const [hatchingDragonId, setHatchingDragonId] = useState<DragonId | null>(null);
   const [isBirthReplay, setIsBirthReplay] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [duelOpen, setDuelOpen] = useState(false);
+  const [duelHits, setDuelHits] = useState(0);
+  const [duelHp, setDuelHp] = useState(100);
   const [persistenceState, setPersistenceState] = useState<{
     status: DragonPersistenceStatus;
     storageEngine: string;
   }>(() => dragonPersistenceService.getLastStatus());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -116,9 +142,11 @@ export function EggIncubationSanctuary({
         Math.round((selectedEgg.incubationProgress / Math.max(1, selectedEgg.incubationRequired)) * 100)
       );
   const crackStage = getCrackStageInfo(progressPct, effectiveSelectedStatus);
+  const ritualEval = evaluateDragonUnlock(selectedId, profile, nowMs);
   const canHatch =
-    effectiveSelectedStatus === 'found' &&
-    selectedEgg.incubationProgress >= selectedEgg.incubationRequired;
+    ritualEval.readyToAwaken ||
+    (effectiveSelectedStatus === 'found' &&
+      selectedEgg.incubationProgress >= selectedEgg.incubationRequired);
 
   const foundCount = DRAGON_EGGS.filter(
     (d) => profile.campaign.eggs[d.id].status !== 'not_found'
@@ -352,6 +380,23 @@ export function EggIncubationSanctuary({
                   <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                 )}
               </div>
+              {(() => {
+                const ev = evaluateDragonUnlock(def.id, profile, nowMs);
+                return (
+                  <div className="mt-1">
+                    <span
+                      className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border"
+                      style={{
+                        color: ev.rarityMeta.color,
+                        borderColor: ev.rarityMeta.borderColor,
+                        backgroundColor: ev.rarityMeta.bgColor,
+                      }}
+                    >
+                      {ev.rarityMeta.label}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="font-display text-sm font-bold text-slate-50 mt-1 truncate">
                 {def.dragonName}
@@ -498,11 +543,230 @@ export function EggIncubationSanctuary({
 
         {/* Right: Incubation Energy, Gameplay Catalysts & Incubation Missions */}
         <section className="lg:col-span-6 rounded-2xl border border-amber-500/30 bg-[#110D1C] p-4 sm:p-5 space-y-4">
+          {/* Painel de Raridade, Requisitos de Ritual, Materiais, Incubação & Duelo */}
+          {!isSelectedHatched && (
+            <div className="rounded-xl bg-[#0B0813] border border-amber-500/30 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border"
+                    style={{
+                      color: ritualEval.rarityMeta.color,
+                      borderColor: ritualEval.rarityMeta.borderColor,
+                      backgroundColor: ritualEval.rarityMeta.bgColor,
+                    }}
+                  >
+                    {ritualEval.rarityMeta.label}
+                  </span>
+                  <span className="font-display text-xs font-bold text-amber-100">
+                    Ritual de Invocação &amp; Vinculação
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono-num text-slate-400">
+                  {ritualEval.requirement.incubationLabel}
+                </span>
+              </div>
+
+              {/* Pista de localização / pré-requisito */}
+              <div className="rounded-lg bg-[#140F22] border border-white/10 p-2.5 text-[11px] text-slate-300 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold text-amber-200">
+                  <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{ritualEval.requirement.prerequisiteTitle}</span>
+                </div>
+                <p className="leading-relaxed text-slate-300/90">
+                  {ritualEval.requirement.locationClue}
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
+                  <span
+                    className={`px-1.5 py-0.5 rounded border font-semibold ${
+                      ritualEval.levelMet
+                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                        : 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                    }`}
+                  >
+                    Nível {ritualEval.currentLevel}/{ritualEval.requirement.minLevel}
+                  </span>
+                  {ritualEval.requirement.minAwakenedOthers > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded border font-semibold ${
+                        ritualEval.awakenedMet
+                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                          : 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                      }`}
+                    >
+                      Dragões Despertos: {ritualEval.awakenedOthers}/{ritualEval.requirement.minAwakenedOthers}
+                    </span>
+                  )}
+                  <span
+                    className={`px-1.5 py-0.5 rounded border font-semibold ${
+                      ritualEval.goldMet
+                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                        : 'bg-amber-950/40 border-amber-500/35 text-amber-200'
+                    }`}
+                  >
+                    Ouro: {ritualEval.goldOwned.toLocaleString('pt-BR')} / {ritualEval.requirement.goldCost.toLocaleString('pt-BR')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Barras de progresso de materiais */}
+              <div className="space-y-2">
+                {ritualEval.materials.map((mat) => (
+                  <div key={mat.itemId} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-slate-100 truncate">
+                        {mat.name}
+                      </span>
+                      <span
+                        className={`font-mono-num font-bold shrink-0 ${
+                          mat.met ? 'text-emerald-300' : 'text-amber-200'
+                        }`}
+                      >
+                        {mat.owned}/{mat.required}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-black/75 overflow-hidden">
+                      <div
+                        className="h-full transition-[width] duration-300"
+                        style={{
+                          width: `${mat.pct}%`,
+                          background: mat.met
+                            ? '#10B981'
+                            : `linear-gradient(90deg, ${selectedDef.primaryColor}, ${selectedDef.glowColor})`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+                <div className="text-[10px] text-slate-400">
+                  Fontes de drop: {ritualEval.requirement.dropSourceSummary}
+                </div>
+              </div>
+
+              {/* Ações do Ritual / Cronômetro / Duelo de Vinculação */}
+              {!ritualEval.ritualStarted ? (
+                <button
+                  type="button"
+                  disabled={busyAction || !ritualEval.canStartRitual || !onStartDragonRitual}
+                  onClick={async () => {
+                    if (!onStartDragonRitual || busyAction) return;
+                    setBusyAction(true);
+                    try {
+                      const ok = await onStartDragonRitual(selectedId);
+                      if (ok) {
+                        audioEngine.playEggCrackStage();
+                        setPulseNonce((n) => n + 1);
+                        setHeartbeatHint(
+                          ritualEval.requirement.incubationDurationSec > 0
+                            ? `Ritual iniciado! A incubação de ${selectedDef.dragonName} está em andamento.`
+                            : `Ritual concluído! ${selectedDef.dragonName} está pronto para despertar!`
+                        );
+                      }
+                    } finally {
+                      setBusyAction(false);
+                    }
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 disabled:opacity-40 text-[#0B0812] font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {ritualEval.canStartRitual
+                      ? `INICIAR RITUAL DE ${selectedDef.dragonName}`
+                      : 'REQUISITOS PENDENTES'}
+                  </span>
+                </button>
+              ) : !ritualEval.incubationComplete ? (
+                <div className="rounded-lg bg-[#140F22] border border-amber-400/40 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 font-semibold text-amber-200">
+                      <Clock className="w-4 h-4 text-amber-400" />
+                      Incubação em andamento
+                    </span>
+                    <span className="font-mono-num text-sm font-bold text-amber-100">
+                      {formatIncubationTimer(ritualEval.remainingIncubationSec)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction || ritualEval.hourglassesOwned < 1 || !onAccelerateIncubation}
+                      onClick={async () => {
+                        if (!onAccelerateIncubation || busyAction) return;
+                        setBusyAction(true);
+                        try {
+                          const ok = await onAccelerateIncubation(selectedId, 'hourglass');
+                          if (ok) {
+                            audioEngine.playIncubatePulse();
+                            setHeartbeatHint('Ampulheta Astral utilizada (-30 min de incubação)!');
+                          }
+                        } finally {
+                          setBusyAction(false);
+                        }
+                      }}
+                      className="min-h-[38px] px-2.5 rounded-lg bg-[#1F1733] hover:bg-[#2C2047] disabled:opacity-40 border border-amber-400/45 text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Hourglass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>Ampulheta ({ritualEval.hourglassesOwned}) -30m</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        busyAction ||
+                        (profile.crystals ?? 0) < ritualEval.accelerateCrystalCost ||
+                        !onAccelerateIncubation
+                      }
+                      onClick={async () => {
+                        if (!onAccelerateIncubation || busyAction) return;
+                        setBusyAction(true);
+                        try {
+                          const ok = await onAccelerateIncubation(selectedId, 'crystals');
+                          if (ok) {
+                            audioEngine.playEggCrackStage();
+                            setHeartbeatHint('Incubação acelerada instantaneamente com Cristais!');
+                          }
+                        } finally {
+                          setBusyAction(false);
+                        }
+                      }}
+                      className="min-h-[38px] px-2.5 rounded-lg bg-[#1A2038] hover:bg-[#252D4F] disabled:opacity-40 border border-sky-400/45 text-[11px] font-semibold text-sky-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <FastForward className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <span>Concluir ({ritualEval.accelerateCrystalCost} Cristais)</span>
+                    </button>
+                  </div>
+                </div>
+              ) : ritualEval.bindingDuelRequired && !ritualEval.bindingDuelWon ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDuelHits(0);
+                    setDuelHp(100);
+                    setDuelOpen(true);
+                  }}
+                  className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-rose-600 to-purple-600 hover:brightness-110 text-white font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(225,29,72,0.35)]"
+                >
+                  <Swords className="w-4 h-4" />
+                  <span>INICIAR DUELO: {ritualEval.requirement.bindingDuelName?.toUpperCase()}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleBeginHatchRitual(selectedDef.id)}
+                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display font-extrabold text-xs tracking-wider shadow-[0_0_24px_rgba(251,191,36,0.45)] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>DESPERTAR {selectedDef.dragonName}</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {effectiveSelectedStatus === 'not_found' && (
             <div className="space-y-4">
               <div className="rounded-xl bg-[#0B0813] border border-purple-500/25 p-4 space-y-2.5">
                 <div className="font-display text-sm font-bold text-amber-200">
-                  Requisitos de Descoberta ({selectedEgg.cluesFound.length}/3 Pistas)
+                  Pistas da Expedição ({selectedEgg.cluesFound.length}/3 Pistas)
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
                   Explore <strong className="text-amber-200">{selectedDef.regionName}</strong>, descubra as{' '}
@@ -800,6 +1064,66 @@ export function EggIncubationSanctuary({
           }}
           onClose={() => setHatchingDragonId(null)}
         />
+      )}
+
+      {/* Modal de Duelo de Vinculação (Noxar & Aetherion) */}
+      {duelOpen && (
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-rose-500/50 bg-[#120B1F] p-5 text-center space-y-4 shadow-2xl">
+            <div className="flex items-center justify-center gap-2 text-rose-300">
+              <ShieldAlert className="w-5 h-5" />
+              <h3 className="font-display text-lg font-bold">
+                {ritualEval.requirement.bindingDuelName ?? `Duelo de ${selectedDef.dragonName}`}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Golpeie para quebrar o selo espiritual e vincular {selectedDef.dragonName} à sua alma.
+            </p>
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-mono-num text-rose-200">
+                <span>Energia do Guardião</span>
+                <span>{Math.max(0, duelHp)}%</span>
+              </div>
+              <div className="h-3 w-full rounded-full bg-black/80 border border-rose-500/30 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-600 to-purple-500 transition-[width] duration-150"
+                  style={{ width: `${Math.max(0, duelHp)}%` }}
+                />
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const dmg = 16 + Math.floor(Math.random() * 14);
+                  const nextHp = Math.max(0, duelHp - dmg);
+                  setDuelHp(nextHp);
+                  setDuelHits((h) => h + 1);
+                  audioEngine.playDragonSkill();
+                  if (nextHp <= 0) {
+                    if (onCompleteBindingDuel) {
+                      await onCompleteBindingDuel(selectedId);
+                    }
+                    setDuelOpen(false);
+                    setHeartbeatHint(
+                      `Você venceu ${ritualEval.requirement.bindingDuelName}! ${selectedDef.dragonName} agora pode despertar.`
+                    );
+                  }
+                }}
+                className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-rose-600 via-purple-600 to-amber-500 hover:brightness-110 text-white font-display font-extrabold text-sm tracking-wider cursor-pointer active:scale-95 transition-transform"
+              >
+                GOLPEAR SELO ({duelHits} golpes)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDuelOpen(false)}
+                className="w-full min-h-[38px] rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold cursor-pointer"
+              >
+                Recuar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

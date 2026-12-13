@@ -140,9 +140,18 @@ export class OpenWorldObjects3D {
   private readonly portalDisc: THREE.Mesh;
   private readonly portalSeal: THREE.Mesh;
   private readonly portalBeam: THREE.Mesh;
+  private readonly portalWarmLight: THREE.PointLight;
 
   private readonly rareEliteRings: THREE.Mesh[] = [];
   private readonly campaignNodes: CampaignNode3D[] = [];
+
+  private readonly eggNestGroup = new THREE.Group();
+  private readonly eggNestEggMesh: THREE.Mesh;
+  private readonly eggNestAuraRing: THREE.Mesh;
+  private readonly eggNestEggMat: THREE.MeshStandardMaterial;
+  private readonly eggNestAuraMat: THREE.MeshBasicMaterial;
+  private readonly eggNestMotes: THREE.Mesh[] = [];
+  private readonly eggNestMoteMat: THREE.MeshBasicMaterial;
 
   constructor(engine: DarkoriaEngine, textures: ProceduralTexturePack) {
     const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -865,6 +874,31 @@ export class OpenWorldObjects3D {
     this.portalBeam.position.y = 4.1;
     this.portalGroup.add(this.portalBeam);
 
+    // Warm amber/fire sconces flanking the portal pillars + soft local PointLight
+    const sconceFlameMat = regMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffa63a,
+        transparent: true,
+        opacity: 0.92,
+      })
+    );
+    const sconceBowlGeo = regGeo(new THREE.CylinderGeometry(0.18, 0.1, 0.14, 8));
+    const sconceFlameGeo = regGeo(new THREE.OctahedronGeometry(0.13, 0));
+    for (const sx of [-1.52, 1.52] as const) {
+      const bowl = new THREE.Mesh(sconceBowlGeo, stoneMat);
+      bowl.position.set(sx, 2.98, 0.26);
+      this.portalGroup.add(bowl);
+      const flame = new THREE.Mesh(sconceFlameGeo, sconceFlameMat);
+      flame.scale.set(0.85, 1.35, 0.85);
+      flame.position.set(sx, 3.16, 0.26);
+      this.portalGroup.add(flame);
+    }
+
+    this.portalWarmLight = new THREE.PointLight(0xff942e, 2.6, 14, 1.7);
+    this.portalWarmLight.castShadow = false;
+    this.portalWarmLight.position.set(0, 2.9, 1.2);
+    this.portalGroup.add(this.portalWarmLight);
+
     if (engine.worldPortal) {
       this.portalGroup.position.set(toWorldX(engine.worldPortal.x), 0, toWorldZ(engine.worldPortal.y));
     }
@@ -1102,6 +1136,74 @@ export class OpenWorldObjects3D {
       this.group.add(g);
       this.campaignNodes.push({ group: g, animPivot, ring, mat, ringMat, kindGroups });
     }
+
+    // ------------------------------------------------------------------
+    // 6. HIDDEN WORLD DRAGON EGG NEST (Stylized Stone/Branch Nest + Aura)
+    // ------------------------------------------------------------------
+    const nestBaseGeo = regGeo(new THREE.TorusGeometry(0.92, 0.22, 10, 22));
+    const nestBase = new THREE.Mesh(nestBaseGeo, stoneMat);
+    nestBase.rotation.x = Math.PI / 2;
+    nestBase.position.y = 0.16;
+    nestBase.castShadow = true;
+    nestBase.receiveShadow = true;
+    this.eggNestGroup.add(nestBase);
+
+    const nestTwigGeo = regGeo(new THREE.TorusGeometry(0.68, 0.11, 8, 18));
+    const nestTwig = new THREE.Mesh(nestTwigGeo, woodMat);
+    nestTwig.rotation.x = Math.PI / 2;
+    nestTwig.position.y = 0.24;
+    this.eggNestGroup.add(nestTwig);
+
+    const eggGeo = regGeo(new THREE.SphereGeometry(0.56, 20, 20));
+    eggGeo.scale(0.78, 1.18, 0.78);
+    this.eggNestEggMat = regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.45,
+        roughness: 0.28,
+        metalness: 0.35,
+      })
+    );
+    this.eggNestEggMesh = new THREE.Mesh(eggGeo, this.eggNestEggMat);
+    this.eggNestEggMesh.position.y = 0.88;
+    this.eggNestEggMesh.castShadow = true;
+    this.eggNestGroup.add(this.eggNestEggMesh);
+
+    const auraGeo = regGeo(new THREE.PlaneGeometry(3.2, 3.2));
+    this.eggNestAuraMat = regMat(
+      new THREE.MeshBasicMaterial({
+        map: textures.arcaneRuneCircleTexture,
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.eggNestAuraRing = new THREE.Mesh(auraGeo, this.eggNestAuraMat);
+    this.eggNestAuraRing.rotation.x = -Math.PI / 2;
+    this.eggNestAuraRing.position.y = 0.06;
+    this.eggNestGroup.add(this.eggNestAuraRing);
+
+    const moteGeo = regGeo(new THREE.SphereGeometry(0.08, 8, 8));
+    this.eggNestMoteMat = regMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfde68a,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    for (let i = 0; i < 6; i++) {
+      const mote = new THREE.Mesh(moteGeo, this.eggNestMoteMat);
+      this.eggNestGroup.add(mote);
+      this.eggNestMotes.push(mote);
+    }
+
+    this.eggNestGroup.visible = false;
+    this.group.add(this.eggNestGroup);
   }
 
   public sync(engine: DarkoriaEngine, elapsedSec: number): void {
@@ -1160,6 +1262,7 @@ export class OpenWorldObjects3D {
       this.portalBeam.visible = !engine.worldPortal.cleared;
       this.portalDisc.visible = !engine.worldPortal.cleared;
       this.portalBeam.rotation.y = elapsedSec * 0.9;
+      this.portalWarmLight.intensity = 2.4 + Math.sin(elapsedSec * 5.2) * 0.35;
     } else {
       this.portalGroup.visible = false;
     }
@@ -1224,9 +1327,54 @@ export class OpenWorldObjects3D {
       }
       node.ring.rotation.z = elapsedSec * 1.1;
     }
+
+    // 6. Sync Hidden World Dragon Egg Nest & 25m Proximity Elemental Aura
+    const nest = engine.hiddenEggNest;
+    if (nest && !nest.collected) {
+      this.eggNestGroup.visible = true;
+      this.eggNestGroup.position.set(
+        safeFinite(toWorldX(nest.x), 0),
+        0,
+        safeFinite(toWorldZ(nest.y), 0)
+      );
+      const prox = engine.getHiddenEggProximity();
+      const near = Boolean(prox?.withinAura);
+      const proximityFactor = near
+        ? Math.max(0.25, 1 - (prox?.distMeters ?? 25) / 25)
+        : 0;
+
+      this.eggNestEggMat.color.set(nest.glowColor);
+      this.eggNestEggMat.emissive.set(nest.primaryColor);
+      this.eggNestEggMat.emissiveIntensity = computeBloomEmissiveIntensity(
+        near ? 0.65 + proximityFactor * 1.15 : 0.28
+      );
+      this.eggNestEggMesh.position.y =
+        0.88 + Math.sin(elapsedSec * (near ? 3.2 : 1.6)) * (near ? 0.14 : 0.05);
+      this.eggNestEggMesh.rotation.y = elapsedSec * (near ? 0.9 : 0.3);
+
+      this.eggNestAuraMat.color.set(nest.glowColor);
+      this.eggNestAuraMat.opacity = near ? 0.42 + proximityFactor * 0.45 : 0.16;
+      this.eggNestAuraRing.rotation.z = elapsedSec * (near ? 1.15 : 0.35);
+      const auraScale = near ? 1.0 + proximityFactor * 0.32 : 0.85;
+      this.eggNestAuraRing.scale.setScalar(auraScale);
+
+      this.eggNestMoteMat.color.set(nest.glowColor);
+      this.eggNestMoteMat.opacity = near ? 0.55 + proximityFactor * 0.4 : 0.18;
+      for (let i = 0; i < this.eggNestMotes.length; i++) {
+        const mote = this.eggNestMotes[i];
+        const ang = elapsedSec * (near ? 1.6 : 0.55) + (i * Math.PI * 2) / this.eggNestMotes.length;
+        const rad = near ? 0.95 + Math.sin(elapsedSec * 2 + i) * 0.22 : 0.82;
+        const h = 0.5 + ((elapsedSec * (near ? 0.9 : 0.35) + i * 0.45) % 1.8);
+        mote.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+        mote.scale.setScalar(near ? 1.0 + proximityFactor * 0.5 : 0.55);
+      }
+    } else {
+      this.eggNestGroup.visible = false;
+    }
   }
 
   public dispose(): void {
+    this.portalWarmLight.dispose();
     this.npcSkinMaps.dispose();
     for (const t of this.texturesToDispose) t.dispose();
     for (const g of this.geometries) g.dispose();

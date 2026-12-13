@@ -137,6 +137,9 @@ export class DarkoriaScene3D {
   private readonly rimLight: THREE.DirectionalLight;
   private readonly backRimLight: THREE.DirectionalLight;
   private readonly heroLight: THREE.PointLight;
+  private readonly heroRimLight: THREE.PointLight;
+  private readonly heroFootRingGroup: THREE.Group;
+  private readonly heroFootRingMat: THREE.MeshBasicMaterial;
   private readonly combatLightPool: Array<{
     light: THREE.PointLight;
     energy: number;
@@ -289,8 +292,9 @@ export class DarkoriaScene3D {
     this.keyLight.position.set(14, 28, 16);
     if (castShadows) {
       this.keyLight.castShadow = true;
-      const shadowMapRes = quality === 'high' ? 1024 : 512;
+      const shadowMapRes = quality === 'high' ? 1536 : quality === 'balanced' ? 1024 : 512;
       this.keyLight.shadow.mapSize.set(shadowMapRes, shadowMapRes);
+      this.keyLight.shadow.radius = 2.8;
       const d = 22;
       this.keyLight.shadow.camera.left = -d;
       this.keyLight.shadow.camera.right = d;
@@ -299,7 +303,7 @@ export class DarkoriaScene3D {
       this.keyLight.shadow.camera.near = 2;
       this.keyLight.shadow.camera.far = 75;
       this.keyLight.shadow.bias = -0.00045;
-      this.keyLight.shadow.normalBias = 0.026;
+      this.keyLight.shadow.normalBias = 0.022;
     }
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
@@ -325,6 +329,47 @@ export class DarkoriaScene3D {
     );
     this.heroLight.position.set(0, 2.4, 0);
     this.scene.add(this.heroLight);
+
+    // Soft Hero Rim Light behind/above the character for crisp silhouette contrast on dark floors
+    const heroAccentColor = new THREE.Color(engine.hero.accentColor);
+    const rimTint = heroAccentColor.clone().lerp(new THREE.Color(0xfde68a), 0.45);
+    this.heroRimLight = new THREE.PointLight(rimTint.getHex(), 1.65, 7.5, 1.8);
+    this.heroRimLight.castShadow = false;
+    this.heroRimLight.position.set(-2.2, 2.9, -2.4);
+    this.scene.add(this.heroRimLight);
+
+    // Discreet circular ground indicator ring under the hero's feet
+    this.heroFootRingGroup = new THREE.Group();
+    const footRingGeo = new THREE.RingGeometry(0.76, 0.85, 48);
+    footRingGeo.rotateX(-Math.PI / 2);
+    this.heroFootRingMat = new THREE.MeshBasicMaterial({
+      color: heroAccentColor.clone().lerp(new THREE.Color(0xffffff), 0.2),
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const footRingMesh = new THREE.Mesh(footRingGeo, this.heroFootRingMat);
+    footRingMesh.position.y = 0.045;
+    this.heroFootRingGroup.add(footRingMesh);
+
+    const footDiscGeo = new THREE.CircleGeometry(0.76, 48);
+    footDiscGeo.rotateX(-Math.PI / 2);
+    const footDiscMat = new THREE.MeshBasicMaterial({
+      color: heroAccentColor,
+      transparent: true,
+      opacity: 0.075,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const footDiscMesh = new THREE.Mesh(footDiscGeo, footDiscMat);
+    footDiscMesh.position.y = 0.04;
+    this.heroFootRingGroup.add(footDiscMesh);
+    this.scene.add(this.heroFootRingGroup);
 
     // Pre-allocated Reusable Pool of 3 Dynamic Combat PointLights (castShadow=false for Android 60 FPS):
     // Slot 0: Special explosions, shockwaves, boss heavy impacts & Level-Up radiance
@@ -997,9 +1042,13 @@ export class DarkoriaScene3D {
     this.keyLight.target.position.set(this.camTargetX, 0, this.camTargetZ);
     this.keyLight.target.updateMatrixWorld();
 
-    // Organic enchanted hero aura flicker
+    // Organic enchanted hero aura flicker + soft rim backlight + foot indicator ring
+    const elapsedSafe = safeFinite(engine.elapsedSec, 0);
     this.heroLight.position.set(px, 2.35, pz);
-    this.heroLight.intensity = 2.45 + Math.sin(safeFinite(engine.elapsedSec, 0) * 7.2) * 0.25;
+    this.heroLight.intensity = 2.45 + Math.sin(elapsedSafe * 7.2) * 0.25;
+    this.heroRimLight.position.set(px - 2.2, 2.9, pz - 2.4);
+    this.heroFootRingGroup.position.set(px, 0, pz);
+    this.heroFootRingMat.opacity = 0.3 + Math.sin(elapsedSafe * 3.0) * 0.07;
   }
 
   private syncLocalCompanionRig(engine: DarkoriaEngine): void {
@@ -2410,6 +2459,7 @@ export class DarkoriaScene3D {
     this.rimLight.dispose();
     this.backRimLight.dispose();
     this.heroLight.dispose();
+    this.heroRimLight.dispose();
     for (const slot of this.combatLightPool) {
       slot.light.dispose();
     }

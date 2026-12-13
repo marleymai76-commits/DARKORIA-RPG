@@ -297,6 +297,9 @@ export function createDefaultProfile(): PlayerProfile {
       showFpsCounter: false,
       matchDurationSec: 600,
       autoLevelUp: false,
+      tipsAndEventsEnabled: true,
+      showTips: true,
+      showEvents: true,
     },
     campaign: createDefaultCampaignState(playerId),
     economy: createDefaultEconomyState(),
@@ -770,6 +773,18 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         typeof raw.settings?.autoLevelUp === 'boolean'
           ? raw.settings.autoLevelUp
           : false,
+      tipsAndEventsEnabled:
+        typeof raw.settings?.tipsAndEventsEnabled === 'boolean'
+          ? raw.settings.tipsAndEventsEnabled
+          : true,
+      showTips:
+        typeof raw.settings?.showTips === 'boolean'
+          ? raw.settings.showTips
+          : true,
+      showEvents:
+        typeof raw.settings?.showEvents === 'boolean'
+          ? raw.settings.showEvents
+          : true,
     },
     campaign: (() => {
       const normalizedBp = normalizeBattlePassState(raw.battlePass);

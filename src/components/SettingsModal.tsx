@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
 import { MATCH_DURATION_OPTIONS } from '../data/maps';
+import { resolveNotificationPrefs } from '../data/tipsAndEvents';
 import { audioEngine } from '../services/audio';
 import { GameSettings } from '../types/game';
 
@@ -436,6 +437,92 @@ export function SettingsModal({
               })}
             </div>
           </div>
+
+          {/* Notifications: Tips & Events */}
+          {(() => {
+            const notif = resolveNotificationPrefs(settings);
+            return (
+              <div className="rounded-xl bg-[#0D0B16] border border-purple-500/20 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-amber-300">
+                  <Bell className="w-3.5 h-3.5 text-amber-400" />
+                  Notificações (Dicas &amp; Eventos)
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-slate-200">Interruptor Geral</div>
+                    <div className="text-xs text-slate-400">
+                      Ativar ou silenciar todos os avisos de dicas e eventos
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onUpdateSettings({
+                        tipsAndEventsEnabled: !notif.tipsAndEventsEnabled,
+                      });
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer shrink-0 ${
+                      notif.tipsAndEventsEnabled
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {notif.tipsAndEventsEnabled ? 'Ligado' : 'Desligado'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-slate-200">Dicas de Gameplay</div>
+                    <div className="text-xs text-slate-400">
+                      Exploração dos 25 mapas, dragões, combate e recursos
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!notif.tipsAndEventsEnabled}
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onUpdateSettings({ showTips: !notif.showTips });
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer shrink-0 disabled:opacity-40 ${
+                      notif.tipsAndEventsEnabled && notif.showTips
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {notif.showTips ? 'Visível' : 'Silenciado'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-slate-200">Avisos de Eventos</div>
+                    <div className="text-xs text-slate-400">
+                      Fendas, chefes mundiais, incubação concluída e temporada
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!notif.tipsAndEventsEnabled}
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onUpdateSettings({ showEvents: !notif.showEvents });
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer shrink-0 disabled:opacity-40 ${
+                      notif.tipsAndEventsEnabled && notif.showEvents
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {notif.showEvents ? 'Visível' : 'Silenciado'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Controls Summary */}
           <div className="rounded-xl bg-[#0D0B16] border border-white/10 p-3.5 text-xs text-slate-300 space-y-1.5">

@@ -36,11 +36,11 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
       <button
         type="button"
         onClick={() => setExpanded(true)}
-        className="pointer-events-auto min-h-[36px] px-2.5 py-1 rounded-lg bg-[#0d1019]/90 border border-amber-500/40 text-amber-200 text-[11px] font-semibold flex items-center gap-1.5 shadow-lg cursor-pointer"
+        className="pointer-events-auto w-9 h-9 rounded-full bg-[#0d1019]/85 border border-amber-500/40 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer active:scale-95 transition-transform"
         aria-label="Abrir chat"
+        title="Chat"
       >
-        <MessageSquare className="w-3.5 h-3.5" />
-        <span>Chat</span>
+        <MessageSquare className="w-4 h-4" />
       </button>
     );
   }

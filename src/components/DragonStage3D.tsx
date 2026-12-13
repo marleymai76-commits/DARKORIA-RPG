@@ -113,6 +113,203 @@ function createEggLatheGeometry(): THREE.LatheGeometry {
   return new THREE.LatheGeometry(pts, 24);
 }
 
+function createRunicPedestalTextures(
+  primaryHex: string,
+  glowHex: string
+): { colorMap: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
+  const size = 512;
+  const colCanvas = document.createElement('canvas');
+  colCanvas.width = size;
+  colCanvas.height = size;
+  const c = colCanvas.getContext('2d')!;
+
+  // Dark carved basalt base
+  const cx = size / 2;
+  const cy = size / 2;
+  const baseGrad = c.createRadialGradient(cx, cy, size * 0.08, cx, cy, size * 0.52);
+  baseGrad.addColorStop(0, '#2a2238');
+  baseGrad.addColorStop(0.55, '#191326');
+  baseGrad.addColorStop(1, '#0e0a16');
+  c.fillStyle = baseGrad;
+  c.fillRect(0, 0, size, size);
+
+  // Carved stone grain specks
+  for (let i = 0; i < 420; i++) {
+    const x = ((i * 73) % size);
+    const y = ((i * 137) % size);
+    c.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.22)';
+    c.fillRect(x, y, 2 + (i % 3), 2 + (i % 2));
+  }
+
+  // Concentric chiseled grooves
+  c.strokeStyle = 'rgba(0,0,0,0.55)';
+  c.lineWidth = 4;
+  c.beginPath();
+  c.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+  c.stroke();
+  c.beginPath();
+  c.arc(cx, cy, size * 0.44, 0, Math.PI * 2);
+  c.stroke();
+
+  // Emissive glowing elemental fissures & etched runes
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = size;
+  emCanvas.height = size;
+  const e = emCanvas.getContext('2d')!;
+  e.fillStyle = '#000000';
+  e.fillRect(0, 0, size, size);
+
+  e.strokeStyle = glowHex;
+  e.shadowColor = primaryHex;
+  e.shadowBlur = 12;
+  e.lineCap = 'round';
+
+  // Inner glowing runic ring
+  e.lineWidth = 4;
+  e.beginPath();
+  e.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+  e.stroke();
+
+  // Radial magma/ice/emerald/void/starlight fissures
+  e.lineWidth = 3;
+  const fissureCount = 8;
+  for (let i = 0; i < fissureCount; i++) {
+    const baseAngle = (i / fissureCount) * Math.PI * 2;
+    e.beginPath();
+    for (let s = 0; s <= 5; s++) {
+      const r = size * (0.1 + s * 0.072);
+      const jitter = Math.sin(i * 3.1 + s * 2.4) * 0.07;
+      const x = cx + Math.cos(baseAngle + jitter) * r;
+      const y = cy + Math.sin(baseAngle + jitter) * r;
+      if (s === 0) e.moveTo(x, y);
+      else e.lineTo(x, y);
+    }
+    e.stroke();
+  }
+
+  // Etched rune glyphs around the outer bezel
+  e.lineWidth = 2.6;
+  const runeCount = 12;
+  for (let i = 0; i < runeCount; i++) {
+    const a = (i / runeCount) * Math.PI * 2;
+    const rx = cx + Math.cos(a) * size * 0.39;
+    const ry = cy + Math.sin(a) * size * 0.39;
+    e.save();
+    e.translate(rx, ry);
+    e.rotate(a + Math.PI / 2);
+    e.beginPath();
+    e.moveTo(0, -10);
+    e.lineTo(0, 10);
+    if (i % 3 === 0) {
+      e.moveTo(-6, -4);
+      e.lineTo(6, 4);
+    } else if (i % 3 === 1) {
+      e.moveTo(-5, -6);
+      e.lineTo(0, -1);
+      e.lineTo(5, -6);
+    } else {
+      e.moveTo(-5, 0);
+      e.lineTo(0, -8);
+      e.lineTo(5, 0);
+    }
+    e.stroke();
+    e.restore();
+  }
+
+  c.globalAlpha = 0.65;
+  c.drawImage(emCanvas, 0, 0);
+  c.globalAlpha = 1;
+
+  const colorMap = new THREE.CanvasTexture(colCanvas);
+  colorMap.colorSpace = THREE.SRGBColorSpace;
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  return { colorMap, emissiveMap };
+}
+
+function createRunicHaloTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineCap = 'round';
+
+  // Outer & inner hairline arcs
+  ctx.globalAlpha = 0.72;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.45, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.42;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.37, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Radial rune ticks
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 3;
+  const ticks = 24;
+  for (let i = 0; i < ticks; i++) {
+    const a = (i / ticks) * Math.PI * 2;
+    const inner = i % 2 === 0 ? size * 0.375 : size * 0.395;
+    const outer = i % 2 === 0 ? size * 0.445 : size * 0.428;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
+    ctx.stroke();
+  }
+
+  // Subtle geometric diamond points at cardinal directions
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const px = cx + Math.cos(a) * size * 0.45;
+    const py = cy + Math.sin(a) * size * 0.45;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(a);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-10, 0);
+    ctx.lineTo(0, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSoftParticleSprite(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.32, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.68, 'rgba(255,255,255,0.2)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createStubDragonEntity(dragonId: DragonId, level: number): CompanionDragonEntity {
   return {
     dragonId,
@@ -146,7 +343,13 @@ interface DragonStageRuntime {
   camera: THREE.PerspectiveCamera;
   altarLight: THREE.PointLight;
   rimLight: THREE.DirectionalLight;
+  backFillRimLight: THREE.DirectionalLight;
+  pedestalTopMat: THREE.MeshStandardMaterial;
+  pedestalColorMap: THREE.CanvasTexture;
+  pedestalEmissiveMap: THREE.CanvasTexture;
+  pedestalTrimMat: THREE.MeshStandardMaterial;
   runeRingMat: THREE.MeshBasicMaterial;
+  backHaloMat: THREE.MeshBasicMaterial;
   eggGroup: THREE.Group;
   eggMat: THREE.MeshStandardMaterial;
   eggColorMap: THREE.CanvasTexture;
@@ -344,11 +547,19 @@ export function DragonStage3D({
     const primaryColor = new THREE.Color(def.primaryColor);
     const glowColor = new THREE.Color(def.glowColor);
 
-    const rimLight = new THREE.DirectionalLight(glowColor, 1.95);
-    rimLight.position.set(-3.4, 2.8, -3.5);
+    const rimLight = new THREE.DirectionalLight(glowColor, 2.25);
+    rimLight.position.set(-3.2, 3.0, -3.2);
     scene.add(rimLight);
 
-    const altarLight = new THREE.PointLight(primaryColor, 2.9, 9, 1.6);
+    // Secondary opposing rim light to catch scale ridges along both wings
+    const backFillRimLight = new THREE.DirectionalLight(
+      primaryColor.clone().lerp(new THREE.Color(0xfef3c7), 0.35),
+      1.25
+    );
+    backFillRimLight.position.set(3.2, 2.4, -2.8);
+    scene.add(backFillRimLight);
+
+    const altarLight = new THREE.PointLight(primaryColor, 3.1, 10, 1.55);
     altarLight.position.set(0, 0.9, 0.4);
     scene.add(altarLight);
 
@@ -374,34 +585,107 @@ export function DragonStage3D({
     const turntable = new THREE.Group();
     scene.add(turntable);
 
-    const pedestalGeo = trackGeo(new THREE.CylinderGeometry(1.38, 1.62, 0.28, 28));
+    // Sculpted Runic Stone Pedestal with glowing elemental fissures
+    const { colorMap: pedColMap, emissiveMap: pedEmMap } = createRunicPedestalTextures(
+      def.primaryColor,
+      def.glowColor
+    );
+    const pedestalGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, -0.34),
+          new THREE.Vector2(1.78, -0.34),
+          new THREE.Vector2(1.74, -0.22),
+          new THREE.Vector2(1.56, -0.16),
+          new THREE.Vector2(1.48, -0.06),
+          new THREE.Vector2(1.58, -0.02),
+          new THREE.Vector2(1.52, 0.02),
+          new THREE.Vector2(0, 0.02),
+        ],
+        28
+      )
+    );
     const pedestalMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1b1529,
-        roughness: 0.55,
-        metalness: 0.42,
+        color: 0x1e162e,
+        roughness: 0.72,
+        metalness: 0.25,
       })
     );
     const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
-    pedestal.position.y = -0.14;
     pedestal.receiveShadow = true;
     turntable.add(pedestal);
 
-    const runeRingGeo = trackGeo(new THREE.RingGeometry(1.02, 1.24, 36));
+    // Top carved stone dais cap carrying the glowing elemental fissures & runes
+    const pedestalTopGeo = trackGeo(new THREE.CircleGeometry(1.46, 40));
+    pedestalTopGeo.rotateX(-Math.PI / 2);
+    const pedestalTopMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: pedColMap,
+        emissive: glowColor,
+        emissiveMap: pedEmMap,
+        emissiveIntensity: 1.45,
+        roughness: 0.58,
+        metalness: 0.28,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
+    const pedestalTop = new THREE.Mesh(pedestalTopGeo, pedestalTopMat);
+    pedestalTop.position.y = 0.024;
+    pedestalTop.receiveShadow = true;
+    turntable.add(pedestalTop);
+
+    // Glowing waist fissure band around the stone pedestal
+    const pedestalTrimGeo = trackGeo(new THREE.TorusGeometry(1.5, 0.028, 8, 40));
+    pedestalTrimGeo.rotateX(Math.PI / 2);
+    const pedestalTrimMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: primaryColor,
+        emissive: glowColor,
+        emissiveIntensity: 1.6,
+        roughness: 0.22,
+        metalness: 0.65,
+      })
+    );
+    const pedestalTrim = new THREE.Mesh(pedestalTrimGeo, pedestalTrimMat);
+    pedestalTrim.position.y = -0.14;
+    turntable.add(pedestalTrim);
+
+    const runeRingGeo = trackGeo(new THREE.RingGeometry(1.06, 1.24, 40));
     runeRingGeo.rotateX(-Math.PI / 2);
     const runeRingMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: glowColor,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.45,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
       })
     );
     const runeRing = new THREE.Mesh(runeRingGeo, runeRingMat);
-    runeRing.position.y = 0.02;
+    runeRing.position.y = 0.032;
     turntable.add(runeRing);
+
+    // Translucent vertical Runic Halo Ring framing the dragon behind the pedestal
+    const backHaloTex = createRunicHaloTexture();
+    const backHaloGeo = trackGeo(new THREE.PlaneGeometry(3.85, 3.85));
+    const backHaloMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: backHaloTex,
+        color: glowColor,
+        transparent: true,
+        opacity: 0.26,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    const backHalo = new THREE.Mesh(backHaloGeo, backHaloMat);
+    backHalo.position.set(0, 1.48, -1.65);
+    scene.add(backHalo);
 
     const eggGroup = new THREE.Group();
     eggGroup.position.set(0, 0.92, 0);
@@ -514,7 +798,7 @@ export function DragonStage3D({
     dragonHolder.position.set(0, -0.15, 0);
     turntable.add(dragonHolder);
 
-    const EMBER_COUNT = isSoftwareGl ? 18 : 34;
+    const EMBER_COUNT = isSoftwareGl ? 24 : 46;
     const emberPos = new Float32Array(EMBER_COUNT * 3);
     const emberSeed = new Float32Array(EMBER_COUNT);
     for (let i = 0; i < EMBER_COUNT; i++) {
@@ -523,12 +807,14 @@ export function DragonStage3D({
     const emberGeo = trackGeo(new THREE.BufferGeometry());
     const emberAttr = new THREE.BufferAttribute(emberPos, 3);
     emberGeo.setAttribute('position', emberAttr);
+    const emberSpriteTex = createSoftParticleSprite();
     const emberMat = trackMat(
       new THREE.PointsMaterial({
-        size: 0.14,
+        map: emberSpriteTex,
+        size: 0.24,
         color: glowColor,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.9,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         sizeAttenuation: true,
@@ -546,7 +832,13 @@ export function DragonStage3D({
       camera,
       altarLight,
       rimLight,
+      backFillRimLight,
+      pedestalTopMat,
+      pedestalColorMap: pedColMap,
+      pedestalEmissiveMap: pedEmMap,
+      pedestalTrimMat,
       runeRingMat,
+      backHaloMat,
       eggGroup,
       eggMat,
       eggColorMap: eggColMap,
@@ -695,6 +987,9 @@ export function DragonStage3D({
       currentYaw = THREE.MathUtils.damp(currentYaw, targetYaw, 8, dt);
       turntable.rotation.y = currentYaw;
       runeRing.rotation.z = elapsed * 0.55;
+      backHalo.rotation.z = -elapsed * 0.12;
+      backHaloMat.opacity = 0.22 + Math.sin(elapsed * 1.9) * 0.06;
+      pedestalTopMat.emissiveIntensity = 1.32 + Math.sin(elapsed * 2.4) * 0.22;
 
       if (runtime.mode === 'hatch') {
         if (elapsed < 1.45) {
@@ -849,6 +1144,10 @@ export function DragonStage3D({
       }
       runtime.eggColorMap.dispose();
       runtime.eggEmissiveMap.dispose();
+      runtime.pedestalColorMap.dispose();
+      runtime.pedestalEmissiveMap.dispose();
+      backHaloTex.dispose();
+      emberSpriteTex.dispose();
       modelFactory.dispose();
       textures.dispose();
       envTarget.dispose();
@@ -856,6 +1155,7 @@ export function DragonStage3D({
       keyLight.shadow.map?.dispose();
       keyLight.dispose();
       rimLight.dispose();
+      backFillRimLight.dispose();
       altarLight.dispose();
       scene.environment = null;
       scene.clear();
@@ -892,13 +1192,34 @@ export function DragonStage3D({
     const nextPrimary = new THREE.Color(def.primaryColor);
     const nextGlow = new THREE.Color(def.glowColor);
     runtime.rimLight.color.copy(nextGlow);
+    runtime.backFillRimLight.color.copy(
+      nextPrimary.clone().lerp(new THREE.Color(0xfef3c7), 0.35)
+    );
     runtime.altarLight.color.copy(nextPrimary);
-    runtime.altarLight.intensity = 2.9;
+    runtime.altarLight.intensity = 3.1;
     runtime.runeRingMat.color.copy(nextGlow);
+    runtime.backHaloMat.color.copy(nextGlow);
+    runtime.pedestalTrimMat.color.copy(nextPrimary);
+    runtime.pedestalTrimMat.emissive.copy(nextGlow);
     runtime.shockMat.color.copy(nextGlow);
     runtime.emberMat.color.copy(nextGlow);
     runtime.shardMat.color.copy(nextPrimary);
     runtime.shardMat.emissive.copy(nextGlow);
+
+    const { colorMap: nextPedColMap, emissiveMap: nextPedEmMap } = createRunicPedestalTextures(
+      def.primaryColor,
+      def.glowColor
+    );
+    const prevPedCol = runtime.pedestalColorMap;
+    const prevPedEm = runtime.pedestalEmissiveMap;
+    runtime.pedestalColorMap = nextPedColMap;
+    runtime.pedestalEmissiveMap = nextPedEmMap;
+    runtime.pedestalTopMat.map = nextPedColMap;
+    runtime.pedestalTopMat.emissive.copy(nextGlow);
+    runtime.pedestalTopMat.emissiveMap = nextPedEmMap;
+    runtime.pedestalTopMat.needsUpdate = true;
+    prevPedCol.dispose();
+    prevPedEm.dispose();
 
     const { colorMap: nextEggColMap, emissiveMap: nextEggEmMap } = createEggTextures(
       def.primaryColor,

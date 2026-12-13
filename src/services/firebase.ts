@@ -580,6 +580,17 @@ export async function syncCloudProfile(
         buybackBuffer: normalizedEco.buybackBuffer.slice(0, 8),
       },
       battlePass: normalizeBattlePassState(profile.battlePass),
+      deliveredOrderIds: (() => {
+        try {
+          const raw = window.localStorage.getItem('darkoria_delivered_order_ids_v1');
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed)
+            ? parsed.filter((id): id is string => typeof id === 'string').slice(-60)
+            : [];
+        } catch {
+          return [];
+        }
+      })(),
     });
 
     const currentGuildId = (

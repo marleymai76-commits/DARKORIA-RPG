@@ -582,10 +582,10 @@ export function BattlePassScreen({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm sm:text-base font-bold text-amber-200 flex items-center gap-2">
               <Flame className="w-4 h-4 text-orange-400" />
-              <span>Marcos Dracônicos — Desbloqueio dos Dragões 2 a 5</span>
+              <span>Caçada Dracônica — Exclusivos da Exploração</span>
             </h2>
             <span className="text-xs text-slate-400">
-              Ao resgatar um Dragão no Passe, o Selo e o Ovo ficam prontos para incubar!
+              Os 5 Ovos de Dragão só podem ser obtidos nos ninhos escondidos dos 25 mapas. O Passe concede apenas Pergaminhos de Rastreio e Aceleradores!
             </span>
           </div>
 

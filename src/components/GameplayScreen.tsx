@@ -1775,6 +1775,15 @@ export function GameplayScreen({
           onRotateToLandscape={handleRotateToLandscape}
           onToggleChat={handleToggleChat}
           onTogglePause={handleTogglePause}
+          rtStatus={
+            openWorldTile
+              ? {
+                  connected: rtSnapshot.connected,
+                  reconnecting: rtSnapshot.reconnecting,
+                  pingMs: rtSnapshot.pingMs,
+                }
+              : null
+          }
         />
 
         {/* Below Row 1: Dynamic 2-Column (Portrait) or 3-Column (Landscape) Flex Layout */}
@@ -1867,19 +1876,9 @@ export function GameplayScreen({
             </button>
 
             {openWorldTile && (
-              <button
-                type="button"
-                onClick={handleToggleTacticalMap}
-                className="pointer-events-auto rounded-md bg-[#0B0D14]/90 border border-sky-400/45 px-1.5 py-0.5 text-right shadow-sm cursor-pointer max-w-[130px]"
-              >
-                <div className="font-mono text-[9px] font-bold text-sky-300 leading-tight">
-                  [{openWorldTile.coords.x}, {openWorldTile.coords.y}]
-                  {openWorldTile.isSafeZone ? ' · Segura' : ''}
-                </div>
-                <div className="text-[8px] text-zinc-200 truncate leading-tight">
-                  {openWorldTile.name}
-                </div>
-              </button>
+              <span className="pointer-events-none text-[10px] font-medium text-amber-100/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] truncate max-w-[126px] text-right leading-none">
+                {openWorldTile.name}
+              </span>
             )}
 
             {/* Discrete Slim Combo Badge Directly Beneath Minimap */}
@@ -2022,16 +2021,16 @@ export function GameplayScreen({
         onBasicAttackEnd={handleBasicAttackEnd}
       />
 
-      {/* Open World Phase 3: Discrete Ping / Connection Badge & Collapsible Floating Chat (positioned clear of VirtualJoystick on touchscreens) */}
+      {/* Open World Phase 3: Compact Circular Floating Chat Above Virtual Joystick */}
       {openWorldTile && (
         <div
-          className="pointer-events-none fixed z-30 flex flex-col items-start gap-1.5"
+          className="pointer-events-none fixed z-30 flex flex-col items-start"
           style={{
-            left: 'max(10px, calc(10px + env(safe-area-inset-left, 0px)))',
+            left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
             bottom: isTouch
               ? isCompactLandscape
-                ? 'max(148px, calc(148px + env(safe-area-inset-bottom, 0px)))'
-                : 'max(176px, calc(176px + env(safe-area-inset-bottom, 0px)))'
+                ? 'max(146px, calc(146px + env(safe-area-inset-bottom, 0px)))'
+                : 'max(172px, calc(172px + env(safe-area-inset-bottom, 0px)))'
               : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
           }}
         >
@@ -2042,22 +2041,6 @@ export function GameplayScreen({
             guildChat={rtSnapshot.guildChat}
             onSend={(channel, text) => multiplayerService.sendWorldChat(channel, text)}
           />
-          <div className="pointer-events-none rounded-md bg-[#0b0d14]/88 border border-zinc-700/75 px-1.5 py-0.5 text-[9px] font-mono text-zinc-300 flex items-center gap-1.5 shadow-sm">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                rtSnapshot.connected ? 'bg-emerald-400' : rtSnapshot.reconnecting ? 'bg-amber-400' : 'bg-rose-500'
-              }`}
-            />
-            <span>
-              {rtSnapshot.connected
-                ? rtSnapshot.pingMs !== null
-                  ? `${rtSnapshot.pingMs} ms`
-                  : 'Online'
-                : rtSnapshot.reconnecting
-                  ? 'Reconectando...'
-                  : 'Offline'}
-            </span>
-          </div>
         </div>
       )}
 

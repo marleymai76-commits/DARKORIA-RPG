@@ -1664,6 +1664,7 @@ export function buildEnvironment3D(
     { x: -cornerDist, z: cornerDist, ry: Math.PI * 0.75 },
     { x: cornerDist, z: cornerDist, ry: -Math.PI * 0.75 },
   ];
+  const bastionWarmLights: Array<{ light: THREE.PointLight; phase: number }> = [];
   for (let c = 0; c < cornerCoords.length; c++) {
     const cc = cornerCoords[c];
     const keep = new THREE.Group();
@@ -1703,6 +1704,15 @@ export function buildEnvironment3D(
       arch.position.set(side * 9.8, 0, -0.4);
       arch.rotation.y = side * 0.36;
       keep.add(arch);
+    }
+
+    // Warm amber torchlight wash on the two south-facing bastion keeps (non-eco)
+    if (!isEco && c >= 2) {
+      const torchLight = new THREE.PointLight(0xff9a38, 2.2, 22, 1.6);
+      torchLight.castShadow = false;
+      torchLight.position.set(0, 3.9, 2.2);
+      keep.add(torchLight);
+      bastionWarmLights.push({ light: torchLight, phase: c * 1.9 });
     }
     group.add(keep);
   }
@@ -1827,7 +1837,7 @@ export function buildEnvironment3D(
   }
 
   // 7. Atmospheric Floating Arcane Spores & Glowing Embers (THREE.Points — 1 draw call)
-  const moteCount = isEco ? 60 : quality === 'balanced' ? 120 : 190;
+  const moteCount = isEco ? 76 : quality === 'balanced' ? 148 : 228;
   const motePositions = new Float32Array(moteCount * 3);
   const moteColors = new Float32Array(moteCount * 3);
   const moteSpeeds = new Float32Array(moteCount);
@@ -1868,9 +1878,9 @@ export function buildEnvironment3D(
     new THREE.PointsMaterial({
       vertexColors: true,
       map: textures.glowSpriteTexture,
-      size: isEco ? 0.5 : 0.58,
+      size: isEco ? 0.52 : 0.62,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.84,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -1911,6 +1921,11 @@ export function buildEnvironment3D(
         f.mesh.rotation.y = elapsedSec * 2.8 + f.phase;
         f.mesh.position.y = f.baseY + (flicker - 1) * 0.14;
         (f.pool.material as THREE.MeshBasicMaterial).opacity = 0.24 + (flicker - 0.8) * 0.25;
+      }
+
+      for (let i = 0; i < bastionWarmLights.length; i++) {
+        const bl = bastionWarmLights[i];
+        bl.light.intensity = 2.05 + Math.sin(elapsedSec * 4.4 + bl.phase) * 0.28;
       }
 
       for (let i = 0; i < animatedCrystals.length; i++) {
@@ -2042,6 +2057,9 @@ export function buildEnvironment3D(
       }
     },
     dispose: () => {
+      for (const bl of bastionWarmLights) {
+        bl.light.dispose();
+      }
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
       disposableTextures.forEach((t) => t.dispose());

@@ -19,6 +19,11 @@ import {
 } from '../data/balancedHeroes';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
+import {
+  getCompassDirectionLabel,
+  getHiddenEggForTile,
+  HIDDEN_EGG_PROXIMITY_METERS,
+} from '../data/worldEggs';
 import { REGIONAL_WORLD_CONFIG } from '../data/worldEvents';
 import {
   BOSS_CATEGORY_BY_ID,
@@ -442,6 +447,18 @@ export class DarkoriaEngine {
   public liveResourceNodes: LiveResourceNode[] = [];
   public liveTileNpcs: Array<{ npc: WorldNpcDefinition; x: number; y: number }> = [];
   public activeBattleRing: LiveBattleRing | null = null;
+  public hiddenEggNest: {
+    dragonId: DragonId;
+    name: string;
+    primaryColor: string;
+    glowColor: string;
+    mechanic: 'guardian' | 'ice_seal' | 'totems' | 'shadow_rift' | 'celestial_altar';
+    guardianName: string;
+    x: number;
+    y: number;
+    collected: boolean;
+    ambushTriggered: boolean;
+  } | null = null;
   public gatheringAnimTimer = 0;
   private onOpenWorldResourceGathered?: (payload: {
     itemId: string;
@@ -1021,6 +1038,56 @@ export class DarkoriaEngine {
         color: aggressive ? '#EF4444' : '#F59E0B',
       });
     }
+
+    // Populate hidden dragon egg nest if this tile hosts one
+    const hiddenDef = getHiddenEggForTile(tile.id);
+    if (hiddenDef) {
+      this.hiddenEggNest = {
+        dragonId: hiddenDef.dragonId,
+        name: hiddenDef.name,
+        primaryColor: hiddenDef.primaryColor,
+        glowColor: hiddenDef.glowColor,
+        mechanic: hiddenDef.mechanic,
+        guardianName: hiddenDef.guardianName,
+        x: Math.max(200, Math.min(ws - 200, Math.round(hiddenDef.nestPct.x * ws))),
+        y: Math.max(200, Math.min(ws - 200, Math.round(hiddenDef.nestPct.y * ws))),
+        collected: false,
+        ambushTriggered: false,
+      };
+    } else {
+      this.hiddenEggNest = null;
+    }
+  }
+
+  public getHiddenEggProximity(): {
+    distMeters: number;
+    withinAura: boolean;
+    canInteract: boolean;
+  } | null {
+    const nest = this.hiddenEggNest;
+    if (!nest || nest.collected) return null;
+    const distPx = Math.hypot(nest.x - this.player.x, nest.y - this.player.y);
+    const distMeters = Math.max(0, Math.round(distPx / 36));
+    return {
+      distMeters,
+      withinAura: distMeters <= HIDDEN_EGG_PROXIMITY_METERS,
+      canInteract: distPx <= 130,
+    };
+  }
+
+  public getTrackingScrollDirection(): {
+    eggName: string;
+    direction: string;
+    distMeters: number;
+  } | null {
+    const nest = this.hiddenEggNest;
+    if (!nest || nest.collected) return null;
+    const distPx = Math.hypot(nest.x - this.player.x, nest.y - this.player.y);
+    return {
+      eggName: nest.name,
+      direction: getCompassDirectionLabel(this.player.x, this.player.y, nest.x, nest.y),
+      distMeters: Math.max(0, Math.round(distPx / 36)),
+    };
   }
 
   public getNearestOpenWorldInteractable(): OpenWorldInteractable | null {

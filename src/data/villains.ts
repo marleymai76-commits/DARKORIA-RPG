@@ -1,3 +1,4 @@
+import { rollDragonRitualDrops } from './dragonRituals.ts';
 import type {
   BossId,
   CampaignDifficulty,
@@ -636,6 +637,15 @@ export function rollVillainLoot(params: {
         sourceCategory: category,
       });
     }
+    drops.push(
+      ...rollDragonRitualDrops({
+        category,
+        sourceName,
+        eggId,
+        luckBoost,
+        isNightmare,
+      })
+    );
     return drops;
   }
 
@@ -689,6 +699,15 @@ export function rollVillainLoot(params: {
       sourceName,
       sourceCategory: category,
     });
+    drops.push(
+      ...rollDragonRitualDrops({
+        category,
+        sourceName,
+        eggId,
+        luckBoost,
+        isNightmare,
+      })
+    );
     return drops;
   }
 
@@ -753,6 +772,15 @@ export function rollVillainLoot(params: {
       sourceName,
       sourceCategory: category,
     });
+    drops.push(
+      ...rollDragonRitualDrops({
+        category,
+        sourceName,
+        eggId,
+        luckBoost,
+        isNightmare,
+      })
+    );
     return drops;
   }
 
@@ -812,6 +840,16 @@ export function rollVillainLoot(params: {
     sourceName,
     sourceCategory: category,
   });
+
+  drops.push(
+    ...rollDragonRitualDrops({
+      category,
+      sourceName,
+      eggId,
+      luckBoost,
+      isNightmare,
+    })
+  );
 
   return drops;
 }

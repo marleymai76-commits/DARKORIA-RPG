@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { processProductOrder } from './orders';
 import type { ItemRarity } from '../types/game';
 
 async function getOptionalIdToken(): Promise<string | null> {
@@ -262,29 +263,36 @@ export async function purchaseStorePackage(
     };
   }
 
-  const hasNativeBilling = Boolean(window.DarkoriaPlayBilling?.purchaseSku);
-  let purchaseToken = `sim_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-  let orderId = `SIM-${Date.now()}`;
-  let source: 'google_play' | 'simulation' = 'simulation';
-
-  if (hasNativeBilling && window.DarkoriaPlayBilling) {
-    const billingRes = await window.DarkoriaPlayBilling.purchaseSku(sku);
-    if (!billingRes.ok || !billingRes.purchaseToken) {
-      return {
-        ok: false,
-        message: billingRes.error ?? 'Compra cancelada na Google Play.',
-        crystalsGranted: 0,
-        coinsGranted: 0,
-        guaranteedArcaneChests: 0,
-        bonusApplied: false,
-        serverVerified: false,
-        nextState: current,
-      };
-    }
-    purchaseToken = billingRes.purchaseToken;
-    orderId = billingRes.orderId ?? `GPA-${Date.now()}`;
-    source = 'google_play';
+  const orderRes = await processProductOrder(sku);
+  if (!orderRes.ok) {
+    return {
+      ok: false,
+      message: orderRes.message,
+      crystalsGranted: 0,
+      coinsGranted: 0,
+      guaranteedArcaneChests: 0,
+      bonusApplied: false,
+      serverVerified: false,
+      nextState: current,
+    };
   }
+  if (!orderRes.delivered) {
+    return {
+      ok: true,
+      message: orderRes.message,
+      crystalsGranted: 0,
+      coinsGranted: 0,
+      guaranteedArcaneChests: 0,
+      bonusApplied: false,
+      serverVerified: false,
+      nextState: current,
+    };
+  }
+
+  let purchaseToken = orderRes.order?.externalRef ?? `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  let orderId = orderRes.order?.orderId ?? `SIM-${Date.now()}`;
+  let source: 'google_play' | 'simulation' =
+    orderRes.order?.provider === 'google_play' ? 'google_play' : 'simulation';
 
   const bonusEligible = Boolean(
     pkg.firstPurchaseBonusCrystals && isFirstPurchaseEligible(current, sku)

@@ -55,6 +55,25 @@ import {
   normalizeDragonTraining,
 } from './data/dragons';
 import {
+  DRAGON_ACCELERATOR_ITEM_ID,
+  DRAGON_UNLOCK_REQUIREMENTS,
+  evaluateDragonUnlock,
+} from './data/dragonRituals';
+import {
+  TRACKING_SCROLL_DURATION_SEC,
+  TRACKING_SCROLL_GOLD_PRICE,
+  TRACKING_SCROLL_ITEM_ID,
+} from './data/worldEggs';
+import {
+  AUTO_TIP_INTERVAL_MS,
+  canShowNoticeKind,
+  GAME_EVENT_TEMPLATES,
+  GAME_TIPS_CATALOG,
+  type GameNoticeItem,
+  type NoticeKind,
+} from './data/tipsAndEvents';
+import { TipsAndEventsToast } from './components/TipsAndEventsToast';
+import {
   ascendEquipmentRarity,
   EQUIPMENT_SLOT_ORDER,
   EQUIPMENT_TEMPLATE_MAP,
@@ -114,7 +133,6 @@ import {
   normalizeProfile,
   playerRepository,
   recordEggDiscoveryInProfile,
-  unlockDragonFromBattlePass,
 } from './services/storage';
 import {
   BuybackEntry,
@@ -148,6 +166,8 @@ export default function App() {
   const [screen, setScreen] = useState<ScreenId>('splash');
   const [inventoryInitialSlot, setInventoryInitialSlot] = useState<EquipmentSlot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeNotice, setActiveNotice] = useState<GameNoticeItem | null>(null);
+  const tipIndexRef = useRef(0);
   const [googleDriveOpen, setGoogleDriveOpen] = useState(false);
   const [matchKey, setMatchKey] = useState(1);
   const [lastResult, setLastResult] = useState<MatchResult | null>(null);
@@ -185,6 +205,7 @@ export default function App() {
   const hasPendingCloudSyncRef = useRef<boolean>(false);
   const explicitLoginInProgressRef = useRef<boolean>(false);
   const inFlightClaimsRef = useRef<Set<string>>(new Set());
+  const notifiedIncubationRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     latestProfileRef.current = profile;
@@ -202,6 +223,75 @@ export default function App() {
     activeGuildIdRef.current = activeGuildId;
     activeGuildTagRef.current = activeGuildTag;
   }, [firebaseUser, activeGuildId, activeGuildTag]);
+
+  // Suppress active tips/events if disabled or outside gameplay/map views
+  const isNoticeViewportAllowed =
+    (screen === 'gameplay' || screen === 'world_map') &&
+    !settingsOpen &&
+    !googleDriveOpen &&
+    !loginModalOpen &&
+    !adminModalOpen;
+
+  useEffect(() => {
+    if (!activeNotice) return;
+    if (
+      !isNoticeViewportAllowed ||
+      !canShowNoticeKind(activeNotice.kind, profile.settings)
+    ) {
+      setActiveNotice(null);
+    }
+  }, [activeNotice, isNoticeViewportAllowed, profile.settings]);
+
+  // Periodic discreet gameplay tips (respects user preferences & pacing interval)
+  useEffect(() => {
+    if (!isNoticeViewportAllowed) return;
+    if (!canShowNoticeKind('tip', profile.settings)) return;
+    if (GAME_TIPS_CATALOG.length === 0) return;
+
+    const intervalId = window.setInterval(() => {
+      if (!canShowNoticeKind('tip', latestProfileRef.current.settings)) return;
+      setActiveNotice((current) => {
+        if (current) return current;
+        const idx = tipIndexRef.current % GAME_TIPS_CATALOG.length;
+        tipIndexRef.current = (idx + 1) % GAME_TIPS_CATALOG.length;
+        return GAME_TIPS_CATALOG[idx];
+      });
+    }, AUTO_TIP_INTERVAL_MS);
+
+    return () => window.clearInterval(intervalId);
+  }, [
+    isNoticeViewportAllowed,
+    profile.settings.tipsAndEventsEnabled,
+    profile.settings.showTips,
+  ]);
+
+  // Discreet event alert when an egg finishes incubating
+  useEffect(() => {
+    if (!isNoticeViewportAllowed) return;
+    if (!canShowNoticeKind('event', profile.settings)) return;
+
+    const checkIncubations = () => {
+      if (!canShowNoticeKind('event', latestProfileRef.current.settings)) return;
+      const now = Date.now();
+      for (const dragonId of VALID_DRAGON_IDS) {
+        if (notifiedIncubationRef.current.has(dragonId)) continue;
+        const ev = evaluateDragonUnlock(dragonId, latestProfileRef.current, now);
+        if (ev.ritualStarted && ev.incubationComplete && !ev.alreadyUnlocked) {
+          notifiedIncubationRef.current.add(dragonId);
+          setActiveNotice((current) => current ?? GAME_EVENT_TEMPLATES.incubation_ready);
+          break;
+        }
+      }
+    };
+
+    checkIncubations();
+    const intervalId = window.setInterval(checkIncubations, 15_000);
+    return () => window.clearInterval(intervalId);
+  }, [
+    isNoticeViewportAllowed,
+    profile.settings.tipsAndEventsEnabled,
+    profile.settings.showEvents,
+  ]);
 
   // Continuous cloud auto-save with 4-second debounce whenever profile changes
   useEffect(() => {
@@ -1313,25 +1403,230 @@ export default function App() {
     }
   };
 
+  const handleStartDragonRitual = async (eggId: DragonId): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const evaluation = evaluateDragonUnlock(eggId, curr, Date.now());
+    if (evaluation.alreadyUnlocked || evaluation.ritualStarted || !evaluation.canStartRitual) {
+      return false;
+    }
+
+    const req = DRAGON_UNLOCK_REQUIREMENTS[eggId];
+    const now = Date.now();
+    const incubationEndsAt =
+      req.incubationDurationSec > 0 ? now + req.incubationDurationSec * 1000 : now;
+
+    setProfile((prev) => {
+      const check = evaluateDragonUnlock(eggId, prev, now);
+      if (check.alreadyUnlocked || check.ritualStarted || !check.canStartRitual) {
+        return prev;
+      }
+      const nextBag = { ...(prev.economy?.bag ?? {}) };
+      for (const m of req.materials) {
+        const nextQty = Math.max(0, (nextBag[m.itemId] ?? 0) - m.qty);
+        if (nextQty > 0) nextBag[m.itemId] = nextQty;
+        else delete nextBag[m.itemId];
+      }
+      const target = prev.campaign.eggs[eggId];
+      const def = DRAGON_EGG_MAP[eggId];
+      const nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
+        id: `dragon_ritual_${eggId}`,
+        timestamp: now,
+        category: 'ovo',
+        title: `Ritual Iniciado: ${def.dragonName}`,
+        text: `Os materiais sagrados foram ofertados para ${def.dragonName}. ${
+          req.incubationDurationSec > 0
+            ? `A incubação começou (${req.incubationLabel}).`
+            : 'O ovo está pronto para eclodir!'
+        }`,
+        regionId: def.regionId,
+        eggId,
+      });
+
+      return {
+        ...prev,
+        coins: Math.max(0, prev.coins - req.goldCost),
+        economy: {
+          ...normalizeEconomyState(prev.economy),
+          bag: nextBag,
+        },
+        campaign: {
+          ...prev.campaign,
+          journal: nextJournal,
+          eggs: {
+            ...prev.campaign.eggs,
+            [eggId]: {
+              ...target,
+              status: 'found',
+              foundAt: target.foundAt ?? now,
+              isIncubating: req.incubationDurationSec > 0,
+              ritualPaid: true,
+              ritualStartedAt: now,
+              incubationEndsAt,
+              incubationProgress:
+                req.incubationDurationSec <= 0 ? target.incubationRequired : target.incubationProgress,
+            },
+          },
+        },
+      };
+    });
+    return true;
+  };
+
+  const handleAccelerateIncubation = async (
+    eggId: DragonId,
+    method: 'hourglass' | 'crystals'
+  ): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const evaluation = evaluateDragonUnlock(eggId, curr, Date.now());
+    if (!evaluation.ritualStarted || evaluation.incubationComplete || !evaluation.incubationEndsAt) {
+      return false;
+    }
+
+    if (method === 'hourglass' && evaluation.hourglassesOwned < 1) return false;
+    if (method === 'crystals' && (curr.crystals ?? 0) < evaluation.accelerateCrystalCost) return false;
+
+    const now = Date.now();
+    setProfile((prev) => {
+      const check = evaluateDragonUnlock(eggId, prev, now);
+      if (!check.ritualStarted || check.incubationComplete || !check.incubationEndsAt) {
+        return prev;
+      }
+      const target = prev.campaign.eggs[eggId];
+      const nextBag = { ...(prev.economy?.bag ?? {}) };
+      let nextCrystals = prev.crystals ?? 0;
+      let nextEndsAt = check.incubationEndsAt;
+
+      if (method === 'hourglass') {
+        if ((nextBag[DRAGON_ACCELERATOR_ITEM_ID] ?? 0) < 1) return prev;
+        const left = nextBag[DRAGON_ACCELERATOR_ITEM_ID] - 1;
+        if (left > 0) nextBag[DRAGON_ACCELERATOR_ITEM_ID] = left;
+        else delete nextBag[DRAGON_ACCELERATOR_ITEM_ID];
+        // Ampulheta Astral reduz 30 minutos (1800s) ou conclui se restar menos
+        nextEndsAt = Math.max(now, check.incubationEndsAt - 30 * 60 * 1000);
+      } else {
+        const cost = check.accelerateCrystalCost;
+        if (nextCrystals < cost) return prev;
+        nextCrystals -= cost;
+        nextEndsAt = now;
+      }
+
+      const done = nextEndsAt <= now;
+      return {
+        ...prev,
+        crystals: nextCrystals,
+        economy: {
+          ...normalizeEconomyState(prev.economy),
+          bag: nextBag,
+        },
+        campaign: {
+          ...prev.campaign,
+          eggs: {
+            ...prev.campaign.eggs,
+            [eggId]: {
+              ...target,
+              incubationEndsAt: nextEndsAt,
+              isIncubating: !done,
+              incubationProgress: done ? target.incubationRequired : target.incubationProgress,
+            },
+          },
+        },
+      };
+    });
+    return true;
+  };
+
+  const handleCompleteBindingDuel = async (eggId: DragonId): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const evaluation = evaluateDragonUnlock(eggId, curr, Date.now());
+    if (!evaluation.ritualStarted || !evaluation.incubationComplete || !evaluation.bindingDuelRequired) {
+      return false;
+    }
+
+    setProfile((prev) => {
+      const target = prev.campaign.eggs[eggId];
+      if (!target || target.bindingDuelWon) return prev;
+      return {
+        ...prev,
+        campaign: {
+          ...prev.campaign,
+          eggs: {
+            ...prev.campaign.eggs,
+            [eggId]: {
+              ...target,
+              bindingDuelWon: true,
+              incubationProgress: target.incubationRequired,
+            },
+          },
+        },
+      };
+    });
+    return true;
+  };
+
+  const handleBuyTrackingScroll = () => {
+    setProfile((prev) => {
+      if (prev.coins < TRACKING_SCROLL_GOLD_PRICE) return prev;
+      const eco = normalizeEconomyState(prev.economy);
+      const nextBag = {
+        ...eco.bag,
+        [TRACKING_SCROLL_ITEM_ID]: (eco.bag[TRACKING_SCROLL_ITEM_ID] ?? 0) + 1,
+      };
+      return {
+        ...prev,
+        coins: prev.coins - TRACKING_SCROLL_GOLD_PRICE,
+        economy: { ...eco, bag: nextBag },
+      };
+    });
+  };
+
+  const handleUseTrackingScroll = () => {
+    setProfile((prev) => {
+      const eco = normalizeEconomyState(prev.economy);
+      const owned = eco.bag[TRACKING_SCROLL_ITEM_ID] ?? 0;
+      if (owned < 1) return prev;
+      const nextBag = { ...eco.bag };
+      if (owned - 1 > 0) nextBag[TRACKING_SCROLL_ITEM_ID] = owned - 1;
+      else delete nextBag[TRACKING_SCROLL_ITEM_ID];
+      try {
+        window.localStorage.setItem(
+          'darkoria_tracking_scroll_until',
+          String(Date.now() + TRACKING_SCROLL_DURATION_SEC * 1000)
+        );
+      } catch {
+        // ignore storage errors
+      }
+      return {
+        ...prev,
+        economy: { ...eco, bag: nextBag },
+      };
+    });
+  };
+
   const handleHatchEgg = async (eggId: DragonId): Promise<boolean> => {
     const curr = latestProfileRef.current;
     const currentEgg = curr.campaign.eggs[eggId];
     if (!currentEgg || currentEgg.status !== 'found') return false;
-    if (currentEgg.incubationProgress < currentEgg.incubationRequired) return false;
+    const evaluation = evaluateDragonUnlock(eggId, curr, Date.now());
+    const legacyReady = currentEgg.incubationProgress >= currentEgg.incubationRequired;
+    if (!evaluation.readyToAwaken && !legacyReady) return false;
 
     const claimKey = `hatch_egg:${eggId}`;
     if (inFlightClaimsRef.current.has(claimKey)) return false;
     inFlightClaimsRef.current.add(claimKey);
     try {
       const res = await dragonPersistenceService.hatchEgg(curr.playerId, eggId);
-      if (!res.synced || res.status !== 'server_synced') {
+      const canFinishLocally = evaluation.ritualStarted && evaluation.readyToAwaken;
+      if ((!res.synced || res.status !== 'server_synced') && !canFinishLocally) {
         return false;
       }
 
       setProfile((prev) => {
         const target = prev.campaign.eggs[eggId];
         if (!target || target.status !== 'found') return prev;
-        if (target.incubationProgress < target.incubationRequired) return prev;
+        const evalCheck = evaluateDragonUnlock(eggId, prev, Date.now());
+        if (target.incubationProgress < target.incubationRequired && !evalCheck.readyToAwaken) {
+          return prev;
+        }
 
         const def = DRAGON_EGG_MAP[eggId];
         const now = res.hatchedAt ?? Date.now();
@@ -3626,15 +3921,23 @@ export default function App() {
               unlockedHeroes: [...nextProfile.unlockedHeroes, reward.heroId],
             };
           }
-        }
-        if (reward.kind === 'dragon_unlock' && reward.dragonId) {
-          nextProfile = unlockDragonFromBattlePass(nextProfile, reward.dragonId);
-          if (reward.unlockHeroId && !nextProfile.unlockedHeroes.includes(reward.unlockHeroId)) {
-            nextProfile = {
-              ...nextProfile,
-              unlockedHeroes: [...nextProfile.unlockedHeroes, reward.unlockHeroId],
-            };
+          if (reward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
+            nextProfile = { ...nextProfile, equippedTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID };
           }
+        }
+        if (reward.kind === 'bag_item' && reward.bagItemId && !apiRes.bag) {
+          const ecoTmp = normalizeEconomyState(nextProfile.economy);
+          const qty = Math.max(1, reward.amount ?? 1);
+          nextProfile = {
+            ...nextProfile,
+            economy: {
+              ...ecoTmp,
+              bag: {
+                ...ecoTmp.bag,
+                [reward.bagItemId]: (ecoTmp.bag[reward.bagItemId] ?? 0) + qty,
+              },
+            },
+          };
         }
         if (apiRes.unlockedHeroes && apiRes.unlockedHeroes.length > 0) {
           nextProfile = {
@@ -3846,8 +4149,19 @@ export default function App() {
                 curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, tier.free.heroId] };
               }
             }
-            if (tier.free.kind === 'dragon_unlock' && tier.free.dragonId) {
-              curr = unlockDragonFromBattlePass(curr, tier.free.dragonId);
+            if (tier.free.kind === 'bag_item' && tier.free.bagItemId && !apiRes.bag) {
+              const ecoTmp = normalizeEconomyState(curr.economy);
+              const qty = Math.max(1, tier.free.amount ?? 1);
+              curr = {
+                ...curr,
+                economy: {
+                  ...ecoTmp,
+                  bag: {
+                    ...ecoTmp.bag,
+                    [tier.free.bagItemId]: (ecoTmp.bag[tier.free.bagItemId] ?? 0) + qty,
+                  },
+                },
+              };
             }
             nextFree.add(tier.level);
           }
@@ -3856,21 +4170,23 @@ export default function App() {
               if (!curr.unlockedHeroes.includes(tier.premium.heroId)) {
                 curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, tier.premium.heroId] };
               }
-            }
-            if (tier.premium.kind === 'dragon_unlock' && tier.premium.dragonId) {
-              curr = unlockDragonFromBattlePass(curr, tier.premium.dragonId);
-              if (
-                tier.premium.unlockHeroId &&
-                !curr.unlockedHeroes.includes(tier.premium.unlockHeroId)
-              ) {
-                curr = {
-                  ...curr,
-                  unlockedHeroes: [...curr.unlockedHeroes, tier.premium.unlockHeroId],
-                };
-              }
               if (tier.premium.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
                 curr = { ...curr, equippedTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID };
               }
+            }
+            if (tier.premium.kind === 'bag_item' && tier.premium.bagItemId && !apiRes.bag) {
+              const ecoTmp = normalizeEconomyState(curr.economy);
+              const qty = Math.max(1, tier.premium.amount ?? 1);
+              curr = {
+                ...curr,
+                economy: {
+                  ...ecoTmp,
+                  bag: {
+                    ...ecoTmp.bag,
+                    [tier.premium.bagItemId]: (ecoTmp.bag[tier.premium.bagItemId] ?? 0) + qty,
+                  },
+                },
+              };
             }
             nextPrem.add(tier.level);
           }
@@ -4183,6 +4499,9 @@ export default function App() {
           onInfuseIncubation={handleInfuseIncubation}
           onClaimIncubationMission={handleClaimIncubationMission}
           onHatchEgg={handleHatchEgg}
+          onStartDragonRitual={handleStartDragonRitual}
+          onAccelerateIncubation={handleAccelerateIncubation}
+          onCompleteBindingDuel={handleCompleteBindingDuel}
           onEquipDragon={(id) => handleSelectActiveDragon(id)}
           onExploreRegion={handleStartRegionExpedition}
           onNavigate={setScreen}
@@ -4200,6 +4519,11 @@ export default function App() {
           onInfuseIncubation={handleInfuseIncubation}
           onClaimIncubationMission={handleClaimIncubationMission}
           onHatchEgg={handleHatchEgg}
+          onStartDragonRitual={handleStartDragonRitual}
+          onAccelerateIncubation={handleAccelerateIncubation}
+          onCompleteBindingDuel={handleCompleteBindingDuel}
+          onBuyTrackingScroll={handleBuyTrackingScroll}
+          onUseTrackingScroll={handleUseTrackingScroll}
           onClaimAchievement={handleClaimAchievement}
           onClaimFiveDragonsMastery={handleClaimFiveDragonsMastery}
           onExploreRegion={handleStartRegionExpedition}
@@ -4497,6 +4821,17 @@ export default function App() {
         profile={profile}
         onRestoreBackup={handleApplyCloudProfile}
         onClose={() => setGoogleDriveOpen(false)}
+      />
+
+      <TipsAndEventsToast
+        notice={activeNotice}
+        onDismiss={() => setActiveNotice(null)}
+        onMuteKind={(kind: NoticeKind) => {
+          setActiveNotice(null);
+          handleUpdateSettings(
+            kind === 'tip' ? { showTips: false } : { showEvents: false }
+          );
+        }}
       />
 
       {settingsOpen && (

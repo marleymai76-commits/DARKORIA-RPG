@@ -6,13 +6,11 @@ import {
   Crown,
   EyeOff,
   Flame,
-  Map as MapIcon,
+  Menu,
   MessageSquare,
   PackageOpen,
-  Pause,
   Play,
   RotateCcw,
-  RotateCw,
   ScrollText,
   Shield,
   Skull,
@@ -85,6 +83,11 @@ export interface TopCombatHeaderProps {
   onRotateToLandscape: () => void;
   onToggleChat: () => void;
   onTogglePause: () => void;
+  rtStatus?: {
+    connected: boolean;
+    reconnecting: boolean;
+    pingMs: number | null;
+  } | null;
 }
 
 export const TopCombatHeader = memo(function TopCombatHeader({
@@ -124,15 +127,26 @@ export const TopCombatHeader = memo(function TopCombatHeader({
   onRotateToLandscape,
   onToggleChat,
   onTogglePause,
+  rtStatus,
 }: TopCombatHeaderProps) {
+  const latencyLabel = rtStatus
+    ? rtStatus.connected
+      ? rtStatus.pingMs !== null
+        ? `${rtStatus.pingMs} ms`
+        : 'Online'
+      : rtStatus.reconnecting
+        ? 'Reconectando...'
+        : 'Offline'
+    : null;
+
   return (
     <div className="w-full max-w-6xl mx-auto box-border flex items-center justify-between gap-1.5 sm:gap-3">
-      {/* Left: Ornate Hero Medallion + HP & XP Bars */}
+      {/* Left: Compact Ornate Hero Medallion + HP & XP Bars */}
       <div
         className={`darkoria-panel relative min-w-0 flex-1 box-border rounded-xl sm:rounded-2xl border transition-colors duration-200 ${
           isLandscape
-            ? 'max-w-[225px] sm:max-w-[270px] p-1.5'
-            : 'max-w-[162px] sm:max-w-[250px] p-1.5'
+            ? 'max-w-[208px] sm:max-w-[250px] p-1 sm:p-1.5'
+            : 'max-w-[146px] sm:max-w-[236px] p-1 sm:p-1.5'
         } ${
           isLowHp
             ? 'border-red-500/65 shadow-[0_0_18px_rgba(220,38,38,0.24)]'
@@ -146,7 +160,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
           aria-hidden="true"
         />
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           {/* Hero Portrait with Forged Level Crest */}
           <div className="relative shrink-0">
             <HeroAvatar
@@ -326,8 +340,8 @@ export const TopCombatHeader = memo(function TopCombatHeader({
         )}
       </div>
 
-      {/* Right: Optional FPS + Desktop Zoom + Map + Compact Girar Tela + Chat + Pause */}
-      <div className="pointer-events-auto shrink-0 flex items-center gap-1 sm:gap-1.5">
+      {/* Right: Optional FPS + Desktop Zoom + Discrete Latency Dot + Single Compact Menu/Pause Button */}
+      <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
         {showFpsCounter && (
           <div
             className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
@@ -345,7 +359,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
         <button
           type="button"
           onClick={onZoomIn}
-          className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+          className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
           aria-label="Aproximar câmera 3D"
         >
           <ZoomIn className="w-4 h-4" />
@@ -353,67 +367,39 @@ export const TopCombatHeader = memo(function TopCombatHeader({
         <button
           type="button"
           onClick={onZoomOut}
-          className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+          className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
           aria-label="Afastar câmera 3D"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
-        <button
-          type="button"
-          onClick={onToggleMap}
-          className={`darkoria-panel flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
-            isCompactLandscape || (isTouch && !isLandscape)
-              ? 'w-8 h-8'
-              : 'w-9 h-9 sm:w-10 sm:h-10'
-          } ${
-            mapModalOpen
-              ? 'border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
-              : 'border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200'
-          }`}
-          aria-label="Abrir Mapa Tático da Região"
-        >
-          <MapIcon className="w-4 h-4" />
-        </button>
-        {isMobilePortrait && (
-          <button
-            type="button"
-            onClick={onRotateToLandscape}
-            className="darkoria-panel w-8 h-8 flex items-center justify-center rounded-xl border border-amber-400/45 text-amber-200 hover:border-amber-300 active:scale-95 transition-all cursor-pointer"
-            title="Girar Tela para Modo Horizontal"
-            aria-label="Girar Tela para Modo Horizontal"
+        {rtStatus && latencyLabel && (
+          <span
+            className="flex items-center justify-center w-3 h-3 rounded-full"
+            title={`Latência: ${latencyLabel}`}
+            aria-label={`Latência: ${latencyLabel}`}
           >
-            <RotateCw className="w-4 h-4" />
-          </button>
-        )}
-        {hasMultiplayerMatch && (
-          <button
-            type="button"
-            onClick={onToggleChat}
-            className={`darkoria-panel flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
-              isCompactLandscape || (isTouch && !isLandscape)
-                ? 'w-8 h-8'
-                : 'w-9 h-9 sm:w-10 sm:h-10'
-            } ${
-              mpChatOpen
-                ? 'border-sky-300 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
-                : 'border-sky-500/35 text-sky-200 hover:border-sky-300'
-            }`}
-            aria-label="Abrir Chat da Sala Multiplayer"
-          >
-            <MessageSquare className="w-4 h-4" />
-          </button>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                rtStatus.connected
+                  ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+                  : rtStatus.reconnecting
+                    ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]'
+                    : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.75)]'
+              }`}
+            />
+          </span>
         )}
         <button
           type="button"
           onClick={onTogglePause}
-          className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
+          className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/35 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
             isCompactLandscape || (isTouch && !isLandscape)
               ? 'w-8 h-8'
               : 'w-9 h-9 sm:w-10 sm:h-10'
           }`}
-          aria-label="Pausar partida"
+          aria-label="Menu e pausa da partida"
         >
-          <Pause className="w-4 h-4" />
+          <Menu className="w-4 h-4" />
         </button>
       </div>
     </div>
@@ -814,9 +800,11 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
             >
               {CAMPAIGN_DIFFICULTY_MAP[campaignStage.difficulty].shortLabel}
             </span>
-            <span className="px-1 py-0.5 rounded bg-black/45 border border-amber-500/25 text-amber-200 font-semibold">
-              Baús {chestsOpened}/{chestsTotal}
-            </span>
+            {chestsTotal > 0 && (
+              <span className="px-1 py-0.5 rounded bg-black/45 border border-amber-500/25 text-amber-200 font-semibold">
+                Baús {chestsOpened}/{chestsTotal}
+              </span>
+            )}
             <span
               className={`px-1 py-0.5 rounded border font-semibold ${
                 campaignStage.sideQuestCompleted
@@ -849,16 +837,20 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
                   ? 'Derrote o Guardião!'
                   : expedition.dungeonUnlocked
                     ? 'Altar Revelado'
-                    : `Pistas ${expedition.cluesFound}/${expedition.cluesTotal} · Baús ${chestsOpened}/${chestsTotal}`}
+                    : chestsTotal > 0
+                      ? `Pistas ${expedition.cluesFound}/${expedition.cluesTotal} · Baús ${chestsOpened}/${chestsTotal}`
+                      : `Pistas ${expedition.cluesFound}/${expedition.cluesTotal}`}
           </span>
         </div>
-      ) : (
+      ) : isSurvival || chestsTotal > 0 ? (
         <div className="darkoria-panel rounded-lg border border-amber-500/30 px-2 py-0.5 max-w-[230px] sm:max-w-[300px] flex items-center gap-1.5 text-[10px] text-amber-100">
           {isSurvival ? (
             <>
               <Flame className="w-3 h-3 text-orange-400 shrink-0" />
               <span className="font-display font-bold text-orange-200 truncate">
-                Onda {survivalWave ?? 1} · Baús {chestsOpened}/{chestsTotal}
+                {chestsTotal > 0
+                  ? `Onda ${survivalWave ?? 1} · Baús ${chestsOpened}/${chestsTotal}`
+                  : `Onda ${survivalWave ?? 1}`}
               </span>
             </>
           ) : (
@@ -870,7 +862,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
             </>
           )}
         </div>
-      )}
+      ) : null}
 
       {/* Compact Single-Line Strip for Active Potion Buffs, NPC Quest & Portal */}
       {((activePotionBuffs.heal ?? 0) > 0 ||
@@ -1157,7 +1149,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
       {ultimateSkill && (
         <div
           className="pointer-events-auto absolute"
-          style={{ right: '6px', bottom: '164px' }}
+          style={{ right: '10px', bottom: '164px' }}
         >
           <div className="relative flex items-center justify-center">
             {ultimateReady && (
@@ -1194,10 +1186,10 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                 onTriggerSkill(4);
               }}
               disabled={!ultimateReady}
-              className={`relative z-10 w-[58px] h-[58px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+              className={`relative z-10 w-[56px] h-[56px] rounded-full flex flex-col items-center justify-center border-2 transition-all active:scale-92 cursor-pointer overflow-hidden ${
                 ultimateReady
-                  ? 'border-amber-200 text-white'
-                  : 'border-amber-500/35 bg-[#120D1F]/94 text-slate-300 shadow-[inset_0_4px_10px_rgba(0,0,0,0.85)]'
+                  ? 'border-amber-200 text-white opacity-100'
+                  : 'border-amber-500/25 bg-[#0E0A18]/45 text-slate-300/80 opacity-55'
               }`}
               style={
                 ultimateReady
@@ -1235,9 +1227,9 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               </svg>
               {ultimateReady ? (
                 <div className="relative z-10 flex flex-col items-center">
-                  <Crown className="w-5 h-5 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]" />
-                  <span className="font-display text-[8px] font-black tracking-wider text-amber-50 leading-none mt-0.5">
-                    SUPREMA
+                  <Crown className="w-4 h-4 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] mb-0.5" />
+                  <span className="font-mono-num text-[10px] font-extrabold text-amber-50 leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                    100%
                   </span>
                 </div>
               ) : (
@@ -1258,11 +1250,11 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         </div>
       )}
 
-      {/* Active Skills 1, 2, 3 in Crescent Arc */}
+      {/* Active Skills 1, 2, 3 in Compact Crescent Arc (Icon-Only, ~20% Smaller) */}
       {([
-        { skill: skill1, slot: 1 as const, right: 126, bottom: 64, keyHint: '1' },
-        { skill: skill2, slot: 2 as const, right: 76, bottom: 112, keyHint: '2' },
-        { skill: skill3, slot: 3 as const, right: 4, bottom: 92, keyHint: '3' },
+        { skill: skill1, slot: 1 as const, right: 112, bottom: 58, keyHint: '1' },
+        { skill: skill2, slot: 2 as const, right: 68, bottom: 100, keyHint: '2' },
+        { skill: skill3, slot: 3 as const, right: 8, bottom: 86, keyHint: '3' },
       ]).map(({ skill, slot, right, bottom, keyHint }) => {
         if (!skill) return null;
         const isReady = skill.cooldown <= 0.05;
@@ -1270,7 +1262,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
           ? 100
           : Math.max(0, Math.min(100, (1 - skill.cooldown / Math.max(0.1, skill.maxCooldown)) * 100));
         const IconComp = getSkillIcon(slot);
-        const sizeClass = slot === 3 ? 'w-[52px] h-[52px]' : 'w-[50px] h-[50px]';
+        const sizeClass = slot === 3 ? 'w-[42px] h-[42px]' : 'w-[40px] h-[40px]';
 
         return (
           <div
@@ -1286,17 +1278,17 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                   onTriggerSkill(slot);
                 }}
                 disabled={!isReady}
-                className={`relative ${sizeClass} rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+                className={`relative ${sizeClass} rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
                   isReady
                     ? 'text-white'
-                    : 'border-slate-600/45 bg-[#100C1C]/94 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
+                    : 'border-slate-600/45 bg-[#100C1C]/90 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
                 }`}
                 style={
                   isReady
                     ? {
                         borderColor: `${skill.color}dd`,
-                        background: `radial-gradient(circle at 30% 25%, ${skill.color}cc 0%, #24123D 72%, #110A1E 100%)`,
-                        boxShadow: `0 0 12px ${skill.color}66, inset 0 1px 4px rgba(255,255,255,0.22)`,
+                        background: `radial-gradient(circle at 30% 25%, ${skill.color}bb 0%, #24123D 74%, #110A1E 100%)`,
+                        boxShadow: `0 0 10px ${skill.color}55, inset 0 1px 3px rgba(255,255,255,0.2)`,
                       }
                     : undefined
                 }
@@ -1311,7 +1303,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                     cy="50"
                     r="44"
                     fill="none"
-                    stroke="rgba(255,255,255,0.1)"
+                    stroke="rgba(255,255,255,0.12)"
                     strokeWidth="5"
                   />
                   <circle
@@ -1327,14 +1319,9 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                   />
                 </svg>
                 {isReady ? (
-                  <div className="relative z-10 flex flex-col items-center px-1">
-                    <IconComp className="w-4 h-4 text-amber-50 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
-                    <span className="font-display text-[8px] font-bold tracking-wide text-amber-50 leading-none mt-0.5 whitespace-nowrap">
-                      {skill.shortLabel}
-                    </span>
-                  </div>
+                  <IconComp className="relative z-10 w-4 h-4 text-amber-50 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
                 ) : (
-                  <span className="relative z-10 font-mono-num text-xs font-bold text-purple-200 leading-none">
+                  <span className="relative z-10 font-mono-num text-[11px] font-bold text-purple-200 leading-none">
                     {skill.cooldown.toFixed(1)}s
                   </span>
                 )}
@@ -1360,18 +1347,18 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               onTriggerDodge();
             }}
             disabled={!dodgeReady}
-            className={`relative w-[50px] h-[50px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+            className={`relative w-[40px] h-[40px] rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
               dodge.active
-                ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_16px_rgba(56,189,248,0.85)]'
+                ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_14px_rgba(56,189,248,0.85)]'
                 : dodgeReady
                   ? 'border-sky-300/85 text-sky-50'
-                  : 'border-slate-600/45 bg-[#0E111E]/94 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
+                  : 'border-slate-600/45 bg-[#0E111E]/90 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
             }`}
             style={
               dodgeReady && !dodge.active
                 ? {
                     background: 'radial-gradient(circle at 30% 25%, #0284C7 0%, #1E293B 72%, #0B1120 100%)',
-                    boxShadow: '0 0 12px rgba(56, 189, 248, 0.45), inset 0 1px 4px rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(56, 189, 248, 0.4), inset 0 1px 3px rgba(255,255,255,0.2)',
                   }
                 : undefined
             }
@@ -1386,7 +1373,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                 cy="50"
                 r="44"
                 fill="none"
-                stroke="rgba(255,255,255,0.1)"
+                stroke="rgba(255,255,255,0.12)"
                 strokeWidth="5"
               />
               <circle
@@ -1402,14 +1389,9 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               />
             </svg>
             {dodgeReady ? (
-              <div className="relative z-10 flex flex-col items-center">
-                <Wind className="w-4 h-4 text-sky-100" />
-                <span className="font-display text-[8px] font-bold tracking-wide text-sky-100 leading-none mt-0.5">
-                  ESQUIVA
-                </span>
-              </div>
+              <Wind className="relative z-10 w-4 h-4 text-sky-100" />
             ) : (
-              <span className="relative z-10 font-mono-num text-xs font-bold text-sky-200 leading-none">
+              <span className="relative z-10 font-mono-num text-[11px] font-bold text-sky-200 leading-none">
                 {dodgeChargeCd.toFixed(1)}s
               </span>
             )}

@@ -69,6 +69,10 @@ import {
   type LocalMonetizationState,
   type MonetizationSkuId,
 } from '../services/monetization';
+import { getProductsByCategory } from '../data/storeCatalog';
+import { normalizeBattlePassState } from '../data/battlePass';
+import { fetchUserOrders, loadLocalOrdersCache, type StoreOrderRecord } from '../services/orders';
+import { auth } from '../services/firebase';
 
 export interface MarketActionFeedback {
   ok: boolean;
@@ -158,6 +162,9 @@ export function ShopScreen({
   const economy = useMemo(() => normalizeEconomyState(profile.economy), [profile.economy]);
   const [activeTab, setActiveTab] = useState<MarketTab>('buy');
   const [monetization, setMonetization] = useState<LocalMonetizationState>(() => loadMonetizationState());
+  const [recentOrders, setRecentOrders] = useState<StoreOrderRecord[]>(() => loadLocalOrdersCache());
+  const bpState = useMemo(() => normalizeBattlePassState(profile.battlePass), [profile.battlePass]);
+  const chestCatalog = useMemo(() => getProductsByCategory('chest'), []);
   const [watchingAd, setWatchingAd] = useState<boolean>(false);
   const [activeCategory, setActiveCategory] = useState<MarketCategory>('weapons');
   const [forgeTab, setForgeTab] = useState<ForgeSubTab>('craft');
@@ -679,6 +686,7 @@ export function ShopScreen({
               if (res.ok) audioEngine.playChestOpen();
               else audioEngine.playUiClick();
               showNotice({ ok: res.ok, message: res.message, serverVerified: res.serverVerified });
+              void fetchUserOrders(auth.currentUser?.uid ?? 'local_guest', 8).then(setRecentOrders);
             } finally {
               setBusy(false);
             }
@@ -859,10 +867,18 @@ export function ShopScreen({
                   </div>
                   <div className="flex flex-wrap gap-2 text-[11px]">
                     <span className="px-2 py-1 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold">
-                      Trilha Gratuita Ativa
+                      Nível {bpState.level}/30 · {bpState.claimedFreeLevels.length} grátis resgatados
                     </span>
-                    <span className="px-2 py-1 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200 font-semibold">
-                      Trilha Premium · Cosméticos Exclusivos
+                    <span
+                      className={`px-2 py-1 rounded-md border font-semibold ${
+                        bpState.isPremium
+                          ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+                          : 'bg-purple-500/15 border-purple-400/35 text-purple-200'
+                      }`}
+                    >
+                      {bpState.isPremium
+                        ? `Premium Ativo · ${bpState.claimedPremiumLevels.length} resgatados`
+                        : 'Trilha Premium Bloqueada'}
                     </span>
                   </div>
                   {onOpenBattlePass && (
@@ -919,6 +935,90 @@ export function ShopScreen({
                   </button>
                 </section>
               </div>
+
+              {/* Catálogo de Baús: Tabela transparente de drops e raridades */}
+              <section className="space-y-3">
+                <h2 className="font-display text-base font-bold text-amber-200 flex items-center gap-2">
+                  <Package className="w-4 h-4 text-amber-400" />
+                  <span>Probabilidades dos Baús</span>
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {chestCatalog.map((chest) => {
+                    const rm = RARITY_META[chest.rarity];
+                    return (
+                      <div
+                        key={chest.id}
+                        className={`rounded-2xl border bg-[#120D1F]/92 p-4 space-y-2.5 ${rm.borderClass}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h3 className={`font-display text-sm font-bold ${rm.textClass}`}>
+                              {chest.name}
+                            </h3>
+                            <p className="text-[11px] text-slate-400">{chest.priceLabel}</p>
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-slate-200">
+                            Mín. {RARITY_META[chest.guaranteedMinimumRarity].label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {chest.dropTable.map((drop) => (
+                            <span
+                              key={drop.rarity}
+                              className={`px-2 py-0.5 rounded-md bg-black/40 border border-white/10 text-[11px] font-semibold ${RARITY_META[drop.rarity].textClass}`}
+                            >
+                              {drop.label}: {drop.chancePct}%
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Histórico de Pedidos (coleção Firestore: orders) */}
+              {recentOrders.length > 0 && (
+                <section className="rounded-2xl border border-purple-500/30 bg-[#100C1C]/90 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold text-purple-200 flex items-center gap-2">
+                      <History className="w-4 h-4 text-purple-400" />
+                      <span>Pedidos Recentes</span>
+                    </h3>
+                    <span className="text-[10px] text-slate-400">Anti-duplicidade ativo</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {recentOrders.slice(0, 6).map((ord) => {
+                      const statusStyle =
+                        ord.status === 'delivered'
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                          : ord.status === 'paid'
+                            ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                            : 'bg-amber-500/15 border-amber-400/40 text-amber-200';
+                      const statusLabel =
+                        ord.status === 'delivered'
+                          ? 'Entregue'
+                          : ord.status === 'paid'
+                            ? 'Pago'
+                            : 'Pendente';
+                      return (
+                        <div
+                          key={ord.orderId}
+                          className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-100 truncate">{ord.productId}</p>
+                            <p className="font-mono text-[10px] text-slate-400 truncate">{ord.orderId}</p>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${statusStyle}`}>
+                            {statusLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </div>
           );
         })()}
@@ -2549,75 +2649,181 @@ export function ShopScreen({
       {/* MODAL 4: RECOMPENSAS DIÁRIAS (7 DIAS)                          */}
       {/* ============================================================== */}
       {dailyModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-[#130E22] border border-amber-400/50 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg font-bold text-amber-100">
-                  Recompensas Diárias do Mercado
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Retorne todos os dias para acumular Ouro, Cristais, Essências e Núcleos de Chefe
-                </p>
+        <div
+          className="fixed inset-0 z-50 bg-black/84 flex items-center justify-center p-3 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDailyModalOpen(false);
+          }}
+        >
+          <div className="relative w-full max-w-lg rounded-2xl bg-gradient-to-b from-[#1C112E] via-[#120B1F] to-[#0B0714] border-2 border-amber-400/65 shadow-[0_24px_60px_rgba(0,0,0,0.88),0_0_32px_rgba(245,158,11,0.16),inset_0_1px_0_rgba(253,230,138,0.28)] max-h-[90vh] flex flex-col overflow-hidden animate-darkoria-panel-in">
+            {/* Ornate gold hairline accents */}
+            <div
+              className="pointer-events-none absolute inset-x-8 top-0 h-[2px] bg-gradient-to-r from-transparent via-amber-300/90 to-transparent"
+              aria-hidden="true"
+            />
+            <div
+              className="pointer-events-none absolute inset-x-8 bottom-0 h-px bg-gradient-to-r from-transparent via-amber-500/60 to-transparent"
+              aria-hidden="true"
+            />
+
+            {/* Corner gold flourishes */}
+            <span className="pointer-events-none absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-amber-300/70 rounded-tl" aria-hidden="true" />
+            <span className="pointer-events-none absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-amber-300/70 rounded-tr" aria-hidden="true" />
+            <span className="pointer-events-none absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-amber-400/50 rounded-bl" aria-hidden="true" />
+            <span className="pointer-events-none absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 border-amber-400/50 rounded-br" aria-hidden="true" />
+
+            {/* Close button top-right */}
+            <button
+              type="button"
+              onClick={() => setDailyModalOpen(false)}
+              className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full border border-amber-400/40 bg-[#1A102A]/90 text-amber-100/80 hover:text-white hover:border-amber-300 hover:bg-amber-500/20 flex items-center justify-center cursor-pointer transition-colors"
+              aria-label="Fechar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Centered Crest Emblem & Header */}
+            <div className="relative px-5 pt-5 pb-3 text-center border-b border-amber-500/25 bg-gradient-to-b from-amber-500/10 via-purple-900/15 to-transparent shrink-0">
+              <div className="mx-auto mb-2.5 w-11 h-11 rounded-full bg-gradient-to-b from-amber-300/25 to-purple-950 border-2 border-amber-300/80 shadow-[0_0_20px_rgba(245,158,11,0.35),inset_0_1px_6px_rgba(253,230,138,0.35)] flex items-center justify-center">
+                <Crown className="w-5 h-5 text-amber-200 drop-shadow-[0_2px_6px_rgba(245,158,11,0.65)]" />
               </div>
-              <button
-                type="button"
-                onClick={() => setDailyModalOpen(false)}
-                className="text-slate-400 hover:text-white cursor-pointer"
-                aria-label="Fechar"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <h3 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-200 to-amber-500 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] px-6">
+                RECOMPENSAS DIÁRIAS DO MERCADO
+              </h3>
+              <p className="mt-1 text-[11px] sm:text-xs text-slate-300/90 max-w-sm mx-auto leading-snug">
+                Retorne todos os dias para acumular Ouro, Cristais, Essências e Núcleos de Chefe
+              </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {DAILY_REWARD_SCHEDULE.map((tier) => {
-                const nextDay = (economy.dailyRewardStreak % DAILY_REWARD_SCHEDULE.length) + 1;
-                const isToday = canClaimDaily && tier.day === nextDay;
-                const isPast = tier.day <= economy.dailyRewardStreak && (!canClaimDaily || tier.day < nextDay);
-                const bonusName = tier.bonusBagItemId
-                  ? MARKET_CATALOG_MAP[tier.bonusBagItemId]?.name
-                  : null;
-                return (
-                  <div
-                    key={tier.day}
-                    className={`rounded-xl p-3 border text-xs space-y-1 ${
-                      isToday
-                        ? 'bg-amber-500/15 border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.25)]'
-                        : isPast
-                          ? 'bg-emerald-950/30 border-emerald-500/35 opacity-80'
-                          : 'bg-[#181229] border-white/10'
-                    }`}
-                  >
-                    <div className="font-display font-bold text-amber-200">Dia {tier.day}</div>
-                    <div className="font-mono-num text-amber-300">+{tier.coins} Ouro</div>
-                    <div className="font-mono-num text-sky-300">+{tier.crystals} Cristais</div>
-                    <div className="font-mono-num text-purple-300">+{tier.essences} Essências</div>
-                    {tier.fragments > 0 && (
-                      <div className="font-mono-num text-teal-300">+{tier.fragments} Frag.</div>
-                    )}
-                    {bonusName && (
-                      <div className="text-[10px] text-emerald-300 pt-1">
-                        +{tier.bonusBagQty}× {bonusName}
+            {/* Scrollable 2-column Day Cards */}
+            <div className="px-4 sm:px-5 py-4 overflow-y-auto flex-1">
+              <div className="grid grid-cols-2 gap-3">
+                {DAILY_REWARD_SCHEDULE.map((tier) => {
+                  const nextDay = (economy.dailyRewardStreak % DAILY_REWARD_SCHEDULE.length) + 1;
+                  const isToday = canClaimDaily && tier.day === nextDay;
+                  const isPast = tier.day <= economy.dailyRewardStreak && (!canClaimDaily || tier.day < nextDay);
+                  const isFinalDay = tier.day === DAILY_REWARD_SCHEDULE.length;
+                  const bonusName = tier.bonusBagItemId
+                    ? MARKET_CATALOG_MAP[tier.bonusBagItemId]?.name
+                    : null;
+
+                  return (
+                    <div
+                      key={tier.day}
+                      className={`relative rounded-xl p-3 border transition-all ${
+                        isFinalDay ? 'col-span-2' : ''
+                      } ${
+                        isToday
+                          ? 'bg-gradient-to-b from-amber-500/22 via-[#241634] to-[#160D24] border-2 border-amber-300 shadow-[0_0_22px_rgba(245,158,11,0.38),inset_0_1px_0_rgba(254,240,138,0.4)]'
+                          : isPast
+                            ? 'bg-gradient-to-b from-emerald-950/45 to-[#10161D]/85 border-emerald-500/45'
+                            : isFinalDay
+                              ? 'bg-gradient-to-r from-[#211234] via-[#1B102B] to-[#211234] border-amber-500/45'
+                              : 'bg-gradient-to-b from-[#1A112A] to-[#110B1C] border-amber-500/20'
+                      }`}
+                    >
+                      {/* Card Header */}
+                      <div className="flex items-center justify-between gap-1.5 mb-2 pb-1.5 border-b border-white/10">
+                        <span
+                          className={`font-display text-xs sm:text-[13px] font-bold tracking-wide ${
+                            isToday
+                              ? 'text-amber-200'
+                              : isPast
+                                ? 'text-emerald-200'
+                                : 'text-amber-100/90'
+                          }`}
+                        >
+                          Dia {tier.day}
+                        </span>
+                        {isToday && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#120A1E] text-[9px] font-extrabold uppercase tracking-wider leading-none shadow-sm">
+                            Hoje
+                          </span>
+                        )}
+                        {isPast && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[9px] font-bold uppercase tracking-wider leading-none">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <span>Resgatado</span>
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+
+                      {/* Reward Lines with Icons */}
+                      <div
+                        className={`text-[11px] sm:text-xs ${
+                          isFinalDay
+                            ? 'grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1.5'
+                            : 'space-y-1.5'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span className="font-mono-num text-amber-200 font-semibold">
+                            +{tier.coins} Ouro
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Gem className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                          <span className="font-mono-num text-sky-200 font-semibold">
+                            +{tier.crystals} Cristais
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                          <span className="font-mono-num text-purple-200 font-semibold">
+                            +{tier.essences} Essências
+                          </span>
+                        </div>
+                        {tier.fragments > 0 && (
+                          <div className="flex items-center gap-1.5">
+                            <Flame className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                            <span className="font-mono-num text-teal-200 font-semibold">
+                              +{tier.fragments} Frag.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bonus Special Item */}
+                      {bonusName && (
+                        <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center gap-1.5 text-[10px] sm:text-[11px] text-emerald-300">
+                          <Package className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span className="truncate font-medium">
+                            +{tier.bonusBagQty}× {bonusName}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="space-y-2.5">
+            {/* Footer Action Buttons */}
+            <div className="px-4 sm:px-5 pt-3 pb-4 border-t border-amber-500/25 bg-[#0E0819]/95 space-y-2.5 shrink-0">
               <button
                 type="button"
                 disabled={busy || !canClaimDaily}
                 onClick={handleDailyClaim}
-                className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 disabled:opacity-45 text-[#0B0812] text-sm font-extrabold cursor-pointer disabled:cursor-not-allowed"
+                className={`w-full min-h-[46px] rounded-xl font-display text-sm font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed ${
+                  canClaimDaily
+                    ? 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 active:scale-[0.99] text-[#140B1F] border border-amber-200/80 shadow-[0_0_24px_rgba(245,158,11,0.42),inset_0_1px_0_rgba(255,255,255,0.45)]'
+                    : 'bg-[#1D152B] border border-emerald-500/35 text-emerald-200/85 opacity-80'
+                }`}
               >
-                {canClaimDaily
-                  ? busy
-                    ? 'Resgatando...'
-                    : 'Resgatar Recompensa de Hoje'
-                  : 'Recompensa de hoje já resgatada — volte amanhã!'}
+                {canClaimDaily ? (
+                  <>
+                    <Crown className="w-4 h-4 shrink-0" />
+                    <span>{busy ? 'Coletando...' : 'COLETAR RECOMPENSA'}</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span className="normal-case tracking-normal font-sans text-xs sm:text-sm font-bold">
+                      Recompensa de hoje já resgatada — volte amanhã!
+                    </span>
+                  </>
+                )}
               </button>
 
               {monetization.lastDailyDoubleDate !== today && (
@@ -2644,9 +2850,9 @@ export function ShopScreen({
                       setWatchingAd(false);
                     }
                   }}
-                  className="w-full min-h-[42px] rounded-xl border border-sky-400/50 bg-sky-950/50 hover:bg-sky-900/60 disabled:opacity-50 text-sky-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full min-h-[40px] rounded-xl border border-sky-400/45 bg-sky-950/45 hover:bg-sky-900/55 disabled:opacity-50 text-sky-100 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
-                  <PlayCircle className="w-4 h-4 text-sky-300" />
+                  <PlayCircle className="w-4 h-4 text-sky-300 shrink-0" />
                   <span>
                     {watchingAd
                       ? 'Exibindo vídeo de recompensa...'
