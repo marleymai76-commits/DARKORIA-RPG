@@ -68,20 +68,35 @@ export function LoginAuthPanel({
   const [showPassword, setShowPassword] = useState(false);
   const [busyAction, setBusyAction] = useState<'google' | 'email' | 'reset' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const isBusy = busyAction !== null;
 
+  const extractFirebaseErrorCode = (err: unknown): string | null => {
+    if (typeof err === 'object' && err !== null && 'code' in err) {
+      const code = String((err as { code?: unknown }).code ?? '').trim();
+      return code || null;
+    }
+    return null;
+  };
+
   const handleGoogleLogin = async () => {
     audioEngine.playUiClick();
     setErrorMsg(null);
+    setErrorCode(null);
     setInfoMsg(null);
     setBusyAction('google');
     try {
       const user = await signInWithGoogle();
+      if (!user) {
+        setInfoMsg('Redirecionando para o login seguro do Google...');
+        return;
+      }
       await onAuthenticated(user);
     } catch (err) {
       setErrorMsg(getFirebaseAuthErrorMessage(err));
+      setErrorCode(extractFirebaseErrorCode(err));
     } finally {
       setBusyAction(null);
     }
@@ -91,6 +106,7 @@ export function LoginAuthPanel({
     ev.preventDefault();
     audioEngine.playUiClick();
     setErrorMsg(null);
+    setErrorCode(null);
     setInfoMsg(null);
 
     const cleanEmail = email.trim();
@@ -118,6 +134,7 @@ export function LoginAuthPanel({
       await onAuthenticated(user, tab === 'register' ? cleanHero : undefined);
     } catch (err) {
       setErrorMsg(getFirebaseAuthErrorMessage(err));
+      setErrorCode(extractFirebaseErrorCode(err));
     } finally {
       setBusyAction(null);
     }
@@ -126,6 +143,7 @@ export function LoginAuthPanel({
   const handlePasswordReset = async () => {
     audioEngine.playUiClick();
     setErrorMsg(null);
+    setErrorCode(null);
     setInfoMsg(null);
 
     const cleanEmail = email.trim();
@@ -140,6 +158,7 @@ export function LoginAuthPanel({
       setInfoMsg(`Link de recuperação enviado para ${cleanEmail}. Verifique sua caixa de entrada ou spam.`);
     } catch (err) {
       setErrorMsg(getFirebaseAuthErrorMessage(err));
+      setErrorCode(extractFirebaseErrorCode(err));
     } finally {
       setBusyAction(null);
     }
@@ -210,6 +229,7 @@ export function LoginAuthPanel({
             audioEngine.playUiClick();
             setTab('login');
             setErrorMsg(null);
+            setErrorCode(null);
             setInfoMsg(null);
           }}
           className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
@@ -228,6 +248,7 @@ export function LoginAuthPanel({
             audioEngine.playUiClick();
             setTab('register');
             setErrorMsg(null);
+            setErrorCode(null);
             setInfoMsg(null);
           }}
           className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
@@ -247,7 +268,14 @@ export function LoginAuthPanel({
           className="mb-3 rounded-xl bg-red-950/70 border border-red-400/45 px-3 py-2.5 flex items-start gap-2 text-xs text-red-200"
         >
           <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
+          <div className="min-w-0 flex-1 space-y-1">
+            <span className="block">{errorMsg}</span>
+            {errorCode && (
+              <span className="block font-mono text-[11px] text-red-300/90 break-all">
+                Código: {errorCode}
+              </span>
+            )}
+          </div>
         </div>
       )}
 

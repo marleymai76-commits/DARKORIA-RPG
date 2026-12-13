@@ -97,6 +97,7 @@ import {
   checkIsAdminVerified,
   fetchPublicGuilds,
   loadCloudProfile,
+  resolveGoogleRedirectResult,
   signOutUser,
   subscribeAuthState,
   syncCloudProfile,
@@ -417,6 +418,7 @@ export default function App() {
   }, [screen]);
 
   useEffect(() => {
+    void resolveGoogleRedirectResult();
     const unsub = subscribeAuthState((user) => {
       setFirebaseUser(user);
       setAuthReady(true);

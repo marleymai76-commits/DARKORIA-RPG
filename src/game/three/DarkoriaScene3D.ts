@@ -114,7 +114,7 @@ export class DarkoriaScene3D {
   private readonly isMobileDevice: boolean;
   private userBloomEnabled: boolean;
   private userShadowsEnabled: boolean;
-  private readonly disableComposer: boolean;
+  private disableComposer: boolean;
   private readonly adaptiveScaler: AdaptiveMobileScaler;
   private renderFrameCount = 0;
   private readonly unsubMonitor: (() => void) | null = null;
@@ -562,7 +562,12 @@ export class DarkoriaScene3D {
       isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_half_float'));
     const supportsHalfFloatRT = hasColorBufferFloat || hasColorBufferHalfFloat;
 
-    const allowMsaa = isWebGL2 && (!supportsHalfFloatRT || hasColorBufferFloat);
+    // Em GPUs móveis (Adreno/Mali), MSAA + HalfFloatType em WebGLRenderTarget é causa clássica de quadro preto silencioso
+    const allowMsaa =
+      isWebGL2 &&
+      !this.isMobileDevice &&
+      this.quality !== 'mobile_eco' &&
+      (!supportsHalfFloatRT || hasColorBufferFloat);
     const dpr = this.cachedTargetDpr;
     const rtW = Math.max(1, Math.round(initW * dpr));
     const rtH = Math.max(1, Math.round(initH * dpr));
@@ -655,9 +660,14 @@ export class DarkoriaScene3D {
   }
 
   private downgradeToDirectRender(reason: string): void {
+    this.disableComposer = true;
     this.disposePostProcessingComposer();
     try {
       this.renderer.setRenderTarget(null);
+      const gl = this.renderer.getContext();
+      const dw = gl.drawingBufferWidth || Math.max(1, Math.round(this.width * this.cachedTargetDpr));
+      const dh = gl.drawingBufferHeight || Math.max(1, Math.round(this.height * this.cachedTargetDpr));
+      gl.viewport(0, 0, dw, dh);
     } catch {
       // Ignore if context is lost
     }
@@ -951,12 +961,13 @@ export class DarkoriaScene3D {
     }
 
     // Isometric angled top-down offset (~52 deg pitch, cardinal screen alignment for natural joystick)
-    const camHeight = 20.5 * this.zoomFactor;
-    const camBack = 15.8 * this.zoomFactor;
+    const safeZoom = safeFinite(this.zoomFactor, 1.0);
+    const camHeight = safeFinite(20.5 * safeZoom, 20.5);
+    const camBack = safeFinite(15.8 * safeZoom, 15.8);
     this.camera.position.set(
-      this.camTargetX + shakeX,
+      safeFinite(this.camTargetX + shakeX, this.camTargetX),
       camHeight,
-      this.camTargetZ + camBack + shakeZ
+      safeFinite(this.camTargetZ + camBack + shakeZ, this.camTargetZ + camBack)
     );
     this.camera.lookAt(this.camTargetX + shakeX * 0.4, 0.75, this.camTargetZ + shakeZ * 0.4);
     this.camera.updateMatrixWorld();
@@ -1147,8 +1158,8 @@ export class DarkoriaScene3D {
     this.syncLocalCompanionRig(engine);
 
     if (this.companionRig && engine.companion) {
-      const dx = toWorldX(engine.companion.x);
-      const dz = toWorldZ(engine.companion.y);
+      const dx = safeFinite(toWorldX(safeFinite(engine.companion.x, engine.player.x)), px);
+      const dz = safeFinite(toWorldZ(safeFinite(engine.companion.y, engine.player.y)), pz);
       this.companionRig.root.position.set(dx, 0, dz);
       this.companionRig.update(engine.companion, elapsed, simDt);
 
@@ -1439,7 +1450,7 @@ export class DarkoriaScene3D {
       );
     }
 
-    // Sanitiza transformações de entidades principais antes de renderizar (previne NaN no Bloom HDR)
+    // Sanitiza transformações de entidades principais, remotas e em morte antes de renderizar (previne NaN no Bloom HDR)
     sanitizeObject3DTransforms(this.heroRig.root, px, 0, pz);
     if (this.companionRig) {
       sanitizeObject3DTransforms(this.companionRig.root, px, 0, pz);
@@ -1447,6 +1458,15 @@ export class DarkoriaScene3D {
     this.enemyRigs.forEach((entry) => {
       sanitizeObject3DTransforms(entry.rig.root, px, 0, pz);
     });
+    this.remoteHeroRigs.forEach((entry) => {
+      sanitizeObject3DTransforms(entry.rig.root, px, 0, pz);
+      if (entry.dragonRig) {
+        sanitizeObject3DTransforms(entry.dragonRig.root, px, 0, pz);
+      }
+    });
+    for (let i = 0; i < this.dyingRigs.length; i++) {
+      sanitizeObject3DTransforms(this.dyingRigs[i].rig.root, px, 0, pz);
+    }
 
     // Check GLB asset warnings periodically during combat startup without blocking gameplay
     if (this.renderFrameCount % 120 === 1) {
@@ -1461,12 +1481,13 @@ export class DarkoriaScene3D {
       Boolean(this.composer) &&
       Boolean(this.bloomPass?.enabled) &&
       this.userBloomEnabled &&
+      !this.disableComposer &&
       this.integrityMonitor.getMode() === 'composer';
 
     try {
       if (useComposer && this.composer) {
         this.composer.render();
-        if (this.renderFrameCount <= 6 || this.checkGlErrorNextFrame || this.renderFrameCount % 60 === 0) {
+        if (this.renderFrameCount <= 12 || this.checkGlErrorNextFrame || this.renderFrameCount % 30 === 0) {
           this.checkGlErrorNextFrame = false;
           const glErr = gl.getError();
           if (glErr !== gl.NO_ERROR) {
@@ -1480,11 +1501,16 @@ export class DarkoriaScene3D {
       }
 
       // Sonda esparsa de baixo custo para detectar quadro 100% preto silencioso (FBO/Bloom/Shader corrompido)
-      if (
+      const shouldProbeBlackFrame =
         !this.isSoftwareGl &&
         !this.blackFrameRecoveryAttempted &&
-        (this.renderFrameCount === 10 || this.renderFrameCount % 180 === 10)
-      ) {
+        (this.renderFrameCount === 2 ||
+          this.renderFrameCount === 10 ||
+          this.renderFrameCount === 30 ||
+          this.renderFrameCount === 60 ||
+          this.renderFrameCount % 90 === 10);
+
+      if (shouldProbeBlackFrame) {
         const drawingW = gl.drawingBufferWidth || Math.round(this.width * this.cachedTargetDpr);
         const drawingH = gl.drawingBufferHeight || Math.round(this.height * this.cachedTargetDpr);
         if (!verifyFramebufferNotPureBlack(gl, drawingW, drawingH)) {
@@ -1510,7 +1536,7 @@ export class DarkoriaScene3D {
 
       this.integrityMonitor.resetConsecutiveErrors();
       this.rebuildRequested = false;
-      if (this.renderFrameCount % 180 === 20) {
+      if (this.renderFrameCount % 90 === 45) {
         this.blackFrameRecoveryAttempted = false;
       }
     } catch (err) {
@@ -2388,9 +2414,13 @@ export class DarkoriaScene3D {
       slot.light.dispose();
     }
     this.combatLightPool.length = 0;
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    const disposedTexs = new Set<THREE.Texture>();
     this.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+      if (mesh.geometry && typeof mesh.geometry.dispose === 'function' && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry);
         mesh.geometry.dispose();
       }
       const mats = Array.isArray(mesh.material)
@@ -2399,10 +2429,12 @@ export class DarkoriaScene3D {
           ? [mesh.material]
           : [];
       for (const mat of mats) {
-        if (!mat) continue;
+        if (!mat || disposedMats.has(mat)) continue;
+        disposedMats.add(mat);
         const values = Object.values(mat as unknown as Record<string, unknown>);
         for (const val of values) {
-          if (val instanceof THREE.Texture) {
+          if (val instanceof THREE.Texture && !disposedTexs.has(val)) {
+            disposedTexs.add(val);
             val.dispose();
           }
         }
@@ -2415,8 +2447,6 @@ export class DarkoriaScene3D {
     this.scene.clear();
     this.disposePostProcessingComposer();
     glbAssetManager.purgeUnusedNow();
-    const wasContextLost =
-      this.contextLost || Boolean(this.renderer.getContext()?.isContextLost?.());
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
     try {
@@ -2426,13 +2456,6 @@ export class DarkoriaScene3D {
       // Ignora se contexto já foi perdido
     }
     this.renderer.dispose();
-    if (!wasContextLost) {
-      try {
-        this.renderer.forceContextLoss();
-      } catch {
-        // Ignora se contexto já foi liberado pelo navegador
-      }
-    }
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
     }

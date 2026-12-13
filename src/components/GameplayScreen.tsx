@@ -1409,7 +1409,8 @@ export function GameplayScreen({
       }
     };
 
-    // Watchdog contínuo contra travamento de requestAnimationFrame, colapso 0x0 ou canvas desconectado
+    // Watchdog contínuo contra travamento de requestAnimationFrame, colapso 0x0, perda prolongada de contexto ou canvas desconectado
+    let contextLostAt: number | null = null;
     const watchdogIntervalId = window.setInterval(() => {
       if (unmounted || engine.isFinished) return;
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -1424,7 +1425,23 @@ export function GameplayScreen({
         }
       } else if (activeScene) {
         const stats = activeScene.getRenderStats();
-        if (!stats.contextLost && !stats.disposed) {
+        if (stats.contextLost) {
+          if (contextLostAt === null) {
+            contextLostAt = performance.now();
+          } else if (
+            performance.now() - contextLostAt > 2500 &&
+            monitor.getMode() !== 'failed' &&
+            !rebuildQueued
+          ) {
+            contextLostAt = null;
+            glbAssetManager.invalidateGpuResourcesForContextLoss();
+            scheduleSceneRebuild('context_lost_timeout');
+          }
+          return;
+        }
+        contextLostAt = null;
+
+        if (!stats.disposed) {
           const mw = mount?.clientWidth || window.innerWidth;
           const mh = mount?.clientHeight || window.innerHeight;
           if ((stats.width <= 1 || stats.height <= 1) && mw > 1 && mh > 1) {
@@ -1436,7 +1453,11 @@ export function GameplayScreen({
         }
       }
 
-      if (performance.now() - lastTickCompletedAt > 1800) {
+      if (
+        !monitor.isContextLost() &&
+        monitor.getMode() !== 'failed' &&
+        performance.now() - lastTickCompletedAt > 1800
+      ) {
         monitor.reportRecoveredAnomaly(
           'RAF_STALLED',
           'Ciclo requestAnimationFrame interrompido durante o combate.',

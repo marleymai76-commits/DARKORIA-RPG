@@ -2,12 +2,14 @@ import { initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   User,
@@ -43,11 +45,14 @@ import {
 import { PlayerProfile } from '../types/game';
 import { getCombinedHeroCombatStats, normalizeEconomyState } from './storage';
 
+import { getCanonicalAppUrl, isStandalonePwa, OFFICIAL_APP_HOST } from '../config/appConfig';
+
 const app = initializeApp(firebaseConfig);
 const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
 export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const GOOGLE_DRIVE_SCOPES: readonly string[] = [
   'https://www.googleapis.com/auth/drive.file',
@@ -267,13 +272,61 @@ export function subscribeAuthState(callback: (user: User | null) => void): () =>
   });
 }
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  const cred = GoogleAuthProvider.credentialFromResult(result);
-  if (cred?.accessToken) {
-    cachedDriveAccessToken = cred.accessToken;
+function getAuthErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code ?? '')
+    : '';
+}
+
+/**
+ * Autenticação Google compatível com desktop, Android Chrome e PWA standalone.
+ * - Em modo standalone (app instalado na tela inicial), usa signInWithRedirect.
+ * - Nos demais casos, tenta signInWithPopup e faz fallback automático para
+ *   signInWithRedirect se o navegador bloquear pop-up ou não suportar o modo.
+ * Retorna `null` quando um redirecionamento OAuth foi iniciado.
+ */
+export async function signInWithGoogle(): Promise<User | null> {
+  if (isStandalonePwa()) {
+    await signInWithRedirect(auth, googleProvider);
+    return null;
   }
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    const cred = GoogleAuthProvider.credentialFromResult(result);
+    if (cred?.accessToken) {
+      cachedDriveAccessToken = cred.accessToken;
+    }
+    return result.user;
+  } catch (err) {
+    const code = getAuthErrorCode(err);
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/web-storage-unsupported'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Processa o retorno de um login iniciado via signInWithRedirect (mobile / PWA standalone).
+ */
+export async function resolveGoogleRedirectResult(): Promise<User | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result) return null;
+    const cred = GoogleAuthProvider.credentialFromResult(result);
+    if (cred?.accessToken) {
+      cachedDriveAccessToken = cred.accessToken;
+    }
+    return result.user;
+  } catch (err) {
+    console.warn('Google redirect result warning:', err);
+    return null;
+  }
 }
 
 export async function connectGoogleDrive(): Promise<{ user: User; accessToken: string }> {
@@ -324,7 +377,11 @@ export async function registerWithEmail(
 
 export async function resetPasswordWithEmail(email: string): Promise<void> {
   const cleanEmail = email.trim();
-  await sendPasswordResetEmail(auth, cleanEmail);
+  const actionCodeSettings = {
+    url: getCanonicalAppUrl(),
+    handleCodeInApp: false,
+  };
+  await sendPasswordResetEmail(auth, cleanEmail, actionCodeSettings);
 }
 
 export async function resendVerificationEmail(user: User): Promise<void> {
@@ -360,11 +417,24 @@ export function getFirebaseAuthErrorMessage(err: unknown): string {
   if (code === 'auth/too-many-requests') {
     return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
   }
+  if (code === 'auth/unauthorized-domain') {
+    const currentHost =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : OFFICIAL_APP_HOST;
+    return `Domínio não autorizado no Firebase Auth (${currentHost}). Adicione "${OFFICIAL_APP_HOST}" em Firebase Console > Authentication > Settings > Authorized domains.`;
+  }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Login com Google cancelado.';
   }
   if (code === 'auth/popup-blocked') {
     return 'O navegador bloqueou a janela do Google. Permita pop-ups para continuar.';
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return 'Este navegador não suporta pop-up de login. Redirecionando ou tente pelo Chrome/Safari.';
+  }
+  if (code === 'auth/web-storage-unsupported') {
+    return 'Armazenamento do navegador bloqueado. Habilite cookies/dados do site para entrar com Google.';
   }
   if (code === 'auth/operation-not-allowed') {
     return 'O provedor E-mail/Senha ainda não foi ativado no Firebase Console. Use "Continuar com Google" ou habilite Email/Password em Authentication > Sign-in method.';

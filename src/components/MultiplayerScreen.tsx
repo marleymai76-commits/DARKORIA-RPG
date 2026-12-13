@@ -45,6 +45,7 @@ import {
   joinGuild,
   leaveGuild,
   loadCloudProfile,
+  getFirebaseAuthErrorMessage,
   signInWithGoogle,
   signOutUser,
   syncCloudProfile,
@@ -293,6 +294,10 @@ export function MultiplayerScreen({
     setAuthBusy(true);
     try {
       const user = await signInWithGoogle();
+      if (!user) {
+        showTempNotice('Redirecionando para o login seguro do Google...');
+        return;
+      }
       const existing = await loadCloudProfile(user.uid);
       if (existing?.guildId) {
         const list = await fetchPublicGuilds(40);
@@ -307,8 +312,7 @@ export function MultiplayerScreen({
       if (tab === 'ranking') void refreshLeaderboard();
       if (tab === 'guilds') void refreshGuilds();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao autenticar com Google.';
-      showTempNotice(msg.includes('popup-closed') ? 'Login cancelado.' : 'Erro no login Google.');
+      showTempNotice(getFirebaseAuthErrorMessage(err));
     } finally {
       setAuthBusy(false);
     }
