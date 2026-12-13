@@ -1,0 +1,1715 @@
+import * as THREE from 'three';
+import { DRAGON_EGG_MAP } from '../../data/dragons';
+import { DragonEvolutionStage, DragonId } from '../../types/game';
+import { CompanionDragonEntity } from '../engine';
+import { computeBloomEmissiveIntensity } from './materials';
+
+export type DragonShowcaseAction =
+  | 'idle'
+  | 'fly'
+  | 'takeoff'
+  | 'land'
+  | 'walk'
+  | 'attack'
+  | 'breath'
+  | 'interact';
+
+export interface DistinctDragonRigHandle {
+  root: THREE.Group;
+  triggerFireBreath: (durationSec?: number) => void;
+  triggerInteract: () => void;
+  setShowcaseAction: (action: DragonShowcaseAction) => void;
+  update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => void;
+  dispose: () => void;
+}
+
+type DragonArchetypeKey = 'ignar' | 'glacius' | 'noxar' | 'sylvara' | 'aetherion';
+
+interface DragonStyleSpec {
+  key: DragonArchetypeKey;
+  primaryHex: number;
+  secondaryHex: number;
+  bellyHex: number;
+  hornHex: number;
+  glowHex: number;
+  membraneBaseHex: number;
+  membraneVeinHex: number;
+  metalness: number;
+  roughness: number;
+  wingSpanMult: number;
+  neckLengthMult: number;
+  hornStyle: 'swept_magma' | 'frost_crystal' | 'void_crescent' | 'verdant_antler' | 'solar_crown';
+  tailTipStyle: 'magma_axe' | 'ice_mace' | 'void_scythe' | 'thorn_bloom' | 'solar_spear';
+  membraneOpacity: number;
+}
+
+const DRAGON_STYLE_SPECS: Record<DragonArchetypeKey, DragonStyleSpec> = {
+  ignar: {
+    key: 'ignar',
+    primaryHex: 0x3b1214,
+    secondaryHex: 0xb91c1c,
+    bellyHex: 0x7c2d12,
+    hornHex: 0x1c1416,
+    glowHex: 0xff5a1f,
+    membraneBaseHex: 0x7f1d1d,
+    membraneVeinHex: 0xfb923c,
+    metalness: 0.42,
+    roughness: 0.36,
+    wingSpanMult: 1.08,
+    neckLengthMult: 1.0,
+    hornStyle: 'swept_magma',
+    tailTipStyle: 'magma_axe',
+    membraneOpacity: 0.92,
+  },
+  glacius: {
+    key: 'glacius',
+    primaryHex: 0x164e63,
+    secondaryHex: 0x38bdf8,
+    bellyHex: 0x0e7490,
+    hornHex: 0xbae6fd,
+    glowHex: 0x7dd3fc,
+    membraneBaseHex: 0x0891b2,
+    membraneVeinHex: 0xe0f2fe,
+    metalness: 0.56,
+    roughness: 0.22,
+    wingSpanMult: 1.04,
+    neckLengthMult: 1.08,
+    hornStyle: 'frost_crystal',
+    tailTipStyle: 'ice_mace',
+    membraneOpacity: 0.84,
+  },
+  noxar: {
+    key: 'noxar',
+    primaryHex: 0x181026,
+    secondaryHex: 0x6b21a8,
+    bellyHex: 0x2e1065,
+    hornHex: 0x0f0a19,
+    glowHex: 0xc084fc,
+    membraneBaseHex: 0x3b0764,
+    membraneVeinHex: 0xe879f9,
+    metalness: 0.48,
+    roughness: 0.32,
+    wingSpanMult: 1.14,
+    neckLengthMult: 1.05,
+    hornStyle: 'void_crescent',
+    tailTipStyle: 'void_scythe',
+    membraneOpacity: 0.88,
+  },
+  sylvara: {
+    key: 'sylvara',
+    primaryHex: 0x14432a,
+    secondaryHex: 0x10b981,
+    bellyHex: 0x166534,
+    hornHex: 0x3f2e1d,
+    glowHex: 0x6ee7b7,
+    membraneBaseHex: 0x065f46,
+    membraneVeinHex: 0xa7f3d0,
+    metalness: 0.28,
+    roughness: 0.44,
+    wingSpanMult: 1.06,
+    neckLengthMult: 1.12,
+    hornStyle: 'verdant_antler',
+    tailTipStyle: 'thorn_bloom',
+    membraneOpacity: 0.88,
+  },
+  aetherion: {
+    key: 'aetherion',
+    primaryHex: 0x475569,
+    secondaryHex: 0xfbbf24,
+    bellyHex: 0xfde68a,
+    hornHex: 0xf59e0b,
+    glowHex: 0xfef08a,
+    membraneBaseHex: 0x92400e,
+    membraneVeinHex: 0xfef08a,
+    metalness: 0.68,
+    roughness: 0.24,
+    wingSpanMult: 1.18,
+    neckLengthMult: 1.1,
+    hornStyle: 'solar_crown',
+    tailTipStyle: 'solar_spear',
+    membraneOpacity: 0.9,
+  },
+};
+
+function makeRand(seedInit: number): () => number {
+  let s = seedInit >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+interface DragonPbrMaps {
+  scaleColor: THREE.CanvasTexture;
+  scaleBump: THREE.CanvasTexture;
+  scaleRoughness: THREE.CanvasTexture;
+  membraneColor: THREE.CanvasTexture;
+  emberSprite: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
+function createElementalDragonMaps(
+  spec: DragonStyleSpec,
+  isKaelGuardian: boolean,
+  isLunaraGuardian: boolean,
+  anisotropy: number,
+  isMobileEco: boolean
+): DragonPbrMaps {
+  const res = isMobileEco ? 256 : 512;
+  const maxAniso = Math.min(isMobileEco ? 2 : 6, Math.max(1, anisotropy));
+  const rand = makeRand(spec.primaryHex ^ 0x51a9d3);
+
+  const primary = new THREE.Color(
+    isKaelGuardian ? 0x220c12 : isLunaraGuardian ? 0x991b1b : spec.primaryHex
+  );
+  const secondary = new THREE.Color(
+    isKaelGuardian ? 0xb91c1c : isLunaraGuardian ? 0xf97316 : spec.secondaryHex
+  );
+  const glow = new THREE.Color(
+    isKaelGuardian ? 0xff4526 : isLunaraGuardian ? 0xff9f1c : spec.glowHex
+  );
+
+  // 1. Overlapping Directional Reptilian Scale Color + Bump + Roughness
+  const cCan = document.createElement('canvas');
+  cCan.width = res;
+  cCan.height = res;
+  const cCtx = cCan.getContext('2d')!;
+
+  const bCan = document.createElement('canvas');
+  bCan.width = res;
+  bCan.height = res;
+  const bCtx = bCan.getContext('2d')!;
+
+  const rCan = document.createElement('canvas');
+  rCan.width = res;
+  rCan.height = res;
+  const rCtx = rCan.getContext('2d')!;
+
+  cCtx.fillStyle = `#${primary.getHexString()}`;
+  cCtx.fillRect(0, 0, res, res);
+  bCtx.fillStyle = '#4a4a4a';
+  bCtx.fillRect(0, 0, res, res);
+  rCtx.fillStyle = '#707070';
+  rCtx.fillRect(0, 0, res, res);
+
+  const cols = isMobileEco ? 10 : 14;
+  const rows = isMobileEco ? 12 : 16;
+  const cellW = res / cols;
+  const cellH = res / rows;
+
+  const tmpC = new THREE.Color();
+  for (let row = -1; row <= rows; row++) {
+    const offset = (row % 2) * (cellW * 0.5);
+    for (let col = -1; col <= cols; col++) {
+      const cx = col * cellW + offset;
+      const cy = row * cellH;
+      const rx = cellW * 0.54;
+      const ry = cellH * 0.62;
+
+      tmpC.copy(primary).lerp(secondary, 0.14 + rand() * 0.34);
+      const scaleGrad = cCtx.createRadialGradient(
+        cx,
+        cy - ry * 0.18,
+        rx * 0.1,
+        cx,
+        cy,
+        ry
+      );
+      scaleGrad.addColorStop(0, `#${tmpC.getHexString()}`);
+      scaleGrad.addColorStop(0.76, `#${primary.getHexString()}`);
+      scaleGrad.addColorStop(1, '#08060c');
+
+      cCtx.fillStyle = scaleGrad;
+      cCtx.beginPath();
+      cCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      cCtx.fill();
+
+      // Scale ridge highlight
+      cCtx.strokeStyle = `rgba(${Math.round(glow.r * 255)}, ${Math.round(
+        glow.g * 255
+      )}, ${Math.round(glow.b * 255)}, ${0.08 + rand() * 0.12})`;
+      cCtx.lineWidth = Math.max(1, res * 0.003);
+      cCtx.beginPath();
+      cCtx.ellipse(cx, cy - ry * 0.06, rx * 0.72, ry * 0.62, 0, Math.PI * 1.1, Math.PI * 1.9);
+      cCtx.stroke();
+
+      // Bump scale crown
+      const bGrad = bCtx.createRadialGradient(cx, cy - ry * 0.14, rx * 0.08, cx, cy, ry);
+      bGrad.addColorStop(0, '#ededed');
+      bGrad.addColorStop(0.74, '#9a9a9a');
+      bGrad.addColorStop(1, '#262626');
+      bCtx.fillStyle = bGrad;
+      bCtx.beginPath();
+      bCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      bCtx.fill();
+
+      // Roughness variation (smoother shiny scale crowns, rougher seams)
+      const rGrad = rCtx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, ry);
+      rGrad.addColorStop(0, '#444444');
+      rGrad.addColorStop(0.8, '#666666');
+      rGrad.addColorStop(1, '#a8a8a8');
+      rCtx.fillStyle = rGrad;
+      rCtx.beginPath();
+      rCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      rCtx.fill();
+    }
+  }
+
+  // 2. Veined Translucent Dragon Wing Membrane Texture
+  const mCan = document.createElement('canvas');
+  mCan.width = res;
+  mCan.height = res;
+  const mCtx = mCan.getContext('2d')!;
+  const memBase = new THREE.Color(spec.membraneBaseHex);
+  const memVein = new THREE.Color(spec.membraneVeinHex);
+
+  const memGrad = mCtx.createLinearGradient(0, 0, res, res);
+  memGrad.addColorStop(0, `#${primary.getHexString()}`);
+  memGrad.addColorStop(0.45, `#${memBase.getHexString()}`);
+  memGrad.addColorStop(1, `#${memVein.getHexString()}`);
+  mCtx.fillStyle = memGrad;
+  mCtx.fillRect(0, 0, res, res);
+
+  // Branching biological wing veins
+  mCtx.strokeStyle = `rgba(${Math.round(memVein.r * 255)}, ${Math.round(
+    memVein.g * 255
+  )}, ${Math.round(memVein.b * 255)}, 0.42)`;
+  for (let v = 0; v < 14; v++) {
+    mCtx.lineWidth = Math.max(1, res * (0.004 + (v % 3) * 0.002));
+    mCtx.beginPath();
+    const startY = (v / 14) * res;
+    mCtx.moveTo(0, startY);
+    mCtx.bezierCurveTo(
+      res * 0.35,
+      startY + (rand() - 0.5) * res * 0.25,
+      res * 0.68,
+      startY + (rand() - 0.5) * res * 0.35,
+      res,
+      startY + (rand() - 0.5) * res * 0.22
+    );
+    mCtx.stroke();
+  }
+
+  // 3. Soft Elemental Breath / Ember Sprite
+  const sCan = document.createElement('canvas');
+  sCan.width = 128;
+  sCan.height = 128;
+  const sCtx = sCan.getContext('2d')!;
+  sCtx.clearRect(0, 0, 128, 128);
+  const sGrad = sCtx.createRadialGradient(64, 64, 2, 64, 64, 52);
+  sGrad.addColorStop(0, `rgba(${Math.round(THREE.MathUtils.lerp(glow.r, 1, 0.5) * 255)}, ${Math.round(THREE.MathUtils.lerp(glow.g, 1, 0.5) * 255)}, ${Math.round(THREE.MathUtils.lerp(glow.b, 1, 0.5) * 255)}, 0.95)`);
+  sGrad.addColorStop(0.35, `rgba(${Math.round(glow.r * 255)}, ${Math.round(glow.g * 255)}, ${Math.round(glow.b * 255)}, 0.78)`);
+  sGrad.addColorStop(0.75, `rgba(${Math.round(glow.r * 255)}, ${Math.round(glow.g * 255)}, ${Math.round(glow.b * 255)}, 0.18)`);
+  sGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 128, 128);
+
+  const scaleColor = new THREE.CanvasTexture(cCan);
+  scaleColor.colorSpace = THREE.SRGBColorSpace;
+  scaleColor.wrapS = THREE.RepeatWrapping;
+  scaleColor.wrapT = THREE.RepeatWrapping;
+  scaleColor.repeat.set(2, 2);
+  scaleColor.anisotropy = maxAniso;
+
+  const scaleBump = new THREE.CanvasTexture(bCan);
+  scaleBump.colorSpace = THREE.NoColorSpace;
+  scaleBump.wrapS = THREE.RepeatWrapping;
+  scaleBump.wrapT = THREE.RepeatWrapping;
+  scaleBump.repeat.set(2, 2);
+  scaleBump.anisotropy = maxAniso;
+
+  const scaleRoughness = new THREE.CanvasTexture(rCan);
+  scaleRoughness.colorSpace = THREE.NoColorSpace;
+  scaleRoughness.wrapS = THREE.RepeatWrapping;
+  scaleRoughness.wrapT = THREE.RepeatWrapping;
+  scaleRoughness.repeat.set(2, 2);
+  scaleRoughness.anisotropy = maxAniso;
+
+  const membraneColor = new THREE.CanvasTexture(mCan);
+  membraneColor.colorSpace = THREE.SRGBColorSpace;
+  membraneColor.anisotropy = maxAniso;
+
+  const emberSprite = new THREE.CanvasTexture(sCan);
+  emberSprite.colorSpace = THREE.SRGBColorSpace;
+
+  return {
+    scaleColor,
+    scaleBump,
+    scaleRoughness,
+    membraneColor,
+    emberSprite,
+    dispose: () => {
+      scaleColor.dispose();
+      scaleBump.dispose();
+      scaleRoughness.dispose();
+      membraneColor.dispose();
+      emberSprite.dispose();
+    },
+  };
+}
+
+/**
+ * Creates a contoured 3D curved dragon wing membrane between the shoulder, wrist,
+ * and 3 curved splayed phalange wingtips, with scalloped dark-fantasy trailing edges.
+ */
+function createContouredDragonWingGeo(
+  spanX: number,
+  chordZ: number,
+  archY: number,
+  isMobileEco: boolean
+): THREE.BufferGeometry {
+  const segX = isMobileEco ? 8 : 14;
+  const segZ = isMobileEco ? 5 : 8;
+  const geo = new THREE.PlaneGeometry(spanX, chordZ, segX, segZ);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(spanX * 0.5, 0, -chordZ * 0.36);
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const u = THREE.MathUtils.clamp(x / spanX, 0, 1); // root -> tip
+    const v = THREE.MathUtils.clamp((-z + chordZ * 0.14) / chordZ, 0, 1); // leading -> trailing edge
+
+    // Taper leading & trailing edge sweep with scalloped bat/dragon arches
+    const sweepZ =
+      u * chordZ * 0.22 -
+      v * chordZ * (0.45 + Math.sin(u * Math.PI * 0.9) * 0.42);
+    const scallop =
+      v > 0.72
+        ? Math.pow(Math.abs(Math.sin(u * Math.PI * 3)), 0.7) * 0.14 * chordZ * ((v - 0.72) / 0.28)
+        : 0;
+    // Aerodynamic camber & billowing arch across wing fingers
+    const camberY =
+      Math.sin(u * Math.PI) * archY +
+      Math.sin(v * Math.PI) * 0.09 * spanX * (0.4 + u * 0.6) -
+      Math.abs(Math.sin(u * Math.PI * 3)) * 0.025 * v;
+
+    pos.setXYZ(i, x * (1 + v * 0.08), camberY, sweepZ + scallop);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Generates a realistic sculpted anatomical Dragon Skull upper cranium + tapered snout + brow crests.
+ */
+function createSculptedDragonSkullGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segW = isMobileEco ? 14 : 22;
+  const segH = isMobileEco ? 12 : 18;
+  const geo = new THREE.SphereGeometry(0.18, segW, segH);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+
+    const isFront = z > 0;
+    if (isFront) {
+      // Taper and elongate snout forward
+      const snoutT = Math.min(1, z / 0.18);
+      z *= 1.85;
+      x *= THREE.MathUtils.lerp(1.0, 0.44, snoutT * 0.92);
+      y *= THREE.MathUtils.lerp(0.92, 0.54, snoutT);
+
+      // Nasal bridge crest & flared nostrils near snout tip
+      if (y > 0 && Math.abs(x) < 0.05) {
+        y += Math.sin(snoutT * Math.PI) * 0.022;
+      }
+      if (snoutT > 0.72 && Math.abs(x) > 0.025 && y > -0.02) {
+        x += Math.sign(x) * 0.015;
+        y += 0.012;
+      }
+      // Heavy supraorbital dragon brow ridges above eye sockets
+      if (snoutT > 0.12 && snoutT < 0.56 && Math.abs(x) > 0.045) {
+        if (y > 0.02) {
+          y += 0.026;
+          x += Math.sign(x) * 0.014;
+        } else if (y > -0.04) {
+          // Recessed eye socket hollow
+          x *= 0.86;
+        }
+      }
+    } else {
+      // Muscular cranium & zygomatic flare at rear jaw hinge
+      z *= 1.15;
+      x *= 1.12;
+      y *= 0.88;
+    }
+
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Generates a bilateral vertex-sculpted Dragon Torso with deep keel sternum,
+ * muscular pectoral & scapula shoulder sockets, ribcage curvature, narrow waist,
+ * pelvic haunches, and dorsal spinal groove.
+ */
+function createSculptedDragonTorsoGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segW = isMobileEco ? 14 : 22;
+  const segH = isMobileEco ? 12 : 18;
+  const geo = new THREE.SphereGeometry(0.36, segW, segH);
+  geo.rotateX(Math.PI * 0.5);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+
+    const zNorm = THREE.MathUtils.clamp(z / 0.36, -1, 1); // -1 tail base .. +1 chest/neck
+    z *= 1.56; // Elongate body ~1.12m long
+
+    // Width profile: narrow hips (-0.65), pinched waist (-0.15), broad muscular chest (+0.45), taper to neck (+1.0)
+    let widthScale = 0.78;
+    if (zNorm >= 0.05) {
+      const t = (zNorm - 0.05) / 0.95;
+      widthScale = THREE.MathUtils.lerp(0.68, 1.04, Math.sin(t * Math.PI * 0.68));
+      if (t > 0.72) {
+        widthScale *= THREE.MathUtils.lerp(1.0, 0.56, (t - 0.72) / 0.28);
+      }
+    } else {
+      const t = (-zNorm + 0.05) / 1.05;
+      widthScale = THREE.MathUtils.lerp(0.68, 0.44, Math.pow(t, 1.15));
+      // Hip/haunch flare around zNorm ~ -0.55
+      widthScale += Math.exp(-Math.pow((zNorm + 0.52) / 0.24, 2)) * 0.22;
+    }
+
+    // Height profile: deep keel chest forward, tucked belly in waist
+    let heightScale = 0.78;
+    if (zNorm > -0.1) {
+      const ct = THREE.MathUtils.clamp((zNorm + 0.1) / 1.1, 0, 1);
+      heightScale = THREE.MathUtils.lerp(0.68, 1.06, Math.sin(ct * Math.PI * 0.62));
+    } else {
+      const ht = THREE.MathUtils.clamp((-zNorm - 0.1) / 0.9, 0, 1);
+      heightScale = THREE.MathUtils.lerp(0.68, 0.48, ht);
+    }
+
+    x *= widthScale;
+    y *= heightScale;
+
+    // Prominent avian/draconic keel sternum on lower chest
+    if (y < -0.02 && zNorm > 0.05 && zNorm < 0.85) {
+      const keel = Math.max(0, 1 - Math.abs(x) / 0.18) * Math.sin(((zNorm - 0.05) / 0.8) * Math.PI);
+      y -= keel * 0.085;
+    }
+
+    // Subtle ribcage lateral arches
+    if (zNorm > -0.15 && zNorm < 0.58 && Math.abs(x) > 0.08) {
+      const ribRipple = Math.sin(zNorm * 34) * 0.012 * Math.max(0, 1 - Math.abs(y) / 0.28);
+      x += Math.sign(x) * ribRipple;
+    }
+
+    // Muscular shoulder/scapula ridge & dorsal spinal furrow
+    if (y > 0.04) {
+      if (Math.abs(x) < 0.055) {
+        y -= 0.016; // Spinal furrow between back muscles
+      } else if (zNorm > 0.18 && zNorm < 0.65 && Math.abs(x) > 0.1) {
+        y += 0.028; // Scapula muscle mass
+      }
+    }
+
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Beveled overlapping chevron ventral scute armor plate (replaces squashed SphereGeometry).
+ */
+function createVentralScuteGeo(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.18, 0.06);
+  shape.quadraticCurveTo(0, 0.1, 0.18, 0.06);
+  shape.lineTo(0.14, -0.07);
+  shape.lineTo(0, -0.13);
+  shape.lineTo(-0.14, -0.07);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.036,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    steps: 1,
+    bevelSize: 0.014,
+    bevelThickness: 0.014,
+  });
+  geo.center();
+  geo.rotateX(Math.PI * 0.5);
+  // Subtle concave wrap along ribcage
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    pos.setY(i, y + (x * x) * 1.15);
+    pos.setZ(i, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Curved swept dorsal osteoderm fin / horn plate tailored by dragon element.
+ */
+function createDorsalOsteodermGeo(key: DragonArchetypeKey): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  if (key === 'glacius') {
+    shape.moveTo(-0.045, 0);
+    shape.lineTo(0.03, 0);
+    shape.lineTo(0.06, 0.14);
+    shape.lineTo(-0.02, 0.24);
+    shape.lineTo(-0.065, 0.09);
+  } else if (key === 'sylvara') {
+    shape.moveTo(-0.055, 0);
+    shape.lineTo(0.04, 0);
+    shape.quadraticCurveTo(0.05, 0.12, -0.04, 0.22);
+    shape.quadraticCurveTo(-0.08, 0.1, -0.055, 0);
+  } else {
+    shape.moveTo(-0.055, 0);
+    shape.lineTo(0.042, 0);
+    shape.quadraticCurveTo(0.025, 0.11, -0.055, 0.22);
+    shape.quadraticCurveTo(-0.06, 0.1, -0.055, 0);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    steps: 1,
+    bevelSize: 0.008,
+    bevelThickness: 0.008,
+  });
+  geo.center();
+  geo.rotateY(Math.PI * 0.5);
+  return geo;
+}
+
+/**
+ * Sculpted digitigrade draconic limb segment (femur / tibia / metatarsus) replacing CapsuleGeometry.
+ */
+function createDragonLimbSegmentGeo(
+  part: 'femur' | 'tibia' | 'metatarsus',
+  isMobileEco: boolean
+): THREE.BufferGeometry {
+  const segsR = isMobileEco ? 9 : 13;
+  const segsH = isMobileEco ? 7 : 10;
+  const len = part === 'femur' ? 0.3 : part === 'tibia' ? 0.28 : 0.18;
+  const geo = new THREE.CylinderGeometry(1, 1, len, segsR, segsH, false);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+
+    const t = THREE.MathUtils.clamp((y + len * 0.5) / len, 0, 1); // 0 bottom .. 1 top
+    let radX = 0.06;
+    let radZ = 0.06;
+
+    if (part === 'femur') {
+      const belly = Math.sin(t * Math.PI);
+      radX = THREE.MathUtils.lerp(0.054, 0.095, Math.pow(t, 0.7)) + belly * 0.018;
+      radZ = THREE.MathUtils.lerp(0.062, 0.115, Math.pow(t, 0.72)) + belly * 0.024;
+      if (z > 0) z *= 1.12; // Quad sweep
+    } else if (part === 'tibia') {
+      const calf = Math.exp(-Math.pow((t - 0.64) / 0.25, 2));
+      radX = THREE.MathUtils.lerp(0.036, 0.062, t) + calf * 0.018;
+      radZ = THREE.MathUtils.lerp(0.04, 0.068, t) + calf * 0.022;
+      if (z < 0) radZ *= 1.14;
+    } else {
+      // sinewy metatarsus / ankle
+      radX = THREE.MathUtils.lerp(0.042, 0.034, Math.sin(t * Math.PI * 0.8));
+      radZ = THREE.MathUtils.lerp(0.048, 0.038, Math.sin(t * Math.PI * 0.8));
+    }
+
+    const r = Math.hypot(x, z);
+    if (r > 0.0001) {
+      x = (x / r) * radX;
+      z = (z / r) * radZ;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Curved tapered raptor talon claw using TubeGeometry with tapered cross-section.
+ */
+function createCurvedDragonTalonGeo(lengthScale = 1.0): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 0.008 * lengthScale, 0.055 * lengthScale),
+    new THREE.Vector3(0, -0.022 * lengthScale, 0.11 * lengthScale),
+    new THREE.Vector3(0, -0.068 * lengthScale, 0.145 * lengthScale),
+  ]);
+  const tubSegs = 8;
+  const radSegs = 6;
+  const geo = new THREE.TubeGeometry(curve, tubSegs, 0.019 * lengthScale, radSegs, false);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const center = new THREE.Vector3();
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i <= tubSegs; i++) {
+    const u = i / tubSegs;
+    curve.getPointAt(u, center);
+    const taper = Math.max(0.06, 1.0 - Math.pow(u, 1.25));
+    for (let j = 0; j <= radSegs; j++) {
+      const idx = i * (radSegs + 1) + j;
+      if (idx < pos.count) {
+        v.fromBufferAttribute(pos, idx);
+        v.sub(center).multiplyScalar(taper).add(center);
+        pos.setXYZ(idx, v.x, v.y, v.z);
+      }
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Tapered curved structural wing spar bone along a CatmullRomCurve3 so wing bones
+ * match the contoured aerodynamic camber of the wing membrane.
+ */
+function createTaperedCurveBoneGeo(
+  points: THREE.Vector3[],
+  radiusStart: number,
+  radiusEnd: number,
+  tubSegs: number,
+  radSegs: number
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const geo = new THREE.TubeGeometry(curve, tubSegs, 1.0, radSegs, false);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const center = new THREE.Vector3();
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i <= tubSegs; i++) {
+    const u = i / tubSegs;
+    curve.getPointAt(u, center);
+    const radius = THREE.MathUtils.lerp(radiusStart, radiusEnd, Math.pow(u, 0.85));
+    for (let j = 0; j <= radSegs; j++) {
+      const idx = i * (radSegs + 1) + j;
+      if (idx < pos.count) {
+        v.fromBufferAttribute(pos, idx);
+        v.sub(center).multiplyScalar(radius).add(center);
+        pos.setXYZ(idx, v.x, v.y, v.z);
+      }
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function buildDistinctDragonAAARig(
+  dragonId: DragonId | 'kael_guardian' | 'lunara_guardian',
+  anisotropy: number,
+  shadowPlaneGeo: THREE.BufferGeometry,
+  shadowMat: THREE.Material,
+  castShadows: boolean,
+  isMobileEco: boolean,
+  evolutionStage: DragonEvolutionStage = 'jovem'
+): DistinctDragonRigHandle {
+  const stageTierMap: Record<DragonEvolutionStage, 1 | 2 | 3 | 4 | 5> = {
+    filhote: 1,
+    jovem: 2,
+    adulto: 3,
+    ancestral: 4,
+    lendario: 5,
+  };
+  const tier = stageTierMap[evolutionStage] ?? 2;
+  const isFilhote = tier === 1;
+  const isAdultoPlus = tier >= 3;
+  const isAncestralPlus = tier >= 4;
+  const isLendario = tier === 5;
+
+  const isKaelGuardian = dragonId === 'kael_guardian';
+  const isLunaraGuardian = dragonId === 'lunara_guardian';
+  const archetypeKey: DragonArchetypeKey =
+    isKaelGuardian || isLunaraGuardian ? 'ignar' : (dragonId as DragonArchetypeKey) in DRAGON_STYLE_SPECS
+      ? (dragonId as DragonArchetypeKey)
+      : 'ignar';
+  const spec = DRAGON_STYLE_SPECS[archetypeKey];
+  const eggDef = DRAGON_EGG_MAP[archetypeKey];
+
+  const maps = createElementalDragonMaps(
+    spec,
+    isKaelGuardian,
+    isLunaraGuardian,
+    anisotropy,
+    isMobileEco
+  );
+
+  const glowCol = new THREE.Color(
+    isKaelGuardian ? 0xff4526 : isLunaraGuardian ? 0xff8c1a : eggDef.glowColor
+  );
+  const imperialGoldCol = new THREE.Color(0xfde047);
+
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.y = 0.85;
+  root.add(bodyPivot);
+
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ownedGeos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    ownedMats.push(m);
+    return m;
+  };
+
+  // PBR Dragon Materials
+  const scaleMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: maps.scaleColor,
+      bumpMap: maps.scaleBump,
+      bumpScale: 0.055 + (tier - 1) * 0.008,
+      roughnessMap: maps.scaleRoughness,
+      roughness: Math.max(0.2, spec.roughness - (tier - 1) * 0.03),
+      metalness: Math.min(0.72, spec.metalness + (tier - 1) * 0.05),
+      clearcoat: spec.key === 'glacius' ? 0.55 : isLendario ? 0.35 : 0.14,
+      clearcoatRoughness: spec.key === 'glacius' ? 0.18 : 0.38,
+    })
+  );
+
+  const bellyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: spec.bellyHex,
+      bumpMap: maps.scaleBump,
+      bumpScale: 0.035,
+      roughness: 0.42,
+      metalness: 0.28 + (tier - 1) * 0.05,
+      emissive: glowCol,
+      emissiveIntensity: 0.14 + (tier - 1) * 0.07,
+    })
+  );
+
+  const hornMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isLendario && spec.key === 'aetherion' ? 0xfbbf24 : spec.hornHex,
+      roughness: spec.key === 'glacius' ? 0.14 : 0.3,
+      metalness: spec.key === 'glacius' ? 0.2 : isLendario ? 0.78 : 0.52,
+      emissive: spec.key === 'glacius' || isLendario ? glowCol : 0x000000,
+      emissiveIntensity: spec.key === 'glacius' ? 0.36 : isLendario ? 0.24 : 0,
+    })
+  );
+
+  const membraneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: maps.membraneColor,
+      emissive: glowCol,
+      emissiveIntensity: 0.36 + (tier - 1) * 0.1,
+      roughness: spec.key === 'glacius' ? 0.24 : 0.46,
+      metalness: spec.key === 'glacius' ? 0.18 : 0.08,
+      transparent: true,
+      opacity: spec.key === 'glacius' ? Math.max(0.76, spec.membraneOpacity) : spec.membraneOpacity,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const eyeGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: glowCol,
+      emissiveIntensity: computeBloomEmissiveIntensity(glowCol, 2.0, 2.3, 3.6),
+      roughness: 0.1,
+      metalness: 0.0,
+    })
+  );
+
+  const pupilMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x05050a,
+    })
+  );
+
+  const breathFlameMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: glowCol,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+
+  const makeMesh = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x = 0,
+    y = 0,
+    z = 0
+  ) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    if (castShadows) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+    return m;
+  };
+
+  // --- Ground Shadow & Elemental Aura (named for studio hiding) ---
+  const shadow = new THREE.Mesh(shadowPlaneGeo, shadowMat);
+  shadow.name = 'dragonGroundShadow';
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.025;
+  shadow.scale.setScalar(1.35 + (tier - 1) * 0.18);
+  root.add(shadow);
+
+  const auraGeo = trackGeo(new THREE.RingGeometry(0.46, 0.62, isMobileEco ? 20 : 32));
+  auraGeo.rotateX(-Math.PI / 2);
+  const auraMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: isLendario ? imperialGoldCol : glowCol,
+      transparent: true,
+      opacity: 0.34 + (tier - 1) * 0.06,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const groundAura = new THREE.Mesh(auraGeo, auraMat);
+  groundAura.name = 'dragonGroundAura';
+  groundAura.position.y = 0.035;
+  root.add(groundAura);
+
+  // --- Muscular Sculpted Keel Torso, Interlocking Ventral Scutes & Curved Dorsal Osteoderms ---
+  const torsoGeo = trackGeo(createSculptedDragonTorsoGeo(isMobileEco));
+  const torsoMesh = makeMesh(torsoGeo, scaleMat, 0, 0.04, 0);
+  torsoMesh.scale.set(1.04, 1.02, 1.06);
+  bodyPivot.add(torsoMesh);
+
+  // Overlapping Beveled Ventral Chest & Belly Scutes
+  const bellyPlateGeo = trackGeo(createVentralScuteGeo());
+  for (let b = 0; b < 6; b++) {
+    const t = b / 5;
+    const scuteWidth = 1.08 - Math.pow(t, 1.3) * 0.42;
+    const bp = makeMesh(
+      bellyPlateGeo,
+      bellyMat,
+      0,
+      -0.24 + Math.sin(t * Math.PI * 0.7) * 0.035 + b * 0.008,
+      0.36 - b * 0.145
+    );
+    bp.scale.set(scuteWidth, 0.86, 0.92);
+    bp.rotation.x = 0.22 - t * 0.14;
+    bodyPivot.add(bp);
+  }
+
+  // Sculpted Curved Dorsal Osteoderm Fins (Element-distinct shape)
+  const spineGeo = trackGeo(createDorsalOsteodermGeo(spec.key));
+  const spineCount = isAdultoPlus ? 8 : 6;
+  for (let i = 0; i < spineCount; i++) {
+    const t = i / (spineCount - 1);
+    const sp = makeMesh(
+      spineGeo,
+      i % 2 === 0 ? hornMat : bellyMat,
+      0,
+      0.24 + Math.sin(t * Math.PI) * 0.075,
+      0.28 - t * 0.74
+    );
+    const finScale = (1.15 - Math.abs(t - 0.35) * 0.52) * (isLendario ? 1.25 : 1.0);
+    sp.scale.set(finScale * 0.9, finScale, finScale * 1.15);
+    sp.rotation.x = -0.34;
+    bodyPivot.add(sp);
+  }
+
+  // --- Multi-Segment S-Curved Articulated Neck & Sculpted Dragon Skull ---
+  const neckBase = new THREE.Group();
+  neckBase.position.set(0, 0.16, 0.4);
+  bodyPivot.add(neckBase);
+
+  const neckSegLen = 0.36 * spec.neckLengthMult;
+  const neckLowerGeo = trackGeo(
+    createTaperedCurveBoneGeo(
+      [
+        new THREE.Vector3(0, -0.02, -0.04),
+        new THREE.Vector3(0, neckSegLen * 0.48, neckSegLen * 0.16),
+        new THREE.Vector3(0, neckSegLen * 0.92, neckSegLen * 0.36),
+      ],
+      0.165,
+      0.132,
+      8,
+      isMobileEco ? 9 : 13
+    )
+  );
+  const neckLower = makeMesh(neckLowerGeo, scaleMat, 0, 0, 0);
+  neckBase.add(neckLower);
+
+  // Lower neck dorsal crest fin
+  for (let nc = 0; nc < 2; nc++) {
+    const fin = makeMesh(spineGeo, hornMat, 0, 0.14 + nc * 0.14, 0.04 + nc * 0.1);
+    fin.scale.setScalar(0.75);
+    fin.rotation.x = -0.7;
+    neckBase.add(fin);
+  }
+
+  const neckMid = new THREE.Group();
+  neckMid.position.set(0, neckSegLen * 0.86, neckSegLen * 0.34);
+  neckBase.add(neckMid);
+
+  const neckUpperGeo = trackGeo(
+    createTaperedCurveBoneGeo(
+      [
+        new THREE.Vector3(0, -0.02, -0.02),
+        new THREE.Vector3(0, neckSegLen * 0.46, neckSegLen * 0.08),
+        new THREE.Vector3(0, neckSegLen * 0.86, neckSegLen * 0.2),
+      ],
+      0.132,
+      0.106,
+      8,
+      isMobileEco ? 9 : 13
+    )
+  );
+  const neckUpper = makeMesh(neckUpperGeo, scaleMat, 0, 0, 0);
+  neckMid.add(neckUpper);
+
+  // Cervical Throat Scute Plates along Neck
+  for (let c = 0; c < 3; c++) {
+    const tp = makeMesh(bellyPlateGeo, bellyMat, 0, 0.06 + c * 0.085, 0.1 + c * 0.045);
+    tp.scale.set(0.56 - c * 0.06, 0.65, 0.65);
+    tp.rotation.x = 1.25;
+    neckMid.add(tp);
+  }
+
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, neckSegLen * 0.84, neckSegLen * 0.22);
+  neckMid.add(headPivot);
+
+  const skullGeo = trackGeo(createSculptedDragonSkullGeo(isMobileEco));
+  const skull = makeMesh(skullGeo, scaleMat, 0, 0.02, 0.14);
+  if (isFilhote) {
+    skull.scale.set(1.12, 1.12, 0.94);
+  }
+  headPivot.add(skull);
+
+  // Articulated Lower Jaw + Fangs + Inner Throat Glow
+  const jawPivot = new THREE.Group();
+  jawPivot.position.set(0, -0.055, 0.06);
+  headPivot.add(jawPivot);
+
+  const jawGeo = trackGeo(new THREE.ConeGeometry(0.115, 0.44, isMobileEco ? 8 : 12));
+  jawGeo.rotateX(Math.PI * 0.5);
+  const lowerJaw = makeMesh(jawGeo, bellyMat, 0, -0.015, 0.2);
+  lowerJaw.scale.set(0.86, 0.46, 1.0);
+  jawPivot.add(lowerJaw);
+
+  // Curved Dragon Fangs (Upper & Lower)
+  const fangGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.058, 6));
+  const ivoryFangMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf1eee9, roughness: 0.24, metalness: 0.12 })
+  );
+  for (const side of [-1, 1] as const) {
+    const uf1 = makeMesh(fangGeo, ivoryFangMat, side * 0.056, -0.045, 0.34);
+    uf1.rotation.x = Math.PI;
+    headPivot.add(uf1);
+
+    const uf2 = makeMesh(fangGeo, ivoryFangMat, side * 0.068, -0.045, 0.24);
+    uf2.scale.setScalar(0.8);
+    uf2.rotation.x = Math.PI;
+    headPivot.add(uf2);
+
+    const lf = makeMesh(fangGeo, ivoryFangMat, side * 0.046, 0.015, 0.3);
+    lf.scale.setScalar(0.75);
+    jawPivot.add(lf);
+  }
+
+  // Fiery Inner Throat Glow Mesh (pulses during breath/attack)
+  const throatGlow = makeMesh(
+    trackGeo(new THREE.SphereGeometry(0.065, 8, 6)),
+    eyeGlowMat,
+    0,
+    -0.018,
+    0.18
+  );
+  headPivot.add(throatGlow);
+
+  // Sculpted Slit-Pupil Dragon Eyes
+  const dragonEyeGeo = trackGeo(new THREE.SphereGeometry(0.03, 10, 8));
+  const slitGeo = trackGeo(new THREE.CapsuleGeometry(0.005, 0.022, 3, 5));
+  for (const side of [-1, 1] as const) {
+    const eye = makeMesh(dragonEyeGeo, eyeGlowMat, side * 0.102, 0.048, 0.21);
+    eye.scale.set(0.65, 0.78, 1.12);
+    headPivot.add(eye);
+
+    const slit = makeMesh(slitGeo, pupilMat, side * 0.122, 0.048, 0.218);
+    slit.rotation.y = side * 0.2;
+    headPivot.add(slit);
+  }
+
+  // Element-Specific Cranial Horns & Crown Ornamentation
+  const hornScale = isFilhote ? 0.65 : 1.0 + (tier - 2) * 0.14;
+  for (const side of [-1, 1] as const) {
+    if (spec.hornStyle === 'swept_magma') {
+      const hGeo = trackGeo(
+        createTaperedCurveBoneGeo(
+          [
+            new THREE.Vector3(side * 0.09, 0.09, 0.06),
+            new THREE.Vector3(side * 0.18, 0.2, -0.14),
+            new THREE.Vector3(side * 0.24, 0.34, -0.38),
+          ],
+          0.044 * hornScale,
+          0.008 * hornScale,
+          12,
+          7
+        )
+      );
+      headPivot.add(makeMesh(hGeo, hornMat));
+      const subHorn = makeMesh(
+        trackGeo(createCurvedDragonTalonGeo(1.1)),
+        hornMat,
+        side * 0.13,
+        0.04,
+        -0.02
+      );
+      subHorn.rotation.set(-0.85, side * 2.6, 0);
+      headPivot.add(subHorn);
+    } else if (spec.hornStyle === 'frost_crystal') {
+      const spire = makeMesh(
+        trackGeo(new THREE.OctahedronGeometry(0.062, 0)),
+        hornMat,
+        side * 0.13,
+        0.19,
+        -0.14
+      );
+      spire.scale.set(0.55 * hornScale, 3.2 * hornScale, 0.55 * hornScale);
+      spire.rotation.set(-0.72, 0, -side * 0.32);
+      headPivot.add(spire);
+      const shard = makeMesh(
+        trackGeo(new THREE.OctahedronGeometry(0.042, 0)),
+        eyeGlowMat,
+        side * 0.18,
+        0.12,
+        -0.06
+      );
+      shard.scale.set(0.45, 2.2, 0.45);
+      shard.rotation.set(-0.55, 0, -side * 0.65);
+      headPivot.add(shard);
+    } else if (spec.hornStyle === 'void_crescent') {
+      const hGeo = trackGeo(
+        createTaperedCurveBoneGeo(
+          [
+            new THREE.Vector3(side * 0.08, 0.08, 0.06),
+            new THREE.Vector3(side * 0.24, 0.24, -0.08),
+            new THREE.Vector3(side * 0.16, 0.42, -0.26),
+          ],
+          0.038 * hornScale,
+          0.006 * hornScale,
+          12,
+          7
+        )
+      );
+      headPivot.add(makeMesh(hGeo, hornMat));
+    } else if (spec.hornStyle === 'verdant_antler') {
+      headPivot.add(
+        makeMesh(
+          trackGeo(
+            createTaperedCurveBoneGeo(
+              [
+                new THREE.Vector3(side * 0.08, 0.09, 0.05),
+                new THREE.Vector3(side * 0.2, 0.25, -0.1),
+                new THREE.Vector3(side * 0.28, 0.42, -0.22),
+              ],
+              0.034 * hornScale,
+              0.008 * hornScale,
+              10,
+              6
+            )
+          ),
+          hornMat
+        )
+      );
+      const tine = makeMesh(
+        trackGeo(createCurvedDragonTalonGeo(1.0)),
+        eyeGlowMat,
+        side * 0.19,
+        0.25,
+        -0.08
+      );
+      tine.rotation.set(-0.65, side * 0.4, -side * 0.35);
+      headPivot.add(tine);
+    } else {
+      // solar_crown (Aetherion)
+      headPivot.add(
+        makeMesh(
+          trackGeo(
+            createTaperedCurveBoneGeo(
+              [
+                new THREE.Vector3(side * 0.08, 0.09, 0.08),
+                new THREE.Vector3(side * 0.16, 0.28, -0.08),
+                new THREE.Vector3(side * 0.12, 0.48, -0.24),
+              ],
+              0.04 * hornScale,
+              0.008 * hornScale,
+              12,
+              7
+            )
+          ),
+          hornMat
+        )
+      );
+    }
+  }
+
+  // Ancestral / Lendário Imperial Brow Crest & Halo
+  if (isAncestralPlus) {
+    const crestSpire = makeMesh(
+      trackGeo(new THREE.OctahedronGeometry(0.048, 0)),
+      isLendario ? hornMat : eyeGlowMat,
+      0,
+      0.16,
+      0.06
+    );
+    crestSpire.scale.set(0.6, 1.8, 1.5);
+    crestSpire.rotation.x = -0.35;
+    headPivot.add(crestSpire);
+  }
+  const crownHalo = isLendario
+    ? makeMesh(
+        trackGeo(new THREE.TorusGeometry(0.28, 0.018, 6, 22)),
+        eyeGlowMat,
+        0,
+        0.22,
+        -0.16
+      )
+    : null;
+  if (crownHalo) {
+    crownHalo.rotation.x = 0.45;
+    headPivot.add(crownHalo);
+  }
+
+  // --- Volumetric Elemental Breath Stream (Cone + Inner Core) ---
+  const flameStream = new THREE.Group();
+  flameStream.position.set(0, -0.02, 0.36);
+  const outerConeGeo = trackGeo(new THREE.ConeGeometry(0.34, 1.9, isMobileEco ? 10 : 14, 1, true));
+  outerConeGeo.rotateX(Math.PI * 0.5);
+  outerConeGeo.translate(0, 0, 0.95);
+  const outerFlame = new THREE.Mesh(outerConeGeo, breathFlameMat);
+  const innerConeGeo = trackGeo(new THREE.ConeGeometry(0.16, 1.45, 8));
+  innerConeGeo.rotateX(Math.PI * 0.5);
+  innerConeGeo.translate(0, 0, 0.72);
+  const innerFlame = new THREE.Mesh(innerConeGeo, breathFlameMat);
+  flameStream.add(outerFlame, innerFlame);
+  flameStream.visible = false;
+  headPivot.add(flameStream);
+
+  // --- 4 Digitigrade Articulated Dragon Limbs (Sculpted Femur + Tibia + Metatarsus + 4 Curved Talons + Dewclaw) ---
+  const femurGeo = trackGeo(createDragonLimbSegmentGeo('femur', isMobileEco));
+  const tibiaGeo = trackGeo(createDragonLimbSegmentGeo('tibia', isMobileEco));
+  const metatarsusGeo = trackGeo(createDragonLimbSegmentGeo('metatarsus', isMobileEco));
+  const curvedTalonGeo = trackGeo(createCurvedDragonTalonGeo(0.95));
+  const ankleSpurGeo = trackGeo(createCurvedDragonTalonGeo(0.62));
+  const knuckleBossGeo = trackGeo(new THREE.SphereGeometry(0.048, 8, 6));
+
+  const buildDragonLimb = (
+    x: number,
+    y: number,
+    z: number,
+    isFront: boolean
+  ): THREE.Group => {
+    const leg = new THREE.Group();
+    leg.position.set(x, y, z);
+
+    const hip = makeMesh(knuckleBossGeo, scaleMat, 0, 0, 0);
+    hip.scale.set(1.25, 1.1, 1.25);
+    leg.add(hip);
+
+    const femur = makeMesh(femurGeo, scaleMat, 0, -0.11, isFront ? 0.03 : -0.04);
+    femur.rotation.x = isFront ? 0.32 : -0.44;
+    leg.add(femur);
+
+    const tibia = makeMesh(tibiaGeo, scaleMat, 0, -0.28, isFront ? -0.04 : 0.06);
+    tibia.rotation.x = isFront ? -0.45 : 0.52;
+    leg.add(tibia);
+
+    const meta = makeMesh(metatarsusGeo, scaleMat, 0, -0.41, isFront ? 0.02 : -0.02);
+    meta.rotation.x = isFront ? 0.25 : -0.35;
+    leg.add(meta);
+
+    // 4 splayed curved raptor talons
+    const toeAngles = [-0.42, -0.14, 0.14, 0.42];
+    for (let t = 0; t < toeAngles.length; t++) {
+      const ang = toeAngles[t];
+      const scaleLen = t === 1 || t === 2 ? 1.05 : 0.85;
+      const talon = makeMesh(
+        curvedTalonGeo,
+        hornMat,
+        Math.sin(ang) * 0.048,
+        -0.46,
+        0.04 + Math.cos(ang) * 0.025
+      );
+      talon.rotation.y = ang;
+      talon.scale.setScalar(scaleLen);
+      leg.add(talon);
+    }
+
+    // Rear dewclaw / ankle spur
+    const dew = makeMesh(ankleSpurGeo, hornMat, 0, -0.44, -0.04);
+    dew.rotation.y = Math.PI;
+    leg.add(dew);
+
+    bodyPivot.add(leg);
+    return leg;
+  };
+
+  const legFL = buildDragonLimb(-0.27, -0.06, 0.3, true);
+  const legFR = buildDragonLimb(0.27, -0.06, 0.3, true);
+  const legBL = buildDragonLimb(-0.25, -0.08, -0.28, false);
+  const legBR = buildDragonLimb(0.25, -0.08, -0.28, false);
+
+  // --- 4-Segment Sinuous Sculpted Tail + Lateral Osteoderms + Element-Specific Tail Weapon ---
+  const tailSegments: THREE.Group[] = [];
+  let tailParent: THREE.Group = bodyPivot;
+  const tailWidths = [0.15, 0.115, 0.082, 0.052];
+  const tailEnds = [0.114, 0.082, 0.052, 0.026];
+  const tailLengths = [0.34, 0.33, 0.31, 0.29];
+
+  for (let i = 0; i < tailWidths.length; i++) {
+    const tg = new THREE.Group();
+    tg.position.set(0, i === 0 ? 0.02 : 0.008, i === 0 ? -0.46 : -tailLengths[i - 1] * 0.9);
+    const tGeo = trackGeo(
+      createTaperedCurveBoneGeo(
+        [
+          new THREE.Vector3(0, 0, 0.02),
+          new THREE.Vector3(0, -0.01, -tailLengths[i] * 0.5),
+          new THREE.Vector3(0, 0.01, -tailLengths[i]),
+        ],
+        tailWidths[i],
+        tailEnds[i],
+        7,
+        isMobileEco ? 7 : 10
+      )
+    );
+    tg.add(makeMesh(tGeo, scaleMat, 0, 0, 0));
+
+    // Dorsal osteoderm fin + ventral scute ridge on tail
+    if (i < 3) {
+      const ridge = makeMesh(spineGeo, hornMat, 0, tailWidths[i] * 0.85, -tailLengths[i] * 0.5);
+      ridge.scale.set(0.65, 0.78, 1.0);
+      ridge.rotation.x = -0.45;
+      tg.add(ridge);
+
+      const underScute = makeMesh(bellyPlateGeo, bellyMat, 0, -tailWidths[i] * 0.72, -tailLengths[i] * 0.45);
+      underScute.scale.set(0.38 - i * 0.07, 0.5, 0.75);
+      tg.add(underScute);
+    }
+    tailParent.add(tg);
+    tailSegments.push(tg);
+    tailParent = tg;
+  }
+
+  // Element-Distinct Sculpted Beveled Tail Weapon
+  const tailTipGroup = new THREE.Group();
+  tailTipGroup.position.set(0, 0, -0.28);
+  tailParent.add(tailTipGroup);
+  if (spec.tailTipStyle === 'magma_axe' || spec.tailTipStyle === 'void_scythe') {
+    const axeShape = new THREE.Shape();
+    axeShape.moveTo(0, 0.04);
+    axeShape.quadraticCurveTo(0.16, 0.02, 0.21, -0.14);
+    axeShape.quadraticCurveTo(0.08, -0.18, 0, -0.32);
+    axeShape.quadraticCurveTo(-0.08, -0.18, -0.21, -0.14);
+    axeShape.quadraticCurveTo(-0.16, 0.02, 0, 0.04);
+    axeShape.closePath();
+    const bladeGeo = trackGeo(
+      new THREE.ExtrudeGeometry(axeShape, {
+        depth: 0.024,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.008,
+        bevelThickness: 0.008,
+      })
+    );
+    bladeGeo.center();
+    bladeGeo.rotateX(Math.PI * 0.5);
+    const blade = makeMesh(bladeGeo, hornMat, 0, 0, -0.12);
+    tailTipGroup.add(blade);
+  } else if (spec.tailTipStyle === 'ice_mace') {
+    const maceShape = new THREE.Shape();
+    maceShape.moveTo(0, 0.14);
+    maceShape.lineTo(0.08, 0.04);
+    maceShape.lineTo(0.11, -0.06);
+    maceShape.lineTo(0, -0.16);
+    maceShape.lineTo(-0.11, -0.06);
+    maceShape.lineTo(-0.08, 0.04);
+    maceShape.closePath();
+    const maceGeo = trackGeo(
+      new THREE.ExtrudeGeometry(maceShape, {
+        depth: 0.07,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.016,
+        bevelThickness: 0.016,
+      })
+    );
+    maceGeo.center();
+    maceGeo.rotateX(Math.PI * 0.5);
+    tailTipGroup.add(makeMesh(maceGeo, hornMat, 0, 0, -0.09));
+  } else if (spec.tailTipStyle === 'thorn_bloom') {
+    for (let p = 0; p < 3; p++) {
+      const ang = (p / 3) * Math.PI * 2;
+      const petal = makeMesh(
+        trackGeo(createCurvedDragonTalonGeo(1.15)),
+        bellyMat,
+        Math.cos(ang) * 0.036,
+        Math.sin(ang) * 0.036,
+        -0.06
+      );
+      petal.rotation.set(Math.PI * 0.55, ang, 0);
+      tailTipGroup.add(petal);
+    }
+  } else {
+    const spearShape = new THREE.Shape();
+    spearShape.moveTo(0, 0.18);
+    spearShape.quadraticCurveTo(0.07, 0.02, 0.055, -0.1);
+    spearShape.lineTo(0, -0.18);
+    spearShape.lineTo(-0.055, -0.1);
+    spearShape.quadraticCurveTo(-0.07, 0.02, 0, 0.18);
+    spearShape.closePath();
+    const spearGeo = trackGeo(
+      new THREE.ExtrudeGeometry(spearShape, {
+        depth: 0.028,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.01,
+        bevelThickness: 0.01,
+      })
+    );
+    spearGeo.center();
+    spearGeo.rotateX(Math.PI * 0.5);
+    tailTipGroup.add(makeMesh(spearGeo, hornMat, 0, 0, -0.12));
+  }
+
+  // --- 2-Stage Articulated Curved-Bone Multi-Phalange Wings ---
+  const wingSpanScale = (0.84 + (tier - 1) * 0.14) * spec.wingSpanMult;
+  const innerSpan = 0.78 * wingSpanScale;
+  const outerSpan = 1.02 * wingSpanScale;
+  const innerChord = 0.92 * wingSpanScale;
+  const outerChord = 1.06 * wingSpanScale;
+
+  const innerWingMemGeo = trackGeo(
+    createContouredDragonWingGeo(innerSpan, innerChord, 0.12, isMobileEco)
+  );
+  const outerWingMemGeo = trackGeo(
+    createContouredDragonWingGeo(outerSpan, outerChord, 0.08, isMobileEco)
+  );
+
+  // Curved arched humerus + ulna wing arm bone matching membrane camber
+  const armBoneGeo = trackGeo(
+    createTaperedCurveBoneGeo(
+      [
+        new THREE.Vector3(0, 0, 0.02),
+        new THREE.Vector3(innerSpan * 0.5, 0.12, 0.05),
+        new THREE.Vector3(innerSpan, 0.08, -0.07),
+      ],
+      0.046,
+      0.032,
+      8,
+      7
+    )
+  );
+
+  // 4 Arched curved finger phalanges fanning cleanly across outer membrane
+  const fingerAngles = [0.06, 0.34, 0.64, 0.94];
+  const fingerScales = [1.02, 0.95, 0.82, 0.64];
+  const fingerPhalangeGeos = fingerAngles.map((_, idx) => {
+    const len = outerSpan * fingerScales[idx];
+    return trackGeo(
+      createTaperedCurveBoneGeo(
+        [
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(len * 0.5, 0.085, 0.06),
+          new THREE.Vector3(len, -0.015, 0.08),
+        ],
+        0.028 - idx * 0.003,
+        0.008,
+        8,
+        6
+      )
+    );
+  });
+
+  const thumbClawGeo = trackGeo(createCurvedDragonTalonGeo(1.05));
+  const wristJointGeo = trackGeo(new THREE.SphereGeometry(0.052, 8, 6));
+
+  const buildArticulatedWing = (side: -1 | 1): { root: THREE.Group; elbow: THREE.Group } => {
+    const wRoot = new THREE.Group();
+    wRoot.position.set(side * 0.22, 0.2, 0.14);
+    if (side === -1) {
+      wRoot.scale.x = -1;
+    }
+
+    wRoot.add(makeMesh(armBoneGeo, scaleMat, 0, 0, 0));
+    wRoot.add(makeMesh(innerWingMemGeo, membraneMat, 0, 0, 0));
+
+    const elbow = new THREE.Group();
+    elbow.position.set(innerSpan, 0.08, -0.07);
+    wRoot.add(elbow);
+
+    // Sculpted wrist joint boss + curved wing-thumb spur
+    const wristBoss = makeMesh(wristJointGeo, scaleMat, 0, 0, 0);
+    wristBoss.scale.set(1.2, 0.95, 1.15);
+    elbow.add(wristBoss);
+
+    const claw = makeMesh(thumbClawGeo, hornMat, 0.02, 0.03, 0.05);
+    claw.rotation.set(-0.3, 0.2, 0.15);
+    elbow.add(claw);
+
+    // 4 curved finger phalanges
+    for (let f = 0; f < fingerAngles.length; f++) {
+      const spar = makeMesh(fingerPhalangeGeos[f], scaleMat, 0, 0, 0);
+      spar.rotation.y = fingerAngles[f];
+      elbow.add(spar);
+    }
+
+    // Species-exclusive wing ridge ornament
+    if (spec.key === 'glacius') {
+      const iceBlade = makeMesh(trackGeo(new THREE.OctahedronGeometry(0.065, 0)), hornMat, 0.18, 0.08, 0.02);
+      iceBlade.scale.set(2.4, 0.35, 0.55);
+      iceBlade.rotation.y = 0.25;
+      elbow.add(iceBlade);
+    } else if (spec.key === 'aetherion') {
+      const pinion = makeMesh(spineGeo, hornMat, 0.22, 0.04, -0.14);
+      pinion.scale.set(1.2, 1.35, 0.8);
+      pinion.rotation.z = -1.2;
+      elbow.add(pinion);
+    } else if (spec.key === 'ignar' || spec.key === 'noxar') {
+      const spur = makeMesh(thumbClawGeo, eyeGlowMat, innerSpan * 0.52, 0.11, 0.04);
+      spur.rotation.set(-0.5, 0.3, -0.3);
+      wRoot.add(spur);
+    }
+
+    elbow.add(makeMesh(outerWingMemGeo, membraneMat, 0, 0, 0));
+
+    bodyPivot.add(wRoot);
+    return { root: wRoot, elbow };
+  };
+
+  const leftWing = buildArticulatedWing(-1);
+  const rightWing = buildArticulatedWing(1);
+
+  // --- Rising Elemental Wing/Body Embers (Pre-Allocated Float32Array) ---
+  const EMBER_COUNT = isMobileEco ? 12 : 24;
+  const emberPos = new Float32Array(EMBER_COUNT * 3);
+  const emberPhase = new Float32Array(EMBER_COUNT);
+  for (let i = 0; i < EMBER_COUNT; i++) {
+    emberPhase[i] = (i / EMBER_COUNT) * Math.PI * 2;
+  }
+  const emberGeo = trackGeo(new THREE.BufferGeometry());
+  const emberPosAttr = new THREE.BufferAttribute(emberPos, 3);
+  emberGeo.setAttribute('position', emberPosAttr);
+  const emberMat = trackMat(
+    new THREE.PointsMaterial({
+      size: 0.115,
+      map: maps.emberSprite,
+      color: glowCol,
+      transparent: true,
+      alphaTest: 0.03,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    })
+  );
+  const embers = new THREE.Points(emberGeo, emberMat);
+  bodyPivot.add(embers);
+
+  const tierScale =
+    tier === 1 ? 0.68 : tier === 2 ? 0.82 : tier === 3 ? 0.96 : tier === 4 ? 1.08 : 1.2;
+
+  let fireBreathTimer = 0;
+  let interactTimer = 0;
+  let showcaseAction: DragonShowcaseAction = 'idle';
+  let showcaseTimer = 0;
+
+  const rig: DistinctDragonRigHandle = {
+    root,
+    triggerFireBreath: (durationSec = 1.65) => {
+      fireBreathTimer = Math.max(fireBreathTimer, durationSec);
+    },
+    triggerInteract: () => {
+      interactTimer = 1.4;
+    },
+    setShowcaseAction: (action: DragonShowcaseAction) => {
+      showcaseAction = action;
+      showcaseTimer = 0;
+      if (action === 'breath') {
+        fireBreathTimer = 1.65;
+      } else if (action === 'interact') {
+        interactTimer = 1.4;
+      }
+    },
+    update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => {
+      const safeDt = Math.min(0.05, Math.max(0.001, Number.isFinite(dt) ? dt : 0.016));
+      const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+      const safeVx = Number.isFinite(companion.vx) ? companion.vx : 0;
+      const safeVy = Number.isFinite(companion.vy) ? companion.vy : 0;
+      const safeFacing = Number.isFinite(companion.facingAngle) ? companion.facingAngle : Math.PI / 2;
+      const safeWingPhase = Number.isFinite(companion.wingPhase) ? companion.wingPhase : 0;
+      const safeAttackTimer = Number.isFinite(companion.attackAnimTimer) ? companion.attackAnimTimer : 0;
+      const safeSkillTimer = Number.isFinite(companion.skillAnimTimer) ? companion.skillAnimTimer : 0;
+
+      showcaseTimer += safeDt;
+
+      if (fireBreathTimer > 0) {
+        fireBreathTimer = Math.max(0, fireBreathTimer - safeDt);
+      }
+      if (interactTimer > 0) {
+        interactTimer = Math.max(0, interactTimer - safeDt);
+      }
+
+      const speed = Math.hypot(safeVx, safeVy);
+      const isSkill = safeSkillTimer > 0 || fireBreathTimer > 0 || showcaseAction === 'breath';
+      const isAtk = safeAttackTimer > 0 || showcaseAction === 'attack';
+      const isWalk = showcaseAction === 'walk';
+      const isTakeoff = showcaseAction === 'takeoff';
+      const isLand = showcaseAction === 'land';
+      const isInteracting = interactTimer > 0 || showcaseAction === 'interact';
+
+      root.rotation.y = Math.PI / 2 - safeFacing;
+      root.scale.setScalar(tierScale);
+
+      // Hover / Walk / Takeoff Altitude
+      const wingCycle = safeWingPhase || safeElapsed * 5.2;
+      let hoverY = 0.88 + Math.sin(safeElapsed * 2.6) * 0.14;
+      let pitch = 0.08 + Math.min(0.24, speed / 950);
+      if (isWalk) {
+        hoverY = 0.45 + Math.abs(Math.sin(safeElapsed * 7.2)) * 0.05;
+        pitch = 0.04;
+      } else if (isTakeoff) {
+        const t = Math.min(1, showcaseTimer / 0.8);
+        hoverY = THREE.MathUtils.lerp(0.46, 1.38, t);
+        pitch = -0.26 * Math.sin(t * Math.PI);
+      } else if (isLand) {
+        const t = Math.min(1, showcaseTimer / 0.8);
+        hoverY = THREE.MathUtils.lerp(1.24, 0.46, t);
+        pitch = 0.22 * Math.sin(t * Math.PI);
+      } else if (isInteracting) {
+        const p = 1 - interactTimer / 1.4;
+        hoverY = 0.92 + Math.sin(p * Math.PI * 2) * 0.16;
+        pitch = -0.18 * Math.sin(p * Math.PI);
+      }
+
+      bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, hoverY, 10, safeDt);
+      bodyPivot.rotation.x = THREE.MathUtils.damp(bodyPivot.rotation.x, pitch, 10, safeDt);
+
+      // 2-Stage Articulated Wing Flap & Ground-Fold Kinematics
+      const flapSpeed = isSkill || isTakeoff ? 11.5 : isAtk ? 9.5 : isWalk ? 2.4 : 5.4;
+      const flapAmp = isWalk ? 0.1 : isLand ? 0.16 : isSkill ? 0.56 : 0.44;
+      const flapSin = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2);
+      const outerLag = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2 - 0.65);
+
+      const wingRestRoll = isWalk ? 0.58 : isLand ? 0.34 : 0.12;
+      const wingSweepYaw = isWalk ? 0.56 : isLand ? 0.36 : 0.22;
+      const elbowFoldRoll = isWalk ? 0.72 : isLand ? 0.38 : 0.18;
+
+      leftWing.root.rotation.z = -(wingRestRoll + flapSin * flapAmp);
+      leftWing.root.rotation.y = -wingSweepYaw + flapSin * 0.12;
+      leftWing.elbow.rotation.z = -(elbowFoldRoll + outerLag * (flapAmp * 0.62));
+
+      rightWing.root.rotation.z = wingRestRoll + flapSin * flapAmp;
+      rightWing.root.rotation.y = wingSweepYaw - flapSin * 0.12;
+      rightWing.elbow.rotation.z = elbowFoldRoll + outerLag * (flapAmp * 0.62);
+
+      // Muscular Neck & Head Tracking / Bite / Breath Roar
+      const breathPower = isSkill
+        ? 1.0
+        : isAtk
+          ? 0.55
+          : 0.0;
+      const neckPitch = isSkill
+        ? -0.24
+        : isInteracting
+          ? -0.2 + Math.sin(elapsedSec * 7) * 0.12
+          : Math.sin(elapsedSec * 2.2) * 0.06;
+      const neckYaw = isInteracting
+        ? Math.sin(elapsedSec * 4.2) * 0.34
+        : Math.sin(elapsedSec * 1.4) * 0.12;
+
+      neckBase.rotation.x = THREE.MathUtils.damp(neckBase.rotation.x, neckPitch * 0.6, 12, safeDt);
+      neckBase.rotation.y = THREE.MathUtils.damp(neckBase.rotation.y, neckYaw * 0.5, 10, safeDt);
+      neckMid.rotation.x = THREE.MathUtils.damp(neckMid.rotation.x, neckPitch * 0.4, 12, safeDt);
+      headPivot.rotation.y = THREE.MathUtils.damp(headPivot.rotation.y, neckYaw * 0.6, 12, safeDt);
+      headPivot.rotation.x = THREE.MathUtils.damp(
+        headPivot.rotation.x,
+        isSkill ? -0.22 : isAtk ? 0.18 * Math.sin(elapsedSec * 14) : 0.06,
+        14,
+        safeDt
+      );
+
+      // Articulated Jaw Opening & Elemental Breath Cone
+      const jawOpen = isSkill ? 0.58 : isAtk ? 0.42 : isInteracting ? 0.26 : 0.06 + Math.sin(elapsedSec * 2.6) * 0.04;
+      jawPivot.rotation.x = THREE.MathUtils.damp(jawPivot.rotation.x, jawOpen, 18, safeDt);
+
+      flameStream.visible = isSkill || breathPower > 0.7;
+      if (flameStream.visible) {
+        breathFlameMat.opacity = 0.65 + Math.sin(elapsedSec * 26) * 0.2;
+        const fPulse = 0.92 + Math.sin(elapsedSec * 22) * 0.16;
+        flameStream.scale.set(fPulse, fPulse, 1.0 + Math.sin(elapsedSec * 18) * 0.12);
+      }
+
+      // 4-Limb Walk or Flight Tuck
+      const walkSwing = isWalk ? Math.sin(elapsedSec * 7.2) * 0.45 : 0;
+      legFL.rotation.x = isWalk ? walkSwing : 0.38;
+      legFR.rotation.x = isWalk ? -walkSwing : 0.38;
+      legBL.rotation.x = isWalk ? -walkSwing : 0.52;
+      legBR.rotation.x = isWalk ? walkSwing : 0.52;
+
+      // 4-Segment Sinuous Tail Wave
+      const tailFreq = isSkill ? 5.2 : 2.6;
+      const tailAmp = isInteracting ? 0.36 : 0.18;
+      for (let i = 0; i < tailSegments.length; i++) {
+        tailSegments[i].rotation.y = Math.sin(elapsedSec * tailFreq - i * 0.78) * tailAmp;
+        tailSegments[i].rotation.x = -0.06 + Math.cos(elapsedSec * tailFreq - i * 0.6) * 0.07;
+      }
+
+      if (crownHalo) {
+        crownHalo.rotation.z = elapsedSec * 1.1;
+      }
+
+      groundAura.rotation.z = elapsedSec * 0.75;
+      groundAura.scale.setScalar(1 + Math.sin(elapsedSec * 3) * 0.06);
+
+      // Update Orbiting Embers
+      const arr = emberPosAttr.array as Float32Array;
+      for (let i = 0; i < EMBER_COUNT; i++) {
+        const idx = i * 3;
+        const t = ((elapsedSec * 0.55 + i / EMBER_COUNT) % 1);
+        const ang = emberPhase[i] + elapsedSec * (isSkill ? 3.2 : 1.4);
+        const rad = 0.45 + Math.sin(t * Math.PI) * 0.65;
+        arr[idx] = Math.cos(ang) * rad;
+        arr[idx + 1] = -0.2 + t * 1.1;
+        arr[idx + 2] = Math.sin(ang) * rad;
+      }
+      emberPosAttr.needsUpdate = true;
+    },
+    dispose: () => {
+      maps.dispose();
+      ownedGeos.forEach((g) => g.dispose());
+      ownedMats.forEach((m) => m.dispose());
+      ownedGeos.length = 0;
+      ownedMats.length = 0;
+    },
+  };
+
+  return rig;
+}

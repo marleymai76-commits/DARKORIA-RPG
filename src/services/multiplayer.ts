@@ -6,7 +6,7 @@ import {
   StartExpeditionSessionResponse,
   ValidateEggDiscoveryResponse,
 } from '../multiplayer/colyseusProtocol';
-import { CampaignRegionId, DragonId, DragonSkillSlot, HeroId, MapId } from '../types/game';
+import { CampaignDifficulty, CampaignRegionId, DragonId, DragonSkillSlot, HeroId, MapId } from '../types/game';
 import {
   ChatMessage,
   MultiplayerMode,
@@ -18,6 +18,7 @@ import {
   RemotePlayer3DState,
   WorldBossLiveState,
 } from '../types/multiplayer';
+import { ensureServerSession, getAuthHeaders } from './clientAuth';
 
 /**
  * Authoritative multiplayer client service (REST Expedition Validation + Live WebSocket Real-Time Engine).
@@ -56,9 +57,30 @@ export interface PvPMatchEndedNotice {
   loserName: string;
 }
 
+export interface WorldChatMessage {
+  id: string;
+  channel: 'local' | 'global' | 'guild';
+  senderId: string;
+  senderName: string;
+  guildTag?: string;
+  text: string;
+  timestamp: number;
+  room?: string | null;
+}
+
+export interface AdminAnnouncement {
+  id: string;
+  text: string;
+  sender: string;
+  timestamp: number;
+}
+
 export interface RealtimeSnapshot {
   connected: boolean;
   reconnecting: boolean;
+  pingMs: number | null;
+  currentMapRoom: string | null;
+  adminAnnouncement: AdminAnnouncement | null;
   clientId: string | null;
   onlineCount: number;
   onlinePlayers: OnlinePlayerSummary[];
@@ -67,6 +89,9 @@ export interface RealtimeSnapshot {
   worldBoss: WorldBossLiveState | null;
   globalChat: ChatMessage[];
   roomChat: ChatMessage[];
+  localChat: WorldChatMessage[];
+  guildChat: WorldChatMessage[];
+  worldGlobalChat: WorldChatMessage[];
   lastError: string | null;
 }
 
@@ -95,6 +120,9 @@ class DarkoriaMultiplayerService {
   private snapshot: RealtimeSnapshot = {
     connected: false,
     reconnecting: false,
+    pingMs: null,
+    currentMapRoom: null,
+    adminAnnouncement: null,
     clientId: null,
     onlineCount: 0,
     onlinePlayers: [],
@@ -103,8 +131,12 @@ class DarkoriaMultiplayerService {
     worldBoss: null,
     globalChat: [],
     roomChat: [],
+    localChat: [],
+    guildChat: [],
+    worldGlobalChat: [],
     lastError: null,
   };
+  private lastMapMoveSentAt = 0;
 
   // Real-time 3D remote players map (mutated smoothly for 60 FPS scene reads without React re-renders)
   private remotePlayers = new Map<string, RemotePlayer3DState>();
@@ -137,9 +169,10 @@ class DarkoriaMultiplayerService {
     regionId: CampaignRegionId
   ): Promise<StartExpeditionSessionResponse | null> {
     try {
+      const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch('/api/multiplayer/session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ playerId, regionId }),
       });
       if (!res.ok) return null;
@@ -168,11 +201,13 @@ class DarkoriaMultiplayerService {
     if (!this.authToken || !this.activeSessionId) return null;
 
     try {
+      const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch('/api/multiplayer/clue', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.authToken}`,
+          ...authHeaders,
         },
         body: JSON.stringify({
           sessionId: this.activeSessionId,
@@ -197,11 +232,13 @@ class DarkoriaMultiplayerService {
       return null;
     }
     try {
+      const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch('/api/multiplayer/guardian-defeated', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.authToken}`,
+          ...authHeaders,
         },
         body: JSON.stringify({
           sessionId: this.activeSessionId,
@@ -234,11 +271,13 @@ class DarkoriaMultiplayerService {
     }
 
     try {
+      const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch('/api/multiplayer/validate-egg-discovery', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.authToken}`,
+          ...authHeaders,
         },
         body: JSON.stringify({
           sessionId: this.activeSessionId,
@@ -265,11 +304,13 @@ class DarkoriaMultiplayerService {
   ): Promise<AccountEggsSnapshotResponse | null> {
     if (!this.authToken) return null;
     try {
+      const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch(
         `/api/multiplayer/account/${encodeURIComponent(playerId)}/eggs`,
         {
           headers: {
             Authorization: `Bearer ${this.authToken}`,
+            ...authHeaders,
           },
         }
       );
@@ -356,12 +397,28 @@ class DarkoriaMultiplayerService {
     }
   }
 
+  private async sendAuthenticatedIdentity(identity: RealtimeAuthIdentity): Promise<void> {
+    const session = await ensureServerSession(identity.playerId);
+    if (
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      this.identity?.playerId === identity.playerId
+    ) {
+      this.send({
+        type: 'auth',
+        ...identity,
+        wsToken: session?.wsToken ?? '',
+      });
+    }
+  }
+
   public connectRealtime(identity: RealtimeAuthIdentity): void {
     this.identity = identity;
     this.shouldStayConnected = true;
+    void ensureServerSession(identity.playerId);
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.send({ type: 'auth', ...identity });
+      void this.sendAuthenticatedIdentity(identity);
       return;
     }
 
@@ -375,7 +432,7 @@ class DarkoriaMultiplayerService {
   public updateIdentity(identity: RealtimeAuthIdentity): void {
     this.identity = identity;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.send({ type: 'auth', ...identity });
+      void this.sendAuthenticatedIdentity(identity);
     }
   }
 
@@ -399,12 +456,38 @@ class DarkoriaMultiplayerService {
     this.emitSnapshot();
   }
 
+  private pendingMapRoom: { x: number; y: number; px: number; py: number } | null = null;
+
+  private buildWebSocketUrl(): string {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = window.location.host || window.location.hostname;
+    return `${protocol}//${host}/ws/multiplayer`;
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.shouldStayConnected) return;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const delay = Math.min(8000, 900 * Math.pow(1.6, this.reconnectAttempts));
+    this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 12);
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.shouldStayConnected) {
+        this.openSocket();
+      }
+    }, delay);
+  }
+
   private openSocket(): void {
     if (typeof window === 'undefined') return;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws/multiplayer`;
+    const wsUrl = this.buildWebSocketUrl();
 
     try {
+      if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
       const socket = new WebSocket(wsUrl);
       this.ws = socket;
 
@@ -417,7 +500,7 @@ class DarkoriaMultiplayerService {
           lastError: null,
         };
         if (this.identity) {
-          this.send({ type: 'auth', ...this.identity });
+          void this.sendAuthenticatedIdentity(this.identity);
         }
         this.emitSnapshot();
       };
@@ -432,36 +515,31 @@ class DarkoriaMultiplayerService {
       };
 
       socket.onclose = () => {
-        this.ws = null;
+        if (this.ws === socket) {
+          this.ws = null;
+        }
         this.snapshot = {
           ...this.snapshot,
           connected: false,
           reconnecting: this.shouldStayConnected,
         };
         this.emitSnapshot();
-
-        if (this.shouldStayConnected) {
-          const delay = Math.min(10000, 1000 * Math.pow(1.7, this.reconnectAttempts));
-          this.reconnectAttempts += 1;
-          this.reconnectTimer = window.setTimeout(() => {
-            this.reconnectTimer = null;
-            if (this.shouldStayConnected) {
-              this.openSocket();
-            }
-          }, delay);
-        }
+        this.scheduleReconnect();
       };
 
       socket.onerror = () => {
         // Socket close handler triggers reconnect cleanly
       };
     } catch {
+      this.ws = null;
       this.snapshot = {
         ...this.snapshot,
         connected: false,
+        reconnecting: this.shouldStayConnected,
         lastError: 'Não foi possível conectar ao servidor em tempo real.',
       };
       this.emitSnapshot();
+      this.scheduleReconnect();
     }
   }
 
@@ -494,6 +572,12 @@ class DarkoriaMultiplayerService {
         lastError: null,
       };
       this.emitSnapshot();
+      // Server sends 'welcome' once auth is verified; immediately join any pending open-world quadrant and measure ping.
+      if (this.pendingMapRoom) {
+        const { x, y, px, py } = this.pendingMapRoom;
+        this.send({ type: 'join_map', x, y, px: Math.round(px), py: Math.round(py) });
+      }
+      this.sendPing();
       return;
     }
 
@@ -551,6 +635,109 @@ class DarkoriaMultiplayerService {
         currentRoomId: null,
         roomChat: [],
       };
+      this.emitSnapshot();
+      return;
+    }
+
+    if (type === 'pong') {
+      const ts = Number(msg.ts);
+      if (Number.isFinite(ts) && ts > 0) {
+        const rtt = Math.max(1, Math.min(9999, Date.now() - ts));
+        this.snapshot = { ...this.snapshot, pingMs: rtt };
+        this.emitSnapshot();
+      }
+      return;
+    }
+
+    if (type === 'map_players_snapshot') {
+      const roomKey = typeof msg.room === 'string' ? msg.room : null;
+      const list = Array.isArray(msg.players) ? (msg.players as Array<Record<string, unknown>>) : [];
+      this.remotePlayers.clear();
+      const now = performance.now();
+      for (const p of list) {
+        const cid = typeof p.clientId === 'string' ? p.clientId : '';
+        if (!cid || cid === this.snapshot.clientId) continue;
+        this.remotePlayers.set(cid, {
+          clientId: cid,
+          playerId: typeof p.playerId === 'string' ? p.playerId : cid,
+          playerName: typeof p.playerName === 'string' ? p.playerName : 'Caçador',
+          heroId: (p.heroId as RemotePlayer3DState['heroId']) ?? 'kael',
+          x: Number(p.x) || 900,
+          y: Number(p.y) || 900,
+          facingAngle: Number(p.facingAngle) || 0,
+          hp: 100,
+          maxHp: 100,
+          level: Number(p.heroLevel) || 1,
+          dragonId: (p.dragonId as DragonId | null) ?? null,
+          dragonLevel: Number(p.dragonLevel) || 1,
+          dragonStage: (p.dragonStage as RemotePlayer3DState['dragonStage']) ?? null,
+          animState: (p.animState as RemoteAnimState) ?? 'idle',
+          isAttacking: false,
+          activeSkillSlot: null,
+          activeDragonSkillSlot: null,
+          isEnemyInPvP: false,
+          lastSeenMs: now,
+        });
+      }
+      this.snapshot = { ...this.snapshot, currentMapRoom: roomKey, localChat: [] };
+      this.emitSnapshot();
+      return;
+    }
+
+    if (type === 'map_player_joined' || type === 'map_player_moved') {
+      const p = msg.player as Record<string, unknown> | undefined;
+      if (!p || typeof p.clientId !== 'string' || p.clientId === this.snapshot.clientId) return;
+      const now = performance.now();
+      this.remotePlayers.set(p.clientId, {
+        clientId: p.clientId,
+        playerId: typeof p.playerId === 'string' ? p.playerId : p.clientId,
+        playerName: typeof p.playerName === 'string' ? p.playerName : 'Caçador',
+        heroId: (p.heroId as RemotePlayer3DState['heroId']) ?? 'kael',
+        x: Number(p.x) || 900,
+        y: Number(p.y) || 900,
+        facingAngle: Number(p.facingAngle) || 0,
+        hp: 100,
+        maxHp: 100,
+        level: Number(p.heroLevel) || 1,
+        dragonId: (p.dragonId as DragonId | null) ?? null,
+        dragonLevel: Number(p.dragonLevel) || 1,
+        dragonStage: (p.dragonStage as RemotePlayer3DState['dragonStage']) ?? null,
+        animState: (p.animState as RemoteAnimState) ?? 'idle',
+        isAttacking: false,
+        activeSkillSlot: null,
+        activeDragonSkillSlot: null,
+        isEnemyInPvP: false,
+        lastSeenMs: now,
+      });
+      return;
+    }
+
+    if (type === 'map_player_left') {
+      const cid = typeof msg.clientId === 'string' ? msg.clientId : '';
+      if (cid) this.remotePlayers.delete(cid);
+      return;
+    }
+
+    if (type === 'world_chat_message') {
+      const chat = msg.message as WorldChatMessage | undefined;
+      if (!chat || this.seenChatIds.has(chat.id)) return;
+      this.seenChatIds.add(chat.id);
+      if (chat.channel === 'local') {
+        this.snapshot = {
+          ...this.snapshot,
+          localChat: [...this.snapshot.localChat, chat].slice(-40),
+        };
+      } else if (chat.channel === 'guild') {
+        this.snapshot = {
+          ...this.snapshot,
+          guildChat: [...this.snapshot.guildChat, chat].slice(-40),
+        };
+      } else {
+        this.snapshot = {
+          ...this.snapshot,
+          worldGlobalChat: [...this.snapshot.worldGlobalChat, chat].slice(-50),
+        };
+      }
       this.emitSnapshot();
       return;
     }
@@ -707,6 +894,52 @@ class DarkoriaMultiplayerService {
       return;
     }
 
+    if (type === 'admin_announcement') {
+      const ann = msg.announcement as AdminAnnouncement | undefined;
+      if (ann && typeof ann.text === 'string' && ann.text.trim()) {
+        this.snapshot = {
+          ...this.snapshot,
+          adminAnnouncement: {
+            id: String(ann.id ?? Date.now()),
+            text: ann.text.trim().slice(0, 260),
+            sender: typeof ann.sender === 'string' ? ann.sender : 'Administração',
+            timestamp: Number(ann.timestamp) || Date.now(),
+          },
+        };
+        this.emitSnapshot();
+      }
+      return;
+    }
+
+    if (type === 'admin_chat_deleted') {
+      const mid = typeof msg.messageId === 'string' ? msg.messageId : '';
+      if (mid) {
+        this.snapshot = {
+          ...this.snapshot,
+          globalChat: this.snapshot.globalChat.filter((m) => m.id !== mid),
+          roomChat: this.snapshot.roomChat.filter((m) => m.id !== mid),
+          localChat: this.snapshot.localChat.filter((m) => m.id !== mid),
+          worldGlobalChat: this.snapshot.worldGlobalChat.filter((m) => m.id !== mid),
+          guildChat: this.snapshot.guildChat.filter((m) => m.id !== mid),
+        };
+        this.emitSnapshot();
+      }
+      return;
+    }
+
+    if (type === 'admin_kicked') {
+      this.shouldStayConnected = false;
+      const reason = typeof msg.reason === 'string' ? msg.reason : 'Desconectado pela administração.';
+      this.snapshot = {
+        ...this.snapshot,
+        connected: false,
+        reconnecting: false,
+        lastError: reason,
+      };
+      this.emitSnapshot();
+      return;
+    }
+
     if (type === 'error') {
       this.snapshot = {
         ...this.snapshot,
@@ -714,6 +947,12 @@ class DarkoriaMultiplayerService {
       };
       this.emitSnapshot();
     }
+  }
+
+  public dismissAdminAnnouncement(): void {
+    if (!this.snapshot.adminAnnouncement) return;
+    this.snapshot = { ...this.snapshot, adminAnnouncement: null };
+    this.emitSnapshot();
   }
 
   // --- Client Actions ---
@@ -724,8 +963,21 @@ class DarkoriaMultiplayerService {
     this.send({ type: 'chat_send', channel, text: clean });
   }
 
-  public createRoom(mode: MultiplayerMode, mapId: MapId, name?: string): void {
-    this.send({ type: 'room_create', mode, mapId, name });
+  public createRoom(
+    mode: MultiplayerMode,
+    mapId: MapId,
+    name?: string,
+    campaignStageId?: string | null,
+    campaignDifficulty?: CampaignDifficulty | null
+  ): void {
+    this.send({
+      type: 'room_create',
+      mode,
+      mapId,
+      name,
+      campaignStageId: campaignStageId ?? null,
+      campaignDifficulty: campaignDifficulty ?? null,
+    });
   }
 
   public joinRoom(roomId: string): void {
@@ -802,6 +1054,55 @@ class DarkoriaMultiplayerService {
       isCrit,
       skillName,
     });
+  }
+
+  public joinMapRoom(x: number, y: number, px = 900, py = 900): void {
+    this.pendingMapRoom = { x, y, px: Math.round(px), py: Math.round(py) };
+    this.send({ type: 'join_map', x, y, px: Math.round(px), py: Math.round(py) });
+  }
+
+  public leaveMapRoom(): void {
+    this.pendingMapRoom = null;
+    this.remotePlayers.clear();
+    this.send({ type: 'leave_map' });
+  }
+
+  public sendMapMove(x: number, y: number, facingAngle: number, animState: RemoteAnimState): void {
+    const now = performance.now();
+    if (now - this.lastMapMoveSentAt < 85) return;
+    this.lastMapMoveSentAt = now;
+    this.send({
+      type: 'map_move',
+      x: Math.round(x),
+      y: Math.round(y),
+      facingAngle: Number(facingAngle.toFixed(2)),
+      animState,
+    });
+  }
+
+  public sendWorldChat(channel: 'local' | 'global' | 'guild', text: string): void {
+    const clean = text.trim().slice(0, 180);
+    if (!clean) return;
+    this.send({ type: 'world_chat', channel, text: clean });
+  }
+
+  public sendPing(): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.send({ type: 'ping', ts: Date.now() });
+    }
+  }
+
+  public forceReconnectIfNeeded(): void {
+    if (!this.identity) return;
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+      if (this.reconnectTimer !== null) {
+        window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.reconnectAttempts = 0;
+      this.shouldStayConnected = true;
+      this.connectRealtime(this.identity);
+    }
   }
 }
 

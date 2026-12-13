@@ -8,7 +8,7 @@ interface MapSelectScreenProps {
   profile: PlayerProfile;
   onSelectMap: (mapId: MapId) => void;
   onSelectGameMode: (mode: PlayableArenaMode) => void;
-  onSelectDuration: (seconds: 120 | 180 | 300) => void;
+  onSelectDuration: (seconds: 120 | 180 | 300 | 600) => void;
   onNavigate: (screen: ScreenId) => void;
   onStartHunt: () => void;
   onBack: () => void;
@@ -175,7 +175,7 @@ export function MapSelectScreen({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-3 max-w-xl">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl">
               {MATCH_DURATION_OPTIONS.map((opt) => {
                 const selected = profile.settings.matchDurationSec === opt.seconds;
                 return (

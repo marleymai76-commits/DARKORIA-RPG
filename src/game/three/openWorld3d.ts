@@ -1,11 +1,19 @@
 import * as THREE from 'three';
 import { DarkoriaEngine } from '../engine';
+import { safeFinite } from './graphicsIntegrity';
 import {
   computeBloomEmissiveIntensity,
   ProceduralTexturePack,
   toWorldX,
   toWorldZ,
 } from './materials';
+import {
+  AnatomySkinMaps,
+  buildDetailedHumanEyesAndEars,
+  buildSculptedHandGroup,
+  createAnatomySkinMaps,
+  createSculptedHumanHeadGeo,
+} from './realisticAnatomy3d';
 
 interface ChestNode3D {
   group: THREE.Group;
@@ -15,18 +23,109 @@ interface ChestNode3D {
   beaconCrystal: THREE.Mesh;
 }
 
+type CampaignKind =
+  | 'cage'
+  | 'portal'
+  | 'artifact'
+  | 'protect_ally'
+  | 'secret_seal'
+  | 'material_node';
+
+interface CampaignNode3D {
+  group: THREE.Group;
+  animPivot: THREE.Group;
+  ring: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
+  ringMat: THREE.MeshBasicMaterial;
+  kindGroups: Record<CampaignKind, THREE.Group>;
+}
+
 /**
- * Renders interactive Open-World 3D landmarks in Darkoria:
- * - 4 Hidden Treasure Chests (Comum / Raro / Épico) with animated hinged lids
- * - 1 Regional 3D NPC with hooded cloak, lantern staff & floating quest crystal
- * - 1 Secret Arcane Dungeon Portal with stone monolith pillars & spinning vortex ring
+ * Generates a procedural weathered oak & forged iron wood-plank texture pack
+ * so treasure chests and wooden relics exhibit crisp realistic grain under PBR lighting.
+ */
+function createWoodPbrTextures(): {
+  colorMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  dispose: () => void;
+} {
+  const size = 128;
+  const cCan = document.createElement('canvas');
+  cCan.width = size;
+  cCan.height = size;
+  const cCtx = cCan.getContext('2d')!;
+
+  const bCan = document.createElement('canvas');
+  bCan.width = size;
+  bCan.height = size;
+  const bCtx = bCan.getContext('2d')!;
+
+  cCtx.fillStyle = '#4a2a18';
+  cCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  let s = 881721;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  // Horizontal plank seams & organic grain streaks
+  for (let p = 0; p < 4; p++) {
+    const y = (p * size) / 4;
+    cCtx.fillStyle = p % 2 === 0 ? 'rgba(62, 34, 18, 0.45)' : 'rgba(92, 52, 28, 0.35)';
+    cCtx.fillRect(0, y, size, size / 4);
+    cCtx.fillStyle = '#241209';
+    cCtx.fillRect(0, y, size, 2);
+    bCtx.fillStyle = '#303030';
+    bCtx.fillRect(0, y, size, 2);
+  }
+
+  for (let i = 0; i < 180; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 16 + rand() * 44;
+    cCtx.fillStyle = rand() > 0.5 ? 'rgba(28, 14, 7, 0.35)' : 'rgba(128, 76, 44, 0.22)';
+    cCtx.fillRect(x, y, len, 1.3);
+    bCtx.fillStyle = rand() > 0.5 ? 'rgba(64,64,64,0.45)' : 'rgba(176,176,176,0.35)';
+    bCtx.fillRect(x, y, len, 1.3);
+  }
+
+  const colorMap = new THREE.CanvasTexture(cCan);
+  colorMap.colorSpace = THREE.SRGBColorSpace;
+  colorMap.wrapS = THREE.RepeatWrapping;
+  colorMap.wrapT = THREE.RepeatWrapping;
+
+  const bumpMap = new THREE.CanvasTexture(bCan);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+
+  return {
+    colorMap,
+    bumpMap,
+    dispose: () => {
+      colorMap.dispose();
+      bumpMap.dispose();
+    },
+  };
+}
+
+/**
+ * Renders interactive Open-World 3D landmarks in Darkoria (Realistic Dark Fantasy 3D — zero BoxGeometry):
+ * - 4 Hidden Treasure Chests (Comum / Raro / Épico) with curved timber/iron craft & animated hinged lids
+ * - 1 Regional 3D NPC with sculpted human anatomy, hooded mantle, hands & ornate lantern staff
+ * - 1 Secret Arcane Dungeon Portal with fluted monolith pillars, gothic arch & spinning vortex
  * - Pooled Golden Crown Halo rings beneath active Rare Elite monsters
+ * - Distinct 3D Campaign Stage Objects (Cage, Portal, Artifact, Ally Warden, Secret Seal, Resource Vein)
  */
 export class OpenWorldObjects3D {
   public readonly group = new THREE.Group();
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private readonly texturesToDispose: Array<{ dispose: () => void }> = [];
+  private readonly npcSkinMaps: AnatomySkinMaps;
 
   private readonly chestNodes: ChestNode3D[] = [];
 
@@ -43,6 +142,7 @@ export class OpenWorldObjects3D {
   private readonly portalBeam: THREE.Mesh;
 
   private readonly rareEliteRings: THREE.Mesh[] = [];
+  private readonly campaignNodes: CampaignNode3D[] = [];
 
   constructor(engine: DarkoriaEngine, textures: ProceduralTexturePack) {
     const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -54,35 +154,127 @@ export class OpenWorldObjects3D {
       return m;
     };
 
+    const woodTex = createWoodPbrTextures();
+    this.texturesToDispose.push(woodTex);
+
     const stoneMat = regMat(
       new THREE.MeshStandardMaterial({
-        color: 0x252136,
-        roughness: 0.78,
-        metalness: 0.22,
+        color: 0x2d2840,
+        map: textures.stoneColor,
+        roughness: 0.76,
+        metalness: 0.18,
         bumpMap: textures.stoneBump,
+        bumpScale: 0.06,
+      })
+    );
+
+    const darkIronMat = regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2a2f3d,
+        roughness: 0.36,
+        metalness: 0.84,
+        bumpMap: textures.metalBrushedBump,
         bumpScale: 0.04,
       })
     );
 
-    // ------------------------------------------------------------------
-    // 1. HIDDEN TREASURE CHESTS (4 per map, rarity-tinted metal & glow)
-    // ------------------------------------------------------------------
-    const chestBaseGeo = regGeo(new THREE.BoxGeometry(1.16, 0.56, 0.78));
-    const chestLidGeo = regGeo(new THREE.CylinderGeometry(0.39, 0.39, 1.18, 10, 1, false, 0, Math.PI));
-    chestLidGeo.rotateZ(Math.PI / 2);
-    const chestBandGeo = regGeo(new THREE.BoxGeometry(0.12, 0.6, 0.84));
-    const chestLockGeo = regGeo(new THREE.BoxGeometry(0.18, 0.22, 0.08));
-    const chestCoreGeo = regGeo(new THREE.BoxGeometry(0.96, 0.14, 0.58));
-    const crystalGeo = regGeo(new THREE.OctahedronGeometry(0.22, 0));
-    const ringGeo = regGeo(new THREE.PlaneGeometry(2.35, 2.35));
-
     const woodMat = regMat(
       new THREE.MeshStandardMaterial({
-        color: 0x3b2316,
+        color: 0xffffff,
+        map: woodTex.colorMap,
+        bumpMap: woodTex.bumpMap,
+        bumpScale: 0.045,
         roughness: 0.72,
-        metalness: 0.15,
+        metalness: 0.12,
       })
     );
+
+    // ------------------------------------------------------------------
+    // 1. HIDDEN TREASURE CHESTS (Sculpted Bowed Timber & Forged Iron — zero BoxGeometry)
+    // ------------------------------------------------------------------
+    // Carved stone dais plinth beneath chest
+    const chestDaisGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(0.95, 0),
+          new THREE.Vector2(0.92, 0.08),
+          new THREE.Vector2(0.84, 0.14),
+          new THREE.Vector2(0, 0.14),
+        ],
+        12
+      )
+    );
+
+    // Flared curved trapezoidal chest hull extruded cleanly with beveled edges
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(-0.34, 0);
+    hullShape.lineTo(0.34, 0);
+    hullShape.quadraticCurveTo(0.41, 0.25, 0.39, 0.5);
+    hullShape.lineTo(-0.39, 0.5);
+    hullShape.quadraticCurveTo(-0.41, 0.25, -0.34, 0);
+    hullShape.closePath();
+
+    const chestBaseGeo = regGeo(
+      new THREE.ExtrudeGeometry(hullShape, {
+        depth: 1.06,
+        bevelEnabled: true,
+        bevelThickness: 0.035,
+        bevelSize: 0.03,
+        bevelSegments: 2,
+      })
+    );
+    chestBaseGeo.center();
+    chestBaseGeo.rotateY(Math.PI / 2);
+
+    // Arched iron rib band hugging chest hull & lid
+    const bandCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.02, -0.4),
+      new THREE.Vector3(0, 0.52, -0.42),
+      new THREE.Vector3(0, 0.88, -0.22),
+      new THREE.Vector3(0, 0.94, 0),
+      new THREE.Vector3(0, 0.88, 0.22),
+      new THREE.Vector3(0, 0.52, 0.42),
+      new THREE.Vector3(0, 0.02, 0.4),
+    ]);
+    const chestHullBandGeo = regGeo(new THREE.TubeGeometry(bandCurve, 18, 0.038, 7, false));
+
+    const chestLidGeo = regGeo(
+      new THREE.CylinderGeometry(0.41, 0.41, 1.12, 18, 1, false, 0, Math.PI)
+    );
+    chestLidGeo.rotateZ(Math.PI / 2);
+
+    const lidArcBandGeo = regGeo(
+      new THREE.TorusGeometry(0.42, 0.032, 7, 16, Math.PI)
+    );
+    lidArcBandGeo.rotateY(Math.PI / 2);
+
+    // Ornate Heraldic Clasp Hasp
+    const claspShape = new THREE.Shape();
+    claspShape.moveTo(0, 0.14);
+    claspShape.quadraticCurveTo(0.11, 0.11, 0.09, -0.02);
+    claspShape.lineTo(0.05, -0.15);
+    claspShape.lineTo(0, -0.19);
+    claspShape.lineTo(-0.05, -0.15);
+    claspShape.lineTo(-0.09, -0.02);
+    claspShape.quadraticCurveTo(-0.11, 0.11, 0, 0.14);
+    const chestLockGeo = regGeo(
+      new THREE.ExtrudeGeometry(claspShape, {
+        depth: 0.045,
+        bevelEnabled: true,
+        bevelThickness: 0.014,
+        bevelSize: 0.012,
+        bevelSegments: 2,
+      })
+    );
+    chestLockGeo.center();
+
+    // Glowing Treasure Core Bed (ellipsoid gem cluster inside chest)
+    const chestCoreGeo = regGeo(new THREE.SphereGeometry(0.32, 14, 10));
+    chestCoreGeo.scale(1.45, 0.45, 0.92);
+
+    const crystalGeo = regGeo(new THREE.OctahedronGeometry(0.24, 1));
+    const ringGeo = regGeo(new THREE.PlaneGeometry(2.55, 2.55));
 
     for (let i = 0; i < engine.chests.length; i++) {
       const chest = engine.chests[i];
@@ -98,10 +290,12 @@ export class OpenWorldObjects3D {
       const trimMat = regMat(
         new THREE.MeshStandardMaterial({
           color: accentHex,
-          roughness: 0.3,
-          metalness: 0.85,
+          roughness: 0.26,
+          metalness: 0.88,
           emissive: accentCol,
-          emissiveIntensity: 0.32,
+          emissiveIntensity: 0.3,
+          bumpMap: textures.metalBrushedBump,
+          bumpScale: 0.03,
         })
       );
 
@@ -110,7 +304,7 @@ export class OpenWorldObjects3D {
           color: accentHex,
           emissive: accentCol,
           emissiveIntensity: bloomIntensity,
-          roughness: 0.2,
+          roughness: 0.18,
           metalness: 0.25,
         })
       );
@@ -128,50 +322,66 @@ export class OpenWorldObjects3D {
 
       const root = new THREE.Group();
       root.position.set(toWorldX(chest.x), 0, toWorldZ(chest.y));
-      root.rotation.y = (i * 1.57) + 0.35;
+      root.rotation.y = i * 1.57 + 0.35;
+
+      const dais = new THREE.Mesh(chestDaisGeo, stoneMat);
+      dais.receiveShadow = true;
+      root.add(dais);
 
       const base = new THREE.Mesh(chestBaseGeo, woodMat);
-      base.position.y = 0.28;
+      base.position.y = 0.39;
+      base.castShadow = true;
+      base.receiveShadow = true;
       root.add(base);
 
-      // Decorative metal bands
-      const bandL = new THREE.Mesh(chestBandGeo, trimMat);
-      bandL.position.set(-0.38, 0.29, 0);
+      // Decorative curved iron straps & gilded bands
+      const bandL = new THREE.Mesh(chestHullBandGeo, darkIronMat);
+      bandL.position.set(-0.36, 0.12, 0);
+      bandL.scale.set(1, 0.62, 1.02);
       root.add(bandL);
-      const bandR = new THREE.Mesh(chestBandGeo, trimMat);
-      bandR.position.set(0.38, 0.29, 0);
+
+      const bandR = new THREE.Mesh(chestHullBandGeo, darkIronMat);
+      bandR.position.set(0.36, 0.12, 0);
+      bandR.scale.set(1, 0.62, 1.02);
       root.add(bandR);
 
-      const lock = new THREE.Mesh(chestLockGeo, trimMat);
-      lock.position.set(0, 0.44, 0.41);
-      root.add(lock);
+      const lockPlate = new THREE.Mesh(chestLockGeo, trimMat);
+      lockPlate.position.set(0, 0.56, 0.42);
+      root.add(lockPlate);
 
       const glowCore = new THREE.Mesh(chestCoreGeo, glowMat);
-      glowCore.position.y = 0.54;
+      glowCore.position.y = 0.62;
       root.add(glowCore);
 
-      // Hinged lid pivoting from the rear edge
+      // Hinged arched lid pivoting from rear edge
       const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 0.56, -0.39);
+      lidPivot.position.set(0, 0.65, -0.4);
       const lidMesh = new THREE.Mesh(chestLidGeo, woodMat);
-      lidMesh.position.set(0, 0, 0.39);
+      lidMesh.position.set(0, 0, 0.4);
+      lidMesh.castShadow = true;
       lidPivot.add(lidMesh);
 
-      const lidTrim = new THREE.Mesh(
-        regGeo(new THREE.BoxGeometry(1.2, 0.08, 0.14)),
-        trimMat
-      );
-      lidTrim.position.set(0, 0.02, 0.74);
-      lidPivot.add(lidTrim);
+      for (const bx of [-0.36, 0.36]) {
+        const lidBand = new THREE.Mesh(lidArcBandGeo, trimMat);
+        lidBand.position.set(bx, 0, 0.4);
+        lidPivot.add(lidBand);
+      }
+
+      const lidClasp = new THREE.Mesh(chestLockGeo, trimMat);
+      lidClasp.scale.setScalar(0.75);
+      lidClasp.position.set(0, 0.04, 0.82);
+      lidPivot.add(lidClasp);
+
       root.add(lidPivot);
 
       const beaconCrystal = new THREE.Mesh(crystalGeo, glowMat);
-      beaconCrystal.position.y = 1.48;
+      beaconCrystal.scale.set(0.85, 1.4, 0.85);
+      beaconCrystal.position.y = 1.62;
       root.add(beaconCrystal);
 
       const groundRing = new THREE.Mesh(ringGeo, ringMat);
       groundRing.rotation.x = -Math.PI / 2;
-      groundRing.position.y = 0.05;
+      groundRing.position.y = 0.04;
       root.add(groundRing);
 
       this.group.add(root);
@@ -185,7 +395,7 @@ export class OpenWorldObjects3D {
     }
 
     // ------------------------------------------------------------------
-    // 2. REGIONAL 3D NPC (Hooded Chronicler / Guardian + Lantern Staff)
+    // 2. REGIONAL 3D NPC (Realistic Sculpted Human Chronicler + Hooded Mantle + Lantern Staff)
     // ------------------------------------------------------------------
     const npcColorHex = engine.worldNpc
       ? new THREE.Color(engine.worldNpc.accentColor).getHex()
@@ -193,11 +403,32 @@ export class OpenWorldObjects3D {
     const npcCol = new THREE.Color(npcColorHex);
     const npcBloom = computeBloomEmissiveIntensity(npcCol, 1.5, 1.6, 3.8);
 
-    const npcPad = new THREE.Mesh(
-      regGeo(new THREE.CylinderGeometry(1.25, 1.52, 0.22, 8)),
-      stoneMat
+    this.npcSkinMaps = createAnatomySkinMaps('warrior', 4, false);
+    const npcSkinMat = regMat(
+      new THREE.MeshStandardMaterial({
+        map: this.npcSkinMaps.colorMap,
+        bumpMap: this.npcSkinMaps.bumpMap,
+        bumpScale: 0.012,
+        roughnessMap: this.npcSkinMaps.roughnessMap,
+        roughness: 0.56,
+        metalness: 0.02,
+      })
     );
-    npcPad.position.y = 0.11;
+
+    const npcPadGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(1.58, 0),
+          new THREE.Vector2(1.48, 0.12),
+          new THREE.Vector2(1.32, 0.24),
+          new THREE.Vector2(0, 0.24),
+        ],
+        18
+      )
+    );
+    const npcPad = new THREE.Mesh(npcPadGeo, stoneMat);
+    npcPad.receiveShadow = true;
     this.npcGroup.add(npcPad);
 
     const npcRingMat = regMat(
@@ -210,23 +441,39 @@ export class OpenWorldObjects3D {
         depthWrite: false,
       })
     );
-    this.npcRing = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(3.5, 3.5)), npcRingMat);
+    this.npcRing = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(3.6, 3.6)), npcRingMat);
     this.npcRing.rotation.x = -Math.PI / 2;
-    this.npcRing.position.y = 0.05;
+    this.npcRing.position.y = 0.04;
     this.npcGroup.add(this.npcRing);
 
     const cloakMat = regMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1e1830,
+        color: 0x1d1832,
+        roughness: 0.78,
+        metalness: 0.12,
+      })
+    );
+    const leatherMat = regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b2419,
         roughness: 0.72,
-        metalness: 0.18,
+        metalness: 0.1,
       })
     );
     const trimGoldMat = regMat(
       new THREE.MeshStandardMaterial({
         color: 0xd97706,
-        roughness: 0.32,
-        metalness: 0.82,
+        roughness: 0.26,
+        metalness: 0.86,
+        bumpMap: textures.metalBrushedBump,
+        bumpScale: 0.03,
+      })
+    );
+    const hairBeardMat = regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2f2930,
+        roughness: 0.85,
+        metalness: 0.05,
       })
     );
     const npcGlowMat = regMat(
@@ -235,38 +482,221 @@ export class OpenWorldObjects3D {
         emissive: npcCol,
         emissiveIntensity: npcBloom,
         roughness: 0.2,
-        metalness: 0.2,
+        metalness: 0.22,
       })
     );
 
-    const robe = new THREE.Mesh(regGeo(new THREE.ConeGeometry(0.56, 1.48, 10)), cloakMat);
-    robe.position.y = 0.96;
-    this.npcBodyPivot.add(robe);
+    // Sculpted layered lower robe + tunic waist + draped upper torso
+    const robeSkirtGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.56, 0),
+          new THREE.Vector2(0.46, 0.38),
+          new THREE.Vector2(0.32, 0.76),
+          new THREE.Vector2(0.24, 0.94),
+        ],
+        16
+      )
+    );
+    const robeSkirt = new THREE.Mesh(robeSkirtGeo, cloakMat);
+    robeSkirt.position.y = 0.24;
+    robeSkirt.castShadow = true;
+    this.npcBodyPivot.add(robeSkirt);
 
-    const shoulders = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.42, 0.48, 0.24, 8)), trimGoldMat);
-    shoulders.position.y = 1.46;
-    this.npcBodyPivot.add(shoulders);
+    const torsoGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.22, 0),
+          new THREE.Vector2(0.25, 0.18),
+          new THREE.Vector2(0.32, 0.44),
+          new THREE.Vector2(0.29, 0.62),
+          new THREE.Vector2(0.14, 0.7),
+        ],
+        14
+      )
+    );
+    const torso = new THREE.Mesh(torsoGeo, leatherMat);
+    torso.position.y = 1.02;
+    torso.castShadow = true;
+    this.npcBodyPivot.add(torso);
 
-    const hood = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.32, 10, 8)), cloakMat);
-    hood.position.y = 1.82;
-    this.npcBodyPivot.add(hood);
+    // Ornate Shoulder Mantle & Draped Back Cloak
+    const mantleGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.42, 0),
+          new THREE.Vector2(0.36, 0.14),
+          new THREE.Vector2(0.22, 0.24),
+          new THREE.Vector2(0.14, 0.28),
+        ],
+        14
+      )
+    );
+    const mantle = new THREE.Mesh(mantleGeo, cloakMat);
+    mantle.position.y = 1.54;
+    this.npcBodyPivot.add(mantle);
 
-    const eyeGlow = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.24, 0.06, 0.08)), npcGlowMat);
-    eyeGlow.position.set(0, 1.82, 0.28);
-    this.npcBodyPivot.add(eyeGlow);
+    const collarRing = new THREE.Mesh(
+      regGeo(new THREE.TorusGeometry(0.19, 0.032, 7, 18)),
+      trimGoldMat
+    );
+    collarRing.rotation.x = Math.PI / 2;
+    collarRing.position.y = 1.66;
+    this.npcBodyPivot.add(collarRing);
 
-    // Arcane Lantern Staff
-    const staffShaft = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.045, 0.055, 2.05, 6)), trimGoldMat);
-    staffShaft.position.set(0.54, 1.24, 0.16);
-    this.npcBodyPivot.add(staffShaft);
+    const capeShape = new THREE.Shape();
+    capeShape.moveTo(-0.26, 0);
+    capeShape.lineTo(0.26, 0);
+    capeShape.quadraticCurveTo(0.42, -0.65, 0.52, -1.35);
+    capeShape.lineTo(0.15, -1.28);
+    capeShape.lineTo(0, -1.42);
+    capeShape.lineTo(-0.15, -1.28);
+    capeShape.lineTo(-0.52, -1.35);
+    capeShape.quadraticCurveTo(-0.42, -0.65, -0.26, 0);
+    const capeGeo = regGeo(
+      new THREE.ExtrudeGeometry(capeShape, {
+        depth: 0.035,
+        bevelEnabled: true,
+        bevelThickness: 0.012,
+        bevelSize: 0.012,
+        bevelSegments: 2,
+      })
+    );
+    const backCape = new THREE.Mesh(capeGeo, cloakMat);
+    backCape.position.set(0, 1.66, -0.22);
+    backCape.rotation.x = 0.12;
+    backCape.castShadow = true;
+    this.npcBodyPivot.add(backCape);
 
-    this.npcLanternOrb = new THREE.Mesh(regGeo(new THREE.OctahedronGeometry(0.18, 1)), npcGlowMat);
-    this.npcLanternOrb.position.set(0.54, 2.34, 0.16);
+    // Sculpted Human Head with real facial geometry, eyes, beard & open-front hood cowl
+    const npcHead = new THREE.Group();
+    npcHead.position.set(0, 1.88, 0.03);
+    const headMesh = new THREE.Mesh(
+      regGeo(
+        createSculptedHumanHeadGeo({
+          width: 0.135,
+          height: 0.165,
+          depth: 0.145,
+          jawWidth: 0.88,
+          noseProminence: 1.08,
+          isMobileEco: false,
+        })
+      ),
+      npcSkinMat
+    );
+    npcHead.add(headMesh);
+
+    buildDetailedHumanEyesAndEars(npcHead, {
+      eyeOffsetX: 0.048,
+      eyeOffsetY: 0.025,
+      eyeOffsetZ: 0.125,
+      eyeScale: 1.32,
+      irisColor: npcColorHex,
+      irisEmissive: npcColorHex,
+      irisEmissiveIntensity: 0.9,
+      browColor: 0x2b2226,
+      skinMat: npcSkinMat,
+      trackGeo: regGeo,
+      trackMat: regMat,
+    });
+
+    // Sculpted beard & open-front hooded cowl framing the face
+    const beardGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.02, -0.16),
+          new THREE.Vector2(0.08, -0.08),
+          new THREE.Vector2(0.11, 0),
+          new THREE.Vector2(0.08, 0.05),
+        ],
+        10,
+        -Math.PI * 0.45,
+        Math.PI * 0.9
+      )
+    );
+    const beard = new THREE.Mesh(beardGeo, hairBeardMat);
+    beard.position.set(0, -0.075, 0.045);
+    npcHead.add(beard);
+
+    const hoodCowlGeo = regGeo(
+      new THREE.SphereGeometry(0.195, 16, 12, Math.PI * 0.18, Math.PI * 1.64, 0, Math.PI * 0.74)
+    );
+    const hoodCowl = new THREE.Mesh(hoodCowlGeo, cloakMat);
+    hoodCowl.rotation.y = Math.PI * 0.5;
+    hoodCowl.position.set(0, 0.025, -0.025);
+    npcHead.add(hoodCowl);
+    this.npcBodyPivot.add(npcHead);
+
+    // Sculpted Arms & Anatomical Hands (holding lantern staff in right hand)
+    const armGeo = regGeo(new THREE.CapsuleGeometry(0.068, 0.34, 5, 8));
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.34, 1.56, 0);
+    leftArm.rotation.z = 0.14;
+    const lUpper = new THREE.Mesh(armGeo, cloakMat);
+    lUpper.position.y = -0.22;
+    leftArm.add(lUpper);
+    const lHand = buildSculptedHandGroup({
+      palmMat: npcSkinMat,
+      fingerMat: npcSkinMat,
+      knuckleMat: leatherMat,
+      scale: 1.35,
+      side: -1,
+      gripCurl: 0.4,
+      trackGeo: regGeo,
+    });
+    lHand.position.set(0, -0.48, 0.02);
+    leftArm.add(lHand);
+    this.npcBodyPivot.add(leftArm);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.36, 1.56, 0.05);
+    rightArm.rotation.set(-0.35, 0, -0.14);
+    const rUpper = new THREE.Mesh(armGeo, cloakMat);
+    rUpper.position.y = -0.22;
+    rightArm.add(rUpper);
+    const rHand = buildSculptedHandGroup({
+      palmMat: npcSkinMat,
+      fingerMat: npcSkinMat,
+      knuckleMat: leatherMat,
+      scale: 1.35,
+      side: 1,
+      gripCurl: 0.85,
+      trackGeo: regGeo,
+    });
+    rHand.position.set(0, -0.46, 0.04);
+    rightArm.add(rHand);
+    this.npcBodyPivot.add(rightArm);
+
+    // Gnarled Arcane Lantern Staff (curved wooden crook + bronze lantern cage + glowing crystal)
+    const staffCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.52, 0.24, 0.2),
+      new THREE.Vector3(0.54, 1.15, 0.22),
+      new THREE.Vector3(0.52, 1.98, 0.22),
+      new THREE.Vector3(0.58, 2.38, 0.3),
+      new THREE.Vector3(0.68, 2.48, 0.36),
+      new THREE.Vector3(0.72, 2.36, 0.34),
+    ]);
+    const staffMesh = new THREE.Mesh(
+      regGeo(new THREE.TubeGeometry(staffCurve, 18, 0.038, 7, false)),
+      woodMat
+    );
+    staffMesh.castShadow = true;
+    this.npcBodyPivot.add(staffMesh);
+
+    const lanternRing = new THREE.Mesh(
+      regGeo(new THREE.TorusGeometry(0.18, 0.022, 6, 16)),
+      trimGoldMat
+    );
+    lanternRing.position.set(0.72, 2.18, 0.34);
+    this.npcBodyPivot.add(lanternRing);
+
+    this.npcLanternOrb = new THREE.Mesh(regGeo(new THREE.OctahedronGeometry(0.14, 1)), npcGlowMat);
+    this.npcLanternOrb.position.set(0.72, 2.18, 0.34);
     this.npcBodyPivot.add(this.npcLanternOrb);
 
     this.npcGroup.add(this.npcBodyPivot);
 
-    // Floating Quest Diamond Marker above NPC head
+    // Floating Quest Marker above NPC head
     const questMarkerMat = regMat(
       new THREE.MeshStandardMaterial({
         color: 0xfde047,
@@ -289,7 +719,7 @@ export class OpenWorldObjects3D {
     this.group.add(this.npcGroup);
 
     // ------------------------------------------------------------------
-    // 3. SECRET ARCANE DUNGEON PORTAL (Stone Arch + Spinning Vortex)
+    // 3. SECRET ARCANE DUNGEON PORTAL (Fluted Monolith Pillars + Gothic Arch — zero BoxGeometry)
     // ------------------------------------------------------------------
     const portalHex = engine.worldPortal
       ? new THREE.Color(engine.worldPortal.accentColor).getHex()
@@ -297,27 +727,84 @@ export class OpenWorldObjects3D {
     const portalCol = new THREE.Color(portalHex);
     const portalBloom = computeBloomEmissiveIntensity(portalCol, 1.65, 1.8, 4.4);
 
-    const portalBase = new THREE.Mesh(
-      regGeo(new THREE.CylinderGeometry(1.9, 2.3, 0.34, 8)),
-      stoneMat
+    const portalDaisGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(2.45, 0),
+          new THREE.Vector2(2.38, 0.16),
+          new THREE.Vector2(2.12, 0.24),
+          new THREE.Vector2(2.02, 0.38),
+          new THREE.Vector2(0, 0.38),
+        ],
+        20
+      )
     );
-    portalBase.position.y = 0.17;
+    const portalBase = new THREE.Mesh(portalDaisGeo, stoneMat);
+    portalBase.receiveShadow = true;
     this.portalGroup.add(portalBase);
 
-    const archPillarGeo = regGeo(new THREE.BoxGeometry(0.46, 3.0, 0.52));
-    const pillarL = new THREE.Mesh(archPillarGeo, stoneMat);
-    pillarL.position.set(-1.55, 1.55, 0);
-    pillarL.rotation.z = -0.08;
+    // Sculpted Fluted Stone Pillars flanking the portal
+    const monolithGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(0.42, 0),
+          new THREE.Vector2(0.38, 0.24),
+          new THREE.Vector2(0.3, 0.36),
+          new THREE.Vector2(0.26, 2.35),
+          new THREE.Vector2(0.34, 2.58),
+          new THREE.Vector2(0.4, 2.75),
+          new THREE.Vector2(0, 2.75),
+        ],
+        10
+      )
+    );
+    const pillarL = new THREE.Mesh(monolithGeo, stoneMat);
+    pillarL.position.set(-1.52, 0.28, 0);
+    pillarL.castShadow = true;
     this.portalGroup.add(pillarL);
 
-    const pillarR = new THREE.Mesh(archPillarGeo, stoneMat);
-    pillarR.position.set(1.55, 1.55, 0);
-    pillarR.rotation.z = 0.08;
+    const pillarR = new THREE.Mesh(monolithGeo, stoneMat);
+    pillarR.position.set(1.52, 0.28, 0);
+    pillarR.castShadow = true;
     this.portalGroup.add(pillarR);
 
-    const archTop = new THREE.Mesh(regGeo(new THREE.BoxGeometry(3.4, 0.42, 0.58)), stoneMat);
-    archTop.position.set(0, 3.12, 0);
-    this.portalGroup.add(archTop);
+    // Gothic Stone Arch spanning top of monolith pillars
+    const archCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.55, 2.75, 0),
+      new THREE.Vector3(-1.35, 3.45, 0),
+      new THREE.Vector3(0, 3.85, 0),
+      new THREE.Vector3(1.35, 3.45, 0),
+      new THREE.Vector3(1.55, 2.75, 0),
+    ]);
+    const archMesh = new THREE.Mesh(
+      regGeo(new THREE.TubeGeometry(archCurve, 20, 0.26, 8, false)),
+      stoneMat
+    );
+    archMesh.castShadow = true;
+    this.portalGroup.add(archMesh);
+
+    const keystoneShape = new THREE.Shape();
+    keystoneShape.moveTo(-0.28, 0.34);
+    keystoneShape.lineTo(0.28, 0.34);
+    keystoneShape.lineTo(0.18, -0.28);
+    keystoneShape.lineTo(0, -0.4);
+    keystoneShape.lineTo(-0.18, -0.28);
+    keystoneShape.closePath();
+    const keystoneGeo = regGeo(
+      new THREE.ExtrudeGeometry(keystoneShape, {
+        depth: 0.42,
+        bevelEnabled: true,
+        bevelThickness: 0.04,
+        bevelSize: 0.04,
+        bevelSegments: 2,
+      })
+    );
+    keystoneGeo.center();
+    const keystone = new THREE.Mesh(keystoneGeo, stoneMat);
+    keystone.position.set(0, 3.85, 0);
+    this.portalGroup.add(keystone);
 
     const portalVortexMat = regMat(
       new THREE.MeshStandardMaterial({
@@ -328,11 +815,17 @@ export class OpenWorldObjects3D {
         metalness: 0.5,
       })
     );
+
+    const keystoneGem = new THREE.Mesh(regGeo(new THREE.OctahedronGeometry(0.16, 1)), portalVortexMat);
+    keystoneGem.scale.set(0.85, 1.35, 0.85);
+    keystoneGem.position.set(0, 3.84, 0.24);
+    this.portalGroup.add(keystoneGem);
+
     this.portalVortexRing = new THREE.Mesh(
       regGeo(new THREE.TorusGeometry(1.18, 0.11, 10, 28)),
       portalVortexMat
     );
-    this.portalVortexRing.position.set(0, 1.68, 0);
+    this.portalVortexRing.position.set(0, 1.82, 0);
     this.portalGroup.add(this.portalVortexRing);
 
     const portalDiscMat = regMat(
@@ -347,7 +840,7 @@ export class OpenWorldObjects3D {
       })
     );
     this.portalDisc = new THREE.Mesh(regGeo(new THREE.CircleGeometry(1.12, 24)), portalDiscMat);
-    this.portalDisc.position.set(0, 1.68, 0);
+    this.portalDisc.position.set(0, 1.82, 0);
     this.portalGroup.add(this.portalDisc);
 
     this.portalSeal = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(4.8, 4.8)), portalDiscMat);
@@ -366,7 +859,7 @@ export class OpenWorldObjects3D {
       })
     );
     this.portalBeam = new THREE.Mesh(
-      regGeo(new THREE.CylinderGeometry(0.32, 1.05, 8.2, 10, 1, true)),
+      regGeo(new THREE.CylinderGeometry(0.32, 1.05, 8.2, 12, 1, true)),
       beamMat
     );
     this.portalBeam.position.y = 4.1;
@@ -400,6 +893,215 @@ export class OpenWorldObjects3D {
       this.group.add(m);
       this.rareEliteRings.push(m);
     }
+
+    // ------------------------------------------------------------------
+    // 5. POOLED NARRATIVE CAMPAIGN STAGE OBJECTS (Distinct 3D Models per Kind, up to 16)
+    // ------------------------------------------------------------------
+    const campBaseGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(1.15, 0),
+          new THREE.Vector2(1.04, 0.18),
+          new THREE.Vector2(0.88, 0.3),
+          new THREE.Vector2(0, 0.3),
+        ],
+        14
+      )
+    );
+    const campRingGeo = regGeo(new THREE.PlaneGeometry(3.1, 3.1));
+
+    // Shared geometries for distinct campaign object kinds
+    const cageBarGeo = regGeo(new THREE.CylinderGeometry(0.036, 0.04, 1.75, 8));
+    const cageCapRingGeo = regGeo(new THREE.TorusGeometry(0.68, 0.055, 7, 18));
+    cageCapRingGeo.rotateX(Math.PI / 2);
+    const cageWispGeo = regGeo(new THREE.SphereGeometry(0.32, 12, 10));
+
+    const miniArchCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.78, 0.28, 0),
+      new THREE.Vector3(-0.72, 1.55, 0),
+      new THREE.Vector3(0, 2.15, 0),
+      new THREE.Vector3(0.72, 1.55, 0),
+      new THREE.Vector3(0.78, 0.28, 0),
+    ]);
+    const miniArchGeo = regGeo(new THREE.TubeGeometry(miniArchCurve, 14, 0.14, 7, false));
+    const miniVortexGeo = regGeo(new THREE.TorusGeometry(0.58, 0.065, 8, 22));
+
+    const chaliceGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(0.26, 0),
+          new THREE.Vector2(0.1, 0.16),
+          new THREE.Vector2(0.08, 0.42),
+          new THREE.Vector2(0.32, 0.72),
+          new THREE.Vector2(0.36, 0.92),
+          new THREE.Vector2(0.28, 0.92),
+          new THREE.Vector2(0, 0.68),
+        ],
+        12
+      )
+    );
+    const relicOrbGeo = regGeo(new THREE.OctahedronGeometry(0.24, 1));
+    const haloRingGeo = regGeo(new THREE.TorusGeometry(0.46, 0.035, 6, 20));
+
+    const allyCloakGeo = regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.46, 0),
+          new THREE.Vector2(0.36, 0.55),
+          new THREE.Vector2(0.28, 1.15),
+          new THREE.Vector2(0.18, 1.38),
+        ],
+        12
+      )
+    );
+    const allyHeadGeo = regGeo(
+      createSculptedHumanHeadGeo({
+        width: 0.125,
+        height: 0.155,
+        depth: 0.135,
+        isMobileEco: true,
+      })
+    );
+    const allyShieldGeo = regGeo(new THREE.TorusGeometry(0.92, 0.04, 6, 22));
+    allyShieldGeo.rotateX(Math.PI / 2);
+
+    const steleShape = new THREE.Shape();
+    steleShape.moveTo(-0.34, 0);
+    steleShape.lineTo(0.34, 0);
+    steleShape.lineTo(0.24, 1.55);
+    steleShape.lineTo(0, 1.92);
+    steleShape.lineTo(-0.24, 1.55);
+    steleShape.closePath();
+    const sealSteleGeo = regGeo(
+      new THREE.ExtrudeGeometry(steleShape, {
+        depth: 0.22,
+        bevelEnabled: true,
+        bevelThickness: 0.03,
+        bevelSize: 0.03,
+        bevelSegments: 2,
+      })
+    );
+    sealSteleGeo.center();
+
+    const veinRockGeo = regGeo(new THREE.IcosahedronGeometry(0.55, 1));
+    veinRockGeo.scale(1.15, 0.65, 1.05);
+    const veinShardGeo = regGeo(new THREE.ConeGeometry(0.14, 0.68, 6));
+
+    for (let i = 0; i < 16; i++) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(campBaseGeo, stoneMat);
+      base.receiveShadow = true;
+      g.add(base);
+
+      const mat = regMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfbbf24,
+          emissive: 0xfbbf24,
+          emissiveIntensity: 1.65,
+          roughness: 0.22,
+          metalness: 0.48,
+        })
+      );
+
+      const animPivot = new THREE.Group();
+      animPivot.position.y = 0.3;
+      g.add(animPivot);
+
+      // Build distinct visual sub-assemblies per CampaignStageObjectEntity.kind
+      const cageGrp = new THREE.Group();
+      for (let b = 0; b < 8; b++) {
+        const a = (b * Math.PI * 2) / 8;
+        const bar = new THREE.Mesh(cageBarGeo, darkIronMat);
+        bar.position.set(Math.cos(a) * 0.66, 0.88, Math.sin(a) * 0.66);
+        cageGrp.add(bar);
+      }
+      const topRing = new THREE.Mesh(cageCapRingGeo, darkIronMat);
+      topRing.position.y = 1.74;
+      const prisonerSoul = new THREE.Mesh(cageWispGeo, mat);
+      prisonerSoul.position.y = 0.86;
+      cageGrp.add(topRing, prisonerSoul);
+      animPivot.add(cageGrp);
+
+      const campPortalGrp = new THREE.Group();
+      const mArch = new THREE.Mesh(miniArchGeo, stoneMat);
+      const mVortex = new THREE.Mesh(miniVortexGeo, mat);
+      mVortex.position.y = 1.08;
+      campPortalGrp.add(mArch, mVortex);
+      animPivot.add(campPortalGrp);
+
+      const artifactGrp = new THREE.Group();
+      const chalice = new THREE.Mesh(chaliceGeo, trimGoldMat);
+      chalice.position.y = 0.05;
+      const orb = new THREE.Mesh(relicOrbGeo, mat);
+      orb.position.y = 1.15;
+      const halo = new THREE.Mesh(haloRingGeo, mat);
+      halo.position.y = 1.15;
+      artifactGrp.add(chalice, orb, halo);
+      animPivot.add(artifactGrp);
+
+      const allyGrp = new THREE.Group();
+      const allyCloak = new THREE.Mesh(allyCloakGeo, cloakMat);
+      const allyHead = new THREE.Mesh(allyHeadGeo, npcSkinMat);
+      allyHead.position.set(0, 1.54, 0.02);
+      const allyAura = new THREE.Mesh(allyShieldGeo, mat);
+      allyAura.position.y = 0.85;
+      allyGrp.add(allyCloak, allyHead, allyAura);
+      animPivot.add(allyGrp);
+
+      const sealGrp = new THREE.Group();
+      const stele = new THREE.Mesh(sealSteleGeo, stoneMat);
+      stele.position.y = 0.96;
+      const sigilCore = new THREE.Mesh(relicOrbGeo, mat);
+      sigilCore.position.set(0, 1.05, 0.16);
+      const sealRing = new THREE.Mesh(haloRingGeo, mat);
+      sealRing.position.y = 1.05;
+      sealRing.rotation.x = Math.PI / 3;
+      sealGrp.add(stele, sigilCore, sealRing);
+      animPivot.add(sealGrp);
+
+      const nodeGrp = new THREE.Group();
+      const oreRock = new THREE.Mesh(veinRockGeo, stoneMat);
+      oreRock.position.y = 0.25;
+      nodeGrp.add(oreRock);
+      for (let sIdx = 0; sIdx < 4; sIdx++) {
+        const ang = (sIdx * Math.PI * 2) / 4 + 0.4;
+        const shard = new THREE.Mesh(veinShardGeo, mat);
+        shard.position.set(Math.cos(ang) * 0.26, 0.45 + (sIdx % 2) * 0.12, Math.sin(ang) * 0.26);
+        shard.rotation.set((sIdx % 2 === 0 ? 1 : -1) * 0.22, ang, 0.28);
+        nodeGrp.add(shard);
+      }
+      animPivot.add(nodeGrp);
+
+      const kindGroups: Record<CampaignKind, THREE.Group> = {
+        cage: cageGrp,
+        portal: campPortalGrp,
+        artifact: artifactGrp,
+        protect_ally: allyGrp,
+        secret_seal: sealGrp,
+        material_node: nodeGrp,
+      };
+
+      const ringMat = regMat(
+        new THREE.MeshBasicMaterial({
+          map: textures.arcaneRuneCircleTexture,
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const ring = new THREE.Mesh(campRingGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.05;
+      g.add(ring);
+
+      g.visible = false;
+      this.group.add(g);
+      this.campaignNodes.push({ group: g, animPivot, ring, mat, ringMat, kindGroups });
+    }
   }
 
   public sync(engine: DarkoriaEngine, elapsedSec: number): void {
@@ -415,7 +1117,7 @@ export class OpenWorldObjects3D {
       node.glowCore.visible = !chest.opened || chest.openAnim < 0.9;
 
       if (!chest.opened) {
-        node.beaconCrystal.position.y = 1.48 + Math.sin(elapsedSec * 3.4 + i) * 0.16;
+        node.beaconCrystal.position.y = 1.62 + Math.sin(elapsedSec * 3.4 + i) * 0.16;
         node.beaconCrystal.rotation.y = elapsedSec * 2.1 + i;
         node.groundRing.rotation.z = elapsedSec * 0.85;
       }
@@ -427,8 +1129,9 @@ export class OpenWorldObjects3D {
       const dx = toWorldX(engine.player.x) - this.npcGroup.position.x;
       const dz = toWorldZ(engine.player.y) - this.npcGroup.position.z;
       this.npcBodyPivot.rotation.y = Math.atan2(dx, dz);
-      this.npcBodyPivot.position.y = Math.sin(elapsedSec * 2.2) * 0.04;
-      this.npcLanternOrb.position.y = 2.34 + Math.sin(elapsedSec * 3.8) * 0.08;
+      this.npcBodyPivot.position.y = Math.sin(elapsedSec * 2.2) * 0.035;
+      this.npcLanternOrb.position.y = 2.18 + Math.sin(elapsedSec * 3.8) * 0.05;
+      this.npcLanternOrb.rotation.y = elapsedSec * 1.8;
       this.npcRing.rotation.z = elapsedSec * 0.5;
 
       const questStatus = engine.worldNpc.quest.status;
@@ -468,17 +1171,64 @@ export class OpenWorldObjects3D {
       if (!e.isRareElite) continue;
       const ring = this.rareEliteRings[ringIdx++];
       ring.visible = true;
-      ring.position.set(toWorldX(e.x), 0.08, toWorldZ(e.y));
+      ring.position.set(safeFinite(toWorldX(e.x), 0), 0.08, safeFinite(toWorldZ(e.y), 0));
       ring.rotation.z = -elapsedSec * 1.9;
-      const pulse = 1 + Math.sin(elapsedSec * 6.5) * 0.1;
+      const pulse = Math.max(0.2, safeFinite(1 + Math.sin(elapsedSec * 6.5) * 0.1, 1));
       ring.scale.setScalar(pulse);
     }
     for (let i = ringIdx; i < this.rareEliteRings.length; i++) {
       this.rareEliteRings[i].visible = false;
     }
+
+    // 5. Sync Narrative Campaign Stage Objects
+    const objs = engine.campaignStageObjects;
+    const kinds: CampaignKind[] = [
+      'cage',
+      'portal',
+      'artifact',
+      'protect_ally',
+      'secret_seal',
+      'material_node',
+    ];
+    for (let i = 0; i < this.campaignNodes.length; i++) {
+      const node = this.campaignNodes[i];
+      const obj = objs[i];
+      if (!obj || obj.collected) {
+        node.group.visible = false;
+        continue;
+      }
+      node.group.visible = true;
+      node.group.position.set(safeFinite(toWorldX(obj.x), 0), 0, safeFinite(toWorldZ(obj.y), 0));
+      node.mat.color.set(obj.accentColor);
+      node.mat.emissive.set(obj.accentColor);
+      node.ringMat.color.set(obj.accentColor);
+
+      for (let k = 0; k < kinds.length; k++) {
+        node.kindGroups[kinds[k]].visible = kinds[k] === obj.kind;
+      }
+
+      const hpScale =
+        obj.maxHp && obj.hp !== undefined
+          ? Math.max(0.2, safeFinite(0.68 + 0.32 * (obj.hp / Math.max(1, obj.maxHp)), 1))
+          : 1;
+      node.animPivot.scale.setScalar(hpScale);
+
+      if (obj.kind === 'artifact') {
+        node.animPivot.rotation.y = elapsedSec * 1.2 + i;
+      } else if (obj.kind === 'portal') {
+        node.animPivot.rotation.y = Math.sin(elapsedSec * 0.8 + i) * 0.2;
+      } else if (obj.kind === 'protect_ally') {
+        node.animPivot.position.y = 0.3 + Math.sin(elapsedSec * 2.5 + i) * 0.04;
+      } else {
+        node.animPivot.rotation.y = i * 0.7;
+      }
+      node.ring.rotation.z = elapsedSec * 1.1;
+    }
   }
 
   public dispose(): void {
+    this.npcSkinMaps.dispose();
+    for (const t of this.texturesToDispose) t.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }

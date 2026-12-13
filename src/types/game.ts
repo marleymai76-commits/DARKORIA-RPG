@@ -59,11 +59,15 @@ export interface HeroSkillDefinition {
   color: string;
 }
 
+export type HeroRarity = 'comum' | 'raro' | 'raro_superior' | 'epico';
+
 export interface HeroDefinition {
   id: HeroId;
   name: string;
   title: string;
   role: string;
+  rarity: HeroRarity;
+  rarityPowerMultiplier: number;
   description: string;
   portraitUrl: string;
   accentColor: string;
@@ -87,6 +91,8 @@ export interface HeroDefinition {
   ];
   unlockCostCoins: number;
   unlockCostCrystals: number;
+  allowCoinUnlock: boolean;
+  unlockMethodLabel: string;
   starterUnlocked: boolean;
 }
 
@@ -110,7 +116,14 @@ export type BossId =
   | 'kryon'
   | 'umbrax'
   | 'thornax'
-  | 'solaris';
+  | 'solaris'
+  | 'goblin_king'
+  | 'infernal_guardian'
+  | 'giant_king'
+  | 'soul_lord'
+  | 'ancient_colossus'
+  | 'fallen_angel'
+  | 'azrak';
 
 export interface MonsterDefinition {
   id: MonsterTypeId;
@@ -171,6 +184,7 @@ export interface BossDefinition {
   accentColor: string;
   glowColor: string;
   abilityNames: string[];
+  phaseNames?: [string, string, string];
   visualArchetype?: 'dragon' | 'necromancer' | 'colossus';
 }
 
@@ -248,7 +262,16 @@ export interface EvolutionDefinition {
   accentColor: string;
 }
 
-export type EquipmentSlot = 'weapon' | 'armor' | 'relic';
+export type EquipmentSlot = 'weapon' | 'armor' | 'helm' | 'boots' | 'amulet' | 'relic';
+
+export type EquippedLoadout = Record<EquipmentSlot, string | null>;
+
+export interface HeroLoadoutPassives {
+  elementalDamagePct: number;
+  cooldownReductionPct: number;
+  hpRegenPerSec: number;
+  dodgeCooldownPct: number;
+}
 
 export type EquipmentSubType =
   | 'sword'
@@ -263,6 +286,8 @@ export type EquipmentSubType =
   | 'boots'
   | 'gloves'
   | 'shield'
+  | 'amulet'
+  | 'ring'
   | 'relic';
 
 export type ItemRarity =
@@ -297,6 +322,10 @@ export interface EquipmentStatsBonus {
   attackSpeedPct?: number;
   critChancePct?: number;
   armorPct?: number;
+  elementalDamagePct?: number;
+  cooldownReductionPct?: number;
+  hpRegenPerSec?: number;
+  dodgeCooldownPct?: number;
 }
 
 export interface EquipmentItem {
@@ -373,7 +402,14 @@ export interface DailyMission {
   id: string;
   title: string;
   description: string;
-  type: 'kills' | 'matches_won' | 'bosses' | 'reach_level' | 'special_casts';
+  type:
+    | 'kills'
+    | 'matches_won'
+    | 'bosses'
+    | 'reach_level'
+    | 'special_casts'
+    | 'campaign_stages'
+    | 'campaign_side_quests';
   target: number;
   progress: number;
   rewardCoins: number;
@@ -414,7 +450,10 @@ export type AchievementMetric =
   | 'maxDragonLevel'
   | 'maxHeroLevel'
   | 'forgedAscensions'
-  | 'accountLevel';
+  | 'accountLevel'
+  | 'campaignStagesCleared'
+  | 'campaignChaptersCleared'
+  | 'nightmareCleared';
 
 export interface AchievementDefinition {
   id: string;
@@ -441,6 +480,7 @@ export interface MatchHistoryEntry {
   coinsEarned: number;
   crystalsEarned: number;
   eggDiscoveredId?: DragonId | null;
+  campaignStageId?: string | null;
 }
 
 export interface IncubationMission {
@@ -517,6 +557,120 @@ export interface JournalEntry {
   eggId?: DragonId;
 }
 
+export type CampaignChapterId =
+  | 'cap_1'
+  | 'cap_2'
+  | 'cap_3'
+  | 'cap_4'
+  | 'cap_5'
+  | 'cap_6'
+  | 'cap_7';
+
+export type CampaignDifficulty = 'normal' | 'dificil' | 'lendaria' | 'pesadelo';
+
+export type CampaignObjectiveType =
+  | 'rescue_npcs'
+  | 'destroy_portals'
+  | 'find_artifacts'
+  | 'protect_npc'
+  | 'survive_waves'
+  | 'defeat_boss'
+  | 'explore_secret';
+
+export interface StoryDialogueLine {
+  speaker: string;
+  role: string;
+  accentColor: string;
+  text: string;
+  side?: 'hero' | 'ally' | 'villain' | 'dragon';
+}
+
+export interface CampaignStageRewardBundle {
+  coins: number;
+  crystals: number;
+  accountXp: number;
+  heroXp: number;
+  elementalEssence: number;
+  ancestralFragments: number;
+  materials: Array<{ itemId: string; name: string; qty: number }>;
+  dragonEggId?: DragonId;
+  unlockTitleId?: string;
+}
+
+export interface CampaignStageDefinition {
+  id: string;
+  chapterId: CampaignChapterId;
+  stageNumber: 1 | 2 | 3 | 4;
+  name: string;
+  subtitle: string;
+  description: string;
+  mapId: MapId;
+  scenarioLabel: string;
+  enemyPool: MonsterTypeId[];
+  objectiveType: CampaignObjectiveType;
+  objectiveLabel: string;
+  objectiveTarget: number;
+  sideQuestTitle: string;
+  sideQuestKind: 'chests' | 'kills' | 'secret_area';
+  sideQuestTarget: number;
+  secretAreaName: string;
+  secretChestsCount: number;
+  miniBossName: string;
+  miniBossMonsterType: MonsterTypeId;
+  bossId?: BossId;
+  durationSec: 120 | 150 | 180 | 600;
+  coopCompatible: boolean;
+  maxCoopPlayers: 4;
+  introDialogues: StoryDialogueLine[];
+  midDialogues: StoryDialogueLine[];
+  victoryDialogues: StoryDialogueLine[];
+  firstClearRewards: CampaignStageRewardBundle;
+  replayRewards: CampaignStageRewardBundle;
+}
+
+export interface CampaignChapterDefinition {
+  id: CampaignChapterId;
+  number: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  title: string;
+  subtitle: string;
+  regionLabel: string;
+  loreSummary: string;
+  mapId: MapId;
+  bossId: BossId;
+  dragonEggId?: DragonId;
+  accentColor: string;
+  worldMapCoords: { xPct: number; yPct: number };
+  milestoneReward: {
+    coins: number;
+    crystals: number;
+    elementalEssence: number;
+    ancestralFragments: number;
+    label: string;
+  };
+  stages: CampaignStageDefinition[];
+}
+
+export interface StageCompletionRecord {
+  stageId: string;
+  completedDifficulties: CampaignDifficulty[];
+  firstClearedAt: number;
+  lastClearedAt: number;
+  clearCount: number;
+  bestTimeSec: number;
+  sideQuestCompleted: boolean;
+}
+
+export interface NarrativeCampaignState {
+  selectedChapterId: CampaignChapterId;
+  selectedStageId: string;
+  selectedDifficulty: CampaignDifficulty;
+  completedStages: Record<string, StageCompletionRecord>;
+  claimedChapterRewards: CampaignChapterId[];
+  nightmareUnlocked: boolean;
+  azrakDefeated: boolean;
+  lastSyncedAt: number | null;
+}
+
 export interface CampaignState {
   eggs: Record<DragonId, EggProgressState>;
   dragons: Record<DragonId, CompanionDragonState>;
@@ -525,6 +679,7 @@ export interface CampaignState {
   ancestralFragments: number; // earned by gameplay from monsters, chests & bosses
   journal: JournalEntry[];
   fiveDragonsMasteryClaimed?: boolean; // Phase 1 Completion Milestone: +10% all attributes & "Senhor dos Cinco Dragões" title
+  narrative?: NarrativeCampaignState;
 }
 
 export interface GameSettings {
@@ -541,7 +696,7 @@ export interface GameSettings {
   bloomEnabled: boolean;
   shadowsEnabled: boolean;
   showFpsCounter: boolean;
-  matchDurationSec: 120 | 180 | 300;
+  matchDurationSec: 120 | 180 | 300 | 600;
   autoLevelUp?: boolean;
 }
 
@@ -552,9 +707,80 @@ export interface BattlePassState {
   isPremium: boolean;
   claimedFreeLevels: number[];
   claimedPremiumLevels: number[];
+  bonusLevel?: number; // Infinite repeatable bonus levels after reaching level 30
+  claimedBonusLevels?: number; // Number of Endgame Dragon Chests claimed
 }
 
-export type PlayableArenaMode = 'darkoria_hunt' | 'survival';
+export type PlayableArenaMode = 'darkoria_hunt' | 'survival' | 'open_world';
+
+export interface WorldCoords {
+  x: number;
+  y: number;
+}
+
+export type WorldEdgeDirection = 'north' | 'south' | 'east' | 'west';
+
+export type WorldBiomeId =
+  | 'bastilha_hub'
+  | 'cursed_forest'
+  | 'noxar_swamp'
+  | 'ancient_ruins'
+  | 'aetherion_sanctuary'
+  | 'ignar_volcanic'
+  | 'glacius_peaks';
+
+export type WorldNpcRole = 'forja' | 'mercador' | 'missoes' | 'zaap' | 'guia';
+
+export interface WorldNpcDefinition {
+  id: string;
+  name: string;
+  title: string;
+  role: WorldNpcRole;
+  xPct: number; // 0..1 relative to arena width
+  yPct: number; // 0..1 relative to arena height
+  accentColor: string;
+  greeting: string;
+  actionLabel: string;
+}
+
+export interface WorldResourceNode {
+  id: string;
+  name: string;
+  kind: 'minerio' | 'erva' | 'cristal' | 'madeira';
+  xPct: number;
+  yPct: number;
+}
+
+export interface WorldMonsterGroup {
+  id: string;
+  monsterType: MonsterTypeId;
+  count: number;
+  level: number;
+  isElite?: boolean;
+}
+
+export interface WorldMapTile {
+  id: string;
+  coords: WorldCoords;
+  name: string;
+  biome: WorldBiomeId;
+  biomeLabel: string;
+  mapId: MapId; // Visual 3D biome template
+  levelRange: [number, number];
+  isSafeZone: boolean;
+  neighbors: {
+    north?: string;
+    south?: string;
+    east?: string;
+    west?: string;
+  };
+  hasZaap: boolean;
+  accentColor: string;
+  description: string;
+  npcs: WorldNpcDefinition[];
+  resourceNodes: WorldResourceNode[];
+  monsterGroups: WorldMonsterGroup[];
+}
 
 export interface PlayerProfile {
   schemaVersion: number;
@@ -567,16 +793,15 @@ export interface PlayerProfile {
   selectedHeroId: HeroId;
   selectedMapId: MapId;
   selectedGameMode?: PlayableArenaMode;
+  currentCoords?: WorldCoords;
+  unlockedZaaps?: string[];
+  discoveredMaps?: string[];
   unlockedHeroes: HeroId[];
   heroLevels: Record<HeroId, number>;
   heroXp: Record<HeroId, number>;
   skillTrees: Record<HeroId, Record<string, number>>;
   inventory: EquipmentItem[];
-  equipped: {
-    weapon: string | null;
-    armor: string | null;
-    relic: string | null;
-  };
+  equipped: EquippedLoadout;
   missions: DailyMission[];
   lastMissionResetDate: string;
   weeklyMissions: DailyMission[];
@@ -593,6 +818,9 @@ export interface PlayerProfile {
     totalDamageDealt: number;
     bestSurvivalSec?: number;
     bestSurvivalKills?: number;
+    nightmareClears?: number;
+    nightmareBossClears?: number;
+    nightmareRankingPoints?: number;
   };
   matchHistory: MatchHistoryEntry[];
   settings: GameSettings;
@@ -664,6 +892,7 @@ export interface CompanionHudState {
   synergyName: string;
   isSupremeAffinity: boolean;
   commandReady: boolean;
+  frenzySec?: number;
   skills: CompanionSkillHudState[];
 }
 
@@ -728,6 +957,34 @@ export interface OpenWorldHudState {
   rareElitesAlive: number;
 }
 
+export interface CampaignStageHudState {
+  stageId: string;
+  chapterId: CampaignChapterId;
+  chapterTitle: string;
+  stageName: string;
+  difficulty: CampaignDifficulty;
+  objectiveType: CampaignObjectiveType;
+  objectiveLabel: string;
+  objectiveProgress: number;
+  objectiveTarget: number;
+  objectiveCompleted: boolean;
+  sideQuestTitle: string;
+  sideQuestProgress: number;
+  sideQuestTarget: number;
+  sideQuestCompleted: boolean;
+  secretAreaName: string;
+  secretAreaDiscovered: boolean;
+  protectNpcHp?: number;
+  protectNpcMaxHp?: number;
+  waveCurrent?: number;
+  waveTotal?: number;
+  materialsCollected: number;
+  activeDialogue: StoryDialogueLine | null;
+  dialogueQueueCount: number;
+  stageNotice: string | null;
+  stageNoticeTimerSec: number;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -746,6 +1003,9 @@ export interface HudSnapshot {
     cooldown: number;
     maxCooldown: number;
     active: boolean;
+    charges: number;
+    maxCharges: number;
+    chargeCooldown: number;
   };
   combo: {
     count: number;
@@ -776,6 +1036,7 @@ export interface HudSnapshot {
     shieldMaxHp?: number;
     isEggGuardian?: boolean;
     mechanicNote?: string;
+    isEntrancePlaying?: boolean;
   } | null;
   miniBossActive?: {
     id: string;
@@ -809,6 +1070,7 @@ export interface HudSnapshot {
   } | null;
   fps: number;
   expedition: ExpeditionHudState | null;
+  campaignStage: CampaignStageHudState | null;
   companion: CompanionHudState | null;
   openWorld: OpenWorldHudState;
   pendingEggDiscovery: {
@@ -818,9 +1080,31 @@ export interface HudSnapshot {
   } | null;
 }
 
+export interface CampaignMatchSummary {
+  stageId: string;
+  chapterId: CampaignChapterId;
+  stageName: string;
+  chapterTitle: string;
+  difficulty: CampaignDifficulty;
+  objectiveType: CampaignObjectiveType;
+  objectiveCompleted: boolean;
+  sideQuestCompleted: boolean;
+  secretAreaDiscovered: boolean;
+  chestsOpened: number;
+  materialsCollected: Array<{ itemId: string; name: string; quantity: number }>;
+  isFirstClear?: boolean;
+  unlockedDragonEggId?: DragonId | null;
+  unlockedNightmare?: boolean;
+  unlockedNextStageId?: string | null;
+  serverVerified?: boolean;
+  completionSignature?: string;
+  nightmareRankingBonus?: number;
+  nightmareEquipmentRewarded?: boolean;
+}
+
 export interface MatchResult {
   victory: boolean;
-  victoryType: 'boss_slain' | 'survived' | 'defeated';
+  victoryType: 'boss_slain' | 'survived' | 'defeated' | 'campaign_cleared';
   isSurvival?: boolean;
   survivalWaveReached?: number;
   heroId: HeroId;
@@ -848,6 +1132,7 @@ export interface MatchResult {
   lootDrops?: MatchLootDrop[];
   bossLootVerified?: boolean;
   bossLootSignature?: string;
+  campaignSummary?: CampaignMatchSummary;
   expeditionSummary?: {
     regionId: CampaignRegionId;
     eggId: DragonId;

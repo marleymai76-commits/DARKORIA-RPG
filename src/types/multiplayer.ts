@@ -1,4 +1,11 @@
-import { DragonEvolutionStage, DragonId, DragonSkillSlot, HeroId, MapId } from './game';
+import type {
+  CampaignDifficulty,
+  DragonEvolutionStage,
+  DragonId,
+  DragonSkillSlot,
+  HeroId,
+  MapId,
+} from './game.ts';
 
 export type MultiplayerMode = 'coop_dungeon' | 'world_boss' | 'pvp_arena';
 
@@ -59,6 +66,8 @@ export interface MultiplayerRoomSummary {
   members: RoomMemberInfo[];
   createdAt: number;
   winnerName?: string | null;
+  campaignStageId?: string | null;
+  campaignDifficulty?: CampaignDifficulty | null;
 }
 
 export interface WorldBossContributor {
@@ -138,6 +147,8 @@ export interface ActiveMultiplayerMatch {
   mode: MultiplayerMode;
   mapId: MapId;
   isHost: boolean;
+  campaignStageId?: string | null;
+  campaignDifficulty?: CampaignDifficulty | null;
 }
 
 export interface PvPDamageEvent {

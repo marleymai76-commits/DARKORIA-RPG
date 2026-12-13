@@ -2,6 +2,15 @@ import * as THREE from 'three';
 import { PlayerEntity } from '../engine';
 import { computeBloomEmissiveIntensity } from './materials';
 import type { HeroShowcaseAction } from './kaelAAA';
+import {
+  attachHeroEquipmentVisuals,
+  buildSculptedHandGroup,
+  createAnatomicalLimbGeo,
+  createAnatomicalPelvisGeo,
+  createAnatomicalTorsoGeo,
+  createSculptedHumanHeadGeo,
+  HeroVisualLoadout,
+} from './realisticAnatomy3d';
 
 export interface RykerPbrTextures {
   darkArmorColor: THREE.CanvasTexture;
@@ -25,6 +34,8 @@ export interface RykerAAAHeroHandle {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   weaponPivot: THREE.Group;
+  leftWeaponPivot?: THREE.Group;
+  weaponAnchors?: THREE.Object3D[];
   cape: THREE.Group;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
@@ -33,6 +44,7 @@ export interface RykerAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
 }
@@ -67,9 +79,9 @@ export function createRykerPbrTextures(
 
   if (actx && abctx && arctx) {
     const grad = actx.createLinearGradient(0, 0, texSize, texSize);
-    grad.addColorStop(0, '#14131c');
-    grad.addColorStop(0.5, '#1e1b29');
-    grad.addColorStop(1, '#0e0d15');
+    grad.addColorStop(0, '#2a263a');
+    grad.addColorStop(0.5, '#38334c');
+    grad.addColorStop(1, '#1d1a29');
     actx.fillStyle = grad;
     actx.fillRect(0, 0, texSize, texSize);
 
@@ -316,10 +328,11 @@ export function createRykerPbrTextures(
   // 6. Soft Spark / Smoke Sprite
   const [pc, pctx] = createCanvas(64);
   if (pctx) {
-    const pg = pctx.createRadialGradient(32, 32, 1, 32, 32, 30);
-    pg.addColorStop(0, 'rgba(255, 245, 245, 1)');
-    pg.addColorStop(0.32, 'rgba(244, 63, 94, 0.85)');
-    pg.addColorStop(0.7, 'rgba(127, 29, 29, 0.32)');
+    pctx.clearRect(0, 0, 64, 64);
+    const pg = pctx.createRadialGradient(32, 32, 1, 32, 32, 25);
+    pg.addColorStop(0, 'rgba(255, 228, 232, 0.95)');
+    pg.addColorStop(0.32, 'rgba(244, 63, 94, 0.82)');
+    pg.addColorStop(0.7, 'rgba(127, 29, 29, 0.28)');
     pg.addColorStop(1, 'rgba(15, 5, 18, 0)');
     pctx.fillStyle = pg;
     pctx.fillRect(0, 0, 64, 64);
@@ -332,18 +345,19 @@ export function createRykerPbrTextures(
   if (ectx) {
     const sz = ec.width;
     const scale = sz / 512;
+    ectx.clearRect(0, 0, sz, sz);
     ectx.scale(scale, scale);
     const cx = 256;
     const cy = 256;
 
-    const eg = ectx.createRadialGradient(cx, cy, 18, cx, cy, 242);
-    eg.addColorStop(0, 'rgba(239, 68, 68, 0.42)');
-    eg.addColorStop(0.45, 'rgba(126, 34, 206, 0.25)');
-    eg.addColorStop(0.84, 'rgba(244, 63, 94, 0.52)');
+    const eg = ectx.createRadialGradient(cx, cy, 18, cx, cy, 236);
+    eg.addColorStop(0, 'rgba(239, 68, 68, 0.36)');
+    eg.addColorStop(0.45, 'rgba(126, 34, 206, 0.22)');
+    eg.addColorStop(0.84, 'rgba(244, 63, 94, 0.45)');
     eg.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ectx.fillStyle = eg;
     ectx.beginPath();
-    ectx.arc(cx, cy, 242, 0, Math.PI * 2);
+    ectx.arc(cx, cy, 236, 0, Math.PI * 2);
     ectx.fill();
 
     // Outer sharp crimson ring
@@ -485,6 +499,201 @@ function createFamiliarWingMembraneGeo(): THREE.BufferGeometry {
   return new THREE.ShapeGeometry(shape, 8);
 }
 
+// Helper: Sculpted Beveled Assassin Armor / Ab / Pouch Plate (replaces BoxGeometry)
+function createSculptedRykerPlateGeo(
+  topHalfW: number,
+  botHalfW: number,
+  height: number,
+  depth: number
+): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-topHalfW, height * 0.5);
+  s.quadraticCurveTo(0, height * 0.58, topHalfW, height * 0.5);
+  s.lineTo(botHalfW, -height * 0.42);
+  s.quadraticCurveTo(0, -height * 0.62, -botHalfW, -height * 0.42);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: Math.min(0.008, depth * 0.28),
+    bevelSize: Math.min(0.008, topHalfW * 0.12),
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geo.center();
+  return geo;
+}
+
+// Helper: Sculpted Curved Cheek Guard for Assassin Mask
+function createSculptedCheekGuardGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.042, 0.046);
+  s.quadraticCurveTo(0.015, 0.052, 0.042, 0.018);
+  s.lineTo(0.028, -0.048);
+  s.quadraticCurveTo(-0.01, -0.036, -0.04, -0.005);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.005,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geo.center();
+  geo.rotateY(Math.PI * 0.5);
+  return geo;
+}
+
+// Helper: Razor-Curved Luminous Visor Eye Slit
+function createVisorSlitGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.036, -0.004);
+  s.quadraticCurveTo(0, 0.012, 0.038, 0.004);
+  s.quadraticCurveTo(0.005, -0.006, -0.036, -0.004);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.016,
+    bevelEnabled: true,
+    bevelThickness: 0.003,
+    bevelSize: 0.002,
+    bevelSegments: 1,
+    curveSegments: 6,
+  });
+  geo.center();
+  return geo;
+}
+
+// Helper: Seamless Vertex-Sculpted Draped Assassin Hood with Brow Beak & Swept Rear Tail
+function createSculptedAssassinHoodGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segU = isMobileEco ? 16 : 24;
+  const segV = isMobileEco ? 10 : 14;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV;
+    const baseY =
+      v < 0.72
+        ? THREE.MathUtils.lerp(-0.015, 0.275, v / 0.72)
+        : THREE.MathUtils.lerp(0.275, 0.195, (v - 0.72) / 0.28);
+    const sweepBackZ = v < 0.44 ? 0 : -Math.pow((v - 0.44) / 0.56, 1.45) * 0.25;
+    const baseR =
+      v < 0.25
+        ? THREE.MathUtils.lerp(0.178, 0.198, v / 0.25)
+        : THREE.MathUtils.lerp(0.198, 0.012, Math.pow((v - 0.25) / 0.75, 1.2));
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const su = u * 2 - 1;
+      const maxSpan = THREE.MathUtils.lerp(Math.PI * 0.76, Math.PI * 0.98, Math.min(1, v * 1.35));
+      const angle = su * maxSpan;
+      const pleat = Math.sin(su * Math.PI * 4) * 0.01 * (1 - v * 0.55);
+      // Iconic pointed assassin brow beak at front upper edge
+      const frontBrowPinch =
+        v > 0.42 && v < 0.75 ? Math.pow(Math.max(0, 1 - Math.abs(Math.abs(su) - 0.85) * 2.5), 2) * 0.032 : 0;
+      const r = baseR + pleat;
+      const x = Math.sin(angle) * r;
+      const z = -Math.cos(angle) * r * 1.1 + sweepBackZ + frontBrowPinch;
+      const y = baseY - frontBrowPinch * 0.35;
+
+      const idx = iv * cols + iu;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Helper: Tapered Curved Tube Geometry for Ryker Familiar Neck/Body/Wings/Trims
+function createTaperedRykerCurveGeo(
+  points: THREE.Vector3[],
+  rStart: number,
+  rEnd: number,
+  radialSeg: number,
+  tubularSeg: number
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const geo = new THREE.TubeGeometry(curve, tubularSeg, 1, radialSeg, false);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const center = new THREE.Vector3();
+  const vert = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.min(1, Math.max(0, uv.getX(i)));
+    curve.getPointAt(t, center);
+    vert.fromBufferAttribute(pos, i).sub(center);
+    const radius = THREE.MathUtils.lerp(rStart, rEnd, t);
+    vert.multiplyScalar(radius).add(center);
+    pos.setXYZ(i, vert.x, vert.y, vert.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Helper: Sculpted Winged Talon Crossguard for Ryker's Daggers
+function createTalonCrossguardGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.075, 0.014);
+  s.quadraticCurveTo(-0.028, 0.022, 0, 0.018);
+  s.quadraticCurveTo(0.028, 0.022, 0.075, 0.014);
+  s.lineTo(0.056, -0.014);
+  s.quadraticCurveTo(0, -0.022, -0.056, -0.014);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.028,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.005,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geo.center();
+  return geo;
+}
+
+// Helper: Sculpted Tapered Assassin Stealth Boot
+function createAssassinBootGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.09, -0.052);
+  s.lineTo(0.11, -0.052);
+  s.quadraticCurveTo(0.14, -0.02, 0.125, 0.024);
+  s.quadraticCurveTo(0.04, 0.048, -0.065, 0.056);
+  s.quadraticCurveTo(-0.1, 0.01, -0.09, -0.052);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.088,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  geo.center();
+  geo.rotateY(-Math.PI / 2);
+  return geo;
+}
+
 export function buildRykerAAAHeroRig(
   pbr: RykerPbrTextures,
   shadowPlaneGeo: THREE.PlaneGeometry,
@@ -503,67 +712,126 @@ export function buildRykerAAAHeroRig(
     return m;
   };
 
-  // --- PBR Materials ---
+  const segS = isMobileEco ? 10 : 14;
+  const segR = isMobileEco ? 8 : 10;
+  const segT = isMobileEco ? 14 : 20;
+  const segL = isMobileEco ? 12 : 16;
+
+  // --- PBR Materials (Collectible Miniature Finish) ---
   const darkArmorMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x262333,
-      map: pbr.darkArmorColor,
-      bumpMap: pbr.darkArmorBump,
-      bumpScale: 0.032,
-      roughnessMap: pbr.darkArmorRoughness,
-      roughness: 0.36,
-      metalness: 0.82,
-      transparent: true,
-      opacity: 1,
-    })
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x3b364f,
+          map: pbr.darkArmorColor,
+          bumpMap: pbr.darkArmorBump,
+          bumpScale: 0.036,
+          roughnessMap: pbr.darkArmorRoughness,
+          roughness: 0.34,
+          metalness: 0.82,
+          transparent: true,
+          opacity: 1,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x3b364f,
+          map: pbr.darkArmorColor,
+          bumpMap: pbr.darkArmorBump,
+          bumpScale: 0.036,
+          roughnessMap: pbr.darkArmorRoughness,
+          roughness: 0.32,
+          metalness: 0.84,
+          anisotropy: 0.7,
+          transparent: true,
+          opacity: 1,
+        })
   );
 
   const obsidianLeatherMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x14121d,
-      roughness: 0.78,
-      metalness: 0.14,
+      color: 0x221d2d,
+      bumpMap: pbr.darkArmorBump,
+      bumpScale: 0.024,
+      roughness: 0.76,
+      metalness: 0.12,
       transparent: true,
       opacity: 1,
     })
   );
 
   const crimsonMetalMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xb91c1c,
-      bumpMap: pbr.darkArmorBump,
-      bumpScale: 0.02,
-      roughness: 0.24,
-      metalness: 0.9,
-      emissive: 0x7f1d1d,
-      emissiveIntensity: 0.35,
-      transparent: true,
-      opacity: 1,
-    })
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x881322,
+          bumpMap: pbr.darkArmorBump,
+          bumpScale: 0.024,
+          roughness: 0.28,
+          metalness: 0.86,
+          emissive: 0x3b0710,
+          emissiveIntensity: 0.14,
+          transparent: true,
+          opacity: 1,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x881322,
+          bumpMap: pbr.darkArmorBump,
+          bumpScale: 0.024,
+          roughness: 0.26,
+          metalness: 0.88,
+          anisotropy: 0.72,
+          emissive: 0x3b0710,
+          emissiveIntensity: 0.14,
+          transparent: true,
+          opacity: 1,
+        })
   );
 
   const crimsonClothMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xc81e32,
-      map: pbr.crimsonClothColor,
-      roughness: 0.84,
-      metalness: 0.06,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 1,
-    })
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x7f1120,
+          map: pbr.crimsonClothColor,
+          roughness: 0.84,
+          metalness: 0.04,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 1,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x7f1120,
+          map: pbr.crimsonClothColor,
+          roughness: 0.84,
+          metalness: 0.04,
+          sheen: 0.28,
+          sheenRoughness: 0.56,
+          sheenColor: new THREE.Color(0x991b1b),
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 1,
+        })
   );
 
   const tatteredCloakMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x241221,
-      map: pbr.crimsonClothColor,
-      roughness: 0.88,
-      metalness: 0.08,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 1,
-    })
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x281424,
+          map: pbr.crimsonClothColor,
+          roughness: 0.86,
+          metalness: 0.06,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 1,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x281424,
+          map: pbr.crimsonClothColor,
+          roughness: 0.86,
+          metalness: 0.06,
+          sheen: 0.35,
+          sheenRoughness: 0.6,
+          sheenColor: new THREE.Color(0x7f1d1d),
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 1,
+        })
   );
 
   const bandageMat = trackMat(
@@ -588,31 +856,33 @@ export function buildRykerAAAHeroRig(
     })
   );
 
+  const visorGlowCol = new THREE.Color(0xdc2626);
   const visorGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffd1d9,
-      emissive: 0xff1e42,
-      emissiveIntensity: computeBloomEmissiveIntensity(2.4),
-      roughness: 0.15,
+      color: 0xfca5a5,
+      emissive: visorGlowCol,
+      emissiveIntensity: computeBloomEmissiveIntensity(visorGlowCol, 0.88, 0.98, 1.35),
+      roughness: 0.16,
       metalness: 0.2,
     })
   );
 
   const daggerSteelMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x22202d,
+      color: 0x2a2736,
       bumpMap: pbr.darkArmorBump,
       bumpScale: 0.02,
-      roughness: 0.2,
-      metalness: 0.95,
+      roughness: 0.22,
+      metalness: 0.94,
     })
   );
 
+  const daggerGlowCol = new THREE.Color(0xdc2626);
   const daggerEdgeGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffe4e6,
-      emissive: 0xef4444,
-      emissiveIntensity: computeBloomEmissiveIntensity(2.35),
+      color: 0xfca5a5,
+      emissive: daggerGlowCol,
+      emissiveIntensity: computeBloomEmissiveIntensity(daggerGlowCol, 0.85, 0.98, 1.35),
       roughness: 0.16,
       metalness: 0.45,
     })
@@ -645,11 +915,12 @@ export function buildRykerAAAHeroRig(
     })
   );
 
+  const familiarEyeCol = new THREE.Color(0xff2244);
   const familiarEyeMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xfff1f2,
-      emissive: 0xff2244,
-      emissiveIntensity: computeBloomEmissiveIntensity(2.8),
+      emissive: familiarEyeCol,
+      emissiveIntensity: computeBloomEmissiveIntensity(familiarEyeCol, 1.55, 1.85, 3.0),
       roughness: 0.1,
     })
   );
@@ -690,12 +961,13 @@ export function buildRykerAAAHeroRig(
 
   // Ground contact shadow
   const shadow = new THREE.Mesh(shadowPlaneGeo, shadowMat);
+  shadow.name = 'heroContactShadow';
   shadow.position.y = 0.015;
   shadow.scale.set(1.22, 1, 1.22);
   root.add(shadow);
 
   // Combat ground aura ring (hidden in Lobby, shown in Combat)
-  const auraRingGeo = trackGeo(new THREE.RingGeometry(0.54, 0.72, 32));
+  const auraRingGeo = trackGeo(new THREE.RingGeometry(0.54, 0.72, isMobileEco ? 22 : 32));
   auraRingGeo.rotateX(-Math.PI / 2);
   const auraRingMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -713,7 +985,7 @@ export function buildRykerAAAHeroRig(
 
   // Shield Dome (used for invulnerability/stealth visual ring in combat)
   const shieldDome = new THREE.Group();
-  const shieldGeo = trackGeo(new THREE.SphereGeometry(0.96, 18, 14));
+  const shieldGeo = trackGeo(new THREE.SphereGeometry(0.96, isMobileEco ? 14 : 18, isMobileEco ? 10 : 14));
   const shieldMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xf43f5e,
@@ -735,11 +1007,19 @@ export function buildRykerAAAHeroRig(
   pelvisGroup.position.set(0, 0.88, 0);
   bodyPivot.add(pelvisGroup);
 
-  const pelvisGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.155, 0.16, 12));
-  pelvisGroup.add(makeMesh(pelvisGeo, obsidianLeatherMat, 0, 0, 0));
+  const pelvisGeo = trackGeo(
+    createAnatomicalPelvisGeo({
+      width: 0.165,
+      height: 0.17,
+      depthRatio: 0.88,
+      isMobileEco,
+    })
+  );
+  const pelvisMesh = makeMesh(pelvisGeo, obsidianLeatherMat, 0, 0, 0);
+  pelvisGroup.add(pelvisMesh);
 
   // Utility Belt + Crimson Buckle + Throwing Knife Pouches
-  const beltGeo = trackGeo(new THREE.TorusGeometry(0.188, 0.032, 8, 20));
+  const beltGeo = trackGeo(new THREE.TorusGeometry(0.188, 0.032, isMobileEco ? 6 : 8, segT));
   beltGeo.rotateX(Math.PI / 2);
   pelvisGroup.add(makeMesh(beltGeo, obsidianLeatherMat, 0, 0.05, 0));
 
@@ -748,7 +1028,7 @@ export function buildRykerAAAHeroRig(
   buckle.scale.set(1.15, 0.85, 0.45);
   pelvisGroup.add(buckle);
 
-  const pouchGeo = trackGeo(new THREE.BoxGeometry(0.068, 0.085, 0.052));
+  const pouchGeo = trackGeo(createSculptedRykerPlateGeo(0.032, 0.028, 0.082, 0.042));
   const pouchCoords = [
     [-0.175, 0.02, 0.09, 0.45],
     [0.175, 0.02, 0.09, -0.45],
@@ -780,53 +1060,67 @@ export function buildRykerAAAHeroRig(
   torsoPivot.position.set(0, 0.07, 0);
   pelvisGroup.add(torsoPivot);
 
-  // Athletic Tapered Assassin Cuirass (LatheGeometry — slim waist, defined broad chest)
-  const chestProfile = [
-    new THREE.Vector2(0.145, 0.0),
-    new THREE.Vector2(0.168, 0.12),
-    new THREE.Vector2(0.228, 0.34),
-    new THREE.Vector2(0.242, 0.46),
-    new THREE.Vector2(0.165, 0.56),
-    new THREE.Vector2(0.105, 0.6),
-  ];
-  const cuirassGeo = trackGeo(new THREE.LatheGeometry(chestProfile, 16));
+  // Athletic Tapered Assassin Cuirass (sculpted pectorals, sternum, clavicle, slim waist)
+  const cuirassGeo = trackGeo(
+    createAnatomicalTorsoGeo({
+      height: 0.6,
+      waistRadius: 0.146,
+      chestRadius: 0.238,
+      depthRatio: 0.94,
+      muscularity: 1.05,
+      isMobileEco,
+    })
+  );
   const cuirass = makeMesh(cuirassGeo, darkArmorMat, 0, 0, 0);
-  cuirass.scale.set(1.04, 1, 0.78);
   torsoPivot.add(cuirass);
 
-  // Sculpted V-Shaped Crimson Armor Ribbing & Stealth Harness on Chest
-  const chestVGeo = trackGeo(new THREE.BoxGeometry(0.055, 0.34, 0.04));
-  const chestVL = makeMesh(chestVGeo, crimsonMetalMat, -0.088, 0.34, 0.168);
-  chestVL.rotation.set(-0.08, 0.18, 0.34);
-  torsoPivot.add(chestVL);
-  const chestVR = makeMesh(chestVGeo, crimsonMetalMat, 0.088, 0.34, 0.168);
-  chestVR.rotation.set(-0.08, -0.18, -0.34);
-  torsoPivot.add(chestVR);
+  // Contoured Curved Crimson Clavicle Ribbing & Stealth Harness on Chest (replaces straight cylinders)
+  const chestCurveGeo = trackGeo(
+    createTaperedRykerCurveGeo(
+      [
+        new THREE.Vector3(0.02, 0.2, 0.185),
+        new THREE.Vector3(0.088, 0.35, 0.175),
+        new THREE.Vector3(0.155, 0.5, 0.125),
+      ],
+      0.014,
+      0.02,
+      7,
+      isMobileEco ? 8 : 12
+    )
+  );
+  torsoPivot.add(makeMesh(chestCurveGeo, crimsonMetalMat, 0, 0, 0));
+  const chestCurveL = makeMesh(chestCurveGeo, crimsonMetalMat, 0, 0, 0);
+  chestCurveL.scale.x = -1;
+  torsoPivot.add(chestCurveL);
 
-  // Glowing Crimson Core Slit on Sternum
-  const coreSlitGeo = trackGeo(new THREE.OctahedronGeometry(0.042, 0));
-  const coreSlit = makeMesh(coreSlitGeo, visorGlowMat, 0, 0.35, 0.185);
-  coreSlit.scale.set(0.52, 1.85, 0.36);
+  // Recessed Dark Medallion + Subtle Ruby Core Slit on Sternum
+  const coreMedallionGeo = trackGeo(new THREE.OctahedronGeometry(0.05, 0));
+  const coreMedallion = makeMesh(coreMedallionGeo, darkArmorMat, 0, 0.35, 0.178);
+  coreMedallion.scale.set(0.68, 1.15, 0.34);
+  torsoPivot.add(coreMedallion);
+  const coreSlitGeo = trackGeo(new THREE.OctahedronGeometry(0.03, 0));
+  const coreSlit = makeMesh(coreSlitGeo, visorGlowMat, 0, 0.35, 0.188);
+  coreSlit.scale.set(0.32, 1.05, 0.28);
   torsoPivot.add(coreSlit);
 
-  // Segmented Stealth Ab Plates
-  const abPlateGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.055, 0.05));
+  // Segmented Stealth Ab Plates (sculpted curved plates)
+  const abPlateGeo = trackGeo(createSculptedRykerPlateGeo(0.09, 0.072, 0.052, 0.038));
   for (let i = 0; i < 3; i++) {
     const ab = makeMesh(abPlateGeo, darkArmorMat, 0, 0.09 + i * 0.068, 0.14 + i * 0.012);
     ab.scale.x = 0.82 + i * 0.1;
     torsoPivot.add(ab);
   }
 
-  // Spine Armor Plates on Back
-  const spinePlateGeo = trackGeo(new THREE.ConeGeometry(0.045, 0.11, 4));
+  // Sculpted Curved Dorsal Spine Fins on Back (tucked cleanly under cloak mantle)
+  const spinePlateGeo = trackGeo(createSculptedRykerPlateGeo(0.032, 0.012, 0.088, 0.02));
   for (let i = 0; i < 4; i++) {
-    const sp = makeMesh(spinePlateGeo, crimsonMetalMat, 0, 0.16 + i * 0.11, -0.175);
-    sp.rotation.x = -Math.PI * 0.65;
+    const sp = makeMesh(spinePlateGeo, crimsonMetalMat, 0, 0.14 + i * 0.1, -0.155);
+    sp.rotation.x = -0.32;
     torsoPivot.add(sp);
   }
 
   // --- Layered Angular Spined Pauldrons ---
-  const pauldronShellGeo = trackGeo(new THREE.SphereGeometry(0.15, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56));
+  const pauldronShellGeo = trackGeo(new THREE.SphereGeometry(0.15, segS, segR, 0, Math.PI * 2, 0, Math.PI * 0.56));
   const spikeGeo = trackGeo(new THREE.ConeGeometry(0.028, 0.18, 6));
 
   const buildPauldron = (side: -1 | 1): THREE.Group => {
@@ -862,18 +1156,40 @@ export function buildRykerAAAHeroRig(
   rightPauldron.position.set(0.27, 0.49, 0);
   torsoPivot.add(rightPauldron);
 
-  // --- Voluminous Crimson Scarf + Dual Articulated Flowing Tails ---
-  const scarfCollarGeo = trackGeo(new THREE.TorusGeometry(0.165, 0.068, 10, 20));
-  scarfCollarGeo.rotateX(Math.PI / 2);
-  const scarfCollar = makeMesh(scarfCollarGeo, crimsonClothMat, 0, 0.56, 0.01);
-  scarfCollar.scale.set(1.08, 1.0, 1.12);
+  // --- Sculpted Draped Crimson Assassin Cowl Collar + Dual Flowing Tails ---
+  const scarfCollarGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.22, -0.055),
+        new THREE.Vector2(0.185, -0.01),
+        new THREE.Vector2(0.135, 0.035),
+        new THREE.Vector2(0.145, 0.068),
+      ],
+      segT
+    )
+  );
+  const scarfCollar = makeMesh(scarfCollarGeo, crimsonClothMat, 0, 0.56, 0.0);
+  scarfCollar.scale.set(1.06, 1.0, 0.96);
   torsoPivot.add(scarfCollar);
 
-  const scarfUpperFoldGeo = trackGeo(new THREE.TorusGeometry(0.148, 0.046, 8, 18));
+  const scarfUpperFoldGeo = trackGeo(new THREE.TorusGeometry(0.142, 0.022, isMobileEco ? 6 : 8, segT));
   scarfUpperFoldGeo.rotateX(Math.PI / 2);
-  const scarfUpperFold = makeMesh(scarfUpperFoldGeo, crimsonClothMat, 0, 0.615, 0.025);
-  scarfUpperFold.rotation.z = 0.12;
+  const scarfUpperFold = makeMesh(scarfUpperFoldGeo, crimsonClothMat, 0, 0.605, 0.018);
+  scarfUpperFold.rotation.set(0.16, 0, -0.14);
   torsoPivot.add(scarfUpperFold);
+
+  const neckBridgeGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.082, 0.0),
+        new THREE.Vector2(0.062, 0.05),
+        new THREE.Vector2(0.06, 0.11),
+        new THREE.Vector2(0.072, 0.145),
+      ],
+      segR
+    )
+  );
+  torsoPivot.add(makeMesh(neckBridgeGeo, hoodVoidMat, 0, 0.56, 0.01));
 
   // Two multi-segment fluttering scarf tails sweeping from neck/left shoulder
   const scarfTailSegGeoA = trackGeo(createTatteredStripGeo(0.14, 0.46, 0.02));
@@ -898,10 +1214,15 @@ export function buildRykerAAAHeroRig(
   scarfTail2A.add(scarfTail2B);
   torsoPivot.add(scarfTail2A);
 
-  // --- Tattered Rear Shadow Cloak (5 Articulated Independent Strips) ---
+  // --- Cohesive Pleated Shadow Cloak Mantle + 5 Articulated Tattered Hem Strips ---
   const cape = new THREE.Group();
-  cape.position.set(0, 0.52, -0.16);
+  cape.position.set(0, 0.52, -0.178);
   torsoPivot.add(cape);
+
+  const mantleBackGeo = trackGeo(createTatteredStripGeo(0.42, 0.72, 0.025));
+  const mantleBack = makeMesh(mantleBackGeo, tatteredCloakMat, 0, 0.02, 0.01);
+  mantleBack.rotation.x = 0.18;
+  cape.add(mantleBack);
 
   const cloakStrips: { upper: THREE.Group; lower: THREE.Group; phase: number; baseSpread: number }[] = [];
   const stripSpecs = [
@@ -931,27 +1252,49 @@ export function buildRykerAAAHeroRig(
   head.position.set(0, 0.65, 0.02);
   torsoPivot.add(head);
 
-  // Dark inner void head
-  const innerHeadGeo = trackGeo(new THREE.SphereGeometry(0.145, 14, 12));
-  head.add(makeMesh(innerHeadGeo, hoodVoidMat, 0, 0.11, -0.01));
+  // Sculpted anatomical inner human cranium under hood & stealth mask
+  const innerHeadGeo = trackGeo(
+    createSculptedHumanHeadGeo({
+      width: 0.118,
+      height: 0.145,
+      depth: 0.125,
+      jawWidth: 0.86,
+      cheekHollow: 0.55,
+      browProminence: 1.2,
+      noseProminence: 1.02,
+      isMobileEco,
+    })
+  );
+  head.add(makeMesh(innerHeadGeo, hoodVoidMat, 0, 0.095, 0.0));
 
-  // Stealth Metallic Lower Faceplate Mask
-  const maskGeo = trackGeo(new THREE.CylinderGeometry(0.125, 0.092, 0.14, 8));
+  // Stealth Contoured Lower Faceplate Mask
+  const maskGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, -0.07),
+        new THREE.Vector2(0.086, -0.05),
+        new THREE.Vector2(0.118, 0.015),
+        new THREE.Vector2(0.122, 0.065),
+        new THREE.Vector2(0.0, 0.075),
+      ],
+      10
+    )
+  );
   const mask = makeMesh(maskGeo, darkArmorMat, 0, 0.05, 0.035);
   mask.scale.set(1.0, 1.0, 0.92);
   head.add(mask);
 
-  // Crimson Cheek Guards on Mask
-  const cheekGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.09, 0.08));
-  const cheekL = makeMesh(cheekGeo, crimsonMetalMat, -0.105, 0.055, 0.055);
+  // Armored Cheek Guards on Mask (sculpted curved steel cheek plates)
+  const cheekGeo = trackGeo(createSculptedCheekGuardGeo());
+  const cheekL = makeMesh(cheekGeo, darkArmorMat, -0.105, 0.055, 0.055);
   cheekL.rotation.y = 0.45;
   head.add(cheekL);
-  const cheekR = makeMesh(cheekGeo, crimsonMetalMat, 0.105, 0.055, 0.055);
+  const cheekR = makeMesh(cheekGeo, darkArmorMat, 0.105, 0.055, 0.055);
   cheekR.rotation.y = -0.45;
   head.add(cheekR);
 
   // Narrow Razor-Sharp Luminous Crimson Visor Eyes
-  const visorSlitGeo = trackGeo(new THREE.BoxGeometry(0.072, 0.018, 0.026));
+  const visorSlitGeo = trackGeo(createVisorSlitGeo());
   const visorL = makeMesh(visorSlitGeo, visorGlowMat, -0.048, 0.115, 0.132);
   visorL.rotation.set(0, 0.24, -0.2);
   head.add(visorL);
@@ -959,57 +1302,60 @@ export function buildRykerAAAHeroRig(
   visorR.rotation.set(0, -0.24, 0.2);
   head.add(visorR);
 
-  // Sculpted Pointed Assassin Hood Shell
-  const hoodProfile = [
-    new THREE.Vector2(0.185, 0.0),
-    new THREE.Vector2(0.205, 0.12),
-    new THREE.Vector2(0.19, 0.23),
-    new THREE.Vector2(0.125, 0.31),
-    new THREE.Vector2(0.02, 0.36),
-  ];
-  const hoodGeo = trackGeo(new THREE.LatheGeometry(hoodProfile, 14, Math.PI * 0.24, Math.PI * 1.52));
-  const hoodMesh = makeMesh(hoodGeo, darkArmorMat, 0, -0.02, -0.01);
-  hoodMesh.rotation.y = Math.PI;
-  hoodMesh.scale.set(1.04, 1.02, 1.15);
+  // Seamless Vertex-Sculpted Draped Assassin Hood (organic folds, brow beak, swept rear tail)
+  const hoodGeo = trackGeo(createSculptedAssassinHoodGeo(isMobileEco));
+  const hoodMesh = makeMesh(hoodGeo, darkArmorMat, 0, -0.01, -0.005);
   head.add(hoodMesh);
 
-  // Iconic Assassin Pointed Forehead Beak & Swept Rear Hood Tip
-  const hoodBeakGeo = trackGeo(new THREE.ConeGeometry(0.09, 0.2, 4));
-  const hoodBeak = makeMesh(hoodBeakGeo, darkArmorMat, 0, 0.235, 0.11);
-  hoodBeak.rotation.x = Math.PI * 0.56;
-  hoodBeak.scale.set(1.05, 1, 0.45);
-  head.add(hoodBeak);
-
-  const hoodBeakTrim = makeMesh(hoodBeakGeo, crimsonMetalMat, 0, 0.23, 0.125);
-  hoodBeakTrim.rotation.x = Math.PI * 0.56;
-  hoodBeakTrim.scale.set(0.62, 0.9, 0.26);
-  head.add(hoodBeakTrim);
-
-  const hoodTailGeo = trackGeo(new THREE.ConeGeometry(0.11, 0.32, 6));
-  const hoodTail = makeMesh(hoodTailGeo, tatteredCloakMat, 0, 0.22, -0.22);
-  hoodTail.rotation.x = -Math.PI * 0.62;
-  head.add(hoodTail);
-
   // --- Arms, Bandaged Forearms, Gauntlets & Twin Crimson Daggers ---
-  const upperArmGeo = trackGeo(new THREE.CapsuleGeometry(0.068, 0.24, 6, 10));
-  const forearmGeo = trackGeo(new THREE.CapsuleGeometry(0.062, 0.25, 6, 10));
-  const bracerGeo = trackGeo(new THREE.CylinderGeometry(0.072, 0.058, 0.19, 8));
-  const handGeo = trackGeo(new THREE.BoxGeometry(0.076, 0.088, 0.088));
+  const upperArmGeo = trackGeo(
+    createAnatomicalLimbGeo('upper_arm', {
+      length: 0.31,
+      radiusTop: 0.068,
+      radiusMid: 0.06,
+      radiusBot: 0.048,
+      muscleTone: 1.08,
+      isMobileEco,
+    })
+  );
+  const forearmGeo = trackGeo(
+    createAnatomicalLimbGeo('forearm', {
+      length: 0.31,
+      radiusTop: 0.058,
+      radiusMid: 0.052,
+      radiusBot: 0.038,
+      muscleTone: 1.06,
+      isMobileEco,
+    })
+  );
+  const bracerGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.056, -0.095),
+        new THREE.Vector2(0.068, -0.02),
+        new THREE.Vector2(0.074, 0.07),
+        new THREE.Vector2(0.062, 0.095),
+      ],
+      segR
+    )
+  );
+  const bracerRidgeGeo = trackGeo(createSculptedRykerPlateGeo(0.022, 0.014, 0.17, 0.02));
 
   const daggerBladeCoreGeo = trackGeo(createCurvedDaggerBladeGeo(false));
   const daggerBladeEdgeGeo = trackGeo(createCurvedDaggerBladeGeo(true));
   const hiltGeo = trackGeo(new THREE.CylinderGeometry(0.02, 0.022, 0.16, 8));
-  const guardGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.032, 0.042));
+  const guardGeo = trackGeo(createTalonCrossguardGeo());
   const guardTalonGeo = trackGeo(new THREE.ConeGeometry(0.018, 0.085, 5));
   const pommelGeo = trackGeo(new THREE.OctahedronGeometry(0.028, 0));
 
-  // Curved luminous red slash ribbon per dagger (visible during attacks/skills)
+  // Curved luminous red slash ribbon per dagger (starts hidden until attack/skill!)
   const daggerTrailGeo = trackGeo(new THREE.PlaneGeometry(0.92, 0.92));
   const rightTrailMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: pbr.slashArcTexture,
       color: 0xff2a4b,
       transparent: true,
+      alphaTest: 0.02,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -1021,6 +1367,7 @@ export function buildRykerAAAHeroRig(
       map: pbr.slashArcTexture,
       color: 0xff2a4b,
       transparent: true,
+      alphaTest: 0.02,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -1028,7 +1375,10 @@ export function buildRykerAAAHeroRig(
     })
   );
 
-  const buildLegendaryDagger = (reverseGrip: boolean, trailMat: THREE.MeshBasicMaterial): THREE.Group => {
+  const buildLegendaryDagger = (
+    reverseGrip: boolean,
+    trailMat: THREE.MeshBasicMaterial
+  ): { group: THREE.Group; trail: THREE.Mesh } => {
     const dg = new THREE.Group();
 
     // Hilt & Pommel
@@ -1050,10 +1400,11 @@ export function buildRykerAAAHeroRig(
     dg.add(bladeCore);
     dg.add(bladeEdge);
 
-    // Slash Arc Trail anchored on blade plane
+    // Slash Arc Trail anchored on blade plane (hidden by default)
     const trail = new THREE.Mesh(daggerTrailGeo, trailMat);
     trail.position.set(0.05, 0.38, 0);
     trail.rotation.y = Math.PI * 0.5;
+    trail.visible = false;
     dg.add(trail);
 
     if (reverseGrip) {
@@ -1066,7 +1417,7 @@ export function buildRykerAAAHeroRig(
       dg.position.set(0, -0.02, 0.04);
     }
 
-    return dg;
+    return { group: dg, trail };
   };
 
   // Right Arm (Forward Grip Dagger)
@@ -1080,15 +1431,27 @@ export function buildRykerAAAHeroRig(
   rightArm.add(rightForearm);
   rightForearm.add(makeMesh(forearmGeo, bandageMat, 0, -0.14, 0));
   rightForearm.add(makeMesh(bracerGeo, darkArmorMat, 0, -0.17, 0));
-  const rBracerTrim = makeMesh(new THREE.BoxGeometry(0.02, 0.17, 0.076), crimsonMetalMat, 0.068, -0.17, 0);
-  localGeos.push(rBracerTrim.geometry);
+  const rBracerTrim = makeMesh(bracerRidgeGeo, crimsonMetalMat, 0.068, -0.17, 0);
+  rBracerTrim.rotation.y = Math.PI * 0.5;
   rightForearm.add(rBracerTrim);
-  rightForearm.add(makeMesh(handGeo, darkArmorMat, 0, -0.3, 0));
+  const rHand = buildSculptedHandGroup({
+    palmMat: darkArmorMat,
+    fingerMat: darkArmorMat,
+    knuckleMat: crimsonMetalMat,
+    scale: 0.96,
+    side: 1,
+    gripCurl: 0.9,
+    trackGeo,
+  });
+  rHand.position.set(0, -0.3, 0);
+  rightForearm.add(rHand);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0, -0.32, 0.03);
   rightForearm.add(weaponPivot);
-  const rightDagger = buildLegendaryDagger(false, rightTrailMat);
+  const rightDaggerBuilt = buildLegendaryDagger(false, rightTrailMat);
+  const rightDagger = rightDaggerBuilt.group;
+  const rightTrailMesh = rightDaggerBuilt.trail;
   weaponPivot.add(rightDagger);
 
   // Left Arm (Reverse Grip Dagger)
@@ -1102,22 +1465,55 @@ export function buildRykerAAAHeroRig(
   leftArm.add(leftForearm);
   leftForearm.add(makeMesh(forearmGeo, bandageMat, 0, -0.14, 0));
   leftForearm.add(makeMesh(bracerGeo, darkArmorMat, 0, -0.17, 0));
-  const lBracerTrim = makeMesh(rBracerTrim.geometry, crimsonMetalMat, -0.068, -0.17, 0);
+  const lBracerTrim = makeMesh(bracerRidgeGeo, crimsonMetalMat, -0.068, -0.17, 0);
+  lBracerTrim.rotation.y = -Math.PI * 0.5;
   leftForearm.add(lBracerTrim);
-  leftForearm.add(makeMesh(handGeo, darkArmorMat, 0, -0.3, 0));
+  const lHand = buildSculptedHandGroup({
+    palmMat: darkArmorMat,
+    fingerMat: darkArmorMat,
+    knuckleMat: crimsonMetalMat,
+    scale: 0.96,
+    side: -1,
+    gripCurl: 0.9,
+    trackGeo,
+  });
+  lHand.position.set(0, -0.3, 0);
+  leftForearm.add(lHand);
 
   const leftWeaponPivot = new THREE.Group();
   leftWeaponPivot.position.set(0, -0.32, 0.02);
   leftForearm.add(leftWeaponPivot);
-  const leftDagger = buildLegendaryDagger(true, leftTrailMat);
+  const leftDaggerBuilt = buildLegendaryDagger(true, leftTrailMat);
+  const leftDagger = leftDaggerBuilt.group;
+  const leftTrailMesh = leftDaggerBuilt.trail;
   leftWeaponPivot.add(leftDagger);
 
   // --- Agile Athletic Legs, Bandages, Knee Guards & Assassin Boots ---
-  const thighGeo = trackGeo(new THREE.CapsuleGeometry(0.084, 0.28, 6, 10));
-  const shinGeo = trackGeo(new THREE.CapsuleGeometry(0.068, 0.28, 6, 10));
-  const kneeGuardGeo = trackGeo(new THREE.ConeGeometry(0.066, 0.14, 4));
-  const bootGeo = trackGeo(new THREE.BoxGeometry(0.115, 0.11, 0.24));
-  const bootToeGeo = trackGeo(new THREE.ConeGeometry(0.056, 0.12, 4));
+  const thighGeo = trackGeo(
+    createAnatomicalLimbGeo('thigh', {
+      length: 0.4,
+      radiusTop: 0.084,
+      radiusMid: 0.074,
+      radiusBot: 0.056,
+      muscleTone: 1.06,
+      isMobileEco,
+    })
+  );
+  const shinGeo = trackGeo(
+    createAnatomicalLimbGeo('shin', {
+      length: 0.4,
+      radiusTop: 0.065,
+      radiusMid: 0.068,
+      radiusBot: 0.044,
+      muscleTone: 1.1,
+      isMobileEco,
+    })
+  );
+  const kneeGuardGeo = trackGeo(createSculptedRykerPlateGeo(0.056, 0.038, 0.125, 0.034));
+  const greaveGeo = trackGeo(createSculptedRykerPlateGeo(0.048, 0.036, 0.25, 0.036));
+  const greaveRidgeGeo = trackGeo(createSculptedRykerPlateGeo(0.015, 0.008, 0.22, 0.016));
+  const bootGeo = trackGeo(createAssassinBootGeo());
+  const bootToeGeo = trackGeo(createSculptedRykerPlateGeo(0.036, 0.018, 0.078, 0.026));
 
   const buildLeg = (side: -1 | 1): { hip: THREE.Group; knee: THREE.Group } => {
     const hip = new THREE.Group();
@@ -1125,29 +1521,32 @@ export function buildRykerAAAHeroRig(
     pelvisGroup.add(hip);
     hip.add(makeMesh(thighGeo, obsidianLeatherMat, 0, -0.19, 0));
 
-    // Thigh leather strap with crimson buckle
-    const strap = makeMesh(trackGeo(new THREE.TorusGeometry(0.088, 0.015, 6, 14)), crimsonMetalMat, 0, -0.16, 0);
+    // Thigh leather strap seated flush on mid-thigh with compact crimson clasp
+    const strap = makeMesh(trackGeo(new THREE.TorusGeometry(0.072, 0.011, 6, isMobileEco ? 10 : 14)), obsidianLeatherMat, 0, -0.16, 0);
     strap.rotation.x = Math.PI / 2;
     hip.add(strap);
+    const strapClasp = makeMesh(trackGeo(new THREE.OctahedronGeometry(0.018, 0)), crimsonMetalMat, 0, -0.16, 0.074);
+    strapClasp.scale.set(1.1, 0.85, 0.5);
+    hip.add(strapClasp);
 
     const knee = new THREE.Group();
     knee.position.set(0, -0.38, 0);
     hip.add(knee);
 
-    const kGuard = makeMesh(kneeGuardGeo, darkArmorMat, 0, 0.01, 0.085);
-    kGuard.rotation.x = Math.PI * 0.15;
+    const kGuard = makeMesh(kneeGuardGeo, darkArmorMat, 0, 0.01, 0.075);
+    kGuard.rotation.x = -0.14;
     knee.add(kGuard);
 
     knee.add(makeMesh(shinGeo, bandageMat, 0, -0.2, 0));
-    const greave = makeMesh(trackGeo(new THREE.BoxGeometry(0.085, 0.26, 0.048)), darkArmorMat, 0, -0.22, 0.068);
+    const greave = makeMesh(greaveGeo, darkArmorMat, 0, -0.22, 0.066);
     knee.add(greave);
-    const greaveTrim = makeMesh(trackGeo(new THREE.BoxGeometry(0.024, 0.24, 0.054)), crimsonMetalMat, 0, -0.22, 0.072);
+    const greaveTrim = makeMesh(greaveRidgeGeo, crimsonMetalMat, 0, -0.22, 0.084);
     knee.add(greaveTrim);
 
     // Silent Assassin Boot
-    knee.add(makeMesh(bootGeo, darkArmorMat, 0, -0.41, 0.045));
-    const toe = makeMesh(bootToeGeo, crimsonMetalMat, 0, -0.42, 0.19);
-    toe.rotation.x = Math.PI * 0.5;
+    knee.add(makeMesh(bootGeo, darkArmorMat, 0, -0.41, 0.035));
+    const toe = makeMesh(bootToeGeo, crimsonMetalMat, 0, -0.418, 0.165);
+    toe.rotation.x = -Math.PI * 0.36;
     knee.add(toe);
 
     return { hip, knee };
@@ -1158,7 +1557,7 @@ export function buildRykerAAAHeroRig(
   const leftLeg = leftLegRig.hip;
   const rightLeg = rightLegRig.hip;
 
-  // --- SHADOW FAMILIAR DRAGON (Perched on Ryker's Right Shoulder / Upper Back) ---
+  // --- SHADOW FAMILIAR DRAGON (Sculpted Organic Curves, Perched on Ryker's Right Shoulder) ---
   const familiarPivot = new THREE.Group();
   familiarPivot.position.set(0.32, 0.64, -0.07);
   torsoPivot.add(familiarPivot);
@@ -1166,84 +1565,135 @@ export function buildRykerAAAHeroRig(
   const familiarBody = new THREE.Group();
   familiarPivot.add(familiarBody);
 
-  // Lithe Dragon Torso & Chest
-  const fTorsoGeo = trackGeo(new THREE.CapsuleGeometry(0.058, 0.18, 6, 10));
-  const fTorso = makeMesh(fTorsoGeo, familiarScaleMat, 0, 0.05, 0);
-  fTorso.rotation.x = 0.42;
-  familiarBody.add(fTorso);
+  // Sculpted Sinuous Dragon Torso & Neck
+  const fTorsoGeo = trackGeo(
+    createTaperedRykerCurveGeo(
+      [
+        new THREE.Vector3(0, -0.05, -0.09),
+        new THREE.Vector3(0, 0.05, 0.0),
+        new THREE.Vector3(0, 0.14, 0.06),
+      ],
+      0.044,
+      0.064,
+      8,
+      10
+    )
+  );
+  familiarBody.add(makeMesh(fTorsoGeo, familiarScaleMat, 0, 0, 0));
 
-  // Curved Sinuous Neck & Horned Head
-  const fNeckGeo = trackGeo(new THREE.CapsuleGeometry(0.036, 0.11, 5, 8));
-  const fNeck = makeMesh(fNeckGeo, familiarScaleMat, 0, 0.16, 0.065);
-  fNeck.rotation.x = 0.28;
-  familiarBody.add(fNeck);
+  const fNeckGeo = trackGeo(
+    createTaperedRykerCurveGeo(
+      [
+        new THREE.Vector3(0, 0.13, 0.055),
+        new THREE.Vector3(0, 0.19, 0.075),
+        new THREE.Vector3(0, 0.23, 0.105),
+      ],
+      0.044,
+      0.028,
+      7,
+      8
+    )
+  );
+  familiarBody.add(makeMesh(fNeckGeo, familiarScaleMat, 0, 0, 0));
 
   const familiarHead = new THREE.Group();
   familiarHead.position.set(0, 0.23, 0.11);
   familiarBody.add(familiarHead);
 
-  const fSkullGeo = trackGeo(new THREE.ConeGeometry(0.052, 0.15, 6));
-  const fSkull = makeMesh(fSkullGeo, familiarScaleMat, 0, 0, 0.04);
-  fSkull.rotation.x = Math.PI * 0.52;
+  const fSkullGeo = trackGeo(createSculptedRykerPlateGeo(0.042, 0.018, 0.125, 0.044));
+  const fSkull = makeMesh(fSkullGeo, familiarScaleMat, 0, 0.005, 0.04);
+  fSkull.rotation.x = Math.PI * 0.5;
   familiarHead.add(fSkull);
 
-  const fJawGeo = trackGeo(new THREE.ConeGeometry(0.034, 0.11, 5));
-  const fJaw = makeMesh(fJawGeo, familiarScaleMat, 0, -0.025, 0.03);
-  fJaw.rotation.x = Math.PI * 0.58;
+  const fJawGeo = trackGeo(createSculptedRykerPlateGeo(0.032, 0.012, 0.095, 0.022));
+  const fJaw = makeMesh(fJawGeo, familiarScaleMat, 0, -0.022, 0.032);
+  fJaw.rotation.x = Math.PI * 0.56;
   familiarHead.add(fJaw);
 
-  // Swept Crimson-Tipped Horns
-  const fHornGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.12, 5));
-  const fHornL = makeMesh(fHornGeo, crimsonMetalMat, -0.032, 0.038, -0.035);
-  fHornL.rotation.set(-0.78, 0, 0.34);
+  // Swept Curved Crimson-Tipped Horns
+  const fHornGeo = trackGeo(
+    createTaperedRykerCurveGeo(
+      [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0.015, 0.045, -0.035),
+        new THREE.Vector3(0.022, 0.085, -0.075),
+      ],
+      0.013,
+      0.003,
+      6,
+      6
+    )
+  );
+  const fHornL = makeMesh(fHornGeo, crimsonMetalMat, -0.024, 0.022, -0.015);
+  fHornL.scale.x = -1;
   familiarHead.add(fHornL);
-  const fHornR = makeMesh(fHornGeo, crimsonMetalMat, 0.032, 0.038, -0.035);
-  fHornR.rotation.set(-0.78, 0, -0.34);
-  familiarHead.add(fHornR);
+  familiarHead.add(makeMesh(fHornGeo, crimsonMetalMat, 0.024, 0.022, -0.015));
 
   // Glowing Crimson Familiar Eyes
-  const fEyeGeo = trackGeo(new THREE.SphereGeometry(0.013, 8, 6));
-  familiarHead.add(makeMesh(fEyeGeo, familiarEyeMat, -0.026, 0.012, 0.055));
-  familiarHead.add(makeMesh(fEyeGeo, familiarEyeMat, 0.026, 0.012, 0.055));
+  const fEyeGeo = trackGeo(new THREE.SphereGeometry(0.012, 8, 6));
+  familiarHead.add(makeMesh(fEyeGeo, familiarEyeMat, -0.024, 0.012, 0.055));
+  familiarHead.add(makeMesh(fEyeGeo, familiarEyeMat, 0.024, 0.012, 0.055));
 
-  // 3-Segment Curling Tail with Spade Tip
-  const fTailSegGeo = trackGeo(new THREE.CapsuleGeometry(0.022, 0.12, 4, 6));
+  // 3-Segment Sculpted Curling Tail with Spade Tip
+  const fTailSegGeo = trackGeo(
+    createTaperedRykerCurveGeo(
+      [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, -0.05, -0.04),
+        new THREE.Vector3(0, -0.1, -0.08),
+      ],
+      0.026,
+      0.016,
+      6,
+      6
+    )
+  );
   const fTail1 = new THREE.Group();
   fTail1.position.set(0, -0.04, -0.09);
-  fTail1.add(makeMesh(fTailSegGeo, familiarScaleMat, 0, -0.05, -0.04));
+  fTail1.add(makeMesh(fTailSegGeo, familiarScaleMat, 0, 0, 0));
   familiarBody.add(fTail1);
 
   const fTail2 = new THREE.Group();
-  fTail2.position.set(0, -0.11, -0.08);
-  fTail2.add(makeMesh(fTailSegGeo, familiarScaleMat, 0, -0.05, -0.04));
+  fTail2.position.set(0, -0.1, -0.08);
+  fTail2.add(makeMesh(fTailSegGeo, familiarScaleMat, 0, 0, 0));
   fTail2.scale.setScalar(0.8);
   fTail1.add(fTail2);
 
   const fTail3 = new THREE.Group();
-  fTail3.position.set(0, -0.11, -0.07);
-  const fSpadeGeo = trackGeo(new THREE.ConeGeometry(0.034, 0.09, 4));
-  const fSpade = makeMesh(fSpadeGeo, crimsonMetalMat, 0, -0.04, -0.04);
-  fSpade.rotation.x = -Math.PI * 0.65;
+  fTail3.position.set(0, -0.1, -0.07);
+  const fSpadeGeo = trackGeo(createSculptedRykerPlateGeo(0.032, 0.008, 0.078, 0.012));
+  const fSpade = makeMesh(fSpadeGeo, crimsonMetalMat, 0, -0.035, -0.035);
+  fSpade.rotation.x = -Math.PI * 0.38;
   fTail3.add(fSpade);
   fTail2.add(fTail3);
 
   // Articulated Translucent Crimson Wings
   const wingMembraneGeo = trackGeo(createFamiliarWingMembraneGeo());
-  const wingArmGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.014, 0.34, 6));
+  const wingArmGeo = trackGeo(
+    createTaperedRykerCurveGeo(
+      [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0.16, 0.1, 0),
+        new THREE.Vector3(0.32, 0.16, 0),
+      ],
+      0.015,
+      0.007,
+      6,
+      7
+    )
+  );
 
   const buildFamiliarWing = (side: -1 | 1): THREE.Group => {
     const wg = new THREE.Group();
     wg.position.set(side * 0.045, 0.11, -0.02);
 
-    const bone = makeMesh(wingArmGeo, familiarScaleMat, side * 0.14, 0.075, 0);
-    bone.rotation.z = side * -1.1;
-    wg.add(bone);
-
+    const bone = makeMesh(wingArmGeo, familiarScaleMat, 0, 0, 0);
     const mem = new THREE.Mesh(wingMembraneGeo, familiarMembraneMat);
     if (side === -1) {
+      bone.scale.x = -1;
       mem.scale.x = -1;
     }
-    wg.add(mem);
+    wg.add(bone, mem);
 
     return wg;
   };
@@ -1253,8 +1703,8 @@ export function buildRykerAAAHeroRig(
   familiarBody.add(familiarWingL);
   familiarBody.add(familiarWingR);
 
-  // Crimson Flame Aura around Shadow Familiar (blazes brightly during Silent Execution)
-  const familiarFlameGeo = trackGeo(new THREE.SphereGeometry(0.22, 12, 10));
+  // Subtle Crimson Flame Halo Ring around Shadow Familiar (zero blocky wireframe lines)
+  const familiarFlameGeo = trackGeo(new THREE.TorusGeometry(0.2, 0.012, 8, 22));
   const familiarFlameMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xff2244,
@@ -1262,16 +1712,16 @@ export function buildRykerAAAHeroRig(
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      wireframe: true,
     })
   );
   const familiarFlameAura = new THREE.Mesh(familiarFlameGeo, familiarFlameMat);
   familiarFlameAura.position.set(0, 0.1, 0);
+  familiarFlameAura.visible = false;
   familiarBody.add(familiarFlameAura);
 
   // --- ABILITY VFX SYSTEMS (World/Root Space) ---
 
-  // 1. Shadow Afterimage Ghost Silhouette (for Corte Carmesim dash)
+  // 1. Shadow Afterimage Ghost Silhouette (sculpted torso & cowl)
   const afterimageGroup = new THREE.Group();
   const afterimageMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1282,17 +1732,17 @@ export function buildRykerAAAHeroRig(
       depthWrite: false,
     })
   );
-  const ghostTorso = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.19, 0.56, 6, 10)), afterimageMat);
-  ghostTorso.position.y = 1.15;
+  const ghostTorso = new THREE.Mesh(cuirassGeo, afterimageMat);
+  ghostTorso.position.y = 0.88;
   afterimageGroup.add(ghostTorso);
-  const ghostHead = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.15, 0.34, 8)), afterimageMat);
-  ghostHead.position.y = 1.66;
+  const ghostHead = new THREE.Mesh(hoodGeo, afterimageMat);
+  ghostHead.position.y = 1.5;
   afterimageGroup.add(ghostHead);
   afterimageGroup.visible = false;
   root.add(afterimageGroup);
 
   // 2. Crimson "X" Cross-Slash + Multi-Slash Aerial Storm Pool (8 Reusable Slash Meshes)
-  const slashPoolGeo = trackGeo(new THREE.PlaneGeometry(1.55, 1.55));
+  const slashPoolGeo = trackGeo(new THREE.PlaneGeometry(1.45, 1.45));
   const slashPool: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
   for (let i = 0; i < 8; i++) {
     const sMat = trackMat(
@@ -1300,6 +1750,7 @@ export function buildRykerAAAHeroRig(
         map: pbr.slashArcTexture,
         color: i % 2 === 0 ? 0xff2a4b : 0xf43f5e,
         transparent: true,
+        alphaTest: 0.02,
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -1313,13 +1764,14 @@ export function buildRykerAAAHeroRig(
   }
 
   // 3. Shadow Step & Silent Execution Ground Sigil + Impact Shockwave Dome
-  const execSigilGeo = trackGeo(new THREE.PlaneGeometry(3.35, 3.35));
+  const execSigilGeo = trackGeo(new THREE.PlaneGeometry(2.15, 2.15));
   execSigilGeo.rotateX(-Math.PI / 2);
   const execSigilMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: pbr.execSigilTexture,
       color: 0xff2e55,
       transparent: true,
+      alphaTest: 0.02,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -1331,7 +1783,7 @@ export function buildRykerAAAHeroRig(
   execSigil.visible = false;
   root.add(execSigil);
 
-  const execDomeGeo = trackGeo(new THREE.SphereGeometry(1.15, 18, 12));
+  const execDomeGeo = trackGeo(new THREE.SphereGeometry(0.95, 18, 12));
   const execDomeMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xe11d48,
@@ -1339,7 +1791,7 @@ export function buildRykerAAAHeroRig(
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
   );
   const execDome = new THREE.Mesh(execDomeGeo, execDomeMat);
@@ -1348,7 +1800,7 @@ export function buildRykerAAAHeroRig(
   root.add(execDome);
 
   // 4. Permanent Swirling Shadow Mist & Crimson Sparks Particle System
-  const sparkCount = isMobileEco ? 30 : 54;
+  const sparkCount = isMobileEco ? 26 : 44;
   const sparkPositions = new Float32Array(sparkCount * 3);
   const sparkColors = new Float32Array(sparkCount * 3);
   const sparkPhases = new Float32Array(sparkCount);
@@ -1361,9 +1813,9 @@ export function buildRykerAAAHeroRig(
 
   for (let i = 0; i < sparkCount; i++) {
     sparkPhases[i] = randP() * Math.PI * 2;
-    sparkRadii[i] = 0.3 + randP() * 0.56;
-    sparkSpeeds[i] = 0.55 + randP() * 0.95;
-    sparkPositions[i * 3 + 1] = randP() * 1.9;
+    sparkRadii[i] = 0.45 + randP() * 0.48;
+    sparkSpeeds[i] = 0.5 + randP() * 0.85;
+    sparkPositions[i * 3 + 1] = randP() * 1.85;
     const col = i % 3 === 0 ? cCrimson : i % 3 === 1 ? cViolet : cEmber;
     sparkColors[i * 3] = col.r;
     sparkColors[i * 3 + 1] = col.g;
@@ -1376,11 +1828,12 @@ export function buildRykerAAAHeroRig(
   sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkColors, 3));
   const sparkMat = trackMat(
     new THREE.PointsMaterial({
-      size: 0.135,
+      size: 0.095,
       map: pbr.sparkSprite,
       vertexColors: true,
       transparent: true,
-      opacity: 0.85,
+      alphaTest: 0.03,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -1389,13 +1842,44 @@ export function buildRykerAAAHeroRig(
   const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
   root.add(sparkPoints);
 
-  // --- Animation State Machine ---
+  const applyLoadout = attachHeroEquipmentVisuals({
+    head,
+    torsoPivot,
+    leftForearm,
+    weaponPivot,
+    armorMats: [darkArmorMat],
+    trimMats: [crimsonMetalMat],
+    weaponGlowMats: [daggerEdgeGlowMat, visorGlowMat],
+    baseTrimHex: 0xb91c1c,
+    baseWeaponGlowHex: 0xef4444,
+    helmStyle: 'assassin_crest',
+    helmScale: 1.02,
+    helmOffsetY: 0.085,
+    hasNativeShield: true,
+    trackGeo,
+    trackMat,
+    castShadows,
+  });
+
+  // --- Initial Stealth Guard Pose & Animation State Machine ---
+  pelvisGroup.position.y = 0.83;
+  torsoPivot.rotation.set(0.2, -0.18, 0);
+  head.rotation.set(-0.16, 0.16, 0);
+  rightArm.rotation.set(-0.46, -0.36, 0.52);
+  rightForearm.rotation.x = -0.78;
+  leftArm.rotation.set(-0.34, 0.36, -0.52);
+  leftForearm.rotation.x = -0.82;
+
   let showcaseAction: HeroShowcaseAction = 'idle';
   let actionTimer = 0;
+  let prevSwingTimer = 0;
+  let swingParity = 1;
 
   const setShowcaseAction = (action: HeroShowcaseAction) => {
-    showcaseAction = action;
-    actionTimer = 0;
+    if (showcaseAction !== action) {
+      showcaseAction = action;
+      actionTimer = 0;
+    }
   };
 
   const handle: RykerAAAHeroHandle = {
@@ -1407,6 +1891,8 @@ export function buildRykerAAAHeroRig(
     leftArm,
     rightArm,
     weaponPivot,
+    leftWeaponPivot,
+    weaponAnchors: [weaponPivot, leftWeaponPivot],
     cape,
     shieldDome,
     auraRing,
@@ -1415,8 +1901,12 @@ export function buildRykerAAAHeroRig(
     lastSpecialCooldown: 0,
     deathProgress: 0,
     setShowcaseAction,
+    applyLoadout,
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
-      actionTimer += dt;
+      if (dt <= 0) return;
+      const safeDt = Math.min(0.05, dt);
+      actionTimer += safeDt;
+      root.rotation.y = Math.PI / 2 - player.facingAngle;
 
       // Detect combat special activation
       if (player.specialCooldown > handle.lastSpecialCooldown + 1.0) {
@@ -1424,8 +1914,48 @@ export function buildRykerAAAHeroRig(
       }
       handle.lastSpecialCooldown = player.specialCooldown;
       if (handle.specialSpinTimer > 0) {
-        handle.specialSpinTimer = Math.max(0, handle.specialSpinTimer - dt);
+        handle.specialSpinTimer = Math.max(0, handle.specialSpinTimer - safeDt);
       }
+
+      if (player.swingAnimTimer > prevSwingTimer + 0.004) {
+        swingParity = -swingParity;
+      }
+      prevSwingTimer = player.swingAnimTimer;
+
+      // Articulated Death Fall (Combat)
+      if (player.hp <= 0) {
+        handle.deathProgress = Math.min(1, handle.deathProgress + safeDt * 2.2);
+        const ease = 1 - Math.pow(1 - handle.deathProgress, 2);
+        bodyPivot.rotation.set(-ease * Math.PI * 0.48, ease * 0.24, ease * 0.18);
+        bodyPivot.position.set(0, -ease * 0.5, 0);
+        torsoPivot.rotation.set(0, 0, 0);
+        leftArm.rotation.set(-ease * 0.85, 0, -ease * 0.9);
+        rightArm.rotation.set(-ease * 0.72, 0, ease * 0.92);
+        leftForearm.rotation.x = -ease * 0.32;
+        rightForearm.rotation.x = -ease * 0.3;
+        leftLegRig.hip.rotation.x = ease * 0.34;
+        rightLegRig.hip.rotation.x = -ease * 0.24;
+        leftLegRig.knee.rotation.x = ease * 0.42;
+        rightLegRig.knee.rotation.x = ease * 0.3;
+        head.rotation.x = -ease * 0.44;
+        auraRing.visible = false;
+        shieldDome.visible = false;
+        afterimageGroup.visible = false;
+        execSigil.visible = false;
+        execDome.visible = false;
+        rightTrailMesh.visible = false;
+        leftTrailMesh.visible = false;
+        familiarFlameAura.visible = false;
+        for (let i = 0; i < slashPool.length; i++) {
+          slashPool[i].mesh.visible = false;
+        }
+        for (let i = 0; i < fadeableBodyMats.length; i++) {
+          fadeableBodyMats[i].opacity = 1.0;
+        }
+        return;
+      }
+      handle.deathProgress = 0;
+      auraRing.visible = true;
 
       const speedSq = player.vx * player.vx + player.vy * player.vy;
       const isMovingCombat = speedSq > 144;
@@ -1445,6 +1975,8 @@ export function buildRykerAAAHeroRig(
                 : showcaseAction;
 
       // Reset transient VFX defaults cleanly every frame
+      let defendShieldActive = false;
+      let isDamageFlash = false;
       afterimageGroup.visible = false;
       execSigil.visible = false;
       execDome.visible = false;
@@ -1470,16 +2002,16 @@ export function buildRykerAAAHeroRig(
       let rHipX = 0.24;
       let rKneeX = 0.36;
 
-      let rArmX = -0.52;
-      let rArmZ = 0.28;
-      let rArmY = 0.15;
-      let rForeX = -0.72;
+      let rArmX = -0.46;
+      let rArmZ = 0.52;
+      let rArmY = -0.36;
+      let rForeX = -0.78;
       let rDaggerSpin = 0;
 
-      let lArmX = -0.28;
-      let lArmZ = -0.34;
-      let lArmY = -0.22;
-      let lForeX = -0.88;
+      let lArmX = -0.34;
+      let lArmZ = -0.52;
+      let lArmY = 0.36;
+      let lForeX = -0.82;
       let lDaggerSpin = 0;
 
       let bodyOpacity = 1.0;
@@ -1497,12 +2029,12 @@ export function buildRykerAAAHeroRig(
       const breath = Math.sin(elapsedSec * 3.8);
 
       if (mode === 'idle') {
-        // Low stealth assassin guard: rapid poised breathing, slight crouch bounce
+        // Low stealth assassin guard: rapid poised breathing, twin daggers prominently framed
         pelvisY = 0.83 + breath * 0.014;
-        torsoPitch = 0.22 + breath * 0.025;
-        torsoYaw = -0.2 + Math.sin(elapsedSec * 1.4) * 0.05;
-        rArmX = -0.48 + breath * 0.04;
-        lArmX = -0.24 - breath * 0.04;
+        torsoPitch = 0.2 + breath * 0.025;
+        torsoYaw = -0.18 + Math.sin(elapsedSec * 1.4) * 0.05;
+        rArmX = -0.66 + breath * 0.04;
+        lArmX = -0.46 - breath * 0.04;
         familiarOffsetY = 0.64 + Math.sin(elapsedSec * 3.1) * 0.022;
       } else if (mode === 'walk') {
         // Stealth prowling stride: agile low knees, hushed forward posture
@@ -1548,66 +2080,97 @@ export function buildRykerAAAHeroRig(
         familiarOffsetY = 0.68 + Math.sin(p) * 0.04;
         familiarOffsetZ = -0.14;
       } else if (mode === 'attack' || mode === 'skill') {
-        // Habilidade 1 — Corte Carmesim + Alternating Rapid Twin Dagger Combos & Shadow Afterimage + X Slash
-        const cycle = (actionTimer % 1.35) / 1.35;
-        if (cycle < 0.22) {
-          // Dash windup + shadow dash forward leaving translucent crimson-dark afterimage
-          const u = cycle / 0.22;
-          bodyZ = THREE.MathUtils.lerp(-0.28, 0.34, u);
-          torsoPitch = 0.48;
-          rArmX = -1.25;
-          rArmZ = 0.82;
-          lArmX = -1.15;
-          lArmZ = -0.82;
-          afterimageGroup.visible = true;
-          afterimageGroup.position.set(0, 0, -0.42);
-          afterimageMat.opacity = 0.55 * (1 - u * 0.35);
-          edgeGlowBoost = 1.85;
-        } else if (cycle < 0.62) {
-          // Blazing double "X" crimson cross-slash!
-          const u = (cycle - 0.22) / 0.4;
-          bodyZ = 0.34 - u * 0.22;
+        if (isSwingCombat) {
+          // Fast combat swing synchronized directly to player.swingAnimTimer (alternating hand & cross-slash)
+          const p = THREE.MathUtils.clamp(1 - player.swingAnimTimer / 0.28, 0, 1);
+          const dir = swingParity;
+          const ease = p < 0.22 ? (p / 0.22) * 0.16 : 0.16 + Math.pow((p - 0.22) / 0.78, 0.55) * 0.84;
           torsoPitch = 0.34;
-          torsoYaw = Math.sin(u * Math.PI * 2) * 0.48;
-          rArmX = THREE.MathUtils.lerp(-1.25, 0.42, Math.min(1, u * 1.8));
-          rArmZ = THREE.MathUtils.lerp(0.85, -0.48, Math.min(1, u * 1.8));
-          lArmX = THREE.MathUtils.lerp(-1.15, 0.38, Math.min(1, u * 1.8));
-          lArmZ = THREE.MathUtils.lerp(-0.85, 0.48, Math.min(1, u * 1.8));
-          rightTrailMat.opacity = 0.92 * (1 - u * 0.7);
-          leftTrailMat.opacity = 0.92 * (1 - u * 0.7);
-          edgeGlowBoost = 2.4;
-
-          afterimageGroup.visible = true;
-          afterimageGroup.position.set(0, 0, -0.32 - u * 0.15);
-          afterimageMat.opacity = 0.48 * (1 - u);
-
-          // Dramatic Twin Crimson "X" Cross Slashes in front of Ryker
+          torsoYaw = (-0.42 + ease * 0.92) * dir;
+          if (dir > 0) {
+            rArmX = THREE.MathUtils.lerp(-1.28, 0.38, ease);
+            rArmZ = THREE.MathUtils.lerp(0.84, -0.36, ease);
+            rForeX = -0.32;
+            lArmX = -0.62;
+            lArmZ = -0.46;
+            rightTrailMat.opacity = Math.sin(p * Math.PI) * 0.92;
+          } else {
+            lArmX = THREE.MathUtils.lerp(-1.28, 0.38, ease);
+            lArmZ = THREE.MathUtils.lerp(-0.84, 0.36, ease);
+            lForeX = -0.32;
+            rArmX = -0.62;
+            rArmZ = 0.46;
+            leftTrailMat.opacity = Math.sin(p * Math.PI) * 0.92;
+          }
           const s0 = slashPool[0];
-          const s1 = slashPool[1];
           s0.mesh.visible = true;
-          s1.mesh.visible = true;
-          const xScale = 0.85 + u * 0.65;
-          s0.mesh.position.set(0, 1.08, 0.78);
-          s0.mesh.rotation.set(0, 0, Math.PI * 0.25);
-          s0.mesh.scale.setScalar(xScale);
-          s0.mat.opacity = Math.sin(u * Math.PI) * 0.95;
-
-          s1.mesh.position.set(0, 1.08, 0.82);
-          s1.mesh.rotation.set(0, 0, -Math.PI * 0.25);
-          s1.mesh.scale.setScalar(xScale);
-          s1.mat.opacity = Math.sin(u * Math.PI) * 0.95;
+          s0.mesh.position.set(0, 1.05, 0.76);
+          s0.mesh.rotation.set(0.18, (-0.55 + ease * 1.1) * dir, dir * Math.PI * 0.22);
+          s0.mesh.scale.setScalar(0.82 + ease * 0.45);
+          s0.mat.opacity = Math.sin(p * Math.PI) * 0.88;
+          edgeGlowBoost = 2.15;
         } else {
-          // Rapid alternating dual-dagger follow-up flurry
-          const u = (cycle - 0.62) / 0.38;
-          const flurry = Math.sin(u * Math.PI * 4);
-          torsoYaw = flurry * 0.45;
-          rArmX = -0.65 + flurry * 0.65;
-          lArmX = -0.65 - flurry * 0.65;
-          rArmZ = 0.25 + Math.abs(flurry) * 0.35;
-          lArmZ = -0.25 - Math.abs(flurry) * 0.35;
-          rightTrailMat.opacity = 0.65;
-          leftTrailMat.opacity = 0.65;
-          edgeGlowBoost = 1.75;
+          // Habilidade 1 — Corte Carmesim + Alternating Rapid Twin Dagger Combos & Shadow Afterimage + X Slash
+          const cycle = (actionTimer % 1.35) / 1.35;
+          if (cycle < 0.22) {
+            // Dash windup + shadow dash forward leaving translucent crimson-dark afterimage
+            const u = cycle / 0.22;
+            bodyZ = THREE.MathUtils.lerp(-0.28, 0.34, u);
+            torsoPitch = 0.48;
+            rArmX = -1.25;
+            rArmZ = 0.82;
+            lArmX = -1.15;
+            lArmZ = -0.82;
+            afterimageGroup.visible = true;
+            afterimageGroup.position.set(0, 0, -0.42);
+            afterimageMat.opacity = 0.55 * (1 - u * 0.35);
+            edgeGlowBoost = 1.85;
+          } else if (cycle < 0.62) {
+            // Blazing double "X" crimson cross-slash!
+            const u = (cycle - 0.22) / 0.4;
+            bodyZ = 0.34 - u * 0.22;
+            torsoPitch = 0.34;
+            torsoYaw = Math.sin(u * Math.PI * 2) * 0.48;
+            rArmX = THREE.MathUtils.lerp(-1.25, 0.42, Math.min(1, u * 1.8));
+            rArmZ = THREE.MathUtils.lerp(0.85, -0.48, Math.min(1, u * 1.8));
+            lArmX = THREE.MathUtils.lerp(-1.15, 0.38, Math.min(1, u * 1.8));
+            lArmZ = THREE.MathUtils.lerp(-0.85, 0.48, Math.min(1, u * 1.8));
+            rightTrailMat.opacity = 0.92 * (1 - u * 0.7);
+            leftTrailMat.opacity = 0.92 * (1 - u * 0.7);
+            edgeGlowBoost = 2.4;
+
+            afterimageGroup.visible = true;
+            afterimageGroup.position.set(0, 0, -0.32 - u * 0.15);
+            afterimageMat.opacity = 0.48 * (1 - u);
+
+            // Dramatic Twin Crimson "X" Cross Slashes in front of Ryker
+            const s0 = slashPool[0];
+            const s1 = slashPool[1];
+            s0.mesh.visible = true;
+            s1.mesh.visible = true;
+            const xScale = 0.85 + u * 0.65;
+            s0.mesh.position.set(0, 1.08, 0.78);
+            s0.mesh.rotation.set(0, 0, Math.PI * 0.25);
+            s0.mesh.scale.setScalar(xScale);
+            s0.mat.opacity = Math.sin(u * Math.PI) * 0.95;
+
+            s1.mesh.position.set(0, 1.08, 0.82);
+            s1.mesh.rotation.set(0, 0, -Math.PI * 0.25);
+            s1.mesh.scale.setScalar(xScale);
+            s1.mat.opacity = Math.sin(u * Math.PI) * 0.95;
+          } else {
+            // Rapid alternating dual-dagger follow-up flurry
+            const u = (cycle - 0.62) / 0.38;
+            const flurry = Math.sin(u * Math.PI * 4);
+            torsoYaw = flurry * 0.45;
+            rArmX = -0.65 + flurry * 0.65;
+            lArmX = -0.65 - flurry * 0.65;
+            rArmZ = 0.25 + Math.abs(flurry) * 0.35;
+            lArmZ = -0.25 - Math.abs(flurry) * 0.35;
+            rightTrailMat.opacity = 0.65;
+            leftTrailMat.opacity = 0.65;
+            edgeGlowBoost = 1.75;
+          }
         }
         windIntensity = 2.6;
         familiarWingSpeed = 12;
@@ -1811,40 +2374,89 @@ export function buildRykerAAAHeroRig(
         familiarWingSpeed = 2.4;
         familiarWingAmp = 0.12;
         familiarScale = 1.12;
+      } else if (mode === 'defend') {
+        // Crossed-dagger assassin parry stance with shadow veil dome
+        const pulse = Math.sin(elapsedSec * 5.2);
+        pelvisY = 0.78 + pulse * 0.012;
+        torsoPitch = 0.28;
+        torsoYaw = -0.14;
+        headPitch = -0.18;
+        lHipX = -0.38;
+        lKneeX = 0.5;
+        rHipX = 0.28;
+        rKneeX = 0.42;
+        rArmX = -0.84;
+        rArmZ = -0.36;
+        rArmY = -0.42;
+        rForeX = -1.04;
+        lArmX = -0.78;
+        lArmZ = 0.36;
+        lArmY = 0.42;
+        lForeX = -1.04;
+        edgeGlowBoost = 2.15 + pulse * 0.25;
+        defendShieldActive = true;
+        familiarWingSpeed = 7.4;
+        familiarWingAmp = 0.48;
       } else if (mode === 'damage') {
-        const recoil = Math.sin(Math.min(1, actionTimer * 4) * Math.PI);
-        torsoPitch = -0.22 * recoil;
-        bodyZ = -0.18 * recoil;
+        const dmgT = actionTimer % 1.2;
+        const recoil = Math.sin(Math.min(1, dmgT * 3.2) * Math.PI);
+        isDamageFlash = dmgT < 0.14;
+        pelvisY = 0.83 - recoil * 0.06;
+        torsoPitch = -0.26 * recoil;
+        headPitch = -0.2 * recoil;
+        bodyZ = -0.22 * recoil;
+        rArmX = -0.32 + recoil * 0.58;
+        rArmZ = 0.42 + recoil * 0.24;
+        lArmX = -0.24 + recoil * 0.52;
+        lArmZ = -0.42 - recoil * 0.24;
       }
 
-      // Apply smooth kinematics
-      bodyPivot.position.set(0, bodyY, bodyZ);
-      bodyPivot.rotation.y = bodyRotY;
-      pelvisGroup.position.y = pelvisY;
-      torsoPivot.rotation.set(torsoPitch, torsoYaw, 0);
-      head.rotation.set(headPitch, headYaw, 0);
+      // Apply smooth kinematics via frame-rate-independent damping
+      const jointK = 16;
+      bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, bodyY, jointK, safeDt);
+      bodyPivot.position.z = THREE.MathUtils.damp(bodyPivot.position.z, bodyZ, jointK, safeDt);
+      bodyPivot.rotation.set(0, bodyRotY, 0);
+      pelvisGroup.position.y = THREE.MathUtils.damp(pelvisGroup.position.y, pelvisY, jointK, safeDt);
+      torsoPivot.rotation.x = THREE.MathUtils.damp(torsoPivot.rotation.x, torsoPitch, jointK, safeDt);
+      torsoPivot.rotation.y = THREE.MathUtils.damp(torsoPivot.rotation.y, torsoYaw, jointK, safeDt);
+      head.rotation.x = THREE.MathUtils.damp(head.rotation.x, headPitch, jointK, safeDt);
+      head.rotation.y = THREE.MathUtils.damp(head.rotation.y, headYaw, jointK, safeDt);
 
-      leftLegRig.hip.rotation.x = lHipX;
-      leftLegRig.knee.rotation.x = lKneeX;
-      rightLegRig.hip.rotation.x = rHipX;
-      rightLegRig.knee.rotation.x = rKneeX;
+      leftLegRig.hip.rotation.x = THREE.MathUtils.damp(leftLegRig.hip.rotation.x, lHipX, jointK, safeDt);
+      leftLegRig.knee.rotation.x = THREE.MathUtils.damp(leftLegRig.knee.rotation.x, lKneeX, jointK, safeDt);
+      rightLegRig.hip.rotation.x = THREE.MathUtils.damp(rightLegRig.hip.rotation.x, rHipX, jointK, safeDt);
+      rightLegRig.knee.rotation.x = THREE.MathUtils.damp(rightLegRig.knee.rotation.x, rKneeX, jointK, safeDt);
 
-      rightArm.rotation.set(rArmX, rArmY, rArmZ);
-      rightForearm.rotation.x = rForeX;
+      rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, rArmX, jointK, safeDt);
+      rightArm.rotation.y = THREE.MathUtils.damp(rightArm.rotation.y, rArmY, jointK, safeDt);
+      rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, rArmZ, jointK, safeDt);
+      rightForearm.rotation.x = THREE.MathUtils.damp(rightForearm.rotation.x, rForeX, jointK, safeDt);
       weaponPivot.rotation.x = rDaggerSpin;
 
-      leftArm.rotation.set(lArmX, lArmY, lArmZ);
-      leftForearm.rotation.x = lForeX;
+      leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, lArmX, jointK, safeDt);
+      leftArm.rotation.y = THREE.MathUtils.damp(leftArm.rotation.y, lArmY, jointK, safeDt);
+      leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, lArmZ, jointK, safeDt);
+      leftForearm.rotation.x = THREE.MathUtils.damp(leftForearm.rotation.x, lForeX, jointK, safeDt);
       leftWeaponPivot.rotation.x = lDaggerSpin;
 
       // Apply Shadow Step transparency & Critical Blade Glow
       for (let i = 0; i < fadeableBodyMats.length; i++) {
         fadeableBodyMats[i].opacity = bodyOpacity;
       }
-      daggerEdgeGlowMat.emissiveIntensity = computeBloomEmissiveIntensity(2.2 * edgeGlowBoost);
-      visorGlowMat.emissiveIntensity = computeBloomEmissiveIntensity(2.3 * Math.min(2.2, edgeGlowBoost));
+      daggerEdgeGlowMat.emissiveIntensity = computeBloomEmissiveIntensity(
+        daggerGlowCol,
+        0.85 * Math.min(1.4, edgeGlowBoost),
+        0.98,
+        1.35
+      );
+      visorGlowMat.emissiveIntensity = computeBloomEmissiveIntensity(
+        visorGlowCol,
+        0.88 * Math.min(1.4, edgeGlowBoost),
+        0.98,
+        1.35
+      );
 
-      // Scarf Tails & 5-Strip Tattered Cloak Wind Physics
+      // Scarf Tails, Mantle & 5-Strip Tattered Cloak Wind Physics
       const windWave = elapsedSec * (2.6 + windIntensity * 0.75);
       scarfTail1A.rotation.x = 0.32 + windIntensity * 0.14 + Math.sin(windWave) * 0.18;
       scarfTail1A.rotation.z = -0.26 + Math.cos(windWave * 0.85) * 0.12;
@@ -1854,6 +2466,7 @@ export function buildRykerAAAHeroRig(
       scarfTail2A.rotation.z = -0.12 + Math.cos(windWave * 0.9 + 0.8) * 0.1;
       scarfTail2B.rotation.x = 0.32 + Math.sin(windWave + 0.1) * 0.24;
 
+      mantleBack.rotation.x = 0.18 + windIntensity * 0.09 + Math.sin(windWave * 0.85) * 0.08;
       for (let i = 0; i < cloakStrips.length; i++) {
         const cs = cloakStrips[i];
         cs.upper.rotation.x = 0.22 + windIntensity * 0.12 + Math.sin(windWave + cs.phase) * 0.15;
@@ -1885,7 +2498,7 @@ export function buildRykerAAAHeroRig(
       const posArr = sparkPosAttr.array as Float32Array;
       for (let i = 0; i < sparkCount; i++) {
         const idx = i * 3;
-        let py = posArr[idx + 1] + sparkSpeeds[i] * dt * (mode === 'run' ? 1.5 : 1.0);
+        let py = posArr[idx + 1] + sparkSpeeds[i] * safeDt * (mode === 'run' ? 1.5 : 1.0);
         if (py > 2.15) py = 0.06;
         const ang = sparkPhases[i] + elapsedSec * sparkSpinSpeed * (i % 2 === 0 ? 1 : -0.8);
         const rad = sparkRadii[i] * sparkSpread * (0.85 + Math.sin(elapsedSec * 2.4 + sparkPhases[i]) * 0.15);
@@ -1895,12 +2508,17 @@ export function buildRykerAAAHeroRig(
       }
       sparkPosAttr.needsUpdate = true;
 
+      // Toggle dagger slash trails & familiar flame halo visibility cleanly (prevents empty/white planes at rest)
+      rightTrailMesh.visible = rightTrailMat.opacity > 0.02;
+      leftTrailMesh.visible = leftTrailMat.opacity > 0.02;
+      familiarFlameAura.visible = familiarFlameMat.opacity > 0.02;
+
       // Combat Shield Dome & Hit Flash
-      shieldDome.visible = player.shieldTimer > 0 || player.invulnerableTimer > 0;
+      shieldDome.visible = defendShieldActive || player.shieldTimer > 0 || player.invulnerableTimer > 0;
       if (shieldDome.visible) {
         shieldDome.rotation.y = elapsedSec * 2.8;
       }
-      if (player.hitFlashTimer > 0) {
+      if (player.hitFlashTimer > 0 || isDamageFlash) {
         darkArmorMat.emissive.setHex(0xffffff);
         darkArmorMat.emissiveIntensity = 0.85;
       } else {
@@ -1911,6 +2529,10 @@ export function buildRykerAAAHeroRig(
     dispose: () => {
       localGeos.forEach((g) => g.dispose());
       localMats.forEach((m) => m.dispose());
+      localGeos.length = 0;
+      localMats.length = 0;
+      hitFlashMeshes.length = 0;
+      fadeableBodyMats.length = 0;
     },
   };
 

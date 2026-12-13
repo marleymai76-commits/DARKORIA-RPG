@@ -1,41 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Compass,
   Crown,
-  EyeOff,
-  Flame,
   Map as MapIcon,
   MessageSquare,
-  PackageOpen,
-  Pause,
-  Play,
-  RotateCcw,
-  RotateCw,
+  RefreshCw,
   ScrollText,
-  Shield,
-  Skull,
-  Sliders,
   Sparkles,
-  Sword,
   Swords,
-  Target,
-  Timer,
-  Wind,
   X,
-  Zap,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
+import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
-import { RARITY_META } from '../data/equipment';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
-import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../data/villains';
+import { getDefaultWorldCoords, getWorldCoordsKey, getWorldTileByCoords, getWorldTileById } from '../data/worldMap';
 import { DarkoriaEngine } from '../game/engine';
-import { renderDarkoriaFrame, renderFallbackMinimap } from '../game/renderer';
+import { renderFallbackMinimap } from '../game/renderer';
 import { DarkoriaScene3D } from '../game/three/DarkoriaScene3D';
+import { glbAssetManager } from '../game/three/glbAssetManager';
+import {
+  GraphicsDiagnosticsSnapshot,
+  GraphicsIntegrityMonitor,
+} from '../game/three/graphicsIntegrity';
+import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
 import { audioEngine, getBgmTrackForMap } from '../services/audio';
 import { auth, recordWorldBossVictory } from '../services/firebase';
 import {
@@ -48,25 +36,48 @@ import {
   getActivePotionCooldownMultiplier,
   getCombinedHeroCombatStats,
   getEquippedWeaponEnchantment,
+  getHeroEquippedPowerPct,
+  getHeroLoadoutPassives,
   normalizeEconomyState,
 } from '../services/storage';
 import {
+  CampaignDifficulty,
   CampaignRegionId,
   DragonId,
   GameSettings,
   HudSnapshot,
   MatchResult,
   PlayerProfile,
+  WorldCoords,
+  WorldEdgeDirection,
+  WorldMapTile,
+  WorldNpcRole,
 } from '../types/game';
 import { ActiveMultiplayerMatch } from '../types/multiplayer';
 import { EggDiscoveryCinematic } from './EggDiscoveryCinematic';
-import { HeroAvatar } from './HeroAvatar';
+import {
+  ActionControlsCluster,
+  BossAndRaidBanner,
+  PauseOverlayModal,
+  StageObjectiveAndBuffsPanel,
+  TopCombatHeader,
+  TopNoticeToastBanner,
+} from './GameplayHudPanels';
 import { VirtualJoystick } from './VirtualJoystick';
+import { WorldMapModal } from './WorldMapModal';
+import { BlacksmithTorinModal } from './BlacksmithTorinModal';
+import { FloatingWorldChat } from './FloatingWorldChat';
 
 interface GameplayScreenProps {
   profile: PlayerProfile;
   matchKey: number;
   activeMultiplayerMatch?: ActiveMultiplayerMatch | null;
+  activeGuildTag?: string;
+  campaignStageConfig?: {
+    stageId: string;
+    difficulty: CampaignDifficulty;
+    isFirstClear: boolean;
+  } | null;
   onMatchFinished: (result: MatchResult) => void;
   onEggDiscoveredImmediate: (payload: {
     eggId: DragonId;
@@ -80,19 +91,29 @@ interface GameplayScreenProps {
   onOpenSettings?: () => void;
   onUpdateSettings?: (patch: Partial<GameSettings>) => void;
   onRestartMatch: () => void;
-}
-
-function formatClock(sec: number): string {
-  const total = Math.max(0, Math.ceil(sec));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  openWorldTile?: WorldMapTile | null;
+  openWorldInitialSpawn?: { x: number; y: number; facingAngle?: number } | null;
+  onWorldTileTransition?: (nextCoords: WorldCoords, exitDirection: WorldEdgeDirection) => void;
+  onWorldZaapTeleport?: (tile: WorldMapTile) => void;
+  onOpenWorldNpcAction?: (role: WorldNpcRole) => void;
+  onOpenWorldResourceGathered?: (payload: { itemId: string; name: string; qty: number }) => void;
+  onOpenWorldGroupDefeated?: (payload: {
+    groupName: string;
+    totalLevel: number;
+    coins: number;
+    xp: number;
+    materials: Array<{ itemId: string; name: string; qty: number }>;
+  }) => void;
+  onOpenWorldDefeat?: () => void;
+  onCraftTorinRecipe?: (recipeId: string) => { ok: boolean; message: string };
 }
 
 export function GameplayScreen({
   profile,
   matchKey,
   activeMultiplayerMatch = null,
+  activeGuildTag = '',
+  campaignStageConfig = null,
   onMatchFinished,
   onEggDiscoveredImmediate,
   onExitToMenu,
@@ -100,7 +121,66 @@ export function GameplayScreen({
   onOpenSettings,
   onUpdateSettings,
   onRestartMatch,
+  openWorldTile = null,
+  openWorldInitialSpawn = null,
+  onWorldTileTransition,
+  onWorldZaapTeleport,
+  onOpenWorldNpcAction,
+  onOpenWorldResourceGathered,
+  onOpenWorldGroupDefeated,
+  onOpenWorldDefeat,
+  onCraftTorinRecipe,
 }: GameplayScreenProps) {
+  const [torinModalOpen, setTorinModalOpen] = useState(false);
+  const [rtSnapshot, setRtSnapshot] = useState<RealtimeSnapshot>(() =>
+    multiplayerService.getSnapshot()
+  );
+  useEffect(() => {
+    const unsub = multiplayerService.subscribe(setRtSnapshot);
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!openWorldTile) return;
+    const activeDragonId = profile.campaign.activeDragonId;
+    const activeDragonLevel = activeDragonId
+      ? profile.campaign.dragons[activeDragonId]?.level ?? 1
+      : 1;
+    multiplayerService.connectRealtime({
+      playerId: profile.playerId,
+      playerName: profile.playerName,
+      heroId: profile.selectedHeroId,
+      heroLevel: profile.heroLevels[profile.selectedHeroId] ?? 1,
+      accountLevel: profile.accountLevel,
+      powerScore: 500 + profile.accountLevel * 50,
+      titleName: 'Caçador de Darkoria',
+      dragonId: activeDragonId,
+      dragonLevel: activeDragonLevel,
+      guildTag: activeGuildTag,
+    });
+    multiplayerService.joinMapRoom(openWorldTile.coords.x, openWorldTile.coords.y, 900, 900);
+    return () => {
+      multiplayerService.leaveMapRoom();
+    };
+  }, [
+    openWorldTile?.id,
+    profile.playerId,
+    profile.playerName,
+    profile.selectedHeroId,
+    profile.accountLevel,
+    profile.campaign.activeDragonId,
+    activeGuildTag,
+  ]);
+
+  const worldTransitionTriggeredRef = useRef(false);
+  const onWorldTileTransitionRef = useRef(onWorldTileTransition);
+  onWorldTileTransitionRef.current = onWorldTileTransition;
+  const onOpenWorldResourceGatheredRef = useRef(onOpenWorldResourceGathered);
+  onOpenWorldResourceGatheredRef.current = onOpenWorldResourceGathered;
+  const onOpenWorldGroupDefeatedRef = useRef(onOpenWorldGroupDefeated);
+  onOpenWorldGroupDefeatedRef.current = onOpenWorldGroupDefeated;
+  const onOpenWorldDefeatRef = useRef(onOpenWorldDefeat);
+  onOpenWorldDefeatRef.current = onOpenWorldDefeat;
   const webglMountRef = useRef<HTMLDivElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,6 +200,12 @@ export function GameplayScreen({
   const hero = HERO_MAP[profile.selectedHeroId];
   const map = MAP_LOOKUP[profile.selectedMapId];
 
+  const initialStageId =
+    campaignStageConfig?.stageId ?? activeMultiplayerMatch?.campaignStageId ?? null;
+  const initialTotalDurationSec = initialStageId
+    ? CAMPAIGN_STAGE_MAP[initialStageId]?.durationSec ?? 600
+    : profile.settings.matchDurationSec || 600;
+
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     hp: 100,
     maxHp: 100,
@@ -127,8 +213,8 @@ export function GameplayScreen({
     xpToNext: 165,
     level: 1,
     kills: 0,
-    timeRemainingSec: profile.settings.matchDurationSec,
-    totalDurationSec: profile.settings.matchDurationSec,
+    timeRemainingSec: initialTotalDurationSec,
+    totalDurationSec: initialTotalDurationSec,
     specialCooldown: 0,
     specialMaxCooldown: hero.specialSkill.cooldown,
     skills: hero.skills.map((s) => ({
@@ -143,8 +229,11 @@ export function GameplayScreen({
     })),
     dodge: {
       cooldown: 0,
-      maxCooldown: 2.4,
+      maxCooldown: 3.5,
       active: false,
+      charges: 2,
+      maxCharges: 2,
+      chargeCooldown: 0,
     },
     combo: {
       count: 0,
@@ -164,6 +253,7 @@ export function GameplayScreen({
     autoLevelNotice: null,
     fps: 60,
     expedition: null,
+    campaignStage: null,
     companion: null,
     openWorld: {
       chestsOpened: 0,
@@ -185,6 +275,8 @@ export function GameplayScreen({
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const npcModalOpenRef = useRef(false);
   const mapModalOpenRef = useRef(false);
+  const [graphicsSnap, setGraphicsSnap] = useState<GraphicsDiagnosticsSnapshot | null>(null);
+  const manualRecoverSceneRef = useRef<(() => void) | null>(null);
 
   // Live Multiplayer HUD State (World Boss Raid, PvP Result, Quick Party Chat)
   const [rtSnap, setRtSnap] = useState<RealtimeSnapshot>(() => multiplayerService.getSnapshot());
@@ -192,27 +284,135 @@ export function GameplayScreen({
   const [mpChatInput, setMpChatInput] = useState('');
   const [pvpResult, setPvpResult] = useState<PvPMatchEndedNotice | null>(null);
   const [wbVictoryBanner, setWbVictoryBanner] = useState<WorldBossDefeatedNotice | null>(null);
-  const [isMobilePortrait, setIsMobilePortrait] = useState(false);
+  const [viewportLayout, setViewportLayout] = useState<{
+    isLandscape: boolean;
+    isTouch: boolean;
+    isCompactLandscape: boolean;
+    isMobilePortrait: boolean;
+  }>(() => {
+    if (typeof window === 'undefined') {
+      return {
+        isLandscape: false,
+        isTouch: false,
+        isCompactLandscape: false,
+        isMobilePortrait: false,
+      };
+    }
+    const landscape =
+      window.matchMedia?.('(orientation: landscape)').matches ??
+      window.innerWidth > window.innerHeight;
+    const coarsePointer = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const mobileWidth =
+      window.matchMedia?.('(max-width: 1024px)').matches ?? window.innerWidth <= 1024;
+    const touch =
+      coarsePointer ||
+      (('ontouchstart' in window || navigator.maxTouchPoints > 0) && mobileWidth);
+    const compactHeight =
+      window.matchMedia?.('(max-height: 540px)').matches ?? window.innerHeight <= 540;
+    return {
+      isLandscape: landscape,
+      isTouch: touch,
+      isCompactLandscape: landscape && touch && compactHeight,
+      isMobilePortrait: touch && !landscape,
+    };
+  });
+  const { isLandscape, isTouch, isCompactLandscape, isMobilePortrait } = viewportLayout;
+  const viewportLayoutRef = useRef(viewportLayout);
+  const activeMultiplayerMatchRef = useRef(activeMultiplayerMatch);
   const [rotateToast, setRotateToast] = useState<string | null>(null);
   const rotateToastTimerRef = useRef<number | null>(null);
   const prevEngineDamageRef = useRef(0);
   const lastPvpStrikeSentRef = useRef(0);
 
-  // Mobile landscape preference during active combat (safe fallback on all browsers)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    activeMultiplayerMatchRef.current = activeMultiplayerMatch;
+  }, [activeMultiplayerMatch]);
 
-    const checkOrientation = () => {
-      const portrait = isTouch && window.innerWidth < 768 && window.innerHeight > window.innerWidth;
-      setIsMobilePortrait(portrait);
+  // Efficient orientation & viewport tracking via window.matchMedia('(orientation: landscape)')
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+
+    const orientationMql = window.matchMedia('(orientation: landscape)');
+    const heightMql = window.matchMedia('(max-height: 540px)');
+    const pointerMql = window.matchMedia('(pointer: coarse)');
+    const widthMql = window.matchMedia('(max-width: 1024px)');
+
+    let rafId = 0;
+    let settleTimerId = 0;
+
+    const computeLayout = () => {
+      const landscape = orientationMql.matches;
+      const touch =
+        pointerMql.matches ||
+        (('ontouchstart' in window || navigator.maxTouchPoints > 0) && widthMql.matches);
+      const compactHeight = heightMql.matches;
+      const next = {
+        isLandscape: landscape,
+        isTouch: touch,
+        isCompactLandscape: landscape && touch && compactHeight,
+        isMobilePortrait: touch && !landscape,
+      };
+      viewportLayoutRef.current = next;
+      setViewportLayout((prev) => {
+        if (
+          prev.isLandscape === next.isLandscape &&
+          prev.isTouch === next.isTouch &&
+          prev.isCompactLandscape === next.isCompactLandscape &&
+          prev.isMobilePortrait === next.isMobilePortrait
+        ) {
+          return prev;
+        }
+        return next;
+      });
     };
-    checkOrientation();
 
+    const syncCanvasMetrics = () => {
+      const mount = webglMountRef.current;
+      if (mount && scene3DRef.current) {
+        scene3DRef.current.resize(
+          mount.clientWidth || window.innerWidth,
+          mount.clientHeight || window.innerHeight,
+          true
+        );
+      }
+    };
+
+    const scheduleOrientationSync = (resetTouchInputs: boolean) => {
+      if (resetTouchInputs) {
+        basicAttackHeldRef.current = false;
+        joystickVecRef.current = { x: 0, y: 0 };
+      }
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      if (settleTimerId) {
+        window.clearTimeout(settleTimerId);
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        computeLayout();
+        syncCanvasMetrics();
+      });
+      // Mobile browsers may settle dvh / safe-area insets one tick after orientation change
+      settleTimerId = window.setTimeout(() => {
+        settleTimerId = 0;
+        computeLayout();
+        syncCanvasMetrics();
+      }, 90);
+    };
+
+    const handleOrientationFlip = () => scheduleOrientationSync(true);
+    const handleMetricFlip = () => scheduleOrientationSync(false);
+
+    computeLayout();
+
+    const initialTouch =
+      pointerMql.matches ||
+      (('ontouchstart' in window || navigator.maxTouchPoints > 0) && widthMql.matches);
     const orientApi = window.screen?.orientation as
       | (ScreenOrientation & { lock?: (orientation: string) => Promise<void>; unlock?: () => void })
       | undefined;
-    if (isTouch && orientApi?.lock) {
+    if (initialTouch && orientApi?.lock) {
       try {
         void orientApi.lock('landscape').catch(() => {
           // Browsers outside fullscreen/PWA reject orientation lock silently
@@ -222,11 +422,33 @@ export function GameplayScreen({
       }
     }
 
-    window.addEventListener('resize', checkOrientation, { passive: true });
-    window.addEventListener('orientationchange', checkOrientation, { passive: true });
+    const bindMql = (mql: MediaQueryList, cb: () => void) => {
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', cb);
+      } else if (typeof mql.addListener === 'function') {
+        mql.addListener(cb);
+      }
+    };
+    const unbindMql = (mql: MediaQueryList, cb: () => void) => {
+      if (typeof mql.removeEventListener === 'function') {
+        mql.removeEventListener('change', cb);
+      } else if (typeof mql.removeListener === 'function') {
+        mql.removeListener(cb);
+      }
+    };
+
+    bindMql(orientationMql, handleOrientationFlip);
+    bindMql(heightMql, handleMetricFlip);
+    bindMql(pointerMql, handleMetricFlip);
+    bindMql(widthMql, handleMetricFlip);
+
     return () => {
-      window.removeEventListener('resize', checkOrientation);
-      window.removeEventListener('orientationchange', checkOrientation);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (settleTimerId) window.clearTimeout(settleTimerId);
+      unbindMql(orientationMql, handleOrientationFlip);
+      unbindMql(heightMql, handleMetricFlip);
+      unbindMql(pointerMql, handleMetricFlip);
+      unbindMql(widthMql, handleMetricFlip);
       if (rotateToastTimerRef.current) {
         window.clearTimeout(rotateToastTimerRef.current);
       }
@@ -238,7 +460,7 @@ export function GameplayScreen({
     };
   }, []);
 
-  const handleRotateToLandscape = async () => {
+  const handleRotateToLandscape = useCallback(async () => {
     audioEngine.playUiClick();
     const orientApi = window.screen?.orientation as
       | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
@@ -262,7 +484,7 @@ export function GameplayScreen({
     rotateToastTimerRef.current = window.setTimeout(() => {
       setRotateToast(null);
     }, 3000);
-  };
+  }, []);
 
   useEffect(() => {
     npcModalOpenRef.current = npcModalOpen;
@@ -272,12 +494,13 @@ export function GameplayScreen({
     mapModalOpenRef.current = mapModalOpen;
   }, [mapModalOpen]);
 
-  // Apply Settings changes live mid-match (audio, targetFps, damage numbers, screen shake, FPS counter)
+  // Apply Settings changes live mid-match (audio, targetFps, damage numbers, screen shake, FPS counter, bloom/shadows)
   useEffect(() => {
     settingsRef.current = profile.settings;
     if (engineRef.current) {
       engineRef.current.settings = profile.settings;
     }
+    scene3DRef.current?.applyLiveSettings(profile.settings);
   }, [profile.settings]);
 
   // Dynamic Gameplay BGM (Biome theme -> Boss Battle -> Boss Enraged Phase III)
@@ -409,6 +632,8 @@ export function GameplayScreen({
 
   useEffect(() => {
     finishedOnceRef.current = false;
+    prevEngineDamageRef.current = 0;
+    lastPvpStrikeSentRef.current = 0;
     joystickVecRef.current = { x: 0, y: 0 };
     keysRef.current.clear();
     specialQueuedRef.current = false;
@@ -430,31 +655,66 @@ export function GameplayScreen({
           }
         : null;
 
-    const isCampaignRegion = Boolean(map.isCampaignRegion && map.eggId);
+    const effectiveCampaignStage =
+      campaignStageConfig ??
+      (activeMultiplayerMatch?.campaignStageId
+        ? {
+            stageId: activeMultiplayerMatch.campaignStageId,
+            difficulty: activeMultiplayerMatch.campaignDifficulty ?? 'normal',
+            isFirstClear:
+              !profile.campaign.narrative?.completedStages?.[
+                activeMultiplayerMatch.campaignStageId
+              ],
+          }
+        : null);
+
+    const isCampaignRegion =
+      !effectiveCampaignStage && Boolean(map.isCampaignRegion && map.eggId);
     const campaignRegionId = isCampaignRegion ? (map.id as CampaignRegionId) : null;
     const isSurvivalMode =
-      profile.selectedGameMode === 'survival' && !isCampaignRegion && !activeMultiplayerMatch;
+      profile.selectedGameMode === 'survival' &&
+      !effectiveCampaignStage &&
+      !isCampaignRegion &&
+      !activeMultiplayerMatch;
     const eco = normalizeEconomyState(profile.economy);
     const eggAlreadyOwned =
       isCampaignRegion && map.eggId
         ? profile.campaign.eggs[map.eggId].status !== 'not_found'
         : false;
 
-    if (campaignRegionId) {
+    if (campaignRegionId && !effectiveCampaignStage) {
       void multiplayerService.startExpeditionSession(profile.playerId, campaignRegionId);
     }
 
     const engine = new DarkoriaEngine({
       heroId: profile.selectedHeroId,
+      heroLevel: profile.heroLevels[profile.selectedHeroId] ?? 1,
+      equippedPowerPct: getHeroEquippedPowerPct(profile),
       mapId: profile.selectedMapId,
       effectiveStats,
       settings: profile.settings,
       activeDragon,
       eggAlreadyOwned,
       isSurvivalMode,
+      isPvpArena: activeMultiplayerMatchRef.current?.mode === 'pvp_arena',
+      isSafeZone: Boolean(openWorldTile?.isSafeZone),
+      isOpenWorld: Boolean(openWorldTile),
+      openWorldTile: openWorldTile ?? null,
+      initialSpawn: openWorldInitialSpawn ?? undefined,
+      onOpenWorldResourceGathered: (payload) => {
+        onOpenWorldResourceGatheredRef.current?.(payload);
+      },
+      onOpenWorldGroupDefeated: (payload) => {
+        onOpenWorldGroupDefeatedRef.current?.(payload);
+      },
+      onOpenWorldDefeat: () => {
+        onOpenWorldDefeatRef.current?.();
+      },
       weaponEnchantment: getEquippedWeaponEnchantment(profile),
       skillCooldownMultiplier: getActivePotionCooldownMultiplier(profile),
+      loadoutPassives: getHeroLoadoutPassives(profile),
       dungeonKeysCount: eco.bag['spc_dungeon_key'] ?? 0,
+      campaignStage: effectiveCampaignStage ?? undefined,
       onClueCollected: (regionId, clueIndex) => {
         void multiplayerService.recordClueFound(profile.playerId, regionId, clueIndex);
       },
@@ -497,17 +757,124 @@ export function GameplayScreen({
     setDelayedHpPct(100);
     setDelayedBossHpPct(100);
 
-    // Initialize Three.js 3D isometric scene inside isolated container (with safe 2D fallback if WebGL is unavailable)
-    let scene3D: DarkoriaScene3D | null = null;
-    if (webglMountRef.current) {
-      try {
-        scene3D = new DarkoriaScene3D(webglMountRef.current, engine);
-        scene3DRef.current = scene3D;
-      } catch {
-        scene3D = null;
+    // Sistema de integridade gráfica e inicialização resiliente da cena Three.js 3D
+    let unmounted = false;
+    let rafId = 0;
+    let rebuildRafId = 0;
+    let cancelSoftPace: (() => void) | null = null;
+    let rebuildQueued = false;
+    let lastTime = performance.now();
+    let lastTickCompletedAt = performance.now();
+    let hudSyncAccum = 0;
+    let lastCssW = 0;
+    let lastCssH = 0;
+
+    const monitor = new GraphicsIntegrityMonitor(3);
+    const unsubMonitor = monitor.subscribe((snap) => {
+      if (!unmounted) {
+        setGraphicsSnap(snap);
+      }
+    });
+    const visualLoadout = resolveHeroVisualLoadout(profile.equipped, profile.inventory);
+
+    const scheduleSceneRebuild = (reason: string) => {
+      if (unmounted || rebuildQueued) return;
+      rebuildQueued = true;
+      const isContextRestore = reason === 'webglcontextrestored' || reason === 'visibility_resume_restored';
+      if (!isContextRestore) {
+        monitor.recordRecoveryAttempt();
+      }
+      monitor.setMode('rebuilding', `Reconstruindo cena 3D (${reason})`);
+      rebuildRafId = window.requestAnimationFrame(() => {
+        rebuildRafId = 0;
+        rebuildQueued = false;
+        if (unmounted) return;
+        const ok = mountScene3D(true);
+        if (ok && scene3DRef.current) {
+          void scene3DRef.current.retryFailedAssets();
+          lastTime = performance.now();
+          scheduleNextFrame();
+        }
+      });
+    };
+
+    const mountScene3D = (forceDirect = false): boolean => {
+      if (unmounted) return false;
+      const mount = webglMountRef.current;
+      if (!mount) return false;
+      if (scene3DRef.current) {
+        try {
+          scene3DRef.current.dispose();
+        } catch {
+          // Isola falhas de limpeza para não impedir reconstrução
+        }
         scene3DRef.current = null;
       }
-    }
+      try {
+        const nextScene = new DarkoriaScene3D(mount, engine, visualLoadout, {
+          monitor,
+          disableComposer: forceDirect,
+          worldTile: openWorldTile ?? null,
+          onRequestSceneRebuild: (reason) => {
+            scheduleSceneRebuild(reason);
+          },
+        });
+        scene3DRef.current = nextScene;
+        lastCssW = 0;
+        lastCssH = 0;
+        const w = mount.clientWidth || overlayCanvasRef.current?.clientWidth || window.innerWidth;
+        const h = mount.clientHeight || overlayCanvasRef.current?.clientHeight || window.innerHeight;
+        if (w > 1 && h > 1) {
+          nextScene.resize(w, h, true);
+        }
+        monitor.recordRecoverySuccess(
+          monitor.getMode(),
+          forceDirect ? 'Cena 3D iniciada em modo WebGL direto' : 'Cena 3D inicializada'
+        );
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        scene3DRef.current = null;
+        if (!forceDirect && !/creating WebGL context/i.test(msg)) {
+          monitor.reportRecoveredAnomaly(
+            'SHADER_OR_FBO_ERROR',
+            `Falha ao montar pós-processamento HDR: ${msg}`,
+            'Tentando inicialização segura sem pós-processamento'
+          );
+          return mountScene3D(true);
+        }
+        monitor.markUnrecoverable('WEBGL_UNSUPPORTED', `WebGL 3D indisponível: ${msg}`);
+        if (!activeMultiplayerMatchRef.current && !engine.isFinished) {
+          engine.setPaused(true);
+          setHud(engine.getHudSnapshot());
+        }
+        return false;
+      }
+    };
+
+    mountScene3D(false);
+
+    manualRecoverSceneRef.current = () => {
+      if (unmounted) return;
+      audioEngine.playUiClick();
+      glbAssetManager.invalidateGpuResourcesForContextLoss();
+      monitor.resetAllForManualRetry();
+      rebuildQueued = false;
+      if (rebuildRafId) {
+        window.cancelAnimationFrame(rebuildRafId);
+        rebuildRafId = 0;
+      }
+      const ok = mountScene3D(false);
+      if (ok && scene3DRef.current) {
+        void scene3DRef.current.retryFailedAssets();
+        if (!activeMultiplayerMatchRef.current && !npcModalOpenRef.current && !mapModalOpenRef.current) {
+          engine.setPaused(false);
+          setHud(engine.getHudSnapshot());
+        }
+      }
+      lastTime = performance.now();
+      scheduleNextFrame();
+    };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -545,9 +912,34 @@ export function GameplayScreen({
       } else if (k === '4' || k === 'r') {
         e.preventDefault();
         skillQueuedRef.current = 4;
+      } else if (k === 'enter') {
+        if (
+          engine.getHudSnapshot().campaignStage?.activeDialogue &&
+          !engine.pendingLevelUpChoices &&
+          !engine.pendingEggDiscovery &&
+          !engine.isFinished &&
+          !npcModalOpenRef.current &&
+          !mapModalOpenRef.current
+        ) {
+          e.preventDefault();
+          engine.advanceCampaignDialogue();
+          setHud(engine.getHudSnapshot());
+        }
       } else if (k === ' ') {
         e.preventDefault();
-        specialQueuedRef.current = true;
+        if (
+          engine.getHudSnapshot().campaignStage?.activeDialogue &&
+          !engine.pendingLevelUpChoices &&
+          !engine.pendingEggDiscovery &&
+          !engine.isFinished &&
+          !npcModalOpenRef.current &&
+          !mapModalOpenRef.current
+        ) {
+          engine.advanceCampaignDialogue();
+          setHud(engine.getHudSnapshot());
+        } else {
+          specialQueuedRef.current = true;
+        }
       } else if (k === 'v') {
         e.preventDefault();
         dragonCommandQueuedRef.current = true;
@@ -606,6 +998,7 @@ export function GameplayScreen({
     const handleWindowBlur = () => {
       keysRef.current.clear();
       basicAttackHeldRef.current = false;
+      joystickVecRef.current = { x: 0, y: 0 };
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -616,267 +1009,488 @@ export function GameplayScreen({
     const handleResize = () => {
       const mount = webglMountRef.current;
       if (mount && scene3DRef.current) {
-        scene3DRef.current.resize(
-          mount.clientWidth || window.innerWidth,
-          mount.clientHeight || window.innerHeight
-        );
+        const w = mount.clientWidth || window.innerWidth;
+        const h = mount.clientHeight || window.innerHeight;
+        if (w > 1 && h > 1) {
+          scene3DRef.current.resize(w, h, true);
+        }
       }
     };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        keysRef.current.clear();
+        basicAttackHeldRef.current = false;
+        joystickVecRef.current = { x: 0, y: 0 };
+        if (
+          !activeMultiplayerMatchRef.current &&
+          !engine.isFinished &&
+          !engine.isPaused &&
+          !engine.pendingLevelUpChoices &&
+          !engine.pendingEggDiscovery
+        ) {
+          engine.setPaused(true);
+          setHud(engine.getHudSnapshot());
+        }
+        return;
+      }
+
+      lastTime = performance.now();
+      handleResize();
+      const activeScene = scene3DRef.current;
+      const gl = activeScene?.renderer.getContext();
+      if (gl && !gl.isContextLost?.() && monitor.isContextLost()) {
+        scheduleSceneRebuild('visibility_resume_restored');
+      }
+      scheduleNextFrame();
+    };
+
+    const handlePageShow = () => {
+      lastTime = performance.now();
+      handleResize();
+      scheduleNextFrame();
+    };
+
+    let mountResizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && webglMountRef.current) {
+      mountResizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry || !scene3DRef.current) return;
+        const { width, height } = entry.contentRect;
+        if (width > 1 && height > 1) {
+          scene3DRef.current.resize(width, height);
+        }
+      });
+      mountResizeObserver.observe(webglMountRef.current);
+    }
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('wheel', handleWheel, { passive: true });
     window.addEventListener('resize', handleResize);
+    window.addEventListener('pageshow', handlePageShow);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    let rafId = 0;
-    let cancelSoftPace: (() => void) | null = null;
-    let unmounted = false;
-    let lastTime = performance.now();
-    let hudSyncAccum = 0;
+    function scheduleNextFrame() {
+      if (unmounted || engine.isFinished) return;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (cancelSoftPace) {
+        cancelSoftPace();
+        cancelSoftPace = null;
+      }
+      const activeScene = scene3DRef.current;
+      if (activeScene && activeScene.isSoftwareGl) {
+        cancelSoftPace = activeScene.afterSoftwareDraw(tick);
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
 
     const tick = () => {
+      rafId = 0;
+      cancelSoftPace = null;
       if (unmounted) return;
-      const now = performance.now();
-      const liveSettings = settingsRef.current;
-      const minFrameMs = (liveSettings.targetFps ?? 60) <= 30 ? 1000 / 31.5 : 0;
-      const elapsedMs = now - lastTime;
-      if (minFrameMs > 0 && elapsedMs < minFrameMs) {
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      const dt = Math.min(0.05, Math.max(0.001, elapsedMs / 1000));
-      lastTime = now;
+      try {
+        const now = performance.now();
+        const liveSettings = settingsRef.current;
+        const minFrameMs = (liveSettings.targetFps ?? 60) <= 30 ? 1000 / 31.5 : 0;
+        const elapsedMs = now - lastTime;
+        if (minFrameMs > 0 && elapsedMs < minFrameMs) {
+          return;
+        }
+        const dt = Math.min(0.05, Math.max(0.001, Number.isFinite(elapsedMs) ? elapsedMs / 1000 : 0.016));
+        lastTime = now;
 
-      // Combine virtual joystick + keyboard controls seamlessly
-      let kx = 0;
-      let ky = 0;
-      const keys = keysRef.current;
-      if (keys.has('a') || keys.has('arrowleft')) kx -= 1;
-      if (keys.has('d') || keys.has('arrowright')) kx += 1;
-      if (keys.has('w') || keys.has('arrowup')) ky -= 1;
-      if (keys.has('s') || keys.has('arrowdown')) ky += 1;
+        // Combine virtual joystick + keyboard controls seamlessly
+        let kx = 0;
+        let ky = 0;
+        const keys = keysRef.current;
+        if (keys.has('a') || keys.has('arrowleft')) kx -= 1;
+        if (keys.has('d') || keys.has('arrowright')) kx += 1;
+        if (keys.has('w') || keys.has('arrowup')) ky -= 1;
+        if (keys.has('s') || keys.has('arrowdown')) ky += 1;
 
-      const jv = joystickVecRef.current;
-      const moveX = Math.abs(jv.x) > 0.02 || Math.abs(jv.y) > 0.02 ? jv.x : kx;
-      const moveY = Math.abs(jv.x) > 0.02 || Math.abs(jv.y) > 0.02 ? jv.y : ky;
+        const jv = joystickVecRef.current;
+        const moveX = Math.abs(jv.x) > 0.02 || Math.abs(jv.y) > 0.02 ? jv.x : kx;
+        const moveY = Math.abs(jv.x) > 0.02 || Math.abs(jv.y) > 0.02 ? jv.y : ky;
 
-      const castSpecial = specialQueuedRef.current;
-      specialQueuedRef.current = false;
+        const castSpecial = specialQueuedRef.current;
+        specialQueuedRef.current = false;
 
-      const dodge = dodgeQueuedRef.current;
-      dodgeQueuedRef.current = false;
+        const dodge = dodgeQueuedRef.current;
+        dodgeQueuedRef.current = false;
 
-      const castSkillIndex = skillQueuedRef.current;
-      skillQueuedRef.current = null;
+        const castSkillIndex = skillQueuedRef.current;
+        skillQueuedRef.current = null;
 
-      const commandDragon = dragonCommandQueuedRef.current;
-      dragonCommandQueuedRef.current = false;
+        const commandDragon = dragonCommandQueuedRef.current;
+        dragonCommandQueuedRef.current = false;
 
-      const commandDragonSkill = dragonSkillQueuedRef.current;
-      dragonSkillQueuedRef.current = null;
+        const commandDragonSkill = dragonSkillQueuedRef.current;
+        dragonSkillQueuedRef.current = null;
 
-      engine.step(dt, {
-        tick: engine.tick + 1,
-        playerId: profile.playerId,
-        moveX,
-        moveY,
-        castSpecial,
-        basicAttack: basicAttackHeldRef.current,
-        dodge,
-        castSkillIndex,
-        commandDragon,
-        commandDragonSkill,
-      });
-
-      // Live WebSocket Multiplayer Sync (3D Remote Avatars + World Boss Damage + PvP Strikes)
-      if (activeMultiplayerMatch) {
-        const speedMag = Math.hypot(engine.player.vx, engine.player.vy);
-        const animState =
-          engine.player.invulnerableTimer > 0.05
-            ? 'dodge'
-            : castSkillIndex
-              ? 'skill'
-              : engine.player.swingAnimTimer > 0.02
-                ? 'attack'
-                : speedMag > 16
-                  ? 'run'
-                  : 'idle';
-
-        multiplayerService.sendPlayerCombatState({
-          x: engine.player.x,
-          y: engine.player.y,
-          facingAngle: engine.player.facingAngle,
-          hp: Math.round(engine.player.hp),
-          maxHp: Math.round(engine.player.maxHp),
-          level: engine.player.level,
-          animState,
-          isAttacking: engine.player.swingAnimTimer > 0.02,
-          activeSkillSlot: castSkillIndex ?? null,
-          activeDragonSkillSlot: commandDragonSkill ?? null,
-          kills: engine.kills,
-        });
-
-        if (commandDragonSkill && engine.companion) {
-          multiplayerService.sendDragonSkillCast(
-            engine.companion.dragonId,
+        try {
+          engine.step(dt, {
+            tick: engine.tick + 1,
+            playerId: profile.playerId,
+            moveX,
+            moveY,
+            castSpecial,
+            basicAttack: basicAttackHeldRef.current,
+            dodge,
+            castSkillIndex,
+            commandDragon,
             commandDragonSkill,
-            engine.companion.x,
-            engine.companion.y
+          });
+        } catch (stepErr) {
+          const msg = stepErr instanceof Error ? stepErr.message : String(stepErr);
+          monitor.reportRecoveredAnomaly(
+            'RENDER_EXCEPTION',
+            `Exceção isolada na simulação de combate: ${msg}`,
+            'Loop de renderização 3D mantido ativo'
           );
         }
 
-        // Stream player damage delta to Authoritative Global World Boss
-        if (activeMultiplayerMatch.mode === 'world_boss') {
-          const totalDmg = Math.round(engine.damageDealt);
-          const deltaDmg = totalDmg - prevEngineDamageRef.current;
-          if (deltaDmg > 0) {
-            prevEngineDamageRef.current = totalDmg;
-            multiplayerService.sendWorldBossHit(deltaDmg, false);
-          }
-        }
-
-        // Authoritative PvP Arena strike detection against live remote opponent
+        // Dofus-style Open World border edge transition detection (with 0.9s entry grace period)
         if (
-          activeMultiplayerMatch.mode === 'pvp_arena' &&
-          (engine.player.swingAnimTimer > 0.05 || castSkillIndex !== null || castSpecial)
+          openWorldTile &&
+          !worldTransitionTriggeredRef.current &&
+          !engine.isPaused &&
+          !engine.isFinished &&
+          engine.elapsedSec >= 0.9
         ) {
-          const nowMs = performance.now();
-          if (nowMs - lastPvpStrikeSentRef.current >= 240) {
-            const remotes = multiplayerService.getRemotePlayers();
-            const strikeRange = Math.max(150, engine.player.range + 40);
-            for (const rival of remotes) {
-              if (!rival.isEnemyInPvP || rival.hp <= 0) continue;
-              const dist = Math.hypot(rival.x - engine.player.x, rival.y - engine.player.y);
-              if (dist <= strikeRange) {
-                lastPvpStrikeSentRef.current = nowMs;
-                const isCrit = Math.random() < engine.player.critChance;
-                const mult = castSkillIndex === 4 ? 1.9 : castSkillIndex ? 1.4 : 1.0;
-                const rawDmg = Math.round(
-                  engine.player.damage * mult * (isCrit ? engine.player.critMultiplier : 1)
-                );
-                multiplayerService.sendPvPHit(
-                  rival.clientId,
-                  rawDmg,
-                  isCrit,
-                  castSkillIndex ? `Habilidade ${castSkillIndex}` : 'Ataque'
-                );
-                break;
-              }
+          const edgeThreshold = 128;
+          const ws = engine.worldSize;
+          let exitDir: WorldEdgeDirection | null = null;
+          if (engine.player.x <= edgeThreshold && openWorldTile.neighbors.west) {
+            exitDir = 'west';
+          } else if (engine.player.x >= ws - edgeThreshold && openWorldTile.neighbors.east) {
+            exitDir = 'east';
+          } else if (engine.player.y <= edgeThreshold && openWorldTile.neighbors.north) {
+            exitDir = 'north';
+          } else if (engine.player.y >= ws - edgeThreshold && openWorldTile.neighbors.south) {
+            exitDir = 'south';
+          }
+          if (exitDir) {
+            const targetId = openWorldTile.neighbors[exitDir];
+            const targetTile = targetId ? getWorldTileById(targetId) : null;
+            if (targetTile) {
+              worldTransitionTriggeredRef.current = true;
+              onWorldTileTransitionRef.current?.(targetTile.coords, exitDir);
+              return;
             }
           }
         }
-      }
 
-      const overlayCanvas = overlayCanvasRef.current;
-      const cssW = overlayCanvas?.clientWidth || window.innerWidth;
-      const cssH = overlayCanvas?.clientHeight || window.innerHeight;
+        // Live WebSocket Multiplayer Sync (3D Remote Avatars + World Boss Damage + PvP Strikes)
+        const liveMatch = activeMultiplayerMatchRef.current;
+        if (liveMatch) {
+          try {
+            const speedMag = Math.hypot(engine.player.vx, engine.player.vy);
+            const animState =
+              engine.player.invulnerableTimer > 0.05
+                ? 'dodge'
+                : castSkillIndex
+                  ? 'skill'
+                  : engine.player.swingAnimTimer > 0.02
+                    ? 'attack'
+                    : speedMag > 16
+                      ? 'run'
+                      : 'idle';
 
-      if (scene3D) {
-        if (activeMultiplayerMatch) {
-          scene3D.syncRemotePlayers(
-            multiplayerService.getRemotePlayers(),
-            dt,
-            engine.elapsedSec
-          );
-        }
-        scene3D.resize(cssW, cssH);
-        scene3D.syncAndRender(engine, dt);
-      }
+            multiplayerService.sendPlayerCombatState({
+              x: engine.player.x,
+              y: engine.player.y,
+              facingAngle: engine.player.facingAngle,
+              hp: Math.round(engine.player.hp),
+              maxHp: Math.round(engine.player.maxHp),
+              level: engine.player.level,
+              animState,
+              isAttacking: engine.player.swingAnimTimer > 0.02,
+              activeSkillSlot: castSkillIndex ?? null,
+              activeDragonSkillSlot: commandDragonSkill ?? null,
+              kills: engine.kills,
+            });
 
-      if (overlayCanvas) {
-        const resScale = settingsRef.current.resolutionScale ?? 1.0;
-        const dpr = Math.min(
-          settingsRef.current.performanceMode === 'mobile_eco' ? 1.0 : 2,
-          Math.max(0.75, (window.devicePixelRatio || 1) * resScale)
-        );
-        const targetW = Math.round(cssW * dpr);
-        const targetH = Math.round(cssH * dpr);
-        if (overlayCanvas.width !== targetW || overlayCanvas.height !== targetH) {
-          overlayCanvas.width = targetW;
-          overlayCanvas.height = targetH;
-        }
-        const ctx = overlayCanvas.getContext('2d');
-        if (ctx) {
-          ctx.save();
-          ctx.scale(dpr, dpr);
-          if (scene3D) {
-            scene3D.renderOverlay2D(ctx, engine, cssW, cssH, false);
-          } else {
-            // Graceful fallback if WebGL is disabled in browser
-            renderDarkoriaFrame(ctx, engine, cssW, cssH, false);
+            if (commandDragonSkill && engine.companion) {
+              multiplayerService.sendDragonSkillCast(
+                engine.companion.dragonId,
+                commandDragonSkill,
+                engine.companion.x,
+                engine.companion.y
+              );
+            }
+
+            if (liveMatch.mode === 'world_boss') {
+              const totalDmg = Math.round(engine.damageDealt);
+              const deltaDmg = totalDmg - prevEngineDamageRef.current;
+              if (deltaDmg > 0) {
+                prevEngineDamageRef.current = totalDmg;
+                multiplayerService.sendWorldBossHit(deltaDmg, false);
+              }
+            }
+
+            if (
+              liveMatch.mode === 'pvp_arena' &&
+              engine.player.hp > 0 &&
+              (engine.player.swingAnimTimer > 0.05 || castSkillIndex !== null || castSpecial)
+            ) {
+              const nowMs = performance.now();
+              if (nowMs - lastPvpStrikeSentRef.current >= 240) {
+                const remotes = multiplayerService.getRemotePlayers();
+                const strikeRange = Math.max(150, engine.player.range + 40);
+                const isAoeSkill = castSkillIndex === 3 || castSkillIndex === 4 || castSpecial;
+                for (const rival of remotes) {
+                  if (!rival.isEnemyInPvP || rival.hp <= 0) continue;
+                  const dx = rival.x - engine.player.x;
+                  const dy = rival.y - engine.player.y;
+                  const dist = Math.hypot(dx, dy);
+                  if (dist > strikeRange) continue;
+
+                  const angleToRival = Math.atan2(dy, dx);
+                  let angleDiff = angleToRival - engine.player.facingAngle;
+                  while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+                  while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+
+                  if (isAoeSkill || dist < 58 || Math.abs(angleDiff) <= 1.25) {
+                    lastPvpStrikeSentRef.current = nowMs;
+                    const isCrit = Math.random() < engine.player.critChance;
+                    const mult = castSkillIndex === 4 ? 1.9 : castSkillIndex ? 1.4 : 1.0;
+                    const rawDmg = Math.round(
+                      engine.player.damage * mult * (isCrit ? engine.player.critMultiplier : 1)
+                    );
+                    multiplayerService.sendPvPHit(
+                      rival.clientId,
+                      rawDmg,
+                      isCrit,
+                      castSkillIndex ? `Habilidade ${castSkillIndex}` : 'Ataque'
+                    );
+                    break;
+                  }
+                }
+              }
+            }
+          } catch {
+            // Isola falhas de rede/sincronização multiplayer para nunca interromper o render 3D
           }
-          ctx.restore();
         }
-      }
 
-      const minimapCanvas = minimapCanvasRef.current;
-      if (minimapCanvas) {
-        const mCssSize = minimapCanvas.clientWidth || 96;
-        const mDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-        const mTarget = Math.round(mCssSize * mDpr);
-        if (minimapCanvas.width !== mTarget || minimapCanvas.height !== mTarget) {
-          minimapCanvas.width = mTarget;
-          minimapCanvas.height = mTarget;
-        }
-        const mCtx = minimapCanvas.getContext('2d');
-        if (mCtx) {
-          mCtx.save();
-          mCtx.scale(mDpr, mDpr);
-          if (scene3D) {
-            scene3D.renderMinimapStandalone(mCtx, engine, mCssSize);
-          } else {
-            renderFallbackMinimap(mCtx, engine, mCssSize);
+        const mountEl = webglMountRef.current;
+        const overlayCanvas = overlayCanvasRef.current;
+        const cssW = mountEl?.clientWidth || overlayCanvas?.clientWidth || window.innerWidth;
+        const cssH = mountEl?.clientHeight || overlayCanvas?.clientHeight || window.innerHeight;
+        const activeScene = scene3DRef.current;
+
+        if (activeScene) {
+          try {
+            if (openWorldTile && !liveMatch) {
+              const spd = Math.hypot(engine.player.vx, engine.player.vy);
+              const anim = engine.player.swingAnimTimer > 0.05 ? 'attack' : spd > 22 ? 'run' : 'idle';
+              multiplayerService.sendMapMove(
+                engine.player.x,
+                engine.player.y,
+                engine.player.facingAngle,
+                anim
+              );
+            }
+            if (liveMatch || openWorldTile) {
+              activeScene.syncRemotePlayers(
+                multiplayerService.getRemotePlayers(),
+                dt,
+                engine.elapsedSec
+              );
+            }
+            if ((cssW !== lastCssW || cssH !== lastCssH) && cssW > 1 && cssH > 1) {
+              lastCssW = cssW;
+              lastCssH = cssH;
+              activeScene.resize(cssW, cssH);
+            }
+            activeScene.syncAndRender(engine, dt);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const directive = monitor.reportRenderFailure('RENDER_EXCEPTION', msg);
+            if (directive === 'rebuild_scene') {
+              scheduleSceneRebuild('tick_render_exception');
+            } else if (directive === 'unrecoverable' && !activeMultiplayerMatchRef.current && !engine.isFinished) {
+              engine.setPaused(true);
+            }
           }
-          mCtx.restore();
         }
-      }
 
-      hudSyncAccum += dt;
-      if (hudSyncAccum >= 0.08 || engine.pendingLevelUpChoices) {
-        hudSyncAccum = 0;
-        setHud(engine.getHudSnapshot());
-      }
+        const isMobileViewport = viewportLayoutRef.current.isTouch || cssW <= 920;
+        const maxHudDpr =
+          settingsRef.current.performanceMode === 'mobile_eco'
+            ? 1.0
+            : isMobileViewport
+              ? 1.5
+              : 2;
 
-      if (!engine.isFinished) {
-        if (scene3D && scene3D.isSoftwareGl) {
-          cancelSoftPace = scene3D.afterSoftwareDraw(tick);
-        } else {
-          rafId = requestAnimationFrame(tick);
+        if (overlayCanvas && cssW > 0 && cssH > 0) {
+          try {
+            const resScale = settingsRef.current.resolutionScale ?? 1.0;
+            const adaptiveMult = activeScene ? activeScene.getAdaptiveQualityState().scaleMultiplier : 1.0;
+            const dpr = Math.min(
+              maxHudDpr,
+              Math.max(0.7, (window.devicePixelRatio || 1) * resScale * adaptiveMult)
+            );
+            const targetW = Math.round(cssW * dpr);
+            const targetH = Math.round(cssH * dpr);
+            if (overlayCanvas.width !== targetW || overlayCanvas.height !== targetH) {
+              overlayCanvas.width = targetW;
+              overlayCanvas.height = targetH;
+            }
+            const ctx = overlayCanvas.getContext('2d');
+            if (ctx) {
+              ctx.save();
+              ctx.scale(dpr, dpr);
+              if (activeScene && !monitor.isContextLost() && monitor.getMode() !== 'failed') {
+                try {
+                  activeScene.renderOverlay2D(ctx, engine, cssW, cssH, false);
+                } catch {
+                  ctx.clearRect(0, 0, cssW, cssH);
+                }
+              } else {
+                // Não mascara falhas de WebGL com desenho 2D falso; o painel de recuperação orienta o jogador
+                ctx.clearRect(0, 0, cssW, cssH);
+              }
+              ctx.restore();
+            }
+          } catch {
+            // Protege o loop caso overlay 2D falhe momentaneamente
+          }
         }
+
+        const minimapCanvas = minimapCanvasRef.current;
+        if (minimapCanvas) {
+          try {
+            const mCssSize = minimapCanvas.clientWidth || 72;
+            const mDpr = Math.min(isMobileViewport ? 1.5 : 2, Math.max(1, window.devicePixelRatio || 1));
+            const mTarget = Math.round(mCssSize * mDpr);
+            if (minimapCanvas.width !== mTarget || minimapCanvas.height !== mTarget) {
+              minimapCanvas.width = mTarget;
+              minimapCanvas.height = mTarget;
+            }
+            const mCtx = minimapCanvas.getContext('2d');
+            if (mCtx) {
+              mCtx.save();
+              mCtx.scale(mDpr, mDpr);
+              if (activeScene) {
+                try {
+                  activeScene.renderMinimapStandalone(mCtx, engine, mCssSize);
+                } catch {
+                  renderFallbackMinimap(mCtx, engine, mCssSize);
+                }
+              } else {
+                renderFallbackMinimap(mCtx, engine, mCssSize);
+              }
+              mCtx.restore();
+            }
+          } catch {
+            // Protege o loop caso minimapa falhe momentaneamente
+          }
+        }
+
+        hudSyncAccum += dt;
+        if (hudSyncAccum >= 0.08 || engine.pendingLevelUpChoices || monitor.getMode() === 'failed') {
+          hudSyncAccum = 0;
+          try {
+            setHud(engine.getHudSnapshot());
+          } catch {
+            // Mantém render 3D vivo mesmo se snapshot de HUD falhar
+          }
+        }
+      } finally {
+        lastTickCompletedAt = performance.now();
+        scheduleNextFrame();
       }
     };
 
-    rafId = requestAnimationFrame(tick);
+    // Watchdog contínuo contra travamento de requestAnimationFrame, colapso 0x0 ou canvas desconectado
+    const watchdogIntervalId = window.setInterval(() => {
+      if (unmounted || engine.isFinished) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+
+      const mount = webglMountRef.current;
+      const activeScene = scene3DRef.current;
+      if (!activeScene && mount && monitor.getMode() !== 'failed' && !rebuildQueued) {
+        const mw = mount.clientWidth || window.innerWidth;
+        const mh = mount.clientHeight || window.innerHeight;
+        if (mw > 1 && mh > 1) {
+          mountScene3D(false);
+        }
+      } else if (activeScene) {
+        const stats = activeScene.getRenderStats();
+        if (!stats.contextLost && !stats.disposed) {
+          const mw = mount?.clientWidth || window.innerWidth;
+          const mh = mount?.clientHeight || window.innerHeight;
+          if ((stats.width <= 1 || stats.height <= 1) && mw > 1 && mh > 1) {
+            activeScene.resize(mw, mh, true);
+          }
+          if (!stats.domConnected && !rebuildQueued) {
+            scheduleSceneRebuild('watchdog_canvas_detached');
+          }
+        }
+      }
+
+      if (performance.now() - lastTickCompletedAt > 1800) {
+        monitor.reportRecoveredAnomaly(
+          'RAF_STALLED',
+          'Ciclo requestAnimationFrame interrompido durante o combate.',
+          'Loop de renderização 3D reiniciado automaticamente'
+        );
+        lastTime = performance.now();
+        lastTickCompletedAt = lastTime;
+        scheduleNextFrame();
+      }
+    }, 1000);
+
+    scheduleNextFrame();
 
     return () => {
       unmounted = true;
+      manualRecoverSceneRef.current = null;
+      window.clearInterval(watchdogIntervalId);
+      unsubMonitor();
       cancelAnimationFrame(rafId);
+      if (rebuildRafId) {
+        window.cancelAnimationFrame(rebuildRafId);
+      }
       if (cancelSoftPace) cancelSoftPace();
+      mountResizeObserver?.disconnect();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('resize', handleResize);
-      if (scene3D) {
-        scene3D.dispose();
+      window.removeEventListener('pageshow', handlePageShow);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (scene3DRef.current) {
+        try {
+          scene3DRef.current.dispose();
+        } catch {
+          // Ignora falha ao desmontar renderer
+        }
         scene3DRef.current = null;
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchKey]);
 
-  const handleTogglePause = () => {
+  const handleTogglePause = useCallback(() => {
     const eng = engineRef.current;
     if (!eng || eng.pendingLevelUpChoices || eng.pendingEggDiscovery || eng.isFinished) return;
     audioEngine.playUiClick();
-    if (npcModalOpen) {
+    if (npcModalOpenRef.current) {
       setNpcModalOpen(false);
       eng.setPaused(false);
       setHud(eng.getHudSnapshot());
       return;
     }
-    if (mapModalOpen) {
+    if (mapModalOpenRef.current) {
       setMapModalOpen(false);
       eng.setPaused(false);
       setHud(eng.getHudSnapshot());
@@ -884,18 +1498,18 @@ export function GameplayScreen({
     }
     eng.setPaused(!eng.isPaused);
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handleOpenNpcDialogue = () => {
+  const handleOpenNpcDialogue = useCallback(() => {
     const eng = engineRef.current;
     if (!eng || eng.isFinished || eng.pendingLevelUpChoices || eng.pendingEggDiscovery) return;
     audioEngine.playUiClick();
     eng.setPaused(true);
     setNpcModalOpen(true);
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handleCloseNpcDialogue = () => {
+  const handleCloseNpcDialogue = useCallback(() => {
     const eng = engineRef.current;
     audioEngine.playUiClick();
     setNpcModalOpen(false);
@@ -903,56 +1517,129 @@ export function GameplayScreen({
       eng.setPaused(false);
       setHud(eng.getHudSnapshot());
     }
-  };
+  }, []);
 
-  const handleAcceptNpcQuest = () => {
+  const handleAcceptNpcQuest = useCallback(() => {
     const eng = engineRef.current;
     if (!eng) return;
     eng.acceptNpcQuest();
     setNpcModalOpen(false);
     eng.setPaused(false);
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handleActivatePortal = () => {
+  const handleActivatePortal = useCallback(() => {
     const eng = engineRef.current;
     if (!eng) return;
     eng.activateDungeonPortal();
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handleToggleTacticalMap = () => {
+  const handleToggleTacticalMap = useCallback(() => {
     const eng = engineRef.current;
-    if (!eng || eng.isFinished || eng.pendingLevelUpChoices || eng.pendingEggDiscovery || npcModalOpen) return;
+    if (!eng || eng.isFinished || eng.pendingLevelUpChoices || eng.pendingEggDiscovery || npcModalOpenRef.current) return;
     audioEngine.playUiClick();
-    const nextOpen = !mapModalOpen;
+    const nextOpen = !mapModalOpenRef.current;
     setMapModalOpen(nextOpen);
     eng.setPaused(nextOpen);
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handlePickEvolution = (id: string) => {
+  const handlePickEvolution = useCallback((id: string) => {
     const eng = engineRef.current;
     if (!eng) return;
     eng.selectEvolution(id);
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handleDismissEggDiscovery = () => {
+  const handleDismissEggDiscovery = useCallback(() => {
     const eng = engineRef.current;
     if (!eng) return;
     audioEngine.playUiClick();
     eng.dismissEggDiscovery();
     setHud(eng.getHudSnapshot());
-  };
+  }, []);
 
-  const handleTriggerDodge = () => {
+  const handleAdvanceCampaignDialogue = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.advanceCampaignDialogue();
+    setHud(eng.getHudSnapshot());
+  }, []);
+
+  const handleSkipCampaignDialogues = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.skipCampaignDialogues();
+    setHud(eng.getHudSnapshot());
+  }, []);
+
+  const handleTriggerDodge = useCallback(() => {
     dodgeQueuedRef.current = true;
-  };
+  }, []);
 
-  const handleTriggerSkill = (slot: 1 | 2 | 3 | 4) => {
+  const handleTriggerSkill = useCallback((slot: 1 | 2 | 3 | 4) => {
     skillQueuedRef.current = slot;
-  };
+  }, []);
+
+  const handleZoomIn = useCallback(() => {
+    scene3DRef.current?.adjustZoom(-0.1);
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    scene3DRef.current?.adjustZoom(0.1);
+  }, []);
+
+  const handleToggleChat = useCallback(() => {
+    audioEngine.playUiClick();
+    setMpChatOpen((v) => !v);
+  }, []);
+
+  const handleTriggerDragonCommand = useCallback(() => {
+    dragonCommandQueuedRef.current = true;
+  }, []);
+
+  const handleTriggerDragonSkill = useCallback((slot: 1 | 2 | 3) => {
+    dragonSkillQueuedRef.current = slot;
+  }, []);
+
+  const handleBasicAttackStart = useCallback(() => {
+    basicAttackHeldRef.current = true;
+  }, []);
+
+  const handleBasicAttackEnd = useCallback(() => {
+    basicAttackHeldRef.current = false;
+  }, []);
+
+  const handleJoystickVectorChange = useCallback((x: number, y: number) => {
+    joystickVecRef.current = { x, y };
+  }, []);
+
+  const handleOpenSettingsClick = useCallback(() => {
+    if (!onOpenSettings) return;
+    audioEngine.playUiClick();
+    onOpenSettings();
+  }, [onOpenSettings]);
+
+  const handleRestartMatchClick = useCallback(() => {
+    audioEngine.playUiClick();
+    onRestartMatch();
+  }, [onRestartMatch]);
+
+  const handleReturnToMultiplayerClick = useCallback(() => {
+    if (!onExitToMultiplayer) return;
+    audioEngine.playUiClick();
+    multiplayerService.returnToRoomLobby();
+    onExitToMultiplayer();
+  }, [onExitToMultiplayer]);
+
+  const handleExitToMenuClick = useCallback(() => {
+    audioEngine.playUiClick();
+    if (activeMultiplayerMatch) {
+      multiplayerService.leaveRoom();
+    }
+    onExitToMenu();
+  }, [activeMultiplayerMatch, onExitToMenu]);
 
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
@@ -982,39 +1669,16 @@ export function GameplayScreen({
     return () => window.clearTimeout(timer);
   }, [bossHpPct, delayedBossHpPct, hud.bossActive]);
 
-  const skill1 = hud.skills[0];
-  const skill2 = hud.skills[1];
-  const skill3 = hud.skills[2];
-  const ultimateSkill = hud.skills[3];
-
-  const ultimateChargePct = Math.max(0, Math.min(100, Math.round(ultimateSkill?.chargePct ?? 0)));
-  const ultimateReady =
-    Boolean(ultimateSkill) && ultimateChargePct >= 100 && ultimateSkill.cooldown <= 0.05;
-  const dodgeReady = hud.dodge.cooldown <= 0.05;
-  const dodgePct = dodgeReady
-    ? 100
-    : Math.max(0, Math.min(100, (1 - hud.dodge.cooldown / Math.max(0.1, hud.dodge.maxCooldown)) * 100));
-
   const isFinalSeconds = !hud.isSurvival && hud.timeRemainingSec <= 15;
   const isLowHp = hpPct <= 25;
-  const activePotionBuffs = normalizeEconomyState(profile.economy).activePotionBuffs;
-
-  const BasicAttackIcon =
-    hero.id === 'kael'
-      ? Sword
-      : hero.id === 'lunara'
-        ? Target
-        : hero.id === 'morvan'
-          ? Sparkles
-          : hero.id === 'ryker'
-            ? Zap
-            : Shield;
-
-  const getSkillIcon = (slot: 1 | 2 | 3) => {
-    if (slot === 1) return Swords;
-    if (slot === 2) return hero.id === 'kael' || hero.id === 'theron' ? Shield : Sparkles;
-    return Flame;
-  };
+  const activePotionBuffs = useMemo(
+    () => normalizeEconomyState(profile.economy).activePotionBuffs,
+    [profile.economy]
+  );
+  const remotePlayerCount =
+    activeMultiplayerMatch && activeMultiplayerMatch.mode !== 'world_boss'
+      ? multiplayerService.getRemotePlayers().length
+      : 0;
 
   return (
     <div className="fixed inset-0 w-full h-dvh box-border overflow-hidden bg-[#07060B] game-surface">
@@ -1037,893 +1701,173 @@ export function GameplayScreen({
         className="pointer-events-none absolute inset-0 block w-full h-full z-10"
       />
 
-      {/* 1. Unified Top Combat HUD — Respects env(safe-area-inset-top), Two Clean Non-Overlapping Rows + Top-Right Minimap & Combo */}
+      {/* 1. Unified Top Combat HUD — Dynamic Portrait/Landscape Flexbox Preventing Any Overlap */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 z-40 box-border flex flex-col gap-1.5"
+        className={`pointer-events-none fixed inset-x-0 top-0 z-40 box-border flex flex-col ${
+          isCompactLandscape ? 'gap-1' : 'gap-1.5'
+        }`}
         style={{
-          paddingTop: 'max(8px, calc(8px + env(safe-area-inset-top, 0px)))',
+          paddingTop: isCompactLandscape
+            ? 'max(4px, calc(4px + env(safe-area-inset-top, 0px)))'
+            : 'max(8px, calc(8px + env(safe-area-inset-top, 0px)))',
           paddingLeft: 'max(10px, calc(10px + env(safe-area-inset-left, 0px)))',
           paddingRight: 'max(10px, calc(10px + env(safe-area-inset-right, 0px)))',
         }}
       >
         {/* Row 1 (Left -> Right): Hero Portrait & Bars | Timer & Kills | Compact Map, Rotate & Pause Buttons */}
-        <div className="w-full max-w-6xl mx-auto box-border flex items-center justify-between gap-1.5 sm:gap-3">
-          {/* Left: Ornate Hero Medallion + HP & XP Bars */}
-          <div
-            className={`darkoria-panel relative min-w-0 flex-1 max-w-[188px] sm:max-w-[270px] box-border rounded-xl sm:rounded-2xl border p-1.5 sm:p-2 transition-colors duration-200 ${
-              isLowHp
-                ? 'border-red-500/65 shadow-[0_0_18px_rgba(220,38,38,0.24)]'
-                : hud.shieldActiveSec > 0
-                  ? 'border-amber-400/75 shadow-[0_0_18px_rgba(245,158,11,0.24)]'
-                  : 'border-amber-500/30'
-            }`}
-          >
-            <div
-              className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/55 to-transparent"
-              aria-hidden="true"
-            />
+        <TopCombatHeader
+          heroId={hero.id}
+          heroName={hero.name}
+          hp={hud.hp}
+          maxHp={hud.maxHp}
+          xp={hud.xp}
+          xpToNext={hud.xpToNext}
+          level={hud.level}
+          kills={hud.kills}
+          timeRemainingSec={hud.timeRemainingSec}
+          shieldActiveSec={hud.shieldActiveSec}
+          isSurvival={hud.isSurvival}
+          survivalWave={hud.survivalWave}
+          isOpenWorld={Boolean(openWorldTile)}
+          openWorldLevelRange={
+            openWorldTile ? `${openWorldTile.levelRange[0]}-${openWorldTile.levelRange[1]}` : undefined
+          }
+          openWorldIsSafeZone={Boolean(openWorldTile?.isSafeZone)}
+          openWorldPlayersInMap={openWorldTile ? remotePlayerCount + 1 : undefined}
+          fps={hud.fps}
+          showFpsCounter={Boolean(profile.settings.showFpsCounter)}
+          hpPct={hpPct}
+          xpPct={xpPct}
+          delayedHpPct={delayedHpPct}
+          isLowHp={isLowHp}
+          isFinalSeconds={isFinalSeconds}
+          isLandscape={isLandscape}
+          isTouch={isTouch}
+          isCompactLandscape={isCompactLandscape}
+          isMobilePortrait={isMobilePortrait}
+          mapModalOpen={mapModalOpen}
+          hasMultiplayerMatch={Boolean(activeMultiplayerMatch)}
+          mpChatOpen={mpChatOpen}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
+          onToggleMap={handleToggleTacticalMap}
+          onRotateToLandscape={handleRotateToLandscape}
+          onToggleChat={handleToggleChat}
+          onTogglePause={handleTogglePause}
+        />
 
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-              {/* Hero Portrait with Forged Level Crest */}
-              <div className="relative shrink-0">
-                <HeroAvatar
-                  heroId={hero.id}
-                  size="sm"
-                  className={`rounded-xl border-2 shadow-inner ${
-                    hud.shieldActiveSec > 0
-                      ? 'border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
-                      : 'border-amber-500/55'
-                  }`}
-                />
-                <div
-                  className="absolute -bottom-1 -right-1 min-w-[18px] sm:min-w-[20px] h-[17px] sm:h-[19px] px-1 rounded-md bg-gradient-to-b from-amber-400 to-amber-700 border border-amber-200/80 shadow-md flex items-center justify-center"
-                  title={`Nível ${hud.level}`}
-                >
-                  <span className="font-mono-num text-[9px] sm:text-[10px] font-extrabold text-[#120A1A] leading-none">
-                    {hud.level}
-                  </span>
-                </div>
-              </div>
-
-              {/* Hero Name + HP + XP Bars */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-baseline justify-between gap-1 mb-0.5 sm:mb-1 leading-tight">
-                  <span className="font-display text-[11px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate leading-tight">
-                    {hero.name}
-                  </span>
-                  <span
-                    className={`font-mono-num text-[10px] sm:text-[11px] font-semibold shrink-0 leading-tight ${
-                      isLowHp ? 'text-red-300' : 'text-slate-200'
-                    }`}
-                  >
-                    {hud.hp}/{hud.maxHp}
-                  </span>
-                </div>
-
-                {/* HP Bar */}
-                <div className="relative h-2 sm:h-2.5 w-full rounded-md bg-[#090711] border border-white/10 overflow-hidden shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] mb-1">
-                  <div
-                    className="absolute inset-y-0 left-0 bg-amber-300/70 transition-[width] duration-300 ease-out"
-                    style={{ width: `${delayedHpPct}%` }}
-                  />
-                  <div
-                    className={`relative h-full transition-[width] duration-100 ${
-                      hpPct > 50
-                        ? 'bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400'
-                        : hpPct > 25
-                          ? 'bg-gradient-to-r from-amber-700 via-amber-500 to-yellow-400'
-                          : 'bg-gradient-to-r from-red-900 via-red-600 to-rose-500'
-                    }`}
-                    style={{ width: `${hpPct}%` }}
-                  >
-                    <div className="absolute inset-x-0 top-0 h-[35%] bg-white/20" />
-                  </div>
-                  <div
-                    className="pointer-events-none absolute inset-0 flex justify-evenly"
-                    aria-hidden="true"
-                  >
-                    <span className="w-px h-full bg-black/35" />
-                    <span className="w-px h-full bg-black/35" />
-                    <span className="w-px h-full bg-black/35" />
-                  </div>
-                </div>
-
-                {/* Crystalline XP Bar */}
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="text-[8px] sm:text-[9px] font-bold tracking-wider text-sky-300/90 uppercase shrink-0">
-                    XP
-                  </span>
-                  <div className="relative flex-1 min-w-[24px] h-1.5 sm:h-2 rounded-sm bg-[#090711] border border-sky-400/20 overflow-hidden shadow-[inset_0_1px_3px_rgba(0,0,0,0.85)]">
-                    <div
-                      className="relative h-full bg-gradient-to-r from-blue-600 via-sky-400 to-purple-400 transition-[width] duration-150 overflow-hidden"
-                      style={{ width: `${xpPct}%` }}
-                    >
-                      <div className="absolute inset-x-0 top-0 h-[40%] bg-white/25" />
-                      {xpPct > 6 && (
-                        <div className="animate-darkoria-sheen absolute inset-y-0 w-8 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
-                      )}
-                    </div>
-                  </div>
-                  <span className="hidden sm:inline font-mono-num text-[9px] sm:text-[10px] text-sky-200/90 shrink-0">
-                    {hud.xp}/{hud.xpToNext}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Center: Timer & Kill Counter (+ Survival Wave / Shield) */}
-          <div
-            className={`darkoria-panel relative shrink-0 box-border flex items-center gap-1.5 sm:gap-3 rounded-xl sm:rounded-2xl border px-2 sm:px-3.5 py-1.5 sm:py-2 ${
-              isFinalSeconds
-                ? 'border-red-500/60 shadow-[0_0_16px_rgba(239,68,68,0.24)]'
-                : 'border-amber-500/30'
-            }`}
-          >
-            <div
-              className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent"
-              aria-hidden="true"
-            />
-            {hud.isSurvival && (
-              <>
-                <span className="font-display text-[9px] sm:text-xs font-extrabold tracking-wider text-orange-300 whitespace-nowrap">
-                  O{hud.survivalWave ?? 1}
-                </span>
-                <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
-              </>
-            )}
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <Timer
-                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
-                  isFinalSeconds ? 'text-red-400' : 'text-amber-400'
-                }`}
-              />
-              <span
-                className={`font-mono-num text-[11px] sm:text-sm font-bold tracking-tight leading-none whitespace-nowrap ${
-                  isFinalSeconds ? 'text-red-200' : 'text-amber-100'
-                }`}
-              >
-                {formatClock(hud.timeRemainingSec)}
-              </span>
-            </div>
-
-            <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
-
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <Skull className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
-              <span className="font-mono-num text-[11px] sm:text-sm font-bold text-slate-100 leading-none whitespace-nowrap">
-                {hud.kills}
-              </span>
-            </div>
-
-            {hud.shieldActiveSec > 0 && (
-              <>
-                <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
-                <div className="flex items-center gap-0.5 text-amber-300">
-                  <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span className="font-mono-num text-[10px] sm:text-xs font-bold leading-none whitespace-nowrap">
-                    {hud.shieldActiveSec.toFixed(0)}s
-                  </span>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Right: Optional FPS + Desktop Zoom + Map + Compact Girar Tela + Chat + Pause */}
-          <div className="pointer-events-auto shrink-0 flex items-center gap-1 sm:gap-1.5">
-            {profile.settings.showFpsCounter && (
-              <div
-                className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
-                  hud.fps >= 48
-                    ? 'border-emerald-400/50 text-emerald-300'
-                    : hud.fps >= 26
-                      ? 'border-amber-400/50 text-amber-300'
-                      : 'border-rose-400/50 text-rose-300'
-                }`}
-                aria-label={`Taxa de quadros: ${Math.round(hud.fps)} FPS`}
-              >
-                {Math.round(hud.fps)} FPS
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => scene3DRef.current?.adjustZoom(-0.1)}
-              className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
-              aria-label="Aproximar câmera 3D"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scene3DRef.current?.adjustZoom(0.1)}
-              className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
-              aria-label="Afastar câmera 3D"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleTacticalMap}
-              className={`darkoria-panel w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
-                mapModalOpen
-                  ? 'border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
-                  : 'border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200'
-              }`}
-              aria-label="Abrir Mapa Tático da Região"
-            >
-              <MapIcon className="w-4 h-4" />
-            </button>
-            {isMobilePortrait && (
-              <button
-                type="button"
-                onClick={handleRotateToLandscape}
-                className="darkoria-panel w-9 h-9 flex items-center justify-center rounded-xl border border-amber-400/45 text-amber-200 hover:border-amber-300 active:scale-95 transition-all cursor-pointer"
-                title="Girar Tela para Modo Horizontal"
-                aria-label="Girar Tela para Modo Horizontal"
-              >
-                <RotateCw className="w-4 h-4" />
-              </button>
-            )}
-            {activeMultiplayerMatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setMpChatOpen((v) => !v);
-                }}
-                className={`darkoria-panel w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
-                  mpChatOpen
-                    ? 'border-sky-300 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
-                    : 'border-sky-500/35 text-sky-200 hover:border-sky-300'
-                }`}
-                aria-label="Abrir Chat da Sala Multiplayer"
-              >
-                <MessageSquare className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleTogglePause}
-              className="darkoria-panel w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer"
-              aria-label="Pausar partida"
-            >
-              <Pause className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Below Row 1: Left/Center Row 2 + Banners | Top-Right Minimap + Compact Combo */}
+        {/* Below Row 1: Dynamic 2-Column (Portrait) or 3-Column (Landscape) Flex Layout */}
         <div className="w-full max-w-6xl mx-auto flex items-start justify-between gap-2">
-          {/* Left/Center Main Column (never collides with top-right Minimap or Combo) */}
-          <div className="min-w-0 flex-1 flex flex-col items-start gap-1.5">
-            {/* Row 2: Active Potion Buff Badges + Objective Bar + Baús + Secondary Quest / Portal */}
-            <div className="w-full flex flex-wrap items-center gap-1.5">
-              {(activePotionBuffs.heal ?? 0) > 0 && (
-                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-rose-400/35 px-2 py-0.5 text-[10px] font-semibold text-rose-200 whitespace-nowrap">
-                  <Flame className="w-3 h-3 text-rose-300 shrink-0" />
-                  +15% HP
-                </span>
-              )}
-              {(activePotionBuffs.strength ?? 0) > 0 && (
-                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-rose-500/35 px-2 py-0.5 text-[10px] font-semibold text-rose-300 whitespace-nowrap">
-                  <Swords className="w-3 h-3 shrink-0" />+{12 * Math.min(5, activePotionBuffs.strength!)}% ATQ
-                </span>
-              )}
-              {(activePotionBuffs.speed ?? 0) > 0 && (
-                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-amber-400/35 px-2 py-0.5 text-[10px] font-semibold text-amber-200 whitespace-nowrap">
-                  <Zap className="w-3 h-3 text-amber-300 shrink-0" />
-                  +10% VEL
-                </span>
-              )}
-              {(activePotionBuffs.resistance ?? 0) > 0 && (
-                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 whitespace-nowrap">
-                  <Shield className="w-3 h-3 text-emerald-300 shrink-0" />
-                  +15% DEF
-                </span>
-              )}
-              {(activePotionBuffs.mana ?? 0) > 0 && (
-                <span className="darkoria-panel inline-flex items-center gap-1 rounded-lg border border-sky-400/35 px-2 py-0.5 text-[10px] font-semibold text-sky-200 whitespace-nowrap">
-                  <Sparkles className="w-3 h-3 text-sky-300 shrink-0" />
-                  -15% CD
-                </span>
-              )}
+          {/* Left Column (Objective, Buffs, Dragon — plus Boss Bars in Portrait) */}
+          <div
+            className={`min-w-0 flex flex-col items-start gap-1 ${
+              isLandscape ? 'shrink-0 w-[184px] sm:w-[228px]' : 'flex-1 max-w-[232px]'
+            }`}
+          >
+            <StageObjectiveAndBuffsPanel
+              campaignStage={hud.campaignStage}
+              expedition={hud.expedition}
+              isSurvival={hud.isSurvival}
+              survivalWave={hud.survivalWave}
+              chestsOpened={hud.openWorld.chestsOpened}
+              chestsTotal={hud.openWorld.chestsTotal}
+              npc={hud.openWorld.npc}
+              portal={hud.openWorld.portal}
+              activePotionBuffs={activePotionBuffs}
+              companion={hud.companion}
+              playerDebuffs={hud.playerDebuffs}
+              rotateToast={rotateToast}
+              onTriggerDragonCommand={handleTriggerDragonCommand}
+              onTriggerDragonSkill={handleTriggerDragonSkill}
+            />
 
-              {hud.expedition && (
-                <div className="darkoria-panel rounded-lg border border-amber-500/35 px-2.5 py-0.5 flex items-center gap-1.5 max-w-full">
-                  <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="font-display text-[10px] sm:text-[11px] font-bold text-amber-100 tracking-wide leading-snug">
-                    {hud.expedition.eggCollectedThisMatch
-                      ? `${hud.expedition.eggName} Recuperado!`
-                      : hud.expedition.eggManifested
-                        ? 'Toque no Ovo Ancestral no Altar!'
-                        : hud.expedition.guardianSpawned
-                          ? 'Derrote o Guardião do Ovo!'
-                          : hud.expedition.dungeonUnlocked
-                            ? 'Altar Revelado — Entre na Masmorra'
-                            : `PISTAS ${hud.expedition.cluesFound}/${hud.expedition.cluesTotal} • BÚSSOLA ARCANA`}
-                  </span>
-                </div>
-              )}
-
-              {!hud.expedition && hud.isSurvival && (
-                <div className="darkoria-panel rounded-lg border border-orange-500/40 px-2.5 py-0.5 flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                  <span className="font-display text-[10px] sm:text-[11px] font-bold text-orange-200 whitespace-nowrap">
-                    SOBREVIVÊNCIA • ONDA {hud.survivalWave ?? 1}
-                  </span>
-                </div>
-              )}
-
-              <div className="darkoria-panel rounded-lg border border-amber-500/30 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-amber-100 whitespace-nowrap">
-                <PackageOpen className="w-3 h-3 text-amber-400 shrink-0" />
-                <span className="font-semibold">
-                  Baús {hud.openWorld.chestsOpened}/{hud.openWorld.chestsTotal}
-                </span>
-              </div>
-
-              {hud.openWorld.npc && hud.openWorld.npc.quest.status === 'active' && (
-                <div className="darkoria-panel rounded-lg border border-emerald-400/45 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-emerald-100">
-                  <ScrollText className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span className="font-semibold truncate max-w-[165px] sm:max-w-[230px]">
-                    {hud.openWorld.npc.quest.title}: {hud.openWorld.npc.quest.progress}/
-                    {hud.openWorld.npc.quest.target}
-                  </span>
-                </div>
-              )}
-
-              {hud.openWorld.npc && hud.openWorld.npc.quest.status === 'completed' && (
-                <div className="darkoria-panel rounded-lg border border-emerald-500/35 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-emerald-200 whitespace-nowrap">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span className="font-semibold">Missão Concluída</span>
-                </div>
-              )}
-
-              {hud.openWorld.portal?.engaged && !hud.openWorld.portal.cleared && (
-                <div className="darkoria-panel rounded-lg border border-purple-400/55 px-2 py-0.5 flex items-center gap-1 text-[10px] sm:text-[11px] text-purple-100 whitespace-nowrap">
-                  <Sparkles className="w-3 h-3 text-purple-300 shrink-0" />
-                  <span className="font-semibold">
-                    Fenda: {hud.openWorld.portal.remainingEnemies} guardiões
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Non-blocking Rotate Hint Toast (when browser blocks programmatic landscape lock) */}
-            {rotateToast && (
-              <div className="rounded-lg border border-amber-400/55 bg-[#140D24]/95 px-2.5 py-1 text-[11px] font-medium text-amber-100 shadow-lg">
-                {rotateToast}
-              </div>
+            {/* Boss / World Boss / Mini-Boss stacked in Left Column only during Portrait */}
+            {!isLandscape && (
+              <BossAndRaidBanner
+                activeMultiplayerMatch={activeMultiplayerMatch}
+                worldBoss={rtSnap.worldBoss}
+                remotePlayerCount={remotePlayerCount}
+                wbVictoryBanner={wbVictoryBanner}
+                bossWarningSec={hud.bossWarningSec}
+                bossActive={hud.bossActive}
+                bossHpPct={bossHpPct}
+                delayedBossHpPct={delayedBossHpPct}
+                miniBossActive={hud.miniBossActive}
+                isLandscape={isLandscape}
+              />
             )}
-
-            {/* Discrete Auto-LevelUp Notification Toast (when Auto: ON picks without pausing combat) */}
-            {hud.autoLevelNotice && hud.autoLevelNotice.timerSec > 0 && (
-              <div
-                className="darkoria-panel rounded-lg border px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-100 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
-                style={{
-                  borderColor: `${hud.autoLevelNotice.accentColor}99`,
-                }}
-              >
-                <Sparkles
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: hud.autoLevelNotice.accentColor }}
-                />
-                <span className="whitespace-nowrap">
-                  Nível {hud.autoLevelNotice.level}: {hud.autoLevelNotice.summary}
-                </span>
-              </div>
-            )}
-
-            {/* Companion Dragon Status & Skills (Left-Aligned so Right Combat Buttons stay completely clear) */}
-            {hud.companion && (
-              <div className="pointer-events-auto flex flex-col items-start gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (hud.companion?.commandReady) {
-                      dragonCommandQueuedRef.current = true;
-                    }
-                  }}
-                  className={`darkoria-panel rounded-lg border px-2.5 py-1 text-[10px] sm:text-[11px] flex items-center gap-1.5 transition-all ${
-                    hud.companion.commandReady
-                      ? 'cursor-pointer shadow-[0_0_14px_rgba(251,191,36,0.32)] hover:brightness-110'
-                      : 'cursor-default opacity-90'
-                  }`}
-                  style={{
-                    borderColor: hud.companion.commandReady
-                      ? '#FBBF24'
-                      : `${hud.companion.accentColor}77`,
-                  }}
-                  title={`${hud.companion.synergyName} — Clique ou pressione V quando pronto para Comando Dracônico (+35%)`}
-                >
-                  <Flame
-                    className="w-3 h-3 shrink-0"
-                    style={{ color: hud.companion.accentColor }}
-                  />
-                  <span className="font-display font-bold text-slate-100 whitespace-nowrap">
-                    {hud.companion.name} Nv.{hud.companion.level}
-                  </span>
-                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-black/55 border border-white/15 text-[9px] font-semibold text-amber-200 whitespace-nowrap">
-                    {hud.companion.evolutionLabel}
-                  </span>
-                  <span
-                    className={`font-mono-num text-[10px] font-bold whitespace-nowrap ${
-                      hud.companion.commandReady ? 'text-amber-300' : 'text-slate-300'
-                    }`}
-                  >
-                    {hud.companion.commandReady
-                      ? 'COMANDAR [V]'
-                      : `${hud.companion.skillCooldown.toFixed(1)}s`}
-                  </span>
-                  {hud.companion.stealthActiveSec > 0 && (
-                    <span className="flex items-center gap-0.5 text-purple-300 font-semibold whitespace-nowrap">
-                      <EyeOff className="w-3 h-3" />
-                      {hud.companion.stealthActiveSec.toFixed(1)}s
-                    </span>
-                  )}
-                </button>
-
-                {hud.companion.skills && hud.companion.skills.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1">
-                    {hud.companion.skills.map((sk) => (
-                      <button
-                        key={sk.id}
-                        type="button"
-                        disabled={!sk.ready}
-                        onClick={() => {
-                          if (sk.ready) {
-                            dragonSkillQueuedRef.current = sk.slot;
-                          }
-                        }}
-                        title={
-                          sk.unlocked
-                            ? `${sk.name} — Toque para ativar (+35% Vínculo)`
-                            : `${sk.name} — Desbloqueia no Nível ${sk.unlockLevel}`
-                        }
-                        className={`px-2 py-0.5 rounded-lg border text-[9px] sm:text-[10px] font-display font-bold flex items-center gap-1 transition-all ${
-                          sk.ready
-                            ? 'bg-[#19122B]/95 text-amber-100 cursor-pointer hover:brightness-110 shadow-[0_0_10px_rgba(251,191,36,0.28)]'
-                            : sk.unlocked
-                              ? 'bg-black/70 text-slate-400 border-white/15 cursor-default'
-                              : 'bg-black/55 text-slate-500 border-white/10 opacity-70 cursor-not-allowed'
-                        }`}
-                        style={{
-                          borderColor: sk.ready ? sk.accentColor : undefined,
-                        }}
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor: sk.ready
-                              ? sk.accentColor
-                              : sk.unlocked
-                                ? '#64748B'
-                                : '#334155',
-                          }}
-                        />
-                        <span className="whitespace-nowrap">{sk.shortLabel}</span>
-                        {!sk.unlocked ? (
-                          <span className="font-mono-num text-[9px] text-slate-500">
-                            Nv.{sk.unlockLevel}
-                          </span>
-                        ) : !sk.ready ? (
-                          <span className="font-mono-num text-[9px] text-slate-300">
-                            {sk.cooldown.toFixed(1)}s
-                          </span>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Live Multiplayer Mode Banner (World Boss Raid Bar / Co-op / PvP Arena Status) */}
-            {activeMultiplayerMatch && (
-              <div className="w-full max-w-xl flex flex-col gap-1.5">
-                {activeMultiplayerMatch.mode === 'world_boss' && rtSnap.worldBoss && (
-                  <div className="relative w-full rounded-2xl border border-fuchsia-400/70 bg-gradient-to-b from-[#230922]/96 to-[#110615]/96 px-3 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)]">
-                    <div className="flex items-center justify-between gap-2 text-xs mb-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
-                        <span className="font-display font-bold text-fuchsia-100 truncate">
-                          CHEFE MUNDIAL: {rtSnap.worldBoss.name} — {rtSnap.worldBoss.title}
-                        </span>
-                      </div>
-                      <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-amber-200 shrink-0">
-                        {rtSnap.worldBoss.hp.toLocaleString('pt-BR')} /{' '}
-                        {rtSnap.worldBoss.maxHp.toLocaleString('pt-BR')}
-                      </span>
-                    </div>
-                    <div className="relative h-2 w-full rounded-md bg-[#08040A] border border-fuchsia-400/30 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-fuchsia-700 via-rose-500 to-amber-400 transition-[width] duration-150"
-                        style={{
-                          width: `${Math.max(
-                            0,
-                            Math.min(
-                              100,
-                              (rtSnap.worldBoss.hp / Math.max(1, rtSnap.worldBoss.maxHp)) * 100
-                            )
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
-                      <span>
-                        Fase {rtSnap.worldBoss.phase} · {rtSnap.worldBoss.totalParticipants} caçador(es)
-                      </span>
-                      {rtSnap.worldBoss.contributors[0] && (
-                        <span className="text-amber-300 font-semibold truncate">
-                          Top: {rtSnap.worldBoss.contributors[0].playerName} (
-                          {rtSnap.worldBoss.contributors[0].damage.toLocaleString('pt-BR')})
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeMultiplayerMatch.mode !== 'world_boss' && (
-                  <div className="w-fit rounded-xl border border-sky-400/50 bg-[#0E1326]/92 px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-sky-200 flex items-center gap-1.5">
-                    <Swords className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                    <span>
-                      {activeMultiplayerMatch.mode === 'pvp_arena'
-                        ? `ARENA PVP · ${activeMultiplayerMatch.roomName}`
-                        : `MASMORRA CO-OP · ${activeMultiplayerMatch.roomName}`}
-                    </span>
-                    <span className="text-amber-300 font-mono-num">
-                      · {multiplayerService.getRemotePlayers().length + 1} online
-                    </span>
-                  </div>
-                )}
-
-                {wbVictoryBanner && (
-                  <div className="w-full rounded-xl border border-amber-400/80 bg-[#231608]/96 px-3 py-1.5 text-left shadow-lg">
-                    <div className="font-display text-xs font-bold text-amber-200">
-                      CHEFE MUNDIAL DERROTADO! {wbVictoryBanner.bossName}
-                    </div>
-                    <div className="text-[11px] text-slate-200 mt-0.5">
-                      Maior contribuidor: <strong>{wbVictoryBanner.topContributorName}</strong> ·{' '}
-                      {wbVictoryBanner.participantCount} caçadores!
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Boss Warning Banner */}
-            {hud.bossWarningSec > 0 && !hud.bossActive && (
-              <div className="relative w-full max-w-md rounded-xl border border-red-500/70 bg-gradient-to-b from-[#2A0B14]/95 to-[#14070D]/95 px-3 py-1.5 shadow-[0_0_24px_rgba(220,38,38,0.32)] overflow-hidden">
-                <div className="flex items-center gap-1.5 text-red-100 font-display text-[11px] sm:text-xs font-bold tracking-wider">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>CHEFE SE APROXIMANDO EM {Math.ceil(hud.bossWarningSec)}S</span>
-                </div>
-                <p className="text-[10px] sm:text-[11px] text-red-200/80 mt-0.5">
-                  Prepare-se para enfrentar o guardião de {map.name}
-                </p>
-              </div>
-            )}
-
-            {/* Active Boss Health Bar (3-Phase Combat) */}
-            {hud.bossActive && (
-              <div className="w-full max-w-xl flex flex-col gap-1">
-                <div
-                  className={`relative w-full rounded-xl sm:rounded-2xl border bg-gradient-to-b from-[#200B18]/96 to-[#10060D]/96 px-3 py-1.5 sm:px-3.5 sm:py-2 overflow-hidden transition-colors duration-300 ${
-                    hud.bossActive.phase === 3
-                      ? 'border-fuchsia-400/80 shadow-[0_10px_28px_rgba(0,0,0,0.7),0_0_28px_rgba(192,38,211,0.34)]'
-                      : hud.bossActive.phase === 2
-                        ? 'border-amber-400/75 shadow-[0_10px_28px_rgba(0,0,0,0.68),0_0_26px_rgba(245,158,11,0.28)]'
-                        : 'border-red-500/60 shadow-[0_10px_28px_rgba(0,0,0,0.65),0_0_24px_rgba(220,38,38,0.24)]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-1">
-                    <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
-                      <Crown
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          hud.bossActive.phase === 3
-                            ? 'text-fuchsia-300'
-                            : hud.bossActive.phase === 2
-                              ? 'text-amber-300'
-                              : 'text-amber-400'
-                        }`}
-                      />
-                      <span className="font-display text-[11px] sm:text-xs font-bold text-red-100 tracking-wide">
-                        {hud.bossActive.name} — {hud.bossActive.title}
-                      </span>
-                      {hud.bossActive.category && (
-                        <span
-                          className="font-display text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
-                          style={{
-                            borderColor: `${ENEMY_CATEGORY_META[hud.bossActive.category].color}88`,
-                            color: ENEMY_CATEGORY_META[hud.bossActive.category].color,
-                            backgroundColor: 'rgba(10, 6, 16, 0.78)',
-                          }}
-                        >
-                          {hud.bossActive.isEggGuardian
-                            ? 'GUARDIÃO DO OVO'
-                            : ENEMY_CATEGORY_META[hud.bossActive.category].label}
-                        </span>
-                      )}
-                      <span
-                        className={`font-display text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border whitespace-nowrap ${
-                          hud.bossActive.phase === 3
-                            ? 'bg-fuchsia-950/90 border-fuchsia-400/70 text-fuchsia-200'
-                            : hud.bossActive.phase === 2
-                              ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
-                              : 'bg-red-950/85 border-red-400/50 text-red-200'
-                        }`}
-                      >
-                        FASE {hud.bossActive.phase === 1 ? 'I' : hud.bossActive.phase === 2 ? 'II' : 'III'}
-                      </span>
-                      {hud.bossActive.modifiers &&
-                        hud.bossActive.modifiers.map((mod) => {
-                          const meta = ELITE_MODIFIER_META[mod];
-                          return (
-                            <span
-                              key={mod}
-                              className="text-[9px] font-bold tracking-wide uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
-                              style={{
-                                borderColor: `${meta.color}88`,
-                                color: meta.color,
-                                backgroundColor: 'rgba(12, 8, 22, 0.85)',
-                              }}
-                              title={meta.description}
-                            >
-                              {meta.shortTag} · {meta.label}
-                            </span>
-                          );
-                        })}
-                    </div>
-                    <span className="font-mono-num text-[11px] text-amber-200 font-semibold shrink-0 whitespace-nowrap">
-                      {hud.bossActive.hp} / {hud.bossActive.maxHp}
-                    </span>
-                  </div>
-
-                  {hud.bossActive.mechanicNote && (
-                    <p className="text-[10px] text-amber-200/85 mb-1 leading-tight">
-                      {hud.bossActive.mechanicNote}
-                    </p>
-                  )}
-
-                  {hud.bossActive.shieldHp !== undefined &&
-                    hud.bossActive.shieldMaxHp !== undefined &&
-                    hud.bossActive.shieldHp > 0 &&
-                    hud.bossActive.shieldMaxHp > 0 && (
-                      <div className="mb-1 flex items-center gap-2">
-                        <span className="font-display text-[9px] font-bold tracking-wider uppercase text-amber-300 whitespace-nowrap">
-                          ESCUDO MÁGICO {hud.bossActive.shieldHp}
-                        </span>
-                        <div className="relative h-1.5 flex-1 rounded bg-[#140E05] border border-amber-400/45 overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-100 transition-[width] duration-150"
-                            style={{
-                              width: `${Math.max(
-                                0,
-                                Math.min(
-                                  100,
-                                  (hud.bossActive.shieldHp / hud.bossActive.shieldMaxHp) * 100
-                                )
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                  <div className="relative h-2.5 sm:h-3 w-full rounded-md bg-[#08040A] border border-red-400/25 overflow-hidden shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]">
-                    <div
-                      className="absolute inset-y-0 left-0 bg-amber-300/75 transition-[width] duration-300 ease-out"
-                      style={{ width: `${delayedBossHpPct}%` }}
-                    />
-                    <div
-                      className={`relative h-full transition-[width] duration-100 overflow-hidden ${
-                        hud.bossActive.phase === 3
-                          ? 'bg-gradient-to-r from-fuchsia-900 via-rose-600 to-amber-400'
-                          : hud.bossActive.phase === 2
-                            ? 'bg-gradient-to-r from-red-900 via-orange-600 to-amber-400'
-                            : 'bg-gradient-to-r from-red-900 via-red-600 to-amber-500'
-                      }`}
-                      style={{ width: `${bossHpPct}%` }}
-                    >
-                      <div className="absolute inset-x-0 top-0 h-[38%] bg-white/25" />
-                      <div className="animate-darkoria-sheen absolute inset-y-0 w-12 bg-gradient-to-r from-transparent via-amber-200/40 to-transparent" />
-                    </div>
-                    <span
-                      className="pointer-events-none absolute inset-y-0 w-[2px] bg-amber-100/65 shadow-[0_0_4px_rgba(0,0,0,0.95)]"
-                      style={{ left: '30%' }}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className="pointer-events-none absolute inset-y-0 w-[2px] bg-amber-100/65 shadow-[0_0_4px_rgba(0,0,0,0.95)]"
-                      style={{ left: '65%' }}
-                      aria-hidden="true"
-                    />
-                  </div>
-                </div>
-
-                {hud.bossActive.phaseBannerTimerSec > 0 && hud.bossActive.phase > 1 && (
-                  <div
-                    className={`w-fit rounded-xl border px-3 py-1 shadow-lg ${
-                      hud.bossActive.phase === 3
-                        ? 'border-fuchsia-400/80 bg-[#23071E]/95 text-fuchsia-100'
-                        : 'border-amber-400/80 bg-[#261108]/95 text-amber-100'
-                    }`}
-                  >
-                    <span className="font-display text-[10px] sm:text-xs font-bold tracking-widest uppercase">
-                      FASE {hud.bossActive.phase} — {hud.bossActive.phaseName}!
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Active Regional Mini-Boss Health Bar */}
-            {hud.miniBossActive && (
-              <div className="w-full max-w-md rounded-xl border border-orange-500/60 bg-gradient-to-b from-[#231209]/94 to-[#120906]/94 px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.6),0_0_18px_rgba(249,115,22,0.22)]">
-                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <Skull className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                    <span className="font-display text-[11px] sm:text-xs font-bold text-orange-100 tracking-wide">
-                      {hud.miniBossActive.name}
-                    </span>
-                    <span className="font-display text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-orange-400/55 bg-orange-950/80 text-orange-200">
-                      MINI-CHEFE
-                    </span>
-                    {hud.miniBossActive.modifiers.map((mod) => {
-                      const meta = ELITE_MODIFIER_META[mod];
-                      return (
-                        <span
-                          key={mod}
-                          className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border"
-                          style={{
-                            borderColor: `${meta.color}88`,
-                            color: meta.color,
-                            backgroundColor: 'rgba(12, 8, 20, 0.85)',
-                          }}
-                        >
-                          {meta.shortTag} · {meta.label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <span className="font-mono-num text-[11px] font-semibold text-orange-200 whitespace-nowrap">
-                    {hud.miniBossActive.hp} / {hud.miniBossActive.maxHp}
-                  </span>
-                </div>
-                <div className="relative h-2 w-full rounded bg-[#0A0504] border border-orange-400/30 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-orange-800 via-orange-500 to-amber-300 transition-[width] duration-100"
-                    style={{
-                      width: `${Math.max(
-                        0,
-                        Math.min(100, (hud.miniBossActive.hp / Math.max(1, hud.miniBossActive.maxHp)) * 100)
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Active Elemental Debuffs on Hero & High-Rarity Loot Drop Toast */}
-            {((hud.playerDebuffs &&
-              (hud.playerDebuffs.slowSec > 0 ||
-                hud.playerDebuffs.poisonSec > 0 ||
-                hud.playerDebuffs.burnSec > 0)) ||
-              hud.latestLootBanner) && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {hud.playerDebuffs && hud.playerDebuffs.slowSec > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-sky-400/70 bg-sky-950/90 px-2 py-0.5 text-[10px] font-bold text-sky-200 shadow-md">
-                    ❄ Congelado {hud.playerDebuffs.slowSec.toFixed(1)}s
-                  </span>
-                )}
-                {hud.playerDebuffs && hud.playerDebuffs.poisonSec > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-lime-400/70 bg-lime-950/90 px-2 py-0.5 text-[10px] font-bold text-lime-200 shadow-md">
-                    ☠ Veneno {hud.playerDebuffs.poisonSec.toFixed(1)}s
-                  </span>
-                )}
-                {hud.playerDebuffs && hud.playerDebuffs.burnSec > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-orange-400/70 bg-orange-950/90 px-2 py-0.5 text-[10px] font-bold text-orange-200 shadow-md">
-                    🔥 Queimadura {hud.playerDebuffs.burnSec.toFixed(1)}s
-                  </span>
-                )}
-                {hud.latestLootBanner && (
-                  <div
-                    className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
-                    style={{
-                      borderColor: `${RARITY_META[hud.latestLootBanner.rarity].color}B0`,
-                      backgroundColor: 'rgba(13, 9, 24, 0.94)',
-                      boxShadow: `0 0 16px ${RARITY_META[hud.latestLootBanner.rarity].color}44`,
-                    }}
-                  >
-                    <Sparkles
-                      className="w-3 h-3 shrink-0"
-                      style={{ color: RARITY_META[hud.latestLootBanner.rarity].color }}
-                    />
-                    <span
-                      className="font-display text-[10px] font-bold uppercase tracking-wider"
-                      style={{ color: RARITY_META[hud.latestLootBanner.rarity].color }}
-                    >
-                      {RARITY_META[hud.latestLootBanner.rarity].label}
-                    </span>
-                    <span className="text-[11px] font-semibold text-amber-50">
-                      {hud.latestLootBanner.name}
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Dynamic Open-World Event Banner (Rare Creature / Invasion) */}
-            {hud.openWorld.worldEvent && (
-              <div
-                className="w-full max-w-md rounded-xl border px-3 py-1 shadow-lg"
-                style={{
-                  borderColor: `${hud.openWorld.worldEvent.accentColor}99`,
-                  background:
-                    hud.openWorld.worldEvent.kind === 'invasion'
-                      ? 'linear-gradient(180deg, rgba(36, 12, 54, 0.95), rgba(16, 8, 28, 0.95))'
-                      : 'linear-gradient(180deg, rgba(44, 24, 8, 0.95), rgba(18, 10, 6, 0.95))',
-                }}
-              >
-                <div className="flex items-center gap-1.5">
-                  <Sparkles
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: hud.openWorld.worldEvent.accentColor }}
-                  />
-                  <span
-                    className="font-display text-[10px] sm:text-xs font-bold tracking-wider uppercase"
-                    style={{ color: hud.openWorld.worldEvent.accentColor }}
-                  >
-                    {hud.openWorld.worldEvent.title} · {Math.ceil(hud.openWorld.worldEvent.remainingSec)}s
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-200/90 mt-0.5 leading-snug">
-                  {hud.openWorld.worldEvent.subtitle}
-                </div>
-              </div>
-            )}
-
-            {/* Clue / Sanctum Discovery or Open-World Narrative Toast */}
-            {hud.expedition?.latestNotice && hud.expedition.noticeTimerSec > 0 ? (
-              <div className="w-full max-w-md rounded-xl border border-amber-400/55 bg-[#160F26]/95 px-3 py-1.5 shadow-[0_0_20px_rgba(245,158,11,0.24)]">
-                <div className="font-display text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
-                  {hud.expedition.latestNotice}
-                </div>
-                {hud.expedition.latestClueText && (
-                  <div className="text-[10px] sm:text-[11px] text-slate-300 mt-0.5 leading-snug">
-                    {hud.expedition.latestClueText}
-                  </div>
-                )}
-              </div>
-            ) : hud.openWorld.worldNotice && hud.openWorld.worldNoticeTimerSec > 0 ? (
-              <div className="w-full max-w-md rounded-xl border border-purple-400/50 bg-[#140D24]/95 px-3 py-1 shadow-[0_0_18px_rgba(168,85,247,0.22)]">
-                <div className="font-display text-[10px] sm:text-xs font-bold text-amber-100 tracking-wide">
-                  {hud.openWorld.worldNotice}
-                </div>
-              </div>
-            ) : null}
           </div>
 
-          {/* Top-Right Column Directly Below Map/Pause Buttons: Compact Minimap + Slim Combo Banner */}
-          <div className="shrink-0 flex flex-col items-end gap-1.5">
+          {/* Center Slot (Landscape only): Boss Bars + Auto-Dismiss Notifications side-by-side between Left HUD & Minimap */}
+          {isLandscape && (
+            <div className="min-w-0 flex-1 flex flex-col items-center gap-1 px-1">
+              <BossAndRaidBanner
+                activeMultiplayerMatch={activeMultiplayerMatch}
+                worldBoss={rtSnap.worldBoss}
+                remotePlayerCount={remotePlayerCount}
+                wbVictoryBanner={wbVictoryBanner}
+                bossWarningSec={hud.bossWarningSec}
+                bossActive={hud.bossActive}
+                bossHpPct={bossHpPct}
+                delayedBossHpPct={delayedBossHpPct}
+                miniBossActive={hud.miniBossActive}
+                isLandscape={isLandscape}
+              />
+              <TopNoticeToastBanner
+                latestLootBanner={hud.latestLootBanner}
+                campaignNotice={hud.campaignStage?.stageNotice}
+                campaignNoticeTimerSec={hud.campaignStage?.stageNoticeTimerSec}
+                expeditionNotice={hud.expedition?.latestNotice}
+                expeditionNoticeTimerSec={hud.expedition?.noticeTimerSec}
+                worldNotice={hud.openWorld.worldNotice}
+                worldNoticeTimerSec={hud.openWorld.worldNoticeTimerSec}
+                autoLevelNotice={hud.autoLevelNotice}
+                worldEvent={hud.openWorld.worldEvent}
+              />
+            </div>
+          )}
+
+          {/* Top-Right Column Directly Below Map/Pause Buttons: Compact Minimap + Discrete Combo */}
+          <div className="shrink-0 flex flex-col items-end gap-1">
             <button
               type="button"
               onClick={handleToggleTacticalMap}
-              className={`pointer-events-auto relative rounded-xl overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.72)] cursor-pointer transition-transform active:scale-95 ${
-                isMobilePortrait ? 'w-24 h-24' : 'w-28 h-28'
+              className={`pointer-events-auto relative rounded-lg border border-amber-500/35 overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.68)] cursor-pointer transition-transform active:scale-95 ${
+                isCompactLandscape
+                  ? 'w-[58px] h-[58px]'
+                  : isLandscape
+                    ? 'w-[68px] h-[68px] md:w-[82px] md:h-[82px]'
+                    : 'w-[66px] h-[66px] sm:w-[78px] sm:h-[78px]'
               }`}
-              title="Toque para abrir o Mapa Tático"
-              aria-label="Minimapa Tático — Toque para expandir"
+              title="Toque para abrir o Mapa Mundial"
+              aria-label="Minimapa — Toque para expandir o Mapa Mundial"
             >
               <canvas ref={minimapCanvasRef} className="block w-full h-full" />
             </button>
 
-            {/* Slimmer Combo Counter Pinned Directly Beneath the Minimap */}
+            {openWorldTile && (
+              <button
+                type="button"
+                onClick={handleToggleTacticalMap}
+                className="pointer-events-auto rounded-md bg-[#0B0D14]/90 border border-sky-400/45 px-1.5 py-0.5 text-right shadow-sm cursor-pointer max-w-[130px]"
+              >
+                <div className="font-mono text-[9px] font-bold text-sky-300 leading-tight">
+                  [{openWorldTile.coords.x}, {openWorldTile.coords.y}]
+                  {openWorldTile.isSafeZone ? ' · Segura' : ''}
+                </div>
+                <div className="text-[8px] text-zinc-200 truncate leading-tight">
+                  {openWorldTile.name}
+                </div>
+              </button>
+            )}
+
+            {/* Discrete Slim Combo Badge Directly Beneath Minimap */}
             {hud.combo.count >= 2 && (
-              <div className="pointer-events-none origin-top-right scale-75 sm:scale-90">
-                <div className="darkoria-panel rounded-lg border border-amber-400/45 px-2.5 py-1 text-right shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
-                  <div className="flex items-baseline justify-end gap-1">
+              <div className="pointer-events-none">
+                <div className="rounded-md bg-[#0B0714]/75 border border-amber-400/35 px-1.5 py-0.5 text-right shadow-sm">
+                  <div className="flex items-baseline justify-end gap-1 leading-none">
                     <span
-                      className={`font-display text-lg sm:text-xl font-black leading-none tracking-tight ${
+                      className={`font-display text-xs sm:text-sm font-black tracking-tight ${
                         hud.combo.count >= 50
                           ? 'text-fuchsia-300'
                           : hud.combo.count >= 30
@@ -1935,13 +1879,13 @@ export function GameplayScreen({
                     >
                       {hud.combo.count}X
                     </span>
-                    <span className="font-display text-[9px] font-bold tracking-wider text-amber-200/90 uppercase whitespace-nowrap">
+                    <span className="font-display text-[8px] font-bold tracking-wide text-amber-200/85 uppercase whitespace-nowrap">
                       {hud.combo.tierLabel}
                     </span>
                   </div>
-                  <div className="mt-1 h-1 w-24 sm:w-28 rounded-full bg-[#090611] border border-white/10 overflow-hidden">
+                  <div className="mt-0.5 h-0.5 w-14 sm:w-[70px] rounded-full bg-[#090611] overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-200 transition-[width] duration-75"
+                      className="h-full bg-gradient-to-r from-amber-500 to-yellow-200 transition-[width] duration-75"
                       style={{ width: `${Math.max(4, Math.min(100, hud.combo.timerPct))}%` }}
                     />
                   </div>
@@ -1950,408 +1894,256 @@ export function GameplayScreen({
             )}
           </div>
         </div>
+
+        {/* Row 3 (Portrait only): Auto-Dismiss Notification Below Row 2 Cards (Zero Overlap with Objective, Boss or Minimap) */}
+        {!isLandscape && (
+          <div className="w-full flex justify-center pointer-events-none">
+            <TopNoticeToastBanner
+              latestLootBanner={hud.latestLootBanner}
+              campaignNotice={hud.campaignStage?.stageNotice}
+              campaignNoticeTimerSec={hud.campaignStage?.stageNoticeTimerSec}
+              expeditionNotice={hud.expedition?.latestNotice}
+              expeditionNoticeTimerSec={hud.expedition?.noticeTimerSec}
+              worldNotice={hud.openWorld.worldNotice}
+              worldNoticeTimerSec={hud.openWorld.worldNoticeTimerSec}
+              autoLevelNotice={hud.autoLevelNotice}
+              worldEvent={hud.openWorld.worldEvent}
+            />
+          </div>
+        )}
       </div>
 
-      {/* Contextual Open-World Interaction Prompt (Above Left Joystick on Mobile, Centered on Desktop — Never Covers Right Combat Buttons) */}
+      {/* Contextual Open-World Interaction Prompt — Dynamic Portrait (above Joystick) vs Landscape (bottom-center) */}
       {!npcModalOpen && !mapModalOpen && (hud.openWorld.npc?.nearby || hud.openWorld.portal?.nearby) && (
         <div
-          className="fixed left-3 sm:left-1/2 sm:-translate-x-1/2 z-40 bottom-[154px] sm:bottom-6"
+          className={`fixed z-40 ${
+            isLandscape || !isTouch
+              ? isCompactLandscape
+                ? 'left-1/2 -translate-x-1/2 bottom-2.5'
+                : 'left-1/2 -translate-x-1/2 bottom-6'
+              : 'left-3 bottom-[164px]'
+          }`}
           style={{
-            paddingLeft: 'env(safe-area-inset-left, 0px)',
+            paddingLeft: isLandscape || !isTouch ? undefined : 'env(safe-area-inset-left, 0px)',
           }}
         >
           {hud.openWorld.npc?.nearby ? (
             <button
               type="button"
               onClick={handleOpenNpcDialogue}
-              className="flex items-center gap-2 rounded-2xl border-2 border-emerald-300/85 bg-[#0F1F1B]/95 px-3.5 py-2 text-emerald-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              className={`flex items-center gap-2 rounded-2xl border-2 border-emerald-300/85 bg-[#0F1F1B]/95 text-emerald-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer ${
+                isCompactLandscape ? 'px-3 py-1.5' : 'px-3.5 py-2'
+              }`}
             >
               <MessageSquare className="w-4 h-4 text-emerald-300 shrink-0" />
               <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
                 Falar com {hud.openWorld.npc.name}
               </span>
-              <span className="hidden md:inline-flex px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400/50 font-mono-num text-[10px] font-bold text-emerald-200">
-                G
-              </span>
+              {!isTouch && (
+                <span className="inline-flex px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400/50 font-mono-num text-[10px] font-bold text-emerald-200">
+                  G
+                </span>
+              )}
             </button>
           ) : hud.openWorld.portal?.nearby ? (
             <button
               type="button"
               onClick={handleActivatePortal}
-              className="flex items-center gap-2 rounded-2xl border-2 border-purple-300/85 bg-[#1B0E2E]/95 px-3.5 py-2 text-purple-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              className={`flex items-center gap-2 rounded-2xl border-2 border-purple-300/85 bg-[#1B0E2E]/95 text-purple-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-95 transition-all cursor-pointer ${
+                isCompactLandscape ? 'px-3 py-1.5' : 'px-3.5 py-2'
+              }`}
             >
               <Sparkles className="w-4 h-4 text-purple-300 shrink-0" />
               <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
                 Ativar {hud.openWorld.portal.name}
               </span>
-              <span className="hidden md:inline-flex px-1.5 py-0.5 rounded bg-purple-950 border border-purple-400/50 font-mono-num text-[10px] font-bold text-purple-200">
-                G
-              </span>
+              {!isTouch && (
+                <span className="inline-flex px-1.5 py-0.5 rounded bg-purple-950 border border-purple-400/50 font-mono-num text-[10px] font-bold text-purple-200">
+                  G
+                </span>
+              )}
             </button>
           ) : null}
         </div>
       )}
 
-      {/* Subtle Active Evolutions Strip (bottom-center on larger screens) */}
-      {hud.activeEvolutions.length > 0 && !hud.openWorld.npc?.nearby && !hud.openWorld.portal?.nearby && (
-        <div className="pointer-events-none hidden md:flex items-center gap-3 absolute bottom-4 left-1/2 -translate-x-1/2 z-20 darkoria-panel border border-amber-500/25 rounded-xl px-3.5 py-1.5 text-xs text-slate-300">
-          {hud.activeEvolutions.slice(0, 5).map((evo) => (
-            <span key={evo.id} className="whitespace-nowrap">
-              <strong style={{ color: evo.accentColor }}>{evo.name}</strong> ×{evo.stacks}
-            </span>
-          ))}
-        </div>
-      )}
+      {/* Subtle Active Evolutions Strip (Desktop non-touch only so wide phones in landscape stay unobstructed) */}
+      {!isTouch &&
+        hud.activeEvolutions.length > 0 &&
+        !hud.openWorld.npc?.nearby &&
+        !hud.openWorld.portal?.nearby && (
+          <div className="pointer-events-none hidden md:flex items-center gap-3 absolute bottom-4 left-1/2 -translate-x-1/2 z-20 darkoria-panel border border-amber-500/25 rounded-xl px-3.5 py-1.5 text-xs text-slate-300">
+            {hud.activeEvolutions.slice(0, 5).map((evo) => (
+              <span key={evo.id} className="whitespace-nowrap">
+                <strong style={{ color: evo.accentColor }}>{evo.name}</strong> ×{evo.stacks}
+              </span>
+            ))}
+          </div>
+        )}
 
       {/* Left Thumb Virtual Joystick */}
       <VirtualJoystick
         mode={profile.settings.joystickMode}
-        onVectorChange={(x, y) => {
-          joystickVecRef.current = { x, y };
-        }}
+        onVectorChange={handleJoystickVectorChange}
       />
 
-      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Clean Spacing, Safe Margins & Zero Overlapping Alerts */}
-      <div
-        className="pointer-events-none fixed z-40 box-border select-none origin-bottom-right [@media(max-height:430px)]:scale-[0.86]"
-        style={{
-          position: 'fixed',
-          right: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
-          bottom: 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
-          width: '184px',
-          height: '232px',
-        }}
-      >
-        {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor */}
-        {ultimateSkill && (
-          <div
-            className="pointer-events-auto absolute"
-            style={{ right: '6px', bottom: '164px' }}
-          >
-            <div className="relative flex items-center justify-center">
-              {ultimateReady && (
-                <>
-                  <div
-                    className="pointer-events-none animate-darkoria-halo absolute -inset-2.5 rounded-full"
-                    style={{
-                      background: `radial-gradient(circle, ${ultimateSkill.color}66 0%, rgba(245, 158, 11, 0.25) 52%, transparent 76%)`,
-                    }}
-                    aria-hidden="true"
-                  />
-                  <svg
-                    className="pointer-events-none animate-darkoria-spin absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)]"
-                    viewBox="0 0 120 120"
-                    aria-hidden="true"
-                  >
-                    <circle
-                      cx="60"
-                      cy="60"
-                      r="55"
-                      fill="none"
-                      stroke="#FDE68A"
-                      strokeOpacity="0.72"
-                      strokeWidth="2"
-                      strokeDasharray="12 8 3 8"
-                    />
-                  </svg>
-                </>
-              )}
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  handleTriggerSkill(4);
-                }}
-                disabled={!ultimateReady}
-                className={`relative z-10 w-[58px] h-[58px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
-                  ultimateReady
-                    ? 'border-amber-200 text-white'
-                    : 'border-amber-500/35 bg-[#120D1F]/94 text-slate-300 shadow-[inset_0_4px_10px_rgba(0,0,0,0.85)]'
-                }`}
-                style={
-                  ultimateReady
-                    ? {
-                        background: `radial-gradient(circle at 30% 25%, #FDE68A 0%, ${ultimateSkill.color} 52%, #4C1D95 100%)`,
-                        boxShadow: `0 0 18px ${ultimateSkill.color}99, inset 0 2px 6px rgba(255,255,255,0.3)`,
-                      }
-                    : undefined
-                }
-                aria-label={`Suprema: ${ultimateSkill.name}`}
-              >
-                <svg
-                  className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
-                  viewBox="0 0 100 100"
-                >
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="44"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.12)"
-                    strokeWidth="5"
-                  />
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="44"
-                    fill="none"
-                    stroke={ultimateReady ? '#FEF08A' : ultimateSkill.color}
-                    strokeWidth="5"
-                    strokeDasharray={`${2 * Math.PI * 44}`}
-                    strokeDashoffset={`${2 * Math.PI * 44 * (1 - ultimateChargePct / 100)}`}
-                    strokeLinecap="round"
-                  />
-                </svg>
-                {ultimateReady ? (
-                  <div className="relative z-10 flex flex-col items-center">
-                    <Crown className="w-5 h-5 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]" />
-                    <span className="font-display text-[8px] font-black tracking-wider text-amber-50 leading-none mt-0.5">
-                      SUPREMA
-                    </span>
-                  </div>
-                ) : (
-                  <div className="relative z-10 flex flex-col items-center">
-                    <Crown className="w-3.5 h-3.5 text-amber-300/55 mb-0.5" />
-                    <span className="font-mono-num text-[11px] font-bold text-amber-200 leading-none">
-                      {ultimateSkill.cooldown > 0.1
-                        ? `${ultimateSkill.cooldown.toFixed(0)}s`
-                        : `${ultimateChargePct}%`}
-                    </span>
-                  </div>
-                )}
-              </button>
-              <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 w-4 h-4 rounded bg-[#0A0812] border border-amber-400/55 items-center justify-center font-mono-num text-[9px] font-bold text-amber-200">
-                4
-              </span>
-            </div>
+      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Dynamically Scaled & Anchored for Portrait vs Compact Landscape */}
+      <ActionControlsCluster
+        heroId={hero.id}
+        heroAccentColor={hero.accentColor}
+        isCompactLandscape={isCompactLandscape}
+        skills={hud.skills}
+        dodge={hud.dodge}
+        basicStep={hud.combo.basicStep}
+        onTriggerSkill={handleTriggerSkill}
+        onTriggerDodge={handleTriggerDodge}
+        onBasicAttackStart={handleBasicAttackStart}
+        onBasicAttackEnd={handleBasicAttackEnd}
+      />
+
+      {/* Open World Phase 3: Discrete Ping / Connection Badge & Collapsible Floating Chat (positioned clear of VirtualJoystick on touchscreens) */}
+      {openWorldTile && (
+        <div
+          className="pointer-events-none fixed z-30 flex flex-col items-start gap-1.5"
+          style={{
+            left: 'max(10px, calc(10px + env(safe-area-inset-left, 0px)))',
+            bottom: isTouch
+              ? isCompactLandscape
+                ? 'max(148px, calc(148px + env(safe-area-inset-bottom, 0px)))'
+                : 'max(176px, calc(176px + env(safe-area-inset-bottom, 0px)))'
+              : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
+          }}
+        >
+          <FloatingWorldChat
+            currentCoordsLabel={`[${openWorldTile.coords.x},${openWorldTile.coords.y}]`}
+            localChat={rtSnapshot.localChat}
+            globalChat={rtSnapshot.worldGlobalChat}
+            guildChat={rtSnapshot.guildChat}
+            onSend={(channel, text) => multiplayerService.sendWorldChat(channel, text)}
+          />
+          <div className="pointer-events-none rounded-md bg-[#0b0d14]/88 border border-zinc-700/75 px-1.5 py-0.5 text-[9px] font-mono text-zinc-300 flex items-center gap-1.5 shadow-sm">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                rtSnapshot.connected ? 'bg-emerald-400' : rtSnapshot.reconnecting ? 'bg-amber-400' : 'bg-rose-500'
+              }`}
+            />
+            <span>
+              {rtSnapshot.connected
+                ? rtSnapshot.pingMs !== null
+                  ? `${rtSnapshot.pingMs} ms`
+                  : 'Online'
+                : rtSnapshot.reconnecting
+                  ? 'Reconectando...'
+                  : 'Offline'}
+            </span>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Active Skills 1, 2, 3 in Crescent Arc */}
-        {([
-          { skill: skill1, slot: 1 as const, right: 126, bottom: 64, keyHint: '1' },
-          { skill: skill2, slot: 2 as const, right: 76, bottom: 112, keyHint: '2' },
-          { skill: skill3, slot: 3 as const, right: 4, bottom: 92, keyHint: '3' },
-        ]).map(({ skill, slot, right, bottom, keyHint }) => {
-          if (!skill) return null;
-          const isReady = skill.cooldown <= 0.05;
-          const pct = isReady
-            ? 100
-            : Math.max(0, Math.min(100, (1 - skill.cooldown / Math.max(0.1, skill.maxCooldown)) * 100));
-          const IconComp = getSkillIcon(slot);
-          const sizeClass = slot === 3 ? 'w-[52px] h-[52px]' : 'w-[50px] h-[50px]';
+      {/* Open World Phase 2: Battle Ring Banner & Contextual Proximity Button */}
+      {openWorldTile && engineRef.current && (() => {
+        const eng = engineRef.current;
+        const nearest = eng.getNearestOpenWorldInteractable();
 
-          return (
-            <div
-              key={skill.id}
-              className="pointer-events-auto absolute"
-              style={{ right: `${right}px`, bottom: `${bottom}px` }}
-            >
-              <div className="relative">
+        return (
+          <>
+            {eng.openWorldPhase === 'battle' && eng.activeBattleRing && (
+              <div
+                className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 rounded-lg bg-[#160b26]/92 border border-purple-400/60 px-3 py-1 text-center shadow-lg max-w-[calc(100vw-24px)] ${
+                  isLandscape ? 'top-14' : 'top-[152px] sm:top-[164px]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase tracking-widest text-purple-300 break-words">
+                  Combate Rúnico · {eng.activeBattleRing.groupName}
+                </div>
+                <div className="text-[11px] font-mono font-bold text-amber-200">
+                  Nv. {eng.activeBattleRing.totalLevel} · {eng.activeBattleRing.remainingEnemies} restante(s)
+                </div>
+              </div>
+            )}
+
+            {nearest && eng.openWorldPhase === 'exploration' && !hud.isPaused && (
+              <div className="pointer-events-auto absolute bottom-[122px] left-1/2 -translate-x-1/2 z-20">
                 <button
                   type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    handleTriggerSkill(slot);
+                  onClick={() => {
+                    if (nearest.kind === 'resource') {
+                      eng.gatherResourceNode(nearest.node.id);
+                      setHud(eng.getHudSnapshot());
+                    } else if (nearest.kind === 'group') {
+                      eng.engageMonsterGroup(nearest.group.id);
+                      setHud(eng.getHudSnapshot());
+                    } else if (nearest.kind === 'npc') {
+                      const role = nearest.npc.role;
+                      if (role === 'forja') {
+                        eng.setPaused(true);
+                        setTorinModalOpen(true);
+                      } else if (role === 'zaap') {
+                        handleToggleTacticalMap();
+                      } else {
+                        onOpenWorldNpcAction?.(role);
+                      }
+                    }
                   }}
-                  disabled={!isReady}
-                  className={`relative ${sizeClass} rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
-                    isReady
-                      ? 'text-white'
-                      : 'border-slate-600/45 bg-[#100C1C]/94 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
-                  }`}
-                  style={
-                    isReady
-                      ? {
-                          borderColor: `${skill.color}dd`,
-                          background: `radial-gradient(circle at 30% 25%, ${skill.color}cc 0%, #24123D 72%, #110A1E 100%)`,
-                          boxShadow: `0 0 12px ${skill.color}66, inset 0 1px 4px rgba(255,255,255,0.22)`,
-                        }
-                      : undefined
-                  }
-                  aria-label={`Habilidade ${slot}: ${skill.name}`}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-400/75 bg-[#121420]/95 text-amber-100 text-xs font-bold shadow-xl flex items-center gap-2 cursor-pointer active:scale-95 transition"
                 >
-                  <svg
-                    className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
-                    viewBox="0 0 100 100"
-                  >
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="44"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.1)"
-                      strokeWidth="5"
-                    />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="44"
-                      fill="none"
-                      stroke={isReady ? '#FDE68A' : skill.color}
-                      strokeWidth="5"
-                      strokeDasharray={`${2 * Math.PI * 44}`}
-                      strokeDashoffset={`${2 * Math.PI * 44 * (1 - pct / 100)}`}
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  {isReady ? (
-                    <div className="relative z-10 flex flex-col items-center px-1">
-                      <IconComp className="w-4 h-4 text-amber-50 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
-                      <span className="font-display text-[8px] font-bold tracking-wide text-amber-50 leading-none mt-0.5 whitespace-nowrap">
-                        {skill.shortLabel}
+                  {nearest.kind === 'resource' ? (
+                    <>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: nearest.node.color }}
+                      />
+                      <span>Coletar {nearest.node.materialName}</span>
+                    </>
+                  ) : nearest.kind === 'group' ? (
+                    <>
+                      <Swords className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>
+                        Atacar {nearest.group.name} · Nv.{nearest.group.totalLevel}
                       </span>
-                    </div>
+                    </>
                   ) : (
-                    <span className="relative z-10 font-mono-num text-xs font-bold text-purple-200 leading-none">
-                      {skill.cooldown.toFixed(1)}s
-                    </span>
+                    <>
+                      <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span>
+                        {nearest.npc.name} · {nearest.npc.actionLabel}
+                      </span>
+                    </>
                   )}
                 </button>
-                <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 w-4 h-4 rounded bg-[#0A0812] border border-purple-400/50 items-center justify-center font-mono-num text-[9px] font-bold text-slate-200">
-                  {keyHint}
-                </span>
               </div>
-            </div>
-          );
-        })}
+            )}
+          </>
+        );
+      })()}
 
-        {/* Tactical Dodge / Esquiva Button — Left of Basic Attack */}
-        <div
-          className="pointer-events-auto absolute"
-          style={{ right: '88px', bottom: '2px' }}
-        >
-          <div className="relative">
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                handleTriggerDodge();
-              }}
-              disabled={!dodgeReady}
-              className={`relative w-[50px] h-[50px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
-                hud.dodge.active
-                  ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_16px_rgba(56,189,248,0.85)]'
-                  : dodgeReady
-                    ? 'border-sky-300/85 text-sky-50'
-                    : 'border-slate-600/45 bg-[#0E111E]/94 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
-              }`}
-              style={
-                dodgeReady && !hud.dodge.active
-                  ? {
-                      background: 'radial-gradient(circle at 30% 25%, #0284C7 0%, #1E293B 72%, #0B1120 100%)',
-                      boxShadow: '0 0 12px rgba(56, 189, 248, 0.45), inset 0 1px 4px rgba(255,255,255,0.2)',
-                    }
-                  : undefined
-              }
-              aria-label="Esquiva tática"
-            >
-              <svg
-                className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
-                viewBox="0 0 100 100"
-              >
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="44"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.1)"
-                  strokeWidth="5"
-                />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="44"
-                  fill="none"
-                  stroke={dodgeReady ? '#7DD3FC' : '#38BDF8'}
-                  strokeWidth="5"
-                  strokeDasharray={`${2 * Math.PI * 44}`}
-                  strokeDashoffset={`${2 * Math.PI * 44 * (1 - dodgePct / 100)}`}
-                  strokeLinecap="round"
-                />
-              </svg>
-              {dodgeReady ? (
-                <div className="relative z-10 flex flex-col items-center">
-                  <Wind className="w-4 h-4 text-sky-100" />
-                  <span className="font-display text-[8px] font-bold tracking-wide text-sky-100 leading-none mt-0.5">
-                    ESQUIVA
-                  </span>
-                </div>
-              ) : (
-                <span className="relative z-10 font-mono-num text-xs font-bold text-sky-200 leading-none">
-                  {hud.dodge.cooldown.toFixed(1)}s
-                </span>
-              )}
-            </button>
-            <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 px-1 h-4 rounded bg-[#0A0812] border border-sky-400/50 items-center justify-center font-mono-num text-[8px] font-bold text-sky-200">
-              SHF
-            </span>
-          </div>
+      {/* Blacksmith Torin Workshop Modal */}
+      {torinModalOpen && (
+        <BlacksmithTorinModal
+          open={torinModalOpen}
+          profile={profile}
+          onClose={() => {
+            setTorinModalOpen(false);
+            if (engineRef.current && !engineRef.current.isFinished) {
+              engineRef.current.setPaused(false);
+              setHud(engineRef.current.getHudSnapshot());
+            }
+          }}
+          onCraftRecipe={(recipeId) =>
+            onCraftTorinRecipe?.(recipeId) ?? {
+              ok: false,
+              message: 'Forja indisponível neste modo.',
+            }
+          }
+        />
+      )}
+
+      {/* Desktop controls hint (hidden on touch devices even in wide landscape) */}
+      {!isTouch && (
+        <div className="pointer-events-none hidden md:block absolute left-5 bottom-4 z-10 text-[11px] text-slate-300/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+          WASD · J Ataque · Shift Esquiva · 1/2/3 Habilidades · 4/Espaço Suprema · G Interagir · M Mapa
         </div>
-
-        {/* Basic Attack Button — Primary Bottom-Right Thumb Anchor with 3-Hit Combo Indicator */}
-        <div
-          className="pointer-events-auto absolute"
-          style={{ right: '0px', bottom: '0px' }}
-        >
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              basicAttackHeldRef.current = true;
-            }}
-            onPointerUp={() => {
-              basicAttackHeldRef.current = false;
-            }}
-            onPointerLeave={() => {
-              basicAttackHeldRef.current = false;
-            }}
-            onPointerCancel={() => {
-              basicAttackHeldRef.current = false;
-            }}
-            className={`relative w-[72px] h-[72px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
-              hud.combo.basicStep === 3
-                ? 'border-amber-200 text-white'
-                : 'border-amber-400/80 text-amber-50'
-            }`}
-            style={{
-              background:
-                hud.combo.basicStep === 3
-                  ? `radial-gradient(circle at 30% 24%, #FBBF24 0%, ${hero.accentColor} 58%, #220B2B 100%)`
-                  : `radial-gradient(circle at 30% 24%, ${hero.accentColor} 0%, #581C87 68%, #150A24 100%)`,
-              boxShadow:
-                hud.combo.basicStep === 3
-                  ? `0 0 20px rgba(251, 191, 36, 0.72), inset 0 2px 6px rgba(255,255,255,0.28)`
-                  : `0 0 14px ${hero.accentColor}77, inset 0 2px 5px rgba(255,255,255,0.2)`,
-            }}
-            aria-label="Ataque básico (segurar para combo de 3 golpes)"
-          >
-            <BasicAttackIcon className="w-6 h-6 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
-            <span className="font-display text-[9px] font-extrabold tracking-wider text-amber-50 leading-none mt-0.5">
-              {hud.combo.basicStep === 3 ? 'FINAL!' : 'ATAQUE'}
-            </span>
-            <div className="flex items-center gap-1 mt-1" aria-hidden="true">
-              {[1, 2, 3].map((step) => (
-                <span
-                  key={step}
-                  className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                    step <= hud.combo.basicStep
-                      ? step === 3
-                        ? 'bg-amber-200 shadow-[0_0_5px_#FDE68A]'
-                        : 'bg-amber-300'
-                      : 'bg-white/25'
-                  }`}
-                />
-              ))}
-            </div>
-          </button>
-        </div>
-      </div>
-
-      {/* Desktop controls hint */}
-      <div className="pointer-events-none hidden md:block absolute left-5 bottom-4 z-10 text-[11px] text-slate-300/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-        WASD · J Ataque · Shift Esquiva · 1/2/3 Habilidades · 4/Espaço Suprema · G Interagir · M Mapa
-      </div>
+      )}
 
       {/* Compact Level-Up 3-Card Evolution Modal (Fits in single mobile view without clipping or scroll) */}
       {hud.pendingLevelUpChoices && (
@@ -2407,7 +2199,11 @@ export function GameplayScreen({
               </button>
             </div>
 
-            <div className="relative grid grid-cols-1 landscape:grid-cols-3 sm:grid-cols-3 gap-2 sm:gap-2.5 overflow-y-auto pr-0.5">
+            <div
+              className={`relative grid gap-2 sm:gap-2.5 overflow-y-auto pr-0.5 ${
+                isLandscape ? 'grid-cols-3' : 'grid-cols-1 sm:grid-cols-3'
+              }`}
+            >
               {hud.pendingLevelUpChoices.map((evo, index) => {
                 const rarityLabel =
                   evo.rarity === 'epico'
@@ -2480,6 +2276,99 @@ export function GameplayScreen({
           onContinue={handleDismissEggDiscovery}
         />
       )}
+
+      {/* Cinematic Narrative Campaign RPG Dialogue Overlay */}
+      {hud.campaignStage?.activeDialogue &&
+        !hud.pendingLevelUpChoices &&
+        !hud.pendingEggDiscovery &&
+        !npcModalOpen &&
+        !mapModalOpen &&
+        !hud.isPaused && (
+          <div
+            className={`pointer-events-none fixed inset-x-0 z-[56] flex justify-center px-3 ${
+              isCompactLandscape ? 'bottom-2' : 'bottom-3 sm:bottom-5'
+            }`}
+          >
+            <div
+              className={`pointer-events-auto animate-darkoria-modal-in w-full max-w-xl rounded-2xl border bg-[#0E0A1B]/95 shadow-[0_18px_50px_rgba(0,0,0,0.88)] ${
+                isCompactLandscape ? 'p-2.5 sm:p-3' : 'p-3.5 sm:p-4'
+              }`}
+              style={{
+                borderColor: `${hud.campaignStage.activeDialogue.accentColor}AA`,
+                boxShadow: `0 18px 50px rgba(0,0,0,0.88), 0 0 24px ${hud.campaignStage.activeDialogue.accentColor}26`,
+              }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 font-display font-extrabold text-sm"
+                    style={{
+                      borderColor: `${hud.campaignStage.activeDialogue.accentColor}BB`,
+                      backgroundColor: `${hud.campaignStage.activeDialogue.accentColor}22`,
+                      color: hud.campaignStage.activeDialogue.accentColor,
+                    }}
+                  >
+                    {hud.campaignStage.activeDialogue.speaker.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="font-display text-sm sm:text-base font-bold truncate"
+                        style={{ color: hud.campaignStage.activeDialogue.accentColor }}
+                      >
+                        {hud.campaignStage.activeDialogue.speaker}
+                      </span>
+                      {hud.campaignStage.activeDialogue.side && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[9px] font-bold uppercase tracking-wider text-slate-300">
+                          {hud.campaignStage.activeDialogue.side === 'hero'
+                            ? 'Herói'
+                            : hud.campaignStage.activeDialogue.side === 'villain'
+                              ? 'Inimigo'
+                              : hud.campaignStage.activeDialogue.side === 'dragon'
+                                ? 'Dragão'
+                                : 'Aliado'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">
+                      {hud.campaignStage.activeDialogue.role}
+                    </div>
+                  </div>
+                </div>
+
+                <span className="font-mono-num text-[10px] font-bold text-slate-400 shrink-0">
+                  {hud.campaignStage.dialogueQueueCount} restante(s)
+                </span>
+              </div>
+
+              <p className="mt-2.5 text-xs sm:text-sm text-slate-100 leading-relaxed">
+                “{hud.campaignStage.activeDialogue.text}”
+              </p>
+
+              <div className="mt-3 flex items-center justify-end gap-2">
+                {hud.campaignStage.dialogueQueueCount > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleSkipCampaignDialogues}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-slate-300 cursor-pointer"
+                  >
+                    Pular
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleAdvanceCampaignDialogue}
+                  className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-xs tracking-wide cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>
+                    {hud.campaignStage.dialogueQueueCount > 1 ? 'Próximo' : 'Continuar'}
+                  </span>
+                  <span>▶</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* Regional 3D NPC Dialogue & Side-Quest Modal */}
       {npcModalOpen && hud.openWorld.npc && (
@@ -2586,36 +2475,32 @@ export function GameplayScreen({
         </div>
       )}
 
-      {/* Interactive Tactical Region Map Modal (Mapa da Região) */}
+      {/* Interactive 5x5 World Map + Tactical Radar Modal */}
       {mapModalOpen && engineRef.current && (() => {
         const eng = engineRef.current;
         const ws = eng.worldSize;
         const toPct = (v: number) => (v / ws) * 260;
+        const modalCoords = openWorldTile?.coords ?? profile.currentCoords ?? getDefaultWorldCoords();
+        const modalDiscovered = profile.discoveredMaps ?? [getWorldCoordsKey(modalCoords)];
+        const modalZaaps = profile.unlockedZaaps ?? ['0,0'];
 
         return (
-          <div className="fixed inset-0 z-[65] bg-black/84 flex items-center justify-center p-4 overflow-y-auto">
-            <div className="darkoria-panel relative w-full max-w-lg border border-amber-500/45 rounded-2xl p-5 shadow-[0_20px_60px_rgba(0,0,0,0.85)]">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div>
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-300">
-                    <MapIcon className="w-3.5 h-3.5" />
-                    <span>Mapa Tático em Tempo Real</span>
-                  </div>
-                  <h2 className="font-display text-xl font-bold text-amber-100">{map.name}</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleToggleTacticalMap}
-                  className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
-                  aria-label="Fechar mapa tático"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-[260px_1fr] gap-4 items-start">
-                {/* Live SVG Region Radar */}
-                <div className="mx-auto rounded-xl border border-amber-500/40 bg-[#0A0813] p-1.5">
+          <WorldMapModal
+            open={mapModalOpen}
+            onClose={handleToggleTacticalMap}
+            currentCoords={modalCoords}
+            discoveredMaps={modalDiscovered}
+            unlockedZaaps={modalZaaps}
+            isOpenWorld={Boolean(openWorldTile)}
+            onTeleportZaap={(tile) => {
+              const target = getWorldTileByCoords(tile.coords.x, tile.coords.y) ?? tile;
+              onWorldZaapTeleport?.(target);
+            }}
+            radarContent={
+              <div className="w-full max-w-lg">
+                <div className="grid grid-cols-1 sm:grid-cols-[260px_1fr] gap-4 items-start">
+                  {/* Live SVG Region Radar */}
+                  <div className="mx-auto rounded-xl border border-amber-500/40 bg-[#0A0813] p-1.5">
                   <svg viewBox="0 0 260 260" className="w-[244px] h-[244px] block">
                     <rect x="0" y="0" width="260" height="260" rx="8" fill="#0B0915" />
                     <line x1="130" y1="6" x2="130" y2="254" stroke="rgba(168,85,247,0.18)" strokeWidth="1" />
@@ -2815,103 +2700,45 @@ export function GameplayScreen({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleToggleTacticalMap}
-                className="mt-4 w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-sm tracking-wide cursor-pointer"
-              >
-                VOLTAR À EXPLORAÇÃO
-              </button>
-            </div>
-          </div>
+              </div>
+            }
+          />
         );
       })()}
 
       {/* Pause Overlay */}
       {hud.isPaused && !hud.pendingLevelUpChoices && !hud.pendingEggDiscovery && !npcModalOpen && !mapModalOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4">
-          <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-sm border border-amber-500/35 rounded-2xl p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]">
-            <div
-              className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/65 to-transparent"
-              aria-hidden="true"
-            />
-            <Shield className="w-10 h-10 text-amber-400 mx-auto mb-2 drop-shadow-[0_0_12px_rgba(245,158,11,0.4)]" />
-            <h2 className="font-display text-2xl font-bold text-amber-100">Partida Pausada</h2>
-            <p className="text-sm text-slate-300 mt-1">
-              {map.name} · Nível {hud.level} · {hud.kills} abates
-            </p>
-
-            <div className="mt-6 flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={handleTogglePause}
-                className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-[#0B0912] font-bold shadow-[0_0_18px_rgba(245,158,11,0.3)] transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Play className="w-4 h-4" />
-                <span>Continuar Caçada</span>
-              </button>
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onOpenSettings();
-                  }}
-                  className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-amber-400/35 text-amber-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Sliders className="w-4 h-4 text-amber-300" />
-                  <span>Configurações (Áudio & FPS)</span>
-                </button>
-              )}
-              {!activeMultiplayerMatch && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onRestartMatch();
-                  }}
-                  className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-purple-500/35 text-slate-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Reiniciar Partida</span>
-                </button>
-              )}
-              {activeMultiplayerMatch && onExitToMultiplayer && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    multiplayerService.returnToRoomLobby();
-                    onExitToMultiplayer();
-                  }}
-                  className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-sky-950/75 hover:bg-sky-900/80 border border-sky-400/45 text-sky-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Swords className="w-4 h-4" />
-                  <span>Voltar ao Hub Multiplayer</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  if (activeMultiplayerMatch) {
-                    multiplayerService.leaveRoom();
-                  }
-                  onExitToMenu();
-                }}
-                className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-red-950/65 hover:bg-red-900/75 border border-red-500/40 text-red-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <X className="w-4 h-4" />
-                <span>Sair para o Menu</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <PauseOverlayModal
+          mapName={map.name}
+          level={hud.level}
+          kills={hud.kills}
+          hasMultiplayerMatch={Boolean(activeMultiplayerMatch)}
+          hasOpenSettings={Boolean(onOpenSettings)}
+          hasExitToMultiplayer={Boolean(onExitToMultiplayer)}
+          onResume={handleTogglePause}
+          onOpenSettings={handleOpenSettingsClick}
+          onRestartMatch={handleRestartMatchClick}
+          onReturnToMultiplayer={handleReturnToMultiplayerClick}
+          onExitToMenu={handleExitToMenuClick}
+        />
       )}
 
-      {/* Quick In-Match Multiplayer Room Chat Drawer (Left-Aligned so Right Combat Buttons stay unobstructed) */}
+      {/* Quick In-Match Multiplayer Room Chat Drawer — Dynamically Repositioned so Touch Controls Stay Clear */}
       {activeMultiplayerMatch && mpChatOpen && (
-        <div className="fixed left-3 bottom-[154px] sm:bottom-20 z-[58] w-72 sm:w-80 rounded-2xl border border-sky-400/45 bg-[#0C0B18]/96 shadow-2xl overflow-hidden flex flex-col max-h-64 sm:max-h-72">
+        <div
+          className={`fixed z-[58] rounded-2xl border border-sky-400/45 bg-[#0C0B18]/96 shadow-2xl overflow-hidden flex flex-col ${
+            isLandscape && isTouch
+              ? 'left-1/2 -translate-x-1/2 w-[min(320px,calc(100vw-220px))] max-h-[54dvh]'
+              : isTouch
+                ? 'left-3 bottom-[164px] w-[min(288px,calc(100vw-24px))] max-h-56'
+                : 'left-4 bottom-20 w-80 max-h-72'
+          }`}
+          style={
+            isLandscape && isTouch
+              ? { top: 'max(52px, calc(48px + env(safe-area-inset-top, 0px)))' }
+              : undefined
+          }
+        >
           <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between bg-[#141126]">
             <span className="font-display text-xs font-bold text-sky-200 tracking-wide">
               CHAT DA SALA ({activeMultiplayerMatch.roomName})
@@ -2995,6 +2822,90 @@ export function GameplayScreen({
             >
               VOLTAR AO HUB MULTIPLAYER
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Alerta não bloqueante durante restauração automática de contexto WebGL / cena 3D */}
+      {graphicsSnap &&
+        (graphicsSnap.contextLost || graphicsSnap.mode === 'rebuilding') &&
+        graphicsSnap.mode !== 'failed' && (
+          <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[72] flex items-center gap-2 rounded-xl border border-amber-400/60 bg-[#120D1F]/95 px-3.5 py-2 text-xs font-semibold text-amber-100 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
+            <RefreshCw className="w-3.5 h-3.5 text-amber-300 animate-spin shrink-0" />
+            <span>
+              {graphicsSnap.contextLost
+                ? 'Contexto gráfico perdido — restaurando cenário 3D...'
+                : 'Restaurando contexto gráfico 3D...'}
+            </span>
+          </div>
+        )}
+
+      {/* Aviso amigável de falha irrecuperável do WebGL 3D com opções reais de recuperação */}
+      {graphicsSnap?.mode === 'failed' && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/88 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="graphics-recovery-title"
+        >
+          <div className="animate-darkoria-modal-in darkoria-panel w-full max-w-md rounded-2xl border border-rose-400/55 p-5 sm:p-6 shadow-[0_24px_65px_rgba(0,0,0,0.92)] space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-rose-300" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-rose-300">
+                  Proteção de Integridade Gráfica
+                </span>
+                <h2
+                  id="graphics-recovery-title"
+                  className="font-display text-lg sm:text-xl font-bold text-amber-100 leading-tight"
+                >
+                  Não foi possível renderizar o cenário 3D
+                </h2>
+              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+              O sistema gráfico do dispositivo interrompeu a renderização 3D durante a partida. Seu
+              progresso atual da batalha foi pausado e preservado.
+            </p>
+
+            {(graphicsSnap.lastErrorCode || graphicsSnap.lastErrorMessage) && (
+              <div className="rounded-xl bg-[#090611] border border-white/10 p-3 text-[11px] text-slate-300 space-y-1">
+                {graphicsSnap.lastErrorCode && (
+                  <div className="font-mono-num font-bold text-amber-300">
+                    Código: {graphicsSnap.lastErrorCode}
+                  </div>
+                )}
+                {graphicsSnap.lastErrorMessage && (
+                  <div className="break-words text-slate-300">{graphicsSnap.lastErrorMessage}</div>
+                )}
+                {graphicsSnap.failedAssets.length > 0 && (
+                  <div className="text-rose-300">
+                    Recursos pendentes: {graphicsSnap.failedAssets.join(', ')}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => manualRecoverSceneRef.current?.()}
+                className="flex-1 min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>TENTAR RECUPERAR CENA 3D</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExitToMenuClick}
+                className="px-4 min-h-[44px] rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-white/15 text-slate-100 font-semibold text-xs sm:text-sm cursor-pointer"
+              >
+                Voltar ao Menu
+              </button>
+            </div>
           </div>
         </div>
       )}

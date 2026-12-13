@@ -6,6 +6,7 @@ import { BattlePassScreen } from './components/BattlePassScreen';
 import { CampaignScreen } from './components/CampaignScreen';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { GameplayScreen } from './components/GameplayScreen';
+import { GoogleDriveBackupModal } from './components/GoogleDriveBackupModal';
 import { InventoryScreen } from './components/InventoryScreen';
 import { LoginModal } from './components/LoginModal';
 import { MainMenu } from './components/MainMenu';
@@ -20,14 +21,31 @@ import { ShopScreen, MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { WorldMapScreen } from './components/WorldMapScreen';
 import {
+  getDefaultDiscoveredMaps,
+  getDefaultUnlockedZaaps,
+  getDefaultWorldCoords,
+  getOppositeEntryPosition,
+  getWorldCoordsKey,
+  getWorldTileByCoords,
+} from './data/worldMap';
+import {
   BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
   BATTLE_PASS_MAX_LEVEL,
   BATTLE_PASS_PREMIUM_COST_CRYSTALS,
   BATTLE_PASS_SOVEREIGN_TITLE_ID,
   BATTLE_PASS_TIERS,
-  BattlePassReward,
+  EndgameDragonChestReward,
+  getPendingBonusChestsCount,
   normalizeBattlePassState,
+  rollEndgameDragonChestReward,
 } from './data/battlePass';
+import {
+  CAMPAIGN_CHAPTER_MAP,
+  CAMPAIGN_STAGE_MAP,
+  CAMPAIGN_STAGE_ORDER,
+  isStageUnlocked,
+  normalizeNarrativeCampaignState,
+} from './data/campaign';
 import {
   DRAGON_EGG_MAP,
   getDragonEvolutionStage,
@@ -38,15 +56,19 @@ import {
 } from './data/dragons';
 import {
   ascendEquipmentRarity,
+  EQUIPMENT_SLOT_ORDER,
   EQUIPMENT_TEMPLATE_MAP,
+  getDismantleDuplicateLv1Candidates,
   getEquipmentAscendCost,
   getEquipmentDismantleValue,
   getEquipmentSellValue,
   getEquipmentUpgradeCost,
   instantiateEquipment,
-  rollChestEquipment,
+  isItemCompatibleWithSlot,
+  MAX_EQUIPMENT_LEVEL,
+  resolveDefaultTargetSlot,
 } from './data/equipment';
-import { getHeroUpgradeCost, HERO_MAP } from './data/heroes';
+import { getHeroUpgradeCost, HERO_MAP, HERO_MAX_LEVEL } from './data/heroes';
 import {
   BLACKSMITH_RECIPE_MAP,
   DAILY_REWARD_SCHEDULE,
@@ -64,20 +86,26 @@ import {
 import { BOSS_CATEGORY_BY_ID } from './data/villains';
 import { VALID_DRAGON_IDS } from './multiplayer/colyseusProtocol';
 import { audioEngine } from './services/audio';
+import { campaignApiService } from './services/campaignApi';
+import { invalidateServerSession } from './services/clientAuth';
 import { dragonPersistenceService } from './services/dragonPersistence';
-import { economyApiService } from './services/economyApi';
+import { EconomyApiResult, economyApiService } from './services/economyApi';
 import { multiplayerService } from './services/multiplayer';
+import { AdminCommandCenter } from './components/AdminCommandCenter';
 import {
   auth,
+  checkIsAdminVerified,
   fetchPublicGuilds,
   loadCloudProfile,
   signOutUser,
   subscribeAuthState,
   syncCloudProfile,
 } from './services/firebase';
+import type { AdminAnnouncement } from './services/multiplayer';
 import {
   appendJournalEntryUnique,
   applyMatchResultToProfile,
+  getEquippedInstanceIds,
   grantAccountXp,
   grantDragonXp,
   grantProfileBattlePassXp,
@@ -89,6 +117,8 @@ import {
 } from './services/storage';
 import {
   BuybackEntry,
+  CampaignChapterId,
+  CampaignDifficulty,
   CampaignRegionId,
   DragonId,
   DragonTrainingAttribute,
@@ -103,6 +133,10 @@ import {
   PlayableArenaMode,
   PlayerProfile,
   ScreenId,
+  WorldCoords,
+  WorldEdgeDirection,
+  WorldMapTile,
+  WorldNpcRole,
 } from './types/game';
 import { ActiveMultiplayerMatch } from './types/multiplayer';
 
@@ -111,10 +145,15 @@ export default function App() {
     playerRepository.loadProfile()
   );
   const [screen, setScreen] = useState<ScreenId>('splash');
+  const [inventoryInitialSlot, setInventoryInitialSlot] = useState<EquipmentSlot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [googleDriveOpen, setGoogleDriveOpen] = useState(false);
   const [matchKey, setMatchKey] = useState(1);
   const [lastResult, setLastResult] = useState<MatchResult | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [isAdminVerified, setIsAdminVerified] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminAnnouncement, setAdminAnnouncement] = useState<AdminAnnouncement | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [, setAuthReloadTick] = useState(0);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
@@ -122,6 +161,21 @@ export default function App() {
   const [activeGuildTag, setActiveGuildTag] = useState<string>('');
   const [activeMultiplayerMatch, setActiveMultiplayerMatch] =
     useState<ActiveMultiplayerMatch | null>(null);
+  const [openWorldActive, setOpenWorldActive] = useState(false);
+  const [openWorldInitialSpawn, setOpenWorldInitialSpawn] = useState<{
+    x: number;
+    y: number;
+    facingAngle?: number;
+  } | null>(null);
+  const [activeCampaignStageConfig, setActiveCampaignStageConfig] = useState<{
+    stageId: string;
+    difficulty: CampaignDifficulty;
+    isFirstClear: boolean;
+  } | null>(null);
+  const [pendingCampaignCoop, setPendingCampaignCoop] = useState<{
+    stageId: string;
+    difficulty: CampaignDifficulty;
+  } | null>(null);
 
   const latestProfileRef = useRef<PlayerProfile>(profile);
   const firebaseUserRef = useRef<User | null>(firebaseUser);
@@ -129,6 +183,7 @@ export default function App() {
   const activeGuildTagRef = useRef<string>(activeGuildTag);
   const hasPendingCloudSyncRef = useRef<boolean>(false);
   const explicitLoginInProgressRef = useRef<boolean>(false);
+  const inFlightClaimsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     latestProfileRef.current = profile;
@@ -179,6 +234,7 @@ export default function App() {
         void syncCloudProfile(user, currentProfile, {
           guildId: activeGuildIdRef.current,
           guildTag: activeGuildTagRef.current,
+          force: true,
         }).catch(() => {
           // Non-fatal background cloud sync flush
         });
@@ -223,22 +279,124 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Hydrate server-side authoritative economy ledger once when entering the Market
-  useEffect(() => {
-    if (screen !== 'shop') return;
-    const eco = normalizeEconomyState(profile.economy);
-    void economyApiService.hydrateWallet({
-      playerId: profile.playerId,
-      coins: profile.coins,
-      crystals: profile.crystals,
-      essences: profile.campaign.elementalEssence,
-      fragments: profile.campaign.ancestralFragments ?? 0,
+  const applyServerEconomySnapshot = (
+    res: Pick<EconomyApiResult, 'persistenceStatus' | 'serverBalances' | 'bag' | 'unlockedRecipes'>
+  ) => {
+    if (res.persistenceStatus !== 'server_synced') return;
+    if (!res.serverBalances && !res.bag && !res.unlockedRecipes) return;
+    setProfile((prev) => {
+      const prevEco = normalizeEconomyState(prev.economy);
+      const balances = res.serverBalances;
+      return {
+        ...prev,
+        coins: balances ? Math.max(0, balances.coins) : prev.coins,
+        crystals: balances ? Math.max(0, balances.crystals) : prev.crystals,
+        campaign: balances
+          ? {
+              ...prev.campaign,
+              elementalEssence: Math.max(0, balances.essences),
+              ancestralFragments: Math.max(0, balances.fragments),
+            }
+          : prev.campaign,
+        economy:
+          res.bag || res.unlockedRecipes
+            ? {
+                ...prevEco,
+                bag: res.bag ? { ...res.bag } : prevEco.bag,
+                unlockedRecipes: res.unlockedRecipes
+                  ? [...res.unlockedRecipes]
+                  : prevEco.unlockedRecipes,
+              }
+            : prevEco,
+      };
+    });
+  };
+
+  const syncServerEconomyWallet = async (targetProfile: PlayerProfile) => {
+    const eco = normalizeEconomyState(targetProfile.economy);
+    const res = await economyApiService.hydrateWallet({
+      playerId: targetProfile.playerId,
+      coins: targetProfile.coins,
+      crystals: targetProfile.crystals,
+      essences: targetProfile.campaign.elementalEssence,
+      fragments: targetProfile.campaign.ancestralFragments ?? 0,
       bag: eco.bag,
       unlockedRecipes: eco.unlockedRecipes,
-      equipmentCount: profile.inventory.length,
+      equipmentCount: targetProfile.inventory.length,
     });
+    if (res.persistenceStatus === 'server_synced' && res.ok && !res.hydratedSeed) {
+      applyServerEconomySnapshot(res);
+    }
+    return res;
+  };
+
+  // Hydrate server-side authoritative economy ledger on boot / auth change and when opening economy screens
+  useEffect(() => {
+    if (!authReady) return;
+    void syncServerEconomyWallet(latestProfileRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, profile.playerId, firebaseUser?.uid]);
+
+  useEffect(() => {
+    if (
+      screen !== 'shop' &&
+      screen !== 'inventory' &&
+      screen !== 'characters' &&
+      screen !== 'battle_pass' &&
+      screen !== 'missions'
+    ) {
+      return;
+    }
+    void syncServerEconomyWallet(latestProfileRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, profile.playerId]);
+
+  // Hydrate & reconcile authoritative Express Narrative Campaign progress on startup (Zero Firebase)
+  useEffect(() => {
+    const localNarrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+    const fiveDragonsAwakened = VALID_DRAGON_IDS.every(
+      (id) => profile.campaign.dragons[id]?.unlocked
+    );
+    void campaignApiService
+      .hydrateServerProgress(profile.playerId, localNarrative, fiveDragonsAwakened)
+      .then((serverNarrative) => {
+        if (!serverNarrative) return;
+        setProfile((prev) => {
+          const prevN = normalizeNarrativeCampaignState(prev.campaign.narrative);
+          const mergedStages = {
+            ...serverNarrative.completedStages,
+            ...prevN.completedStages,
+          };
+          const mergedClaims = Array.from(
+            new Set([...serverNarrative.claimedChapterRewards, ...prevN.claimedChapterRewards])
+          );
+          const azrakDefeated =
+            prevN.azrakDefeated ||
+            serverNarrative.azrakDefeated ||
+            Boolean(mergedStages['cap7_s4']);
+          const allFive = VALID_DRAGON_IDS.every((id) => prev.campaign.dragons[id]?.unlocked);
+          return {
+            ...prev,
+            campaign: {
+              ...prev.campaign,
+              narrative: normalizeNarrativeCampaignState({
+                ...prevN,
+                completedStages: mergedStages,
+                claimedChapterRewards: mergedClaims,
+                azrakDefeated,
+                nightmareUnlocked:
+                  prevN.nightmareUnlocked ||
+                  serverNarrative.nightmareUnlocked ||
+                  azrakDefeated ||
+                  allFive,
+                lastSyncedAt: Date.now(),
+              }),
+            },
+          };
+        });
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.playerId]);
 
   useEffect(() => {
     const unlock = () => {
@@ -300,14 +458,237 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  // Mobile Android / Play Store Lifecycle: pause BGM when minimized, auto-reconnect WebSocket on resume
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden) {
+        audioEngine.stopBgm();
+      } else {
+        multiplayerService.forceReconnectIfNeeded();
+        if (latestProfileRef.current.settings.bgmEnabled) {
+          audioEngine.setBgmTrack('menu');
+        }
+      }
+    };
+    const handleOnline = () => {
+      multiplayerService.forceReconnectIfNeeded();
+    };
+    const handleOffline = () => {
+      // Connection state updates automatically via WebSocket snapshot
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    const pingTimer = window.setInterval(() => {
+      if (!document.hidden) {
+        multiplayerService.sendPing();
+      }
+    }, 10000);
+    const unsubAdminAnn = multiplayerService.subscribe((snap) => {
+      setAdminAnnouncement(snap.adminAnnouncement ?? null);
+    });
+    return () => {
+      unsubAdminAnn();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.clearInterval(pingTimer);
+    };
+  }, []);
+
   const startNewHunt = () => {
     if (activeMultiplayerMatch) {
       multiplayerService.leaveRoom();
     }
     setActiveMultiplayerMatch(null);
+    setActiveCampaignStageConfig(null);
+    setOpenWorldActive(false);
+    setOpenWorldInitialSpawn(null);
     setLastResult(null);
     setMatchKey((k) => k + 1);
     setScreen('gameplay');
+  };
+
+  const handleStartOpenWorld = () => {
+    if (activeMultiplayerMatch) {
+      multiplayerService.leaveRoom();
+    }
+    const targetCoords = profile.currentCoords ?? getDefaultWorldCoords();
+    const targetTile =
+      getWorldTileByCoords(targetCoords.x, targetCoords.y) ??
+      getWorldTileByCoords(0, 0);
+    const targetKey = targetTile ? getWorldCoordsKey(targetTile.coords) : '0,0';
+    setActiveMultiplayerMatch(null);
+    setActiveCampaignStageConfig(null);
+    setOpenWorldActive(true);
+    setOpenWorldInitialSpawn(null);
+    setProfile((prev) => {
+      const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
+      discovered.add(targetKey);
+      const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
+      if (targetTile?.hasZaap) zaaps.add(targetKey);
+      return {
+        ...prev,
+        selectedGameMode: 'open_world',
+        currentCoords: targetTile?.coords ?? { x: 0, y: 0 },
+        discoveredMaps: Array.from(discovered),
+        unlockedZaaps: Array.from(zaaps),
+      };
+    });
+    setLastResult(null);
+    setMatchKey((k) => k + 1);
+    setScreen('gameplay');
+  };
+
+  const handleWorldTileTransition = (nextCoords: WorldCoords, exitDirection: WorldEdgeDirection) => {
+    const nextTile = getWorldTileByCoords(nextCoords.x, nextCoords.y);
+    if (!nextTile) return;
+    const nextKey = getWorldCoordsKey(nextTile.coords);
+    const entry = getOppositeEntryPosition(exitDirection, 1800, 185);
+    setOpenWorldInitialSpawn(entry);
+    setOpenWorldActive(true);
+    setProfile((prev) => {
+      const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
+      discovered.add(nextKey);
+      const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
+      if (nextTile.hasZaap) zaaps.add(nextKey);
+      return {
+        ...prev,
+        selectedGameMode: 'open_world',
+        currentCoords: nextTile.coords,
+        discoveredMaps: Array.from(discovered),
+        unlockedZaaps: Array.from(zaaps),
+      };
+    });
+    setMatchKey((k) => k + 1);
+  };
+
+  const handleWorldZaapTeleport = (tile: WorldMapTile) => {
+    const key = getWorldCoordsKey(tile.coords);
+    setOpenWorldInitialSpawn({ x: 900, y: 900, facingAngle: 0 });
+    setOpenWorldActive(true);
+    setProfile((prev) => {
+      const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
+      discovered.add(key);
+      const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
+      if (tile.hasZaap) zaaps.add(key);
+      return {
+        ...prev,
+        selectedGameMode: 'open_world',
+        currentCoords: tile.coords,
+        discoveredMaps: Array.from(discovered),
+        unlockedZaaps: Array.from(zaaps),
+      };
+    });
+    setMatchKey((k) => k + 1);
+    setScreen('gameplay');
+  };
+
+  const handleOpenWorldResourceGathered = (payload: {
+    itemId: string;
+    name: string;
+    qty: number;
+  }) => {
+    setProfile((prev) => {
+      const eco = normalizeEconomyState(prev.economy);
+      const nextBag = { ...eco.bag };
+      nextBag[payload.itemId] = Math.min(999, (nextBag[payload.itemId] ?? 0) + payload.qty);
+      return {
+        ...prev,
+        economy: { ...eco, bag: nextBag },
+      };
+    });
+  };
+
+  const handleOpenWorldGroupDefeated = (payload: {
+    groupName: string;
+    totalLevel: number;
+    coins: number;
+    xp: number;
+    materials: Array<{ itemId: string; name: string; qty: number }>;
+  }) => {
+    setProfile((prev) => {
+      const eco = normalizeEconomyState(prev.economy);
+      const nextBag = { ...eco.bag };
+      for (const m of payload.materials) {
+        nextBag[m.itemId] = Math.min(999, (nextBag[m.itemId] ?? 0) + m.qty);
+      }
+      return {
+        ...prev,
+        coins: prev.coins + payload.coins,
+        accountXp: prev.accountXp + payload.xp,
+        economy: { ...eco, bag: nextBag },
+      };
+    });
+  };
+
+  const handleOpenWorldDefeat = () => {
+    setOpenWorldInitialSpawn({ x: 900, y: 900, facingAngle: 0 });
+    setOpenWorldActive(true);
+    setProfile((prev) => ({
+      ...prev,
+      selectedGameMode: 'open_world',
+      currentCoords: { x: 0, y: 0 },
+    }));
+    setMatchKey((k) => k + 1);
+    setScreen('gameplay');
+  };
+
+  const handleOpenWorldNpcAction = (role: WorldNpcRole) => {
+    if (role === 'mercador') {
+      setOpenWorldActive(false);
+      setScreen('shop');
+    } else if (role === 'missoes') {
+      setOpenWorldActive(false);
+      setScreen('missions');
+    }
+  };
+
+  const handleCraftTorinSync = (recipeId: string): { ok: boolean; message: string } => {
+    const recipe = BLACKSMITH_RECIPE_MAP[recipeId];
+    if (!recipe) {
+      return { ok: false, message: 'Receita não encontrada.' };
+    }
+    const template = EQUIPMENT_TEMPLATE_MAP[recipe.outputTemplateId];
+    if (!template) {
+      return { ok: false, message: 'Molde de equipamento não encontrado.' };
+    }
+    const eco = normalizeEconomyState(profile.economy);
+    if (profile.coins < recipe.goldCost) {
+      return { ok: false, message: 'Moedas insuficientes para forjar.' };
+    }
+    if ((profile.campaign.elementalEssence ?? 0) < recipe.essenceCost) {
+      return { ok: false, message: 'Essência Elemental insuficiente.' };
+    }
+    if ((profile.campaign.ancestralFragments ?? 0) < recipe.fragmentCost) {
+      return { ok: false, message: 'Fragmentos Ancestrais insuficientes.' };
+    }
+    for (const m of recipe.materials) {
+      if ((eco.bag[m.itemId] ?? 0) < m.qty) {
+        return { ok: false, message: `Material insuficiente: ${MARKET_CATALOG_MAP[m.itemId]?.name ?? m.itemId}.` };
+      }
+    }
+    const newItem = instantiateEquipment(template, 1);
+    setProfile((prev) => {
+      const prevEco = normalizeEconomyState(prev.economy);
+      const nextBag = { ...prevEco.bag };
+      for (const m of recipe.materials) {
+        nextBag[m.itemId] = Math.max(0, (nextBag[m.itemId] ?? 0) - m.qty);
+        if (nextBag[m.itemId] === 0) delete nextBag[m.itemId];
+      }
+      return {
+        ...prev,
+        coins: Math.max(0, prev.coins - recipe.goldCost),
+        campaign: {
+          ...prev.campaign,
+          elementalEssence: Math.max(0, (prev.campaign.elementalEssence ?? 0) - recipe.essenceCost),
+          ancestralFragments: Math.max(0, (prev.campaign.ancestralFragments ?? 0) - recipe.fragmentCost),
+        },
+        economy: { ...prevEco, bag: nextBag },
+        inventory: [newItem, ...prev.inventory],
+      };
+    });
+    return { ok: true, message: `Forjado com sucesso: ${newItem.name}!` };
   };
 
   const handleStartRegionExpedition = (regionId: CampaignRegionId) => {
@@ -315,14 +696,190 @@ export default function App() {
       multiplayerService.leaveRoom();
     }
     setActiveMultiplayerMatch(null);
+    setActiveCampaignStageConfig(null);
+    setOpenWorldActive(false);
+    setOpenWorldInitialSpawn(null);
     setProfile((prev) => ({ ...prev, selectedMapId: regionId }));
     setLastResult(null);
     setMatchKey((k) => k + 1);
     setScreen('gameplay');
   };
 
+  const handleStartCampaignStage = (stageId: string, difficulty: CampaignDifficulty) => {
+    const stageDef = CAMPAIGN_STAGE_MAP[stageId];
+    if (!stageDef) return;
+    const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+    const fiveDragonsAwakened = VALID_DRAGON_IDS.every(
+      (id) => profile.campaign.dragons[id]?.unlocked
+    );
+    if (!isStageUnlocked(narrative, stageId, fiveDragonsAwakened)) return;
+    const nightmareAvailable = narrative.nightmareUnlocked || fiveDragonsAwakened;
+    const safeDiff: CampaignDifficulty =
+      difficulty === 'pesadelo' && !nightmareAvailable ? 'lendaria' : difficulty;
+    const isFirstClear = !narrative.completedStages[stageId];
+
+    if (activeMultiplayerMatch) {
+      multiplayerService.leaveRoom();
+    }
+    setActiveMultiplayerMatch(null);
+    setActiveCampaignStageConfig({
+      stageId,
+      difficulty: safeDiff,
+      isFirstClear,
+    });
+    setProfile((prev) => {
+      const nextProfile: PlayerProfile = {
+        ...prev,
+        selectedMapId: stageDef.mapId,
+        campaign: {
+          ...prev.campaign,
+          narrative: {
+            ...normalizeNarrativeCampaignState(prev.campaign.narrative),
+            selectedChapterId: stageDef.chapterId,
+            selectedStageId: stageDef.id,
+            selectedDifficulty: safeDiff,
+            nightmareUnlocked: nightmareAvailable,
+          },
+        },
+      };
+      playerRepository.saveProfile(nextProfile);
+      return nextProfile;
+    });
+    void campaignApiService.startStageSession(
+      profile.playerId,
+      stageId,
+      safeDiff,
+      narrative,
+      fiveDragonsAwakened
+    );
+    setLastResult(null);
+    setMatchKey((k) => k + 1);
+    setScreen('gameplay');
+  };
+
+  const handleContinueCampaignStage = (
+    nextStageId: string,
+    difficulty: CampaignDifficulty
+  ) => {
+    const completedSummary = lastResult?.campaignSummary;
+    const completedStageId =
+      lastResult?.victory && completedSummary?.objectiveCompleted
+        ? completedSummary.stageId
+        : null;
+
+    if (completedStageId) {
+      playerRepository.saveProfile(latestProfileRef.current);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void syncCloudProfile(firebaseUser, latestProfileRef.current, {
+          guildId: activeGuildId,
+          guildTag: activeGuildTag,
+          force: true,
+        }).catch(() => {
+          // Non-fatal background sync
+        });
+      }
+    }
+
+    handleStartCampaignStage(nextStageId, difficulty);
+  };
+
+  const handleStartFinalChallenge = () => {
+    const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+    const fiveDragonsAwakened = VALID_DRAGON_IDS.every(
+      (id) => profile.campaign.dragons[id]?.unlocked
+    );
+    if (!fiveDragonsAwakened && !isStageUnlocked(narrative, 'cap7_s4')) {
+      setScreen('campaign');
+      return;
+    }
+    const targetDifficulty: CampaignDifficulty =
+      narrative.azrakDefeated || narrative.selectedDifficulty === 'pesadelo'
+        ? 'pesadelo'
+        : narrative.selectedDifficulty === 'lendaria' || narrative.selectedDifficulty === 'dificil'
+          ? narrative.selectedDifficulty
+          : 'normal';
+    handleStartCampaignStage('cap7_s4', targetDifficulty);
+  };
+
+  const handleStartCampaignCoop = (stageId: string, difficulty: CampaignDifficulty) => {
+    const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+    const fiveDragonsAwakened = VALID_DRAGON_IDS.every(
+      (id) => profile.campaign.dragons[id]?.unlocked
+    );
+    if (!isStageUnlocked(narrative, stageId, fiveDragonsAwakened)) return;
+    const nightmareAvailable = narrative.nightmareUnlocked || fiveDragonsAwakened;
+    const safeDiff: CampaignDifficulty =
+      difficulty === 'pesadelo' && !nightmareAvailable ? 'lendaria' : difficulty;
+    setPendingCampaignCoop({ stageId, difficulty: safeDiff });
+    setScreen('multiplayer');
+  };
+
+  const handleClaimChapterReward = async (chapterId: CampaignChapterId) => {
+    const ch = CAMPAIGN_CHAPTER_MAP[chapterId];
+    if (!ch) return;
+    const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+    if (narrative.claimedChapterRewards.includes(chapterId)) return;
+    if (!ch.stages.every((s) => Boolean(narrative.completedStages[s.id]))) return;
+
+    const claimKey = `chapter_reward:${chapterId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const res = await campaignApiService.claimChapterMilestone(
+        profile.playerId,
+        chapterId,
+        narrative
+      );
+      if (!res.ok) return;
+      const balances = res.serverVerified ? res.serverBalances : undefined;
+      setProfile((prev) => {
+        const prevN = normalizeNarrativeCampaignState(prev.campaign.narrative);
+        if (prevN.claimedChapterRewards.includes(chapterId)) return prev;
+        if (!ch.stages.every((s) => Boolean(prevN.completedStages[s.id]))) return prev;
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + res.coins,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + res.crystals,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + res.elementalEssence,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + res.ancestralFragments,
+            narrative: {
+              ...prevN,
+              claimedChapterRewards: [...prevN.claimedChapterRewards, chapterId],
+              lastSyncedAt: Date.now(),
+            },
+          },
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
   const handleLaunchMultiplayerMatch = (match: ActiveMultiplayerMatch) => {
     setActiveMultiplayerMatch(match);
+    if (match.campaignStageId && CAMPAIGN_STAGE_MAP[match.campaignStageId]) {
+      const stageId = match.campaignStageId;
+      const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+      setActiveCampaignStageConfig({
+        stageId,
+        difficulty: match.campaignDifficulty ?? 'normal',
+        isFirstClear: !narrative.completedStages[stageId],
+      });
+      void campaignApiService.startStageSession(
+        profile.playerId,
+        stageId,
+        match.campaignDifficulty ?? 'normal',
+        narrative
+      );
+    } else {
+      setActiveCampaignStageConfig(null);
+    }
     setProfile((prev) => ({ ...prev, selectedMapId: match.mapId }));
     setLastResult(null);
     setMatchKey((k) => k + 1);
@@ -357,69 +914,195 @@ export default function App() {
     });
   };
 
-  const handleMatchFinished = (result: MatchResult) => {
+  const handleMatchFinished = (rawResult: MatchResult) => {
     if (activeMultiplayerMatch) {
       multiplayerService.returnToRoomLobby();
     }
-    const playerIdSnapshot = profile.playerId;
-    setLastResult(result);
-    setProfile((prev) => {
-      const updated = applyMatchResultToProfile(prev, result);
-      if (firebaseUser && firebaseUser.emailVerified) {
-        void syncCloudProfile(firebaseUser, updated, {
-          guildId: activeGuildId,
-          guildTag: activeGuildTag,
-        }).catch(() => {
-          // Non-fatal background sync
+
+    let result = rawResult;
+    const isCampaignStageCompletion = Boolean(
+      result.victory && result.campaignSummary?.objectiveCompleted
+    );
+    if (isCampaignStageCompletion && result.campaignSummary) {
+      const idx = CAMPAIGN_STAGE_ORDER.indexOf(result.campaignSummary.stageId);
+      const nextStageId =
+        idx >= 0 && idx + 1 < CAMPAIGN_STAGE_ORDER.length
+          ? CAMPAIGN_STAGE_ORDER[idx + 1]
+          : null;
+      result = {
+        ...result,
+        campaignSummary: {
+          ...result.campaignSummary,
+          unlockedNextStageId: result.campaignSummary.unlockedNextStageId ?? nextStageId,
+        },
+      };
+    }
+
+    const baseProfileSnapshot = latestProfileRef.current;
+    const playerIdSnapshot = baseProfileSnapshot.playerId;
+    const prevNarrativeSnapshot = normalizeNarrativeCampaignState(
+      baseProfileSnapshot.campaign.narrative
+    );
+    const maxEqSlots = normalizeEconomyState(baseProfileSnapshot.economy).maxEquipmentSlots;
+    const freeEqSlots = Math.max(0, maxEqSlots - baseProfileSnapshot.inventory.length);
+    let eqDropsSeen = 0;
+    let overflowEquipmentCoins = 0;
+    const serverDropsPayload: Array<{
+      kind: 'equipment' | 'bag' | 'fragment' | 'essence';
+      itemId: string;
+      quantity: number;
+    }> = [];
+    for (const drop of result.lootDrops ?? []) {
+      if (drop.kind === 'equipment') {
+        eqDropsSeen += 1;
+        if (eqDropsSeen > freeEqSlots) {
+          overflowEquipmentCoins += 85;
+        }
+      } else {
+        serverDropsPayload.push({
+          kind: drop.kind,
+          itemId: drop.itemId,
+          quantity: drop.quantity,
         });
       }
-      return updated;
-    });
+    }
+    const incubatingEggIds = VALID_DRAGON_IDS.filter(
+      (id) =>
+        baseProfileSnapshot.campaign.eggs[id]?.status === 'found' &&
+        baseProfileSnapshot.campaign.eggs[id]?.isIncubating &&
+        !baseProfileSnapshot.campaign.dragons[id]?.unlocked
+    );
+    const activeDragonId = baseProfileSnapshot.campaign.activeDragonId;
+
+    const updatedProfileSnapshot = applyMatchResultToProfile(baseProfileSnapshot, result);
+    setLastResult(result);
+    setProfile((prev) => applyMatchResultToProfile(prev, result));
     setScreen('result');
 
-    // Authoritative server-side Boss / Mini-Boss / Egg Guardian loot validation (Zero Firebase)
-    const guardianDefeated = Boolean(result.expeditionSummary?.guardianDefeated);
-    const hasHighTierKill =
-      result.bossDefeated || guardianDefeated || (result.miniBossesDefeated ?? 0) > 0;
+    if (firebaseUser && firebaseUser.emailVerified) {
+      hasPendingCloudSyncRef.current = false;
+      void syncCloudProfile(firebaseUser, updatedProfileSnapshot, {
+        guildId: activeGuildId,
+        guildTag: activeGuildTag,
+        force: true,
+      }).catch(() => {
+        // Non-fatal background sync
+      });
+    }
 
-    if (hasHighTierKill) {
-      const enemyCategory = result.bossDefeated
-        ? BOSS_CATEGORY_BY_ID[result.bossId] ?? 'chefe_masmorra'
-        : guardianDefeated
-          ? 'chefe_lendario'
-          : 'mini_chefe';
-      const bossId = guardianDefeated
-        ? `guardian_${result.expeditionSummary?.eggId ?? result.mapId}`
-        : result.bossDefeated
-          ? result.bossId
-          : `miniboss_${result.mapId}`;
+    void (async () => {
+      if (isCampaignStageCompletion && result.campaignSummary) {
+        try {
+          const cs = result.campaignSummary;
+          const stageRes = await campaignApiService.completeStageSession({
+            playerId: playerIdSnapshot,
+            stageId: cs.stageId,
+            difficulty: cs.difficulty,
+            durationSec: Math.round(result.durationPlayedSec),
+            objectiveCompleted: cs.objectiveCompleted,
+            sideQuestCompleted: cs.sideQuestCompleted,
+            localNarrative: prevNarrativeSnapshot,
+          });
+          if (stageRes.ok) {
+            setLastResult((curr) =>
+              curr === result && curr.campaignSummary
+                ? {
+                    ...curr,
+                    campaignSummary: {
+                      ...curr.campaignSummary,
+                      serverVerified: stageRes.verified,
+                      completionSignature: stageRes.completionSignature,
+                      unlockedNextStageId:
+                        stageRes.unlockedNextStageId ?? curr.campaignSummary.unlockedNextStageId,
+                    },
+                  }
+                : curr
+            );
+            if (stageRes.verified && stageRes.serverBalances) {
+              applyServerEconomySnapshot({
+                persistenceStatus: 'server_synced',
+                serverBalances: stageRes.serverBalances,
+                bag: stageRes.bag,
+                unlockedRecipes: stageRes.unlockedRecipes,
+              });
+            }
+          }
+        } catch {
+          // Non-fatal offline fallback
+        }
+      }
 
-      void economyApiService
-        .validateBossLoot({
-          playerId: playerIdSnapshot,
-          bossId,
-          enemyCategory,
-          matchDurationSec: Math.round(result.durationPlayedSec),
-          lootDropsCount: result.lootDrops?.length ?? 0,
-          eggId: result.expeditionSummary?.eggId,
-        })
-        .then((res) => {
-          if (res.ok && res.verified && res.persistenceStatus === 'server_synced') {
+      // Authoritative server-side Boss / Mini-Boss / Egg Guardian loot validation
+      const guardianDefeated = Boolean(result.expeditionSummary?.guardianDefeated);
+      const hasHighTierKill =
+        result.bossDefeated || guardianDefeated || (result.miniBossesDefeated ?? 0) > 0;
+
+      if (hasHighTierKill) {
+        try {
+          const enemyCategory = result.bossDefeated
+            ? BOSS_CATEGORY_BY_ID[result.bossId] ?? 'chefe_masmorra'
+            : guardianDefeated
+              ? 'chefe_lendario'
+              : 'mini_chefe';
+          const bossId = guardianDefeated
+            ? `guardian_${result.expeditionSummary?.eggId ?? result.mapId}`
+            : result.bossDefeated
+              ? result.bossId
+              : `miniboss_${result.mapId}`;
+
+          const bossRes = await economyApiService.validateBossLoot({
+            playerId: playerIdSnapshot,
+            bossId,
+            enemyCategory,
+            matchDurationSec: Math.round(result.durationPlayedSec),
+            lootDropsCount: result.lootDrops?.length ?? 0,
+            eggId: result.expeditionSummary?.eggId,
+          });
+          if (bossRes.ok && bossRes.verified && bossRes.persistenceStatus === 'server_synced') {
             setLastResult((curr) =>
               curr === result
                 ? {
                     ...curr,
                     bossLootVerified: true,
-                    bossLootSignature: res.signature,
+                    bossLootSignature: bossRes.signature,
                   }
                 : curr
             );
           }
-        })
-        .catch(() => {
+        } catch {
           // Non-fatal offline fallback
+        }
+      }
+
+      // Settle authoritative match rewards, bag drops, incubation & companion XP on server ledger
+      try {
+        const matchRes = await economyApiService.recordMatchResult({
+          playerId: playerIdSnapshot,
+          victory: result.victory,
+          bossDefeated: result.bossDefeated,
+          kills: result.kills,
+          durationPlayedSec: Math.round(result.durationPlayedSec),
+          rewards: {
+            coins: result.rewards.coins,
+            crystals: result.rewards.crystals,
+            elementalEssence: result.rewards.elementalEssence,
+            ancestralFragments: result.rewards.ancestralFragments,
+            incubationGain: result.rewards.incubationGain,
+            dragonXp: result.rewards.dragonXp,
+          },
+          lootDrops: serverDropsPayload,
+          overflowEquipmentCoins,
+          activeDragonId,
+          incubatingEggIds,
+          isCampaignStageCompletion,
         });
-    }
+        if (matchRes.ok && matchRes.persistenceStatus === 'server_synced') {
+          applyServerEconomySnapshot(matchRes);
+        }
+      } catch {
+        // Non-fatal offline fallback
+      }
+    })();
   };
 
   const handleEggDiscoveredImmediate = (payload: {
@@ -432,300 +1115,125 @@ export default function App() {
     setProfile((prev) => recordEggDiscoveryInProfile(prev, payload));
   };
 
-  const handleStartIncubation = (eggId: DragonId) => {
-    const currentProgress = profile.campaign.eggs[eggId]?.incubationProgress ?? 0;
-    const playerId = profile.playerId;
+  const handleStartIncubation = async (eggId: DragonId): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const currentEgg = curr.campaign.eggs[eggId];
+    if (!currentEgg || currentEgg.status !== 'found') return false;
 
-    setProfile((prev) => {
-      const target = prev.campaign.eggs[eggId];
-      if (!target || target.status !== 'found') return prev;
-      const nextEggs = { ...prev.campaign.eggs };
-      for (const id of VALID_DRAGON_IDS) {
-        nextEggs[id] = {
-          ...nextEggs[id],
-          isIncubating: id === eggId,
-        };
+    const claimKey = `incubate_start:${eggId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const res = await dragonPersistenceService.startIncubation(
+        curr.playerId,
+        eggId,
+        currentEgg.incubationProgress
+      );
+      if (!res.synced || res.status !== 'server_synced') {
+        return false;
       }
-      return {
-        ...prev,
-        campaign: {
-          ...prev.campaign,
-          eggs: nextEggs,
-        },
-      };
-    });
 
-    void dragonPersistenceService
-      .startIncubation(playerId, eggId, currentProgress)
-      .then((res) => {
-        setProfile((prev) => {
-          const target = prev.campaign.eggs[eggId];
-          if (!target) return prev;
-          return {
-            ...prev,
-            campaign: {
-              ...prev.campaign,
-              eggs: {
-                ...prev.campaign.eggs,
-                [eggId]: {
-                  ...target,
-                  persistenceStatus: res.status,
-                  verificationSignature: res.signature ?? target.verificationSignature,
-                },
-              },
-            },
+      setProfile((prev) => {
+        const target = prev.campaign.eggs[eggId];
+        if (!target || target.status !== 'found') return prev;
+        const nextEggs = { ...prev.campaign.eggs };
+        for (const id of VALID_DRAGON_IDS) {
+          nextEggs[id] = {
+            ...nextEggs[id],
+            isIncubating: id === eggId,
           };
-        });
+        }
+        nextEggs[eggId] = {
+          ...nextEggs[eggId],
+          incubationProgress:
+            typeof res.incubationProgress === 'number'
+              ? Math.max(target.incubationProgress, res.incubationProgress)
+              : target.incubationProgress,
+          persistenceStatus: res.status,
+          verificationSignature: res.signature ?? target.verificationSignature,
+        };
+        return {
+          ...prev,
+          campaign: {
+            ...prev.campaign,
+            eggs: nextEggs,
+          },
+        };
       });
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleInfuseIncubation = (
+  const handleInfuseIncubation = async (
     eggId: DragonId,
     mode: 'fragments' | 'essence' | 'coins'
-  ) => {
-    const currentEgg = profile.campaign.eggs[eggId];
-    if (!currentEgg || currentEgg.status !== 'found') return;
-    if (currentEgg.incubationProgress >= currentEgg.incubationRequired) return;
-    if (mode === 'fragments' && (profile.campaign.ancestralFragments ?? 0) < 1) return;
-    if (mode === 'essence' && profile.campaign.elementalEssence < 15) return;
-    if (mode === 'coins' && profile.coins < 120) return;
+  ): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const currentEgg = curr.campaign.eggs[eggId];
+    if (!currentEgg || currentEgg.status !== 'found') return false;
+    if (currentEgg.incubationProgress >= currentEgg.incubationRequired) return false;
+    if (mode === 'fragments' && (curr.campaign.ancestralFragments ?? 0) < 1) return false;
+    if (mode === 'essence' && curr.campaign.elementalEssence < 15) return false;
+    if (mode === 'coins' && curr.coins < 120) return false;
 
-    const delta = mode === 'fragments' ? 30 : mode === 'essence' ? 25 : 20;
-    const currentProgress = currentEgg.incubationProgress;
-    const playerId = profile.playerId;
-
-    setProfile((prev) => {
-      const target = prev.campaign.eggs[eggId];
-      if (!target || target.status !== 'found') return prev;
-      if (target.incubationProgress >= target.incubationRequired) return prev;
-
-      if (mode === 'fragments') {
-        const fragments = prev.campaign.ancestralFragments ?? 0;
-        if (fragments < 1) return prev;
-        return {
-          ...prev,
-          campaign: {
-            ...prev.campaign,
-            ancestralFragments: fragments - 1,
-            eggs: {
-              ...prev.campaign.eggs,
-              [eggId]: {
-                ...target,
-                isIncubating: true,
-                incubationProgress: Math.min(
-                  target.incubationRequired,
-                  target.incubationProgress + 30
-                ),
-              },
-            },
-          },
-        };
-      } else if (mode === 'essence') {
-        if (prev.campaign.elementalEssence < 15) return prev;
-        return {
-          ...prev,
-          campaign: {
-            ...prev.campaign,
-            elementalEssence: prev.campaign.elementalEssence - 15,
-            eggs: {
-              ...prev.campaign.eggs,
-              [eggId]: {
-                ...target,
-                isIncubating: true,
-                incubationProgress: Math.min(
-                  target.incubationRequired,
-                  target.incubationProgress + 25
-                ),
-              },
-            },
-          },
-        };
-      } else {
-        if (prev.coins < 120) return prev;
-        return {
-          ...prev,
-          coins: prev.coins - 120,
-          campaign: {
-            ...prev.campaign,
-            eggs: {
-              ...prev.campaign.eggs,
-              [eggId]: {
-                ...target,
-                isIncubating: true,
-                incubationProgress: Math.min(
-                  target.incubationRequired,
-                  target.incubationProgress + 20
-                ),
-              },
-            },
-          },
-        };
-      }
-    });
-
-    void dragonPersistenceService
-      .advanceIncubation({
-        playerId,
+    const claimKey = `incubate_infuse:${eggId}:${mode}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const delta = mode === 'fragments' ? 30 : mode === 'essence' ? 25 : 20;
+      const res = await dragonPersistenceService.advanceIncubation({
+        playerId: curr.playerId,
         eggId,
         source: mode,
         delta,
-        currentProgress,
-      })
-      .then((res) => {
-        setProfile((prev) => {
-          const target = prev.campaign.eggs[eggId];
-          if (!target) return prev;
-          return {
-            ...prev,
-            campaign: {
-              ...prev.campaign,
-              eggs: {
-                ...prev.campaign.eggs,
-                [eggId]: {
-                  ...target,
-                  persistenceStatus: res.status,
-                  verificationSignature: res.signature ?? target.verificationSignature,
-                },
-              },
-            },
-          };
-        });
+        currentProgress: currentEgg.incubationProgress,
       });
-  };
+      if (!res.synced || res.status !== 'server_synced') {
+        if (res.serverBalances) {
+          applyServerEconomySnapshot({
+            persistenceStatus: res.status,
+            serverBalances: res.serverBalances,
+          });
+        }
+        return false;
+      }
 
-  const handleClaimIncubationMission = (eggId: DragonId, missionId: string) => {
-    const currentEgg = profile.campaign.eggs[eggId];
-    if (!currentEgg || currentEgg.status !== 'found') return;
-    const mission = (currentEgg.incubationMissions ?? []).find((m) => m.id === missionId);
-    if (!mission || mission.claimed || mission.progress < mission.target) return;
-
-    const currentProgress = currentEgg.incubationProgress;
-    const playerId = profile.playerId;
-
-    setProfile((prev) => {
-      const target = prev.campaign.eggs[eggId];
-      if (!target || target.status !== 'found') return prev;
-      const list = target.incubationMissions ?? [];
-      const found = list.find((m) => m.id === missionId);
-      if (!found || found.claimed || found.progress < found.target) return prev;
-
-      return {
-        ...prev,
-        campaign: {
-          ...prev.campaign,
-          eggs: {
-            ...prev.campaign.eggs,
-            [eggId]: {
-              ...target,
-              isIncubating: true,
-              incubationProgress: Math.min(
-                target.incubationRequired,
-                target.incubationProgress + found.energyReward
-              ),
-              incubationMissions: list.map((m) =>
-                m.id === missionId ? { ...m, claimed: true } : m
-              ),
-            },
-          },
-        },
-      };
-    });
-
-    void dragonPersistenceService
-      .advanceIncubation({
-        playerId,
-        eggId,
-        source: 'mission',
-        delta: mission.energyReward,
-        currentProgress,
-        missionId,
-      })
-      .then((res) => {
-        setProfile((prev) => {
-          const target = prev.campaign.eggs[eggId];
-          if (!target) return prev;
-          return {
-            ...prev,
-            campaign: {
-              ...prev.campaign,
-              eggs: {
-                ...prev.campaign.eggs,
-                [eggId]: {
-                  ...target,
-                  persistenceStatus: res.status,
-                  verificationSignature: res.signature ?? target.verificationSignature,
-                },
-              },
-            },
-          };
-        });
-      });
-  };
-
-  const handleHatchEgg = (eggId: DragonId) => {
-    const currentEgg = profile.campaign.eggs[eggId];
-    if (!currentEgg || currentEgg.status !== 'found') return;
-    if (currentEgg.incubationProgress < currentEgg.incubationRequired) return;
-
-    const playerId = profile.playerId;
-
-    setProfile((prev) => {
-      const target = prev.campaign.eggs[eggId];
-      if (!target || target.status !== 'found') return prev;
-      if (target.incubationProgress < target.incubationRequired) return prev;
-
-      const def = DRAGON_EGG_MAP[eggId];
-      const now = Date.now();
-      const nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
-        id: `dragon_hatched_${eggId}`,
-        timestamp: now,
-        category: 'dragao',
-        title: `Dragão Desperto: ${def.dragonName}`,
-        text: `${def.dragonName} (${def.title}) nasceu do seu ovo ancestral e agora pode voar e lutar ao seu lado com ${def.signatureAbilityName}.`,
-        regionId: def.regionId,
-        eggId,
-      });
-
-      return {
-        ...prev,
-        campaign: {
-          ...prev.campaign,
-          activeDragonId: prev.campaign.activeDragonId ?? eggId,
-          eggs: {
-            ...prev.campaign.eggs,
-            [eggId]: {
-              ...target,
-              status: 'hatched',
-              hatchedAt: now,
-              isIncubating: false,
-              incubationProgress: target.incubationRequired,
-            },
-          },
-          dragons: {
-            ...prev.campaign.dragons,
-            [eggId]: {
-              ...prev.campaign.dragons[eggId],
-              unlocked: true,
-              hatchedAt: now,
-            },
-          },
-          journal: nextJournal,
-        },
-      };
-    });
-
-    void dragonPersistenceService.hatchEgg(playerId, eggId).then((res) => {
+      const balances = res.serverBalances;
       setProfile((prev) => {
         const target = prev.campaign.eggs[eggId];
-        if (!target) return prev;
+        if (!target || target.status !== 'found') return prev;
+        const nextProgress =
+          typeof res.incubationProgress === 'number'
+            ? Math.min(target.incubationRequired, res.incubationProgress)
+            : Math.min(target.incubationRequired, target.incubationProgress + delta);
+
         return {
           ...prev,
+          coins: balances
+            ? Math.max(0, balances.coins)
+            : mode === 'coins'
+              ? Math.max(0, prev.coins - 120)
+              : prev.coins,
           campaign: {
             ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : mode === 'essence'
+                ? Math.max(0, prev.campaign.elementalEssence - 15)
+                : prev.campaign.elementalEssence,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : mode === 'fragments'
+                ? Math.max(0, (prev.campaign.ancestralFragments ?? 0) - 1)
+                : prev.campaign.ancestralFragments,
             eggs: {
               ...prev.campaign.eggs,
               [eggId]: {
                 ...target,
+                isIncubating: true,
+                incubationProgress: nextProgress,
                 persistenceStatus: res.status,
                 verificationSignature: res.signature ?? target.verificationSignature,
               },
@@ -733,7 +1241,153 @@ export default function App() {
           },
         };
       });
-    });
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleClaimIncubationMission = async (
+    eggId: DragonId,
+    missionId: string
+  ): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const currentEgg = curr.campaign.eggs[eggId];
+    if (!currentEgg || currentEgg.status !== 'found') return false;
+    const mission = (currentEgg.incubationMissions ?? []).find((m) => m.id === missionId);
+    if (!mission || mission.claimed || mission.progress < mission.target) return false;
+
+    const claimKey = `incubate_mission:${eggId}:${missionId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const res = await dragonPersistenceService.advanceIncubation({
+        playerId: curr.playerId,
+        eggId,
+        source: 'mission',
+        delta: mission.energyReward,
+        currentProgress: currentEgg.incubationProgress,
+        missionId,
+      });
+      if (!res.synced || res.status !== 'server_synced') {
+        return false;
+      }
+
+      setProfile((prev) => {
+        const target = prev.campaign.eggs[eggId];
+        if (!target || target.status !== 'found') return prev;
+        const list = target.incubationMissions ?? [];
+        const found = list.find((m) => m.id === missionId);
+        if (!found || found.claimed || found.progress < found.target) return prev;
+
+        const nextProgress =
+          typeof res.incubationProgress === 'number'
+            ? Math.min(target.incubationRequired, res.incubationProgress)
+            : Math.min(target.incubationRequired, target.incubationProgress + found.energyReward);
+
+        return {
+          ...prev,
+          campaign: {
+            ...prev.campaign,
+            eggs: {
+              ...prev.campaign.eggs,
+              [eggId]: {
+                ...target,
+                isIncubating: true,
+                incubationProgress: nextProgress,
+                persistenceStatus: res.status,
+                verificationSignature: res.signature ?? target.verificationSignature,
+                incubationMissions: list.map((m) =>
+                  m.id === missionId ? { ...m, claimed: true } : m
+                ),
+              },
+            },
+          },
+        };
+      });
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleHatchEgg = async (eggId: DragonId): Promise<boolean> => {
+    const curr = latestProfileRef.current;
+    const currentEgg = curr.campaign.eggs[eggId];
+    if (!currentEgg || currentEgg.status !== 'found') return false;
+    if (currentEgg.incubationProgress < currentEgg.incubationRequired) return false;
+
+    const claimKey = `hatch_egg:${eggId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const res = await dragonPersistenceService.hatchEgg(curr.playerId, eggId);
+      if (!res.synced || res.status !== 'server_synced') {
+        return false;
+      }
+
+      setProfile((prev) => {
+        const target = prev.campaign.eggs[eggId];
+        if (!target || target.status !== 'found') return prev;
+        if (target.incubationProgress < target.incubationRequired) return prev;
+
+        const def = DRAGON_EGG_MAP[eggId];
+        const now = res.hatchedAt ?? Date.now();
+        const nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
+          id: `dragon_hatched_${eggId}`,
+          timestamp: now,
+          category: 'dragao',
+          title: `Dragão Desperto: ${def.dragonName}`,
+          text: `${def.dragonName} (${def.title}) nasceu do seu ovo ancestral e agora pode voar e lutar ao seu lado com ${def.signatureAbilityName}.`,
+          regionId: def.regionId,
+          eggId,
+        });
+
+        const nextDragons = {
+          ...prev.campaign.dragons,
+          [eggId]: {
+            ...prev.campaign.dragons[eggId],
+            unlocked: true,
+            hatchedAt: now,
+          },
+        };
+        const allFiveAwakened = VALID_DRAGON_IDS.every((id) => nextDragons[id]?.unlocked);
+        const prevNarrative = normalizeNarrativeCampaignState(prev.campaign.narrative);
+
+        return {
+          ...prev,
+          campaign: {
+            ...prev.campaign,
+            activeDragonId: prev.campaign.activeDragonId ?? eggId,
+            eggs: {
+              ...prev.campaign.eggs,
+              [eggId]: {
+                ...target,
+                status: 'hatched',
+                hatchedAt: now,
+                isIncubating: false,
+                incubationProgress: target.incubationRequired,
+                persistenceStatus: res.status,
+                verificationSignature: res.signature ?? target.verificationSignature,
+                incubationMissions: (target.incubationMissions ?? []).map((m) => ({
+                  ...m,
+                  progress: m.target,
+                  claimed: true,
+                })),
+              },
+            },
+            dragons: nextDragons,
+            journal: nextJournal,
+            narrative: allFiveAwakened
+              ? { ...prevNarrative, nightmareUnlocked: true }
+              : prevNarrative,
+          },
+        };
+      });
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleSelectActiveDragon = (dragonId: DragonId | null) => {
@@ -749,80 +1403,116 @@ export default function App() {
     });
   };
 
-  const handleTrainDragon = (dragonId: DragonId): TrainDragonResult | null => {
-    const currentDragon = profile.campaign.dragons[dragonId];
+  const handleTrainDragon = async (dragonId: DragonId): Promise<TrainDragonResult | null> => {
+    const curr = latestProfileRef.current;
+    const currentDragon = curr.campaign.dragons[dragonId];
     if (!currentDragon || !currentDragon.unlocked || currentDragon.level >= MAX_DRAGON_LEVEL) {
       return null;
     }
-    if (profile.campaign.elementalEssence < 20) {
+    if (curr.campaign.elementalEssence < 20) {
       return null;
     }
 
-    const xpGain = 95 + Math.floor(currentDragon.level * 22);
-    const { dragon: previewUpdated } = grantDragonXp(currentDragon, xpGain);
-    const fromEvo = getDragonEvolutionStage(currentDragon.level);
-    const toEvo = getDragonEvolutionStage(previewUpdated.level);
-    const evolved = fromEvo.stage !== toEvo.stage;
-    const playerId = profile.playerId;
-
-    setProfile((prev) => {
-      const dragon = prev.campaign.dragons[dragonId];
-      if (!dragon || !dragon.unlocked || dragon.level >= MAX_DRAGON_LEVEL) return prev;
-      if (prev.campaign.elementalEssence < 20) return prev;
-      const actualGain = 95 + Math.floor(dragon.level * 22);
-      const { dragon: updated } = grantDragonXp(dragon, actualGain);
-      const prevEvo = getDragonEvolutionStage(dragon.level);
-      const nextEvo = getDragonEvolutionStage(updated.level);
-
-      let nextJournal = prev.campaign.journal;
-      if (prevEvo.stage !== nextEvo.stage) {
-        const def = DRAGON_EGG_MAP[dragonId];
-        nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
-          id: `dragon_evolved_${dragonId}_${nextEvo.stage}`,
-          timestamp: Date.now(),
-          category: 'dragao',
-          title: `Evolução: ${def.dragonName} (${nextEvo.label})`,
-          text: `${def.dragonName} alcançou o nível ${updated.level} e evoluiu para o estágio ${nextEvo.label} (${nextEvo.auraLabel}), ampliando sua envergadura, aura elemental e poder em combate.`,
-          regionId: def.regionId,
-          eggId: dragonId,
-        });
+    const claimKey = `train_dragon:${dragonId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return null;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const res = await dragonPersistenceService.syncDragonEvolution(
+        curr.playerId,
+        dragonId,
+        currentDragon.level,
+        currentDragon.xp,
+        { consumeEssence: true }
+      );
+      if (!res.synced || res.status !== 'server_synced') {
+        if (res.serverBalances) {
+          applyServerEconomySnapshot({
+            persistenceStatus: res.status,
+            serverBalances: res.serverBalances,
+          });
+        }
+        return {
+          oldLevel: currentDragon.level,
+          newLevel: currentDragon.level,
+          fromStage: getDragonEvolutionStage(currentDragon.level).stage,
+          toStage: getDragonEvolutionStage(currentDragon.level).stage,
+          evolved: false,
+          error:
+            res.error === 'insufficient_resources'
+              ? 'Essência Elemental insuficiente validada no servidor.'
+              : res.error === 'dragon_max_level_reached'
+                ? `Dragão já atingiu o nível máximo (${MAX_DRAGON_LEVEL}).`
+                : 'Sem conexão com o servidor para evoluir seu dragão.',
+        };
       }
 
-      return {
-        ...prev,
-        campaign: {
-          ...prev.campaign,
-          elementalEssence: prev.campaign.elementalEssence - 20,
-          dragons: {
-            ...prev.campaign.dragons,
-            [dragonId]: updated,
+      const oldLevel = res.oldLevel ?? currentDragon.level;
+      const xpGainFallback = 95 + Math.floor(currentDragon.level * 22);
+      const fallbackResult = grantDragonXp(currentDragon, xpGainFallback).dragon;
+      const finalLevel = res.level ?? fallbackResult.level;
+      const finalXp = typeof res.xp === 'number' ? res.xp : fallbackResult.xp;
+      const fromEvo = getDragonEvolutionStage(oldLevel);
+      const toEvo = getDragonEvolutionStage(finalLevel);
+      const evolved = fromEvo.stage !== toEvo.stage;
+      const balances = res.serverBalances;
+
+      setProfile((prev) => {
+        const dragon = prev.campaign.dragons[dragonId];
+        if (!dragon || !dragon.unlocked) return prev;
+        const updated = {
+          ...dragon,
+          level: finalLevel,
+          xp: finalXp,
+        };
+
+        let nextJournal = prev.campaign.journal;
+        if (evolved) {
+          const def = DRAGON_EGG_MAP[dragonId];
+          nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
+            id: `dragon_evolved_${dragonId}_${toEvo.stage}`,
+            timestamp: Date.now(),
+            category: 'dragao',
+            title: `Evolução: ${def.dragonName} (${toEvo.label})`,
+            text: `${def.dragonName} alcançou o nível ${updated.level} e evoluiu para o estágio ${toEvo.label} (${toEvo.auraLabel}), ampliando sua envergadura, aura elemental e poder em combate.`,
+            regionId: def.regionId,
+            eggId: dragonId,
+          });
+        }
+
+        return {
+          ...prev,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : Math.max(0, prev.campaign.elementalEssence - 20),
+            dragons: {
+              ...prev.campaign.dragons,
+              [dragonId]: updated,
+            },
+            journal: nextJournal,
           },
-          journal: nextJournal,
-        },
+        };
+      });
+
+      return {
+        oldLevel,
+        newLevel: finalLevel,
+        fromStage: fromEvo.stage,
+        toStage: toEvo.stage,
+        evolved,
       };
-    });
-
-    void dragonPersistenceService.syncDragonEvolution(
-      playerId,
-      dragonId,
-      previewUpdated.level,
-      previewUpdated.xp
-    );
-
-    return {
-      oldLevel: currentDragon.level,
-      newLevel: previewUpdated.level,
-      fromStage: fromEvo.stage,
-      toStage: toEvo.stage,
-      evolved,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleTrainDragonAttribute = (
+  const handleTrainDragonAttribute = async (
     dragonId: DragonId,
     attribute: DragonTrainingAttribute
-  ): TrainDragonResult | null => {
-    const currentDragon = profile.campaign.dragons[dragonId];
+  ): Promise<TrainDragonResult | null> => {
+    const curr = latestProfileRef.current;
+    const currentDragon = curr.campaign.dragons[dragonId];
     if (!currentDragon || !currentDragon.unlocked) return null;
     const currentTraining = normalizeDragonTraining(currentDragon.training);
     const currentRank = currentTraining[attribute];
@@ -830,89 +1520,115 @@ export default function App() {
 
     const cost = getDragonTrainingCost(currentRank);
     if (
-      profile.campaign.elementalEssence < cost.essenceCost ||
-      profile.coins < cost.coinsCost
+      curr.campaign.elementalEssence < cost.essenceCost ||
+      curr.coins < cost.coinsCost
     ) {
       return null;
     }
 
-    const { dragon: previewUpdated } = grantDragonXp(currentDragon, cost.xpGain);
-    const fromEvo = getDragonEvolutionStage(currentDragon.level);
-    const toEvo = getDragonEvolutionStage(previewUpdated.level);
-    const evolved = fromEvo.stage !== toEvo.stage;
-    const nextRank = Math.min(MAX_DRAGON_TRAINING_RANK, currentRank + 1);
-    const playerId = profile.playerId;
+    const claimKey = `train_attr:${dragonId}:${attribute}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return null;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const nextRankAttempt = Math.min(MAX_DRAGON_TRAINING_RANK, currentRank + 1);
+      const res = await dragonPersistenceService.syncDragonTraining({
+        playerId: curr.playerId,
+        dragonId,
+        attribute,
+        rank: nextRankAttempt,
+        level: currentDragon.level,
+        xp: currentDragon.xp,
+        consumeResources: true,
+      });
 
-    setProfile((prev) => {
-      const dragon = prev.campaign.dragons[dragonId];
-      if (!dragon || !dragon.unlocked) return prev;
-      const tr = normalizeDragonTraining(dragon.training);
-      const rk = tr[attribute];
-      if (rk >= MAX_DRAGON_TRAINING_RANK) return prev;
-      const actualCost = getDragonTrainingCost(rk);
-      if (
-        prev.campaign.elementalEssence < actualCost.essenceCost ||
-        prev.coins < actualCost.coinsCost
-      ) {
-        return prev;
+      if (!res.synced || res.status !== 'server_synced') {
+        if (res.serverBalances) {
+          applyServerEconomySnapshot({
+            persistenceStatus: res.status,
+            serverBalances: res.serverBalances,
+          });
+        }
+        return {
+          oldLevel: currentDragon.level,
+          newLevel: currentDragon.level,
+          fromStage: getDragonEvolutionStage(currentDragon.level).stage,
+          toStage: getDragonEvolutionStage(currentDragon.level).stage,
+          evolved: false,
+          error:
+            res.error === 'insufficient_resources'
+              ? 'Ouro ou Essência insuficientes validados no servidor.'
+              : res.error === 'max_training_rank_reached'
+                ? 'Este atributo já atingiu o nível máximo.'
+                : 'Sem conexão com o servidor para treinar este atributo.',
+        };
       }
 
-      const { dragon: xpUpdated } = grantDragonXp(dragon, actualCost.xpGain);
-      const updatedDragon = {
-        ...xpUpdated,
-        training: {
-          ...tr,
-          [attribute]: Math.min(MAX_DRAGON_TRAINING_RANK, rk + 1),
-        },
+      const oldLevel = res.oldLevel ?? currentDragon.level;
+      const fallbackDragon = grantDragonXp(currentDragon, cost.xpGain).dragon;
+      const finalLevel = res.level ?? fallbackDragon.level;
+      const finalXp = typeof res.xp === 'number' ? res.xp : fallbackDragon.xp;
+      const finalTraining = res.training ?? {
+        ...currentTraining,
+        [attribute]: res.rank ?? nextRankAttempt,
       };
+      const fromEvo = getDragonEvolutionStage(oldLevel);
+      const toEvo = getDragonEvolutionStage(finalLevel);
+      const evolved = fromEvo.stage !== toEvo.stage;
+      const balances = res.serverBalances;
 
-      const prevEvo = getDragonEvolutionStage(dragon.level);
-      const nextEvo = getDragonEvolutionStage(updatedDragon.level);
-      let nextJournal = prev.campaign.journal;
-      if (prevEvo.stage !== nextEvo.stage) {
-        const def = DRAGON_EGG_MAP[dragonId];
-        nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
-          id: `dragon_evolved_${dragonId}_${nextEvo.stage}`,
-          timestamp: Date.now(),
-          category: 'dragao',
-          title: `Evolução: ${def.dragonName} (${nextEvo.label})`,
-          text: `${def.dragonName} alcançou o nível ${updatedDragon.level} através do treinamento e evoluiu para o estágio ${nextEvo.label} (${nextEvo.auraLabel}).`,
-          regionId: def.regionId,
-          eggId: dragonId,
-        });
-      }
+      setProfile((prev) => {
+        const dragon = prev.campaign.dragons[dragonId];
+        if (!dragon || !dragon.unlocked) return prev;
+        const updatedDragon = {
+          ...dragon,
+          level: finalLevel,
+          xp: finalXp,
+          training: finalTraining,
+        };
+
+        let nextJournal = prev.campaign.journal;
+        if (evolved) {
+          const def = DRAGON_EGG_MAP[dragonId];
+          nextJournal = appendJournalEntryUnique(prev.campaign.journal, {
+            id: `dragon_evolved_${dragonId}_${toEvo.stage}`,
+            timestamp: Date.now(),
+            category: 'dragao',
+            title: `Evolução: ${def.dragonName} (${toEvo.label})`,
+            text: `${def.dragonName} alcançou o nível ${updatedDragon.level} através do treinamento e evoluiu para o estágio ${toEvo.label} (${toEvo.auraLabel}).`,
+            regionId: def.regionId,
+            eggId: dragonId,
+          });
+        }
+
+        return {
+          ...prev,
+          coins: balances
+            ? Math.max(0, balances.coins)
+            : Math.max(0, prev.coins - cost.coinsCost),
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : Math.max(0, prev.campaign.elementalEssence - cost.essenceCost),
+            dragons: {
+              ...prev.campaign.dragons,
+              [dragonId]: updatedDragon,
+            },
+            journal: nextJournal,
+          },
+        };
+      });
 
       return {
-        ...prev,
-        coins: prev.coins - actualCost.coinsCost,
-        campaign: {
-          ...prev.campaign,
-          elementalEssence: prev.campaign.elementalEssence - actualCost.essenceCost,
-          dragons: {
-            ...prev.campaign.dragons,
-            [dragonId]: updatedDragon,
-          },
-          journal: nextJournal,
-        },
+        oldLevel,
+        newLevel: finalLevel,
+        fromStage: fromEvo.stage,
+        toStage: toEvo.stage,
+        evolved,
       };
-    });
-
-    void dragonPersistenceService.syncDragonTraining({
-      playerId,
-      dragonId,
-      attribute,
-      rank: nextRank,
-      level: previewUpdated.level,
-      xp: previewUpdated.xp,
-    });
-
-    return {
-      oldLevel: currentDragon.level,
-      newLevel: previewUpdated.level,
-      fromStage: fromEvo.stage,
-      toStage: toEvo.stage,
-      evolved,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleSelectHero = (heroId: HeroId) => {
@@ -922,45 +1638,102 @@ export default function App() {
     });
   };
 
-  const handleUnlockHero = (heroId: HeroId, currency: 'coins' | 'crystals') => {
+  const handleUnlockHero = async (heroId: HeroId, currency: 'coins' | 'crystals') => {
+    if (profile.unlockedHeroes.includes(heroId)) return;
     const hero = HERO_MAP[heroId];
-    setProfile((prev) => {
-      if (prev.unlockedHeroes.includes(heroId)) return prev;
-      if (currency === 'coins') {
-        if (prev.coins < hero.unlockCostCoins) return prev;
-        return {
-          ...prev,
-          coins: prev.coins - hero.unlockCostCoins,
-          unlockedHeroes: [...prev.unlockedHeroes, heroId],
-          selectedHeroId: heroId,
-        };
-      } else {
-        if (prev.crystals < hero.unlockCostCrystals) return prev;
-        return {
-          ...prev,
-          crystals: prev.crystals - hero.unlockCostCrystals,
-          unlockedHeroes: [...prev.unlockedHeroes, heroId],
-          selectedHeroId: heroId,
-        };
+    if (currency === 'coins' && !hero.allowCoinUnlock) return;
+    if (currency === 'coins' && profile.coins < hero.unlockCostCoins) return;
+    if (currency === 'crystals' && profile.crystals < hero.unlockCostCrystals) return;
+
+    const claimKey = `hero_unlock:${heroId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'hero_unlock',
+        payload: { heroId, currency },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return;
       }
-    });
+
+      setProfile((prev) => {
+        if (prev.unlockedHeroes.includes(heroId)) return prev;
+        const balances = apiRes.serverBalances;
+        const nextUnlocked = Array.from(
+          new Set([
+            ...prev.unlockedHeroes,
+            ...(apiRes.unlockedHeroes ?? []),
+            heroId,
+          ])
+        );
+        return {
+          ...prev,
+          coins: balances
+            ? Math.max(0, balances.coins)
+            : currency === 'coins'
+              ? Math.max(0, prev.coins - hero.unlockCostCoins)
+              : prev.coins,
+          crystals: balances
+            ? Math.max(0, balances.crystals)
+            : currency === 'crystals'
+              ? Math.max(0, prev.crystals - hero.unlockCostCrystals)
+              : prev.crystals,
+          unlockedHeroes: nextUnlocked,
+          selectedHeroId: heroId,
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleUpgradeHero = (heroId: HeroId) => {
-    setProfile((prev) => {
-      if (!prev.unlockedHeroes.includes(heroId)) return prev;
-      const currLevel = prev.heroLevels[heroId] ?? 1;
-      const cost = getHeroUpgradeCost(currLevel);
-      if (prev.coins < cost) return prev;
-      return {
-        ...prev,
-        coins: prev.coins - cost,
-        heroLevels: {
-          ...prev.heroLevels,
-          [heroId]: currLevel + 1,
+  const handleUpgradeHero = async (heroId: HeroId) => {
+    if (!profile.unlockedHeroes.includes(heroId)) return;
+    const currLevel = profile.heroLevels[heroId] ?? 1;
+    if (currLevel >= HERO_MAX_LEVEL) return;
+    const cost = getHeroUpgradeCost(currLevel);
+    if (profile.coins < cost) return;
+
+    const claimKey = `hero_upgrade:${heroId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'hero_upgrade',
+        payload: {
+          heroId,
+          currentLevel: currLevel,
+          clientUnlockedHeroes: profile.unlockedHeroes,
         },
-      };
-    });
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return;
+      }
+
+      setProfile((prev) => {
+        if (!prev.unlockedHeroes.includes(heroId)) return prev;
+        const prevLevel = prev.heroLevels[heroId] ?? 1;
+        if (prevLevel >= HERO_MAX_LEVEL) return prev;
+        const c = getHeroUpgradeCost(prevLevel);
+        const balances = apiRes.serverBalances;
+        const nextLevel = Math.min(HERO_MAX_LEVEL, apiRes.newLevel ?? prevLevel + 1);
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : Math.max(0, prev.coins - c),
+          heroLevels: {
+            ...prev.heroLevels,
+            [heroId]: nextLevel,
+          },
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleAllocateSkillNode = (heroId: HeroId, nodeId: string) => {
@@ -1006,22 +1779,69 @@ export default function App() {
     setProfile((prev) => ({ ...prev, selectedGameMode: mode }));
   };
 
-  const handleClaimFiveDragonsMastery = () => {
-    setProfile((prev) => {
-      if (prev.campaign.fiveDragonsMasteryClaimed) return prev;
-      const allFiveUnlocked = VALID_DRAGON_IDS.every(
-        (id) => prev.campaign.eggs[id]?.status === 'hatched'
-      );
-      if (!allFiveUnlocked) return prev;
-      return {
-        ...prev,
-        equippedTitleId: 'senhor_cinco_dragoes',
-        campaign: {
-          ...prev.campaign,
-          fiveDragonsMasteryClaimed: true,
-        },
-      };
-    });
+  const handleClaimFiveDragonsMastery = async () => {
+    if (profile.campaign.fiveDragonsMasteryClaimed) return;
+    const allFiveUnlocked = VALID_DRAGON_IDS.every(
+      (id) => profile.campaign.eggs[id]?.status === 'hatched'
+    );
+    if (!allFiveUnlocked) return;
+
+    const claimKey = 'five_dragons_mastery';
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'five_dragons_mastery',
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        if (apiRes.persistenceStatus === 'server_synced' && apiRes.error === 'mastery_already_claimed') {
+          applyServerEconomySnapshot(apiRes);
+          setProfile((prev) => ({
+            ...prev,
+            campaign: {
+              ...prev.campaign,
+              fiveDragonsMasteryClaimed: true,
+              narrative: {
+                ...normalizeNarrativeCampaignState(prev.campaign.narrative),
+                nightmareUnlocked: true,
+              },
+            },
+          }));
+        } else {
+          applyServerEconomySnapshot(apiRes);
+        }
+        return;
+      }
+
+      setProfile((prev) => {
+        if (prev.campaign.fiveDragonsMasteryClaimed) return prev;
+        const balances = apiRes.serverBalances;
+        const prevNarrative = normalizeNarrativeCampaignState(prev.campaign.narrative);
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + 1500,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + 100,
+          equippedTitleId: 'senhor_cinco_dragoes',
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + 120,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + 15,
+            fiveDragonsMasteryClaimed: true,
+            narrative: {
+              ...prevNarrative,
+              nightmareUnlocked: true,
+            },
+          },
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleUpdateSettings = (patch: Partial<GameSettings>) => {
@@ -1031,14 +1851,24 @@ export default function App() {
     }));
   };
 
-  const handleEquipItem = (item: EquipmentItem) => {
-    setProfile((prev) => ({
-      ...prev,
-      equipped: {
-        ...prev.equipped,
-        [item.slot]: item.instanceId,
-      },
-    }));
+  const handleEquipItem = (item: EquipmentItem, explicitSlot?: EquipmentSlot) => {
+    setProfile((prev) => {
+      const targetSlot =
+        explicitSlot && isItemCompatibleWithSlot(item, explicitSlot)
+          ? explicitSlot
+          : resolveDefaultTargetSlot(item, prev.equipped);
+      const nextEquipped = { ...prev.equipped };
+      for (const s of EQUIPMENT_SLOT_ORDER) {
+        if (nextEquipped[s] === item.instanceId) {
+          nextEquipped[s] = null;
+        }
+      }
+      nextEquipped[targetSlot] = item.instanceId;
+      return {
+        ...prev,
+        equipped: nextEquipped,
+      };
+    });
   };
 
   const handleUnequipSlot = (slot: EquipmentSlot) => {
@@ -1059,104 +1889,292 @@ export default function App() {
   const handleUpgradeItem = async (instanceId: string): Promise<MarketActionFeedback> => {
     const target = profile.inventory.find((i) => i.instanceId === instanceId);
     if (!target) return { ok: false, message: 'Equipamento não encontrado.' };
+    if (target.level >= MAX_EQUIPMENT_LEVEL) {
+      return {
+        ok: false,
+        message: `Equipamento já atingiu o Nível Máximo (${MAX_EQUIPMENT_LEVEL}).`,
+      };
+    }
     const cost = getEquipmentUpgradeCost(target);
     if (profile.coins < cost) return { ok: false, message: 'Ouro insuficiente para aprimorar.' };
 
-    const apiRes = await economyApiService.upgradeEquipment({
-      playerId: profile.playerId,
-      instanceId: target.instanceId,
-      itemName: target.name,
-      rarity: target.rarity,
-      currentLevel: target.level,
-    });
-    const serverVerified = apiRes.persistenceStatus === 'server_synced' && apiRes.ok;
+    const claimKey = `equip_upgrade:${instanceId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Aprimoramento já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.upgradeEquipment({
+        playerId: profile.playerId,
+        instanceId: target.instanceId,
+        itemName: target.name,
+        rarity: target.rarity,
+        currentLevel: target.level,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para aprimorar equipamentos.'
+            : apiRes.error === 'max_level_reached'
+              ? `Equipamento já atingiu o Nível Máximo (${MAX_EQUIPMENT_LEVEL}).`
+              : apiRes.error === 'insufficient_funds'
+                ? 'Ouro insuficiente validado pelo servidor.'
+                : 'Não foi possível validar o aprimoramento no servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
+      }
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
 
-    setProfile((prev) => {
-      const current = prev.inventory.find((i) => i.instanceId === instanceId);
-      if (!current) return prev;
-      const c = getEquipmentUpgradeCost(current);
-      if (prev.coins < c) return prev;
-      const eco = normalizeEconomyState(prev.economy);
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'upgrade',
-        itemId: current.instanceId,
-        itemName: `${current.name} (Nv.${current.level + 1})`,
-        rarity: current.rarity,
-        quantity: 1,
-        currency: 'coins',
-        totalAmount: c,
+      setProfile((prev) => {
+        const current = prev.inventory.find((i) => i.instanceId === instanceId);
+        if (!current || current.level >= MAX_EQUIPMENT_LEVEL) return prev;
+        const c = getEquipmentUpgradeCost(current);
+        if (!balances && prev.coins < c) return prev;
+        const eco = normalizeEconomyState(prev.economy);
+        const nextLevel = Math.min(MAX_EQUIPMENT_LEVEL, current.level + 1);
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'upgrade',
+          itemId: current.instanceId,
+          itemName: `${current.name} (Nv.${nextLevel})`,
+          rarity: current.rarity,
+          quantity: 1,
+          currency: 'coins',
+          totalAmount: apiRes.goldCost ?? c,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : Math.max(0, prev.coins - c),
+          inventory: prev.inventory.map((item) =>
+            item.instanceId === instanceId
+              ? { ...item, level: nextLevel }
+              : item
+          ),
+          economy: {
+            ...eco,
+            marketHistory: appendMarketTx(eco, tx),
+          },
+        };
+      });
+
+      return {
+        ok: true,
+        message: `${target.name} aprimorado para o Nível ${Math.min(MAX_EQUIPMENT_LEVEL, target.level + 1)}!`,
         serverVerified,
       };
-      return {
-        ...prev,
-        coins: Math.max(0, prev.coins - c),
-        inventory: prev.inventory.map((item) =>
-          item.instanceId === instanceId
-            ? { ...item, level: item.level + 1 }
-            : item
-        ),
-        economy: {
-          ...eco,
-          marketHistory: appendMarketTx(eco, tx),
-        },
-      };
-    });
-
-    return {
-      ok: true,
-      message: `${target.name} aprimorado para o Nível ${target.level + 1}!`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleAscendItem = (instanceId: string) => {
-    setProfile((prev) => {
-      const target = prev.inventory.find((i) => i.instanceId === instanceId);
-      if (!target) return prev;
-      const cost = getEquipmentAscendCost(target);
-      if (!cost) return prev;
-      if (target.level < cost.requiredLevel) return prev;
-      const frags = prev.campaign.ancestralFragments ?? 0;
-      if (prev.coins < cost.coins || prev.crystals < cost.crystals || frags < cost.fragments) {
-        return prev;
+  const handleAscendItem = async (instanceId: string) => {
+    const target = profile.inventory.find((i) => i.instanceId === instanceId);
+    if (!target) return;
+    const cost = getEquipmentAscendCost(target);
+    if (!cost || target.level < cost.requiredLevel) return;
+    const frags = profile.campaign.ancestralFragments ?? 0;
+    if (profile.coins < cost.coins || profile.crystals < cost.crystals || frags < cost.fragments) {
+      return;
+    }
+
+    const claimKey = `equip_ascend:${instanceId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.ascendEquipment({
+        playerId: profile.playerId,
+        instanceId: target.instanceId,
+        itemName: target.name,
+        rarity: target.rarity,
+        currentLevel: target.level,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return;
       }
-      const ascended = ascendEquipmentRarity(target);
-      return {
-        ...prev,
-        coins: Math.max(0, prev.coins - cost.coins),
-        crystals: Math.max(0, prev.crystals - cost.crystals),
-        forgedAscensionsCount: (prev.forgedAscensionsCount ?? 0) + 1,
-        campaign: {
-          ...prev.campaign,
-          ancestralFragments: Math.max(0, frags - cost.fragments),
-        },
-        inventory: prev.inventory.map((item) =>
-          item.instanceId === instanceId ? ascended : item
-        ),
-      };
-    });
+
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const current = prev.inventory.find((i) => i.instanceId === instanceId);
+        if (!current) return prev;
+        const c = getEquipmentAscendCost(current);
+        if (!c || current.level < c.requiredLevel) return prev;
+        const currFrags = prev.campaign.ancestralFragments ?? 0;
+        if (!balances && (prev.coins < c.coins || prev.crystals < c.crystals || currFrags < c.fragments)) {
+          return prev;
+        }
+        const ascended = ascendEquipmentRarity(current);
+        const eco = normalizeEconomyState(prev.economy);
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_asc_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'upgrade',
+          itemId: current.instanceId,
+          itemName: `${ascended.name} (Ascensão ${ascended.rarity})`,
+          rarity: ascended.rarity,
+          quantity: 1,
+          currency: 'coins',
+          totalAmount: c.coins,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : Math.max(0, prev.coins - c.coins),
+          crystals: balances ? Math.max(0, balances.crystals) : Math.max(0, prev.crystals - c.crystals),
+          forgedAscensionsCount: (prev.forgedAscensionsCount ?? 0) + 1,
+          campaign: {
+            ...prev.campaign,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : Math.max(0, currFrags - c.fragments),
+          },
+          inventory: prev.inventory.map((item) =>
+            item.instanceId === instanceId ? ascended : item
+          ),
+          economy: {
+            ...eco,
+            marketHistory: appendMarketTx(eco, tx),
+          },
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleDismantleItem = (instanceId: string) => {
-    setProfile((prev) => {
-      const isEquipped =
-        prev.equipped.weapon === instanceId ||
-        prev.equipped.armor === instanceId ||
-        prev.equipped.relic === instanceId;
-      if (isEquipped) return prev;
+  const handleDismantleItem = async (instanceId: string) => {
+    const isEquipped = getEquippedInstanceIds(profile.equipped).includes(instanceId);
+    if (isEquipped) return;
+    const target = profile.inventory.find((i) => i.instanceId === instanceId);
+    if (!target || target.isQuestUnique) return;
 
-      const target = prev.inventory.find((i) => i.instanceId === instanceId);
-      if (!target || target.isQuestUnique) return prev;
-      const refund = getEquipmentDismantleValue(target);
+    const claimKey = `equip_dismantle:${instanceId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.dismantleEquipment({
+        playerId: profile.playerId,
+        mode: 'single',
+        items: [
+          {
+            instanceId: target.instanceId,
+            itemName: target.name,
+            rarity: target.rarity,
+            level: target.level,
+            enchantTier: target.enchantment?.tier ?? 0,
+            isEquipped: false,
+            isQuestUnique: Boolean(target.isQuestUnique),
+          },
+        ],
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return;
+      }
+
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const stillEquipped = getEquippedInstanceIds(prev.equipped).includes(instanceId);
+        if (stillEquipped) return prev;
+        const current = prev.inventory.find((i) => i.instanceId === instanceId);
+        if (!current || current.isQuestUnique) return prev;
+        const refund = apiRes.totalGoldEarned ?? getEquipmentDismantleValue(current);
+
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + refund,
+          inventory: prev.inventory.filter((i) => i.instanceId !== instanceId),
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleDismantleDuplicateLv1Items = async (): Promise<{
+    count: number;
+    goldEarned: number;
+  }> => {
+    const preview = getDismantleDuplicateLv1Candidates(profile.inventory, profile.equipped);
+    if (preview.duplicates.length === 0) {
+      return { count: 0, goldEarned: 0 };
+    }
+
+    const claimKey = 'equip_dismantle_bulk_lv1';
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { count: 0, goldEarned: 0 };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.dismantleEquipment({
+        playerId: profile.playerId,
+        mode: 'bulk_lv1',
+        items: preview.duplicates.map((item) => ({
+          instanceId: item.instanceId,
+          itemName: item.name,
+          rarity: item.rarity,
+          level: item.level,
+          enchantTier: item.enchantment?.tier ?? 0,
+          isEquipped: false,
+          isQuestUnique: Boolean(item.isQuestUnique),
+        })),
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return { count: 0, goldEarned: 0 };
+      }
+
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+      const confirmedIds = new Set(preview.duplicates.map((d) => d.instanceId));
+      const goldEarned = apiRes.totalGoldEarned ?? preview.totalGold;
+
+      setProfile((prev) => {
+        const eco = normalizeEconomyState(prev.economy);
+        const eqSet = new Set(getEquippedInstanceIds(prev.equipped));
+        const removedItems = prev.inventory.filter(
+          (item) => confirmedIds.has(item.instanceId) && !eqSet.has(item.instanceId) && !item.isQuestUnique
+        );
+        if (removedItems.length === 0 && !balances) return prev;
+        const removedIdSet = new Set(removedItems.map((item) => item.instanceId));
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_dism_dup_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'sell',
+          itemId: 'bulk_duplicates_lv1',
+          itemName: `Desmonte em Lote (${removedItems.length}× Duplicatas Nv.1)`,
+          rarity: removedItems[0]?.rarity ?? 'comum',
+          quantity: removedItems.length,
+          currency: 'coins',
+          totalAmount: goldEarned,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + goldEarned,
+          inventory: prev.inventory.filter((item) => !removedIdSet.has(item.instanceId)),
+          economy: {
+            ...eco,
+            marketHistory: appendMarketTx(eco, tx),
+          },
+        };
+      });
 
       return {
-        ...prev,
-        coins: prev.coins + refund,
-        inventory: prev.inventory.filter((i) => i.instanceId !== instanceId),
+        count: preview.duplicates.length,
+        goldEarned,
       };
-    });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleBuyMarketItem = async (
@@ -1185,113 +2203,129 @@ export default function App() {
       return { ok: false, message: 'Cristais insuficientes para concluir a compra.' };
     }
 
-    const apiRes = await economyApiService.buyItem({
-      playerId: profile.playerId,
-      marketItemId,
-      quantity: qty,
-      currentEquipmentCount: profile.inventory.length,
-      maxEquipmentSlots: eco.maxEquipmentSlots,
-    });
-    if (apiRes.persistenceStatus === 'server_synced' && !apiRes.ok) {
-      return {
-        ok: false,
-        message:
-          apiRes.error === 'insufficient_funds'
-            ? 'Saldo insuficiente validado pelo servidor.'
-            : apiRes.error === 'duplicate_transaction'
-              ? 'Transação duplicada bloqueada.'
-              : 'Não foi possível concluir a compra no servidor.',
-        serverVerified: true,
-      };
+    const claimKey = `market_buy:${marketItemId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Compra já em andamento.' };
     }
-
-    const serverVerified = apiRes.persistenceStatus === 'server_synced';
-    let createdEquipment: EquipmentItem | undefined;
-
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      if (item.currency === 'coins' && prev.coins < totalCost) return prev;
-      if (item.currency === 'crystals' && prev.crystals < totalCost) return prev;
-
-      const nextInventory = [...prev.inventory];
-      const nextBag = { ...prevEco.bag };
-      const nextUnlocked = [...prevEco.unlockedRecipes];
-      let nextEssence = prev.campaign.elementalEssence;
-      let nextFragments = prev.campaign.ancestralFragments ?? 0;
-
-      if (item.kind === 'equipment' && item.equipmentTemplateId) {
-        const tpl = EQUIPMENT_TEMPLATE_MAP[item.equipmentTemplateId];
-        if (tpl) {
-          for (let i = 0; i < qty; i++) {
-            const inst = instantiateEquipment(tpl, 1);
-            if (!createdEquipment) createdEquipment = inst;
-            nextInventory.unshift(inst);
-          }
-        }
-      } else if (item.essenceGrant) {
-        nextEssence += item.essenceGrant * qty;
-      } else if (item.fragmentGrant) {
-        nextFragments += item.fragmentGrant * qty;
-      } else if (item.unlocksRecipeId) {
-        if (!nextUnlocked.includes(item.unlocksRecipeId)) {
-          nextUnlocked.push(item.unlocksRecipeId);
-        }
-      } else {
-        nextBag[item.id] = Math.min(999, (nextBag[item.id] ?? 0) + qty);
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.buyItem({
+        playerId: profile.playerId,
+        marketItemId,
+        quantity: qty,
+        currentEquipmentCount: profile.inventory.length,
+        maxEquipmentSlots: eco.maxEquipmentSlots,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para comprar no Mercado.'
+            : apiRes.error === 'insufficient_funds'
+              ? 'Saldo insuficiente validado pelo servidor.'
+              : apiRes.error === 'duplicate_transaction'
+                ? 'Transação duplicada bloqueada.'
+                : 'Não foi possível concluir a compra no servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
       }
 
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'buy',
-        itemId: item.id,
-        itemName: item.name,
-        rarity: item.rarity,
-        quantity: qty,
-        currency: item.currency,
-        totalAmount: totalCost,
-        serverVerified,
-      };
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+      let createdEquipment: EquipmentItem | undefined;
+
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        if (!balances && item.currency === 'coins' && prev.coins < totalCost) return prev;
+        if (!balances && item.currency === 'crystals' && prev.crystals < totalCost) return prev;
+
+        const nextInventory = [...prev.inventory];
+        const nextBag = { ...prevEco.bag };
+        const nextUnlocked = [...prevEco.unlockedRecipes];
+        let nextEssence = prev.campaign.elementalEssence;
+        let nextFragments = prev.campaign.ancestralFragments ?? 0;
+
+        if (item.kind === 'equipment' && item.equipmentTemplateId) {
+          const tpl = EQUIPMENT_TEMPLATE_MAP[item.equipmentTemplateId];
+          if (tpl) {
+            for (let i = 0; i < qty; i++) {
+              const inst = instantiateEquipment(tpl, 1);
+              if (!createdEquipment) createdEquipment = inst;
+              nextInventory.unshift(inst);
+            }
+          }
+        } else if (item.essenceGrant) {
+          nextEssence += item.essenceGrant * qty;
+        } else if (item.fragmentGrant) {
+          nextFragments += item.fragmentGrant * qty;
+        } else if (item.unlocksRecipeId) {
+          if (!nextUnlocked.includes(item.unlocksRecipeId)) {
+            nextUnlocked.push(item.unlocksRecipeId);
+          }
+        } else {
+          nextBag[item.id] = Math.min(999, (nextBag[item.id] ?? 0) + qty);
+        }
+
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'buy',
+          itemId: item.id,
+          itemName: item.name,
+          rarity: item.rarity,
+          quantity: qty,
+          currency: item.currency,
+          totalAmount: totalCost,
+          serverVerified,
+        };
+
+        return {
+          ...prev,
+          coins: balances
+            ? Math.max(0, balances.coins)
+            : item.currency === 'coins'
+              ? Math.max(0, prev.coins - totalCost)
+              : prev.coins,
+          crystals: balances
+            ? Math.max(0, balances.crystals)
+            : item.currency === 'crystals'
+              ? Math.max(0, prev.crystals - totalCost)
+              : prev.crystals,
+          inventory: nextInventory,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances ? Math.max(0, balances.essences) : nextEssence,
+            ancestralFragments: balances ? Math.max(0, balances.fragments) : nextFragments,
+          },
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            unlockedRecipes: nextUnlocked,
+            stockPurchasesToday: {
+              ...prevEco.stockPurchasesToday,
+              [marketItemId]: (prevEco.stockPurchasesToday[marketItemId] ?? 0) + qty,
+            },
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
 
       return {
-        ...prev,
-        coins: item.currency === 'coins' ? Math.max(0, prev.coins - totalCost) : prev.coins,
-        crystals:
-          item.currency === 'crystals' ? Math.max(0, prev.crystals - totalCost) : prev.crystals,
-        inventory: nextInventory,
-        campaign: {
-          ...prev.campaign,
-          elementalEssence: nextEssence,
-          ancestralFragments: nextFragments,
-        },
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          unlockedRecipes: nextUnlocked,
-          stockPurchasesToday: {
-            ...prevEco.stockPurchasesToday,
-            [marketItemId]: (prevEco.stockPurchasesToday[marketItemId] ?? 0) + qty,
-          },
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
+        ok: true,
+        message: item.unlocksRecipeId
+          ? `Receita desbloqueada no Ferreiro Torin: ${item.name}!`
+          : `Compra concluída: ${qty}× ${item.name}!`,
+        serverVerified,
+        grantedEquipment: createdEquipment,
       };
-    });
-
-    return {
-      ok: true,
-      message: item.unlocksRecipeId
-        ? `Receita desbloqueada no Ferreiro Torin: ${item.name}!`
-        : `Compra concluída: ${qty}× ${item.name}!`,
-      serverVerified,
-      grantedEquipment: createdEquipment,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleSellEquipment = async (instanceId: string): Promise<MarketActionFeedback> => {
-    const isEquipped =
-      profile.equipped.weapon === instanceId ||
-      profile.equipped.armor === instanceId ||
-      profile.equipped.relic === instanceId;
+    const isEquipped = getEquippedInstanceIds(profile.equipped).includes(instanceId);
     if (isEquipped) {
       return { ok: false, message: 'Desequipe este item antes de vendê-lo.' };
     }
@@ -1301,75 +2335,90 @@ export default function App() {
       return { ok: false, message: 'Itens únicos de missão não podem ser vendidos.' };
     }
 
-    const sellCoins = getEquipmentSellValue(target);
-    const apiRes = await economyApiService.sellItem({
-      playerId: profile.playerId,
-      kind: 'equipment',
-      itemId: target.instanceId,
-      itemName: target.name,
-      rarity: target.rarity,
-      level: target.level,
-      enchantTier: target.enchantment?.tier ?? 0,
-      quantity: 1,
-      isEquipped: false,
-      isQuestUnique: Boolean(target.isQuestUnique),
-    });
-    if (apiRes.persistenceStatus === 'server_synced' && !apiRes.ok) {
-      return { ok: false, message: 'Venda bloqueada pelo servidor.', serverVerified: true };
+    const claimKey = `market_sell_eq:${instanceId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Venda já em andamento.' };
     }
-
-    const serverVerified = apiRes.persistenceStatus === 'server_synced';
-    const buybackId = apiRes.buybackId ?? `bb_${Date.now()}`;
-
-    setProfile((prev) => {
-      const stillEq =
-        prev.equipped.weapon === instanceId ||
-        prev.equipped.armor === instanceId ||
-        prev.equipped.relic === instanceId;
-      if (stillEq) return prev;
-      const found = prev.inventory.find((i) => i.instanceId === instanceId);
-      if (!found || found.isQuestUnique) return prev;
-
-      const prevEco = normalizeEconomyState(prev.economy);
-      const entry: BuybackEntry = {
-        id: buybackId,
-        soldAt: Date.now(),
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const sellCoins = getEquipmentSellValue(target);
+      const apiRes = await economyApiService.sellItem({
+        playerId: profile.playerId,
         kind: 'equipment',
-        itemName: found.name,
-        rarity: found.rarity,
+        itemId: target.instanceId,
+        itemName: target.name,
+        rarity: target.rarity,
+        level: target.level,
+        enchantTier: target.enchantment?.tier ?? 0,
         quantity: 1,
-        buybackPriceCoins: sellCoins,
-        equipmentSnapshot: found,
-      };
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'sell',
-        itemId: found.instanceId,
-        itemName: found.name,
-        rarity: found.rarity,
-        quantity: 1,
-        currency: 'coins',
-        totalAmount: sellCoins,
+        isEquipped: false,
+        isQuestUnique: Boolean(target.isQuestUnique),
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para vender itens.'
+            : 'Venda bloqueada pelo servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
+      }
+
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+      const buybackId = apiRes.buybackId ?? `bb_${Date.now()}`;
+
+      setProfile((prev) => {
+        const stillEq = getEquippedInstanceIds(prev.equipped).includes(instanceId);
+        if (stillEq) return prev;
+        const found = prev.inventory.find((i) => i.instanceId === instanceId);
+        if (!found || found.isQuestUnique) return prev;
+
+        const prevEco = normalizeEconomyState(prev.economy);
+        const credited = apiRes.totalEarnedCoins ?? sellCoins;
+        const entry: BuybackEntry = {
+          id: buybackId,
+          soldAt: Date.now(),
+          kind: 'equipment',
+          itemName: found.name,
+          rarity: found.rarity,
+          quantity: 1,
+          buybackPriceCoins: credited,
+          equipmentSnapshot: found,
+        };
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'sell',
+          itemId: found.instanceId,
+          itemName: found.name,
+          rarity: found.rarity,
+          quantity: 1,
+          currency: 'coins',
+          totalAmount: credited,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + credited,
+          inventory: prev.inventory.filter((i) => i.instanceId !== instanceId),
+          economy: {
+            ...prevEco,
+            buybackBuffer: [entry, ...prevEco.buybackBuffer].slice(0, 12),
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
+
+      return {
+        ok: true,
+        message: `Vendido: ${target.name} por +${(apiRes.totalEarnedCoins ?? sellCoins).toLocaleString('pt-BR')} Ouro!`,
         serverVerified,
       };
-      return {
-        ...prev,
-        coins: prev.coins + sellCoins,
-        inventory: prev.inventory.filter((i) => i.instanceId !== instanceId),
-        economy: {
-          ...prevEco,
-          buybackBuffer: [entry, ...prevEco.buybackBuffer].slice(0, 12),
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
-      };
-    });
-
-    return {
-      ok: true,
-      message: `Vendido: ${target.name} por +${sellCoins.toLocaleString('pt-BR')} Ouro!`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleSellBagItem = async (
@@ -1387,71 +2436,89 @@ export default function App() {
       return { ok: false, message: 'Quantidade insuficiente na mochila.' };
     }
 
-    const totalEarned = def.sellPriceCoins * qty;
-    const apiRes = await economyApiService.sellItem({
-      playerId: profile.playerId,
-      kind: 'bag',
-      itemId: bagItemId,
-      itemName: def.name,
-      rarity: def.rarity,
-      quantity: qty,
-      isQuestUnique: Boolean(def.cannotSell),
-    });
-    if (apiRes.persistenceStatus === 'server_synced' && !apiRes.ok) {
-      return { ok: false, message: 'Venda bloqueada pelo servidor.', serverVerified: true };
+    const claimKey = `market_sell_bag:${bagItemId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Venda já em andamento.' };
     }
-
-    const serverVerified = apiRes.persistenceStatus === 'server_synced';
-    const buybackId = apiRes.buybackId ?? `bb_${Date.now()}`;
-
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      const curr = prevEco.bag[bagItemId] ?? 0;
-      if (curr < qty) return prev;
-      const nextBag = { ...prevEco.bag };
-      const rem = curr - qty;
-      if (rem > 0) nextBag[bagItemId] = rem;
-      else delete nextBag[bagItemId];
-
-      const entry: BuybackEntry = {
-        id: buybackId,
-        soldAt: Date.now(),
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const totalEarned = def.sellPriceCoins * qty;
+      const apiRes = await economyApiService.sellItem({
+        playerId: profile.playerId,
         kind: 'bag',
-        itemName: def.name,
-        rarity: def.rarity,
-        quantity: qty,
-        buybackPriceCoins: totalEarned,
-        bagItemId,
-      };
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'sell',
         itemId: bagItemId,
         itemName: def.name,
         rarity: def.rarity,
         quantity: qty,
-        currency: 'coins',
-        totalAmount: totalEarned,
+        isQuestUnique: Boolean(def.cannotSell),
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para vender itens.'
+            : 'Venda bloqueada pelo servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
+      }
+
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+      const buybackId = apiRes.buybackId ?? `bb_${Date.now()}`;
+
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        const curr = prevEco.bag[bagItemId] ?? 0;
+        if (curr < qty) return prev;
+        const nextBag = { ...prevEco.bag };
+        const rem = curr - qty;
+        if (rem > 0) nextBag[bagItemId] = rem;
+        else delete nextBag[bagItemId];
+        const credited = apiRes.totalEarnedCoins ?? totalEarned;
+
+        const entry: BuybackEntry = {
+          id: buybackId,
+          soldAt: Date.now(),
+          kind: 'bag',
+          itemName: def.name,
+          rarity: def.rarity,
+          quantity: qty,
+          buybackPriceCoins: credited,
+          bagItemId,
+        };
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'sell',
+          itemId: bagItemId,
+          itemName: def.name,
+          rarity: def.rarity,
+          quantity: qty,
+          currency: 'coins',
+          totalAmount: credited,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + credited,
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            buybackBuffer: [entry, ...prevEco.buybackBuffer].slice(0, 12),
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
+
+      return {
+        ok: true,
+        message: `Vendido: ${qty}× ${def.name} por +${(apiRes.totalEarnedCoins ?? totalEarned).toLocaleString('pt-BR')} Ouro!`,
         serverVerified,
       };
-      return {
-        ...prev,
-        coins: prev.coins + totalEarned,
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          buybackBuffer: [entry, ...prevEco.buybackBuffer].slice(0, 12),
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
-      };
-    });
-
-    return {
-      ok: true,
-      message: `Vendido: ${qty}× ${def.name} por +${totalEarned.toLocaleString('pt-BR')} Ouro!`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleBuybackItem = async (buybackId: string): Promise<MarketActionFeedback> => {
@@ -1465,63 +2532,88 @@ export default function App() {
       return { ok: false, message: 'Inventário cheio para recomprar este equipamento.' };
     }
 
-    const apiRes = await economyApiService.buybackItem({
-      playerId: profile.playerId,
-      buybackId: entry.id,
-      buybackPriceCoins: entry.buybackPriceCoins,
-      itemName: entry.itemName,
-      rarity: entry.rarity,
-      quantity: entry.quantity,
-    });
-    const serverVerified = apiRes.persistenceStatus === 'server_synced' && apiRes.ok;
-
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      const found = prevEco.buybackBuffer.find((b) => b.id === buybackId);
-      if (!found || prev.coins < found.buybackPriceCoins) return prev;
-
-      const nextInventory = [...prev.inventory];
-      const nextBag = { ...prevEco.bag };
-      if (found.kind === 'equipment' && found.equipmentSnapshot) {
-        nextInventory.unshift(found.equipmentSnapshot);
-      } else if (found.kind === 'bag' && found.bagItemId) {
-        nextBag[found.bagItemId] = Math.min(
-          999,
-          (nextBag[found.bagItemId] ?? 0) + found.quantity
-        );
+    const claimKey = `market_buyback:${buybackId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Recompra já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.buybackItem({
+        playerId: profile.playerId,
+        buybackId: entry.id,
+        buybackPriceCoins: entry.buybackPriceCoins,
+        itemName: entry.itemName,
+        rarity: entry.rarity,
+        quantity: entry.quantity,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para recomprar itens.'
+            : apiRes.error === 'insufficient_funds'
+              ? 'Ouro insuficiente validado pelo servidor.'
+              : 'Não foi possível concluir a recompra no servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
       }
 
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'buyback',
-        itemId: found.id,
-        itemName: found.itemName,
-        rarity: found.rarity,
-        quantity: found.quantity,
-        currency: 'coins',
-        totalAmount: found.buybackPriceCoins,
-        serverVerified,
-      };
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        const found = prevEco.buybackBuffer.find((b) => b.id === buybackId);
+        if (!found || (!balances && prev.coins < found.buybackPriceCoins)) return prev;
+
+        const nextInventory = [...prev.inventory];
+        const nextBag = { ...prevEco.bag };
+        if (found.kind === 'equipment' && found.equipmentSnapshot) {
+          nextInventory.unshift(found.equipmentSnapshot);
+        } else if (found.kind === 'bag' && found.bagItemId) {
+          nextBag[found.bagItemId] = Math.min(
+            999,
+            (nextBag[found.bagItemId] ?? 0) + found.quantity
+          );
+        }
+
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'buyback',
+          itemId: found.id,
+          itemName: found.itemName,
+          rarity: found.rarity,
+          quantity: found.quantity,
+          currency: 'coins',
+          totalAmount: found.buybackPriceCoins,
+          serverVerified,
+        };
+
+        return {
+          ...prev,
+          coins: balances
+            ? Math.max(0, balances.coins)
+            : Math.max(0, prev.coins - found.buybackPriceCoins),
+          inventory: nextInventory,
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            buybackBuffer: prevEco.buybackBuffer.filter((b) => b.id !== buybackId),
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
 
       return {
-        ...prev,
-        coins: Math.max(0, prev.coins - found.buybackPriceCoins),
-        inventory: nextInventory,
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          buybackBuffer: prevEco.buybackBuffer.filter((b) => b.id !== buybackId),
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
+        ok: true,
+        message: `Recompra concluída: ${entry.itemName} devolvido ao seu inventário!`,
+        serverVerified,
       };
-    });
-
-    return {
-      ok: true,
-      message: `Recompra concluída: ${entry.itemName} devolvido ao seu inventário!`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleCraftRecipe = async (recipeId: string): Promise<MarketActionFeedback> => {
@@ -1546,68 +2638,92 @@ export default function App() {
       return { ok: false, message: 'Recursos ou materiais insuficientes para esta forja.' };
     }
 
-    const apiRes = await economyApiService.craftRecipe({
-      playerId: profile.playerId,
-      recipeId,
-      unlockedRecipes: eco.unlockedRecipes,
-    });
-    const serverVerified = apiRes.persistenceStatus === 'server_synced' && apiRes.ok;
-    const crafted = instantiateEquipment(tpl, 1);
+    const claimKey = `forge_craft:${recipeId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Forja já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.craftRecipe({
+        playerId: profile.playerId,
+        recipeId,
+        unlockedRecipes: eco.unlockedRecipes,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para forjar equipamentos.'
+            : apiRes.error === 'recipe_locked'
+              ? 'Receita bloqueada no servidor.'
+              : 'Não foi possível validar a forja no servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
+      }
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+      const crafted = instantiateEquipment(tpl, 1);
 
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      if (
-        prev.coins < recipe.goldCost ||
-        prev.campaign.elementalEssence < recipe.essenceCost ||
-        (prev.campaign.ancestralFragments ?? 0) < recipe.fragmentCost ||
-        !recipe.materials.every((m) => (prevEco.bag[m.itemId] ?? 0) >= m.qty)
-      ) {
-        return prev;
-      }
-      const nextBag = { ...prevEco.bag };
-      for (const m of recipe.materials) {
-        const rem = (nextBag[m.itemId] ?? 0) - m.qty;
-        if (rem > 0) nextBag[m.itemId] = rem;
-        else delete nextBag[m.itemId];
-      }
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'craft',
-        itemId: recipe.id,
-        itemName: crafted.name,
-        rarity: crafted.rarity,
-        quantity: 1,
-        currency: 'coins',
-        totalAmount: recipe.goldCost,
-        serverVerified,
-      };
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        if (
+          !balances &&
+          (prev.coins < recipe.goldCost ||
+            prev.campaign.elementalEssence < recipe.essenceCost ||
+            (prev.campaign.ancestralFragments ?? 0) < recipe.fragmentCost ||
+            !recipe.materials.every((m) => (prevEco.bag[m.itemId] ?? 0) >= m.qty))
+        ) {
+          return prev;
+        }
+        const nextBag = { ...prevEco.bag };
+        for (const m of recipe.materials) {
+          const rem = (nextBag[m.itemId] ?? 0) - m.qty;
+          if (rem > 0) nextBag[m.itemId] = rem;
+          else delete nextBag[m.itemId];
+        }
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'craft',
+          itemId: recipe.id,
+          itemName: crafted.name,
+          rarity: crafted.rarity,
+          quantity: 1,
+          currency: 'coins',
+          totalAmount: recipe.goldCost,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : Math.max(0, prev.coins - recipe.goldCost),
+          inventory: [crafted, ...prev.inventory],
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : Math.max(0, prev.campaign.elementalEssence - recipe.essenceCost),
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : Math.max(0, (prev.campaign.ancestralFragments ?? 0) - recipe.fragmentCost),
+          },
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
+
       return {
-        ...prev,
-        coins: Math.max(0, prev.coins - recipe.goldCost),
-        inventory: [crafted, ...prev.inventory],
-        campaign: {
-          ...prev.campaign,
-          elementalEssence: Math.max(0, prev.campaign.elementalEssence - recipe.essenceCost),
-          ancestralFragments: Math.max(
-            0,
-            (prev.campaign.ancestralFragments ?? 0) - recipe.fragmentCost
-          ),
-        },
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
+        ok: true,
+        message: `Forja concluída! ${crafted.name} adicionado ao seu inventário.`,
+        serverVerified,
+        grantedEquipment: crafted,
       };
-    });
-
-    return {
-      ok: true,
-      message: `Forja concluída! ${crafted.name} adicionado ao seu inventário.`,
-      serverVerified,
-      grantedEquipment: crafted,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleCombineMaterials = async (combinationId: string): Promise<MarketActionFeedback> => {
@@ -1621,67 +2737,90 @@ export default function App() {
       return { ok: false, message: 'Materiais ou ouro insuficientes para combinar.' };
     }
 
-    const apiRes = await economyApiService.combineMaterials({
-      playerId: profile.playerId,
-      combinationId,
-    });
-    const serverVerified = apiRes.persistenceStatus === 'server_synced' && apiRes.ok;
+    const claimKey = `forge_combine:${combinationId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Combinação já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.combineMaterials({
+        playerId: profile.playerId,
+        combinationId,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para combinar materiais.'
+            : 'Não foi possível validar a combinação na Forja de Torin.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
+      }
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
 
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      if (
-        prev.coins < comb.goldCost ||
-        !comb.inputs.every((i) => (prevEco.bag[i.itemId] ?? 0) >= i.qty)
-      ) {
-        return prev;
-      }
-      const nextBag = { ...prevEco.bag };
-      for (const inp of comb.inputs) {
-        const rem = (nextBag[inp.itemId] ?? 0) - inp.qty;
-        if (rem > 0) nextBag[inp.itemId] = rem;
-        else delete nextBag[inp.itemId];
-      }
-      if (comb.outputBagItemId) {
-        nextBag[comb.outputBagItemId] = Math.min(
-          999,
-          (nextBag[comb.outputBagItemId] ?? 0) + comb.outputQty
-        );
-      }
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'combine',
-        itemId: comb.id,
-        itemName: comb.name,
-        rarity: 'epico',
-        quantity: comb.outputQty,
-        currency: 'coins',
-        totalAmount: comb.goldCost,
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        if (
+          !balances &&
+          (prev.coins < comb.goldCost ||
+            !comb.inputs.every((i) => (prevEco.bag[i.itemId] ?? 0) >= i.qty))
+        ) {
+          return prev;
+        }
+        const nextBag = { ...prevEco.bag };
+        for (const inp of comb.inputs) {
+          const rem = (nextBag[inp.itemId] ?? 0) - inp.qty;
+          if (rem > 0) nextBag[inp.itemId] = rem;
+          else delete nextBag[inp.itemId];
+        }
+        if (comb.outputBagItemId) {
+          nextBag[comb.outputBagItemId] = Math.min(
+            999,
+            (nextBag[comb.outputBagItemId] ?? 0) + comb.outputQty
+          );
+        }
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'combine',
+          itemId: comb.id,
+          itemName: comb.name,
+          rarity: 'epico',
+          quantity: comb.outputQty,
+          currency: 'coins',
+          totalAmount: comb.goldCost,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : Math.max(0, prev.coins - comb.goldCost),
+          campaign: {
+            ...prev.campaign,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + (comb.outputFragmentGrant ?? 0),
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + (comb.outputEssenceGrant ?? 0),
+          },
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
+
+      return {
+        ok: true,
+        message: `${comb.name} concluída com sucesso na Forja de Torin!`,
         serverVerified,
       };
-      return {
-        ...prev,
-        coins: Math.max(0, prev.coins - comb.goldCost),
-        campaign: {
-          ...prev.campaign,
-          ancestralFragments:
-            (prev.campaign.ancestralFragments ?? 0) + (comb.outputFragmentGrant ?? 0),
-          elementalEssence:
-            prev.campaign.elementalEssence + (comb.outputEssenceGrant ?? 0),
-        },
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
-      };
-    });
-
-    return {
-      ok: true,
-      message: `${comb.name} concluída com sucesso na Forja de Torin!`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleEnchantEquipment = async (
@@ -1711,76 +2850,99 @@ export default function App() {
       };
     }
 
-    const apiRes = await economyApiService.enchantEquipment({
-      playerId: profile.playerId,
-      instanceId: target.instanceId,
-      itemName: target.name,
-      rarity: target.rarity,
-      element,
-      currentTier: currTier,
-    });
-    const serverVerified = apiRes.persistenceStatus === 'server_synced' && apiRes.ok;
-
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      const stones = prevEco.bag['spc_enchant_stone'] ?? 0;
-      if (
-        prev.coins < goldCost ||
-        prev.campaign.elementalEssence < essenceCost ||
-        stones < opt.stoneCost
-      ) {
-        return prev;
-      }
-      const nextBag = { ...prevEco.bag };
-      const rem = stones - opt.stoneCost;
-      if (rem > 0) nextBag['spc_enchant_stone'] = rem;
-      else delete nextBag['spc_enchant_stone'];
-
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'enchant',
-        itemId: target.instanceId,
-        itemName: `${target.name} · ${opt.label} +${nextTier}`,
+    const claimKey = `forge_enchant:${instanceId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Encantamento já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.enchantEquipment({
+        playerId: profile.playerId,
+        instanceId: target.instanceId,
+        itemName: target.name,
         rarity: target.rarity,
-        quantity: 1,
-        currency: 'coins',
-        totalAmount: goldCost,
+        element,
+        currentTier: currTier,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para encantar equipamentos.'
+            : 'Não foi possível validar o encantamento no servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
+      }
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        const stones = prevEco.bag['spc_enchant_stone'] ?? 0;
+        if (
+          !balances &&
+          (prev.coins < goldCost ||
+            prev.campaign.elementalEssence < essenceCost ||
+            stones < opt.stoneCost)
+        ) {
+          return prev;
+        }
+        const nextBag = { ...prevEco.bag };
+        const rem = stones - opt.stoneCost;
+        if (rem > 0) nextBag['spc_enchant_stone'] = rem;
+        else delete nextBag['spc_enchant_stone'];
+
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'enchant',
+          itemId: target.instanceId,
+          itemName: `${target.name} · ${opt.label} +${nextTier}`,
+          rarity: target.rarity,
+          quantity: 1,
+          currency: 'coins',
+          totalAmount: apiRes.goldCost ?? goldCost,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : Math.max(0, prev.coins - goldCost),
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : Math.max(0, prev.campaign.elementalEssence - essenceCost),
+          },
+          inventory: prev.inventory.map((item) =>
+            item.instanceId === instanceId
+              ? {
+                  ...item,
+                  enchantment: {
+                    element,
+                    tier: nextTier,
+                    label: opt.label,
+                    bonusPct: +(opt.bonusPerTierPct * nextTier).toFixed(3),
+                  },
+                }
+              : item
+          ),
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
+
+      return {
+        ok: true,
+        message: `${target.name} encantado com ${opt.label} +${nextTier}!`,
         serverVerified,
       };
-      return {
-        ...prev,
-        coins: Math.max(0, prev.coins - goldCost),
-        campaign: {
-          ...prev.campaign,
-          elementalEssence: Math.max(0, prev.campaign.elementalEssence - essenceCost),
-        },
-        inventory: prev.inventory.map((item) =>
-          item.instanceId === instanceId
-            ? {
-                ...item,
-                enchantment: {
-                  element,
-                  tier: nextTier,
-                  label: opt.label,
-                  bonusPct: +(opt.bonusPerTierPct * nextTier).toFixed(3),
-                },
-              }
-            : item
-        ),
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
-      };
-    });
-
-    return {
-      ok: true,
-      message: `${target.name} encantado com ${opt.label} +${nextTier}!`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleClaimDailyReward = async (): Promise<MarketActionFeedback> => {
@@ -1791,68 +2953,87 @@ export default function App() {
       return { ok: false, message: 'A recompensa diária de hoje já foi resgatada.' };
     }
 
-    const apiRes = await economyApiService.claimDailyReward({ playerId: profile.playerId });
-    if (apiRes.persistenceStatus === 'server_synced' && !apiRes.ok) {
-      return {
-        ok: false,
-        message: 'Recompensa diária já resgatada hoje no servidor.',
-        serverVerified: true,
-      };
+    const claimKey = 'daily_reward_claim';
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Resgate diário já em andamento.' };
     }
-
-    const serverVerified = apiRes.persistenceStatus === 'server_synced';
-    const nextDay = apiRes.day ?? (eco.dailyRewardStreak % DAILY_REWARD_SCHEDULE.length) + 1;
-    const reward = DAILY_REWARD_SCHEDULE[nextDay - 1] ?? DAILY_REWARD_SCHEDULE[0];
-
-    setProfile((prev) => {
-      const prevEco = normalizeEconomyState(prev.economy);
-      if (prevEco.lastDailyRewardDate === today) return prev;
-      const nextBag = { ...prevEco.bag };
-      if (reward.bonusBagItemId && reward.bonusBagQty) {
-        nextBag[reward.bonusBagItemId] = Math.min(
-          999,
-          (nextBag[reward.bonusBagItemId] ?? 0) + reward.bonusBagQty
-        );
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimDailyReward({ playerId: profile.playerId });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para resgatar a recompensa diária.'
+            : 'Recompensa diária já resgatada hoje no servidor.',
+          serverVerified: apiRes.persistenceStatus === 'server_synced',
+        };
       }
-      const tx: MarketTransaction = {
-        id: apiRes.txId ?? `tx_${Date.now()}`,
-        timestamp: Date.now(),
-        kind: 'daily',
-        itemId: `daily_day_${nextDay}`,
-        itemName: reward.label,
-        rarity: nextDay === 7 ? 'lendario' : 'raro',
-        quantity: 1,
-        currency: 'coins',
-        totalAmount: reward.coins,
+
+      const serverVerified = true;
+      const balances = apiRes.serverBalances;
+      const nextDay = apiRes.day ?? (eco.dailyRewardStreak % DAILY_REWARD_SCHEDULE.length) + 1;
+      const reward = DAILY_REWARD_SCHEDULE[nextDay - 1] ?? DAILY_REWARD_SCHEDULE[0];
+
+      setProfile((prev) => {
+        const prevEco = normalizeEconomyState(prev.economy);
+        if (prevEco.lastDailyRewardDate === today) return prev;
+        const nextBag = { ...prevEco.bag };
+        if (reward.bonusBagItemId && reward.bonusBagQty) {
+          nextBag[reward.bonusBagItemId] = Math.min(
+            999,
+            (nextBag[reward.bonusBagItemId] ?? 0) + reward.bonusBagQty
+          );
+        }
+        const tx: MarketTransaction = {
+          id: apiRes.txId ?? `tx_${Date.now()}`,
+          timestamp: Date.now(),
+          kind: 'daily',
+          itemId: `daily_day_${nextDay}`,
+          itemName: reward.label,
+          rarity: nextDay === 7 ? 'lendario' : 'raro',
+          quantity: 1,
+          currency: 'coins',
+          totalAmount: reward.coins,
+          serverVerified,
+        };
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + reward.coins,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + reward.crystals,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + reward.essences,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + reward.fragments,
+          },
+          economy: {
+            ...prevEco,
+            bag: nextBag,
+            lastDailyRewardDate: today,
+            dailyRewardStreak: nextDay,
+            marketHistory: appendMarketTx(prevEco, tx),
+          },
+        };
+      });
+
+      return {
+        ok: true,
+        message: `${reward.label} resgatada! +${reward.coins} Ouro, +${reward.crystals} Cristais e +${reward.essences} Essências.`,
         serverVerified,
       };
-      return {
-        ...prev,
-        coins: prev.coins + reward.coins,
-        crystals: prev.crystals + reward.crystals,
-        campaign: {
-          ...prev.campaign,
-          elementalEssence: prev.campaign.elementalEssence + reward.essences,
-          ancestralFragments: (prev.campaign.ancestralFragments ?? 0) + reward.fragments,
-        },
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-          lastDailyRewardDate: today,
-          dailyRewardStreak: nextDay,
-          marketHistory: appendMarketTx(prevEco, tx),
-        },
-      };
-    });
-
-    return {
-      ok: true,
-      message: `${reward.label} resgatada! +${reward.coins} Ouro, +${reward.crystals} Cristais e +${reward.essences} Essências.`,
-      serverVerified,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleUseBagItem = (bagItemId: string): { ok: boolean; message: string } => {
+  const handleUseBagItem = async (
+    bagItemId: string
+  ): Promise<{ ok: boolean; message: string }> => {
     const def = MARKET_CATALOG_MAP[bagItemId];
     if (!def) return { ok: false, message: 'Item não encontrado.' };
     const eco = normalizeEconomyState(profile.economy);
@@ -1863,73 +3044,128 @@ export default function App() {
       if (eco.unlockedRecipes.includes(def.unlocksRecipeId)) {
         return { ok: false, message: 'Esta receita já está desbloqueada no Ferreiro.' };
       }
-      setProfile((prev) => {
-        const prevEco = normalizeEconomyState(prev.economy);
-        const nextBag = { ...prevEco.bag };
-        const rem = (nextBag[bagItemId] ?? 0) - 1;
-        if (rem > 0) nextBag[bagItemId] = rem;
-        else delete nextBag[bagItemId];
-        return {
-          ...prev,
-          economy: {
-            ...prevEco,
-            bag: nextBag,
-            unlockedRecipes: [...prevEco.unlockedRecipes, def.unlocksRecipeId!],
-          },
-        };
-      });
-      return { ok: true, message: `Receita aprendida: ${def.name}! Visite o Ferreiro Torin.` };
     }
 
-    if (def.kind === 'potion') {
-      setProfile((prev) => {
-        const prevEco = normalizeEconomyState(prev.economy);
-        const nextBag = { ...prevEco.bag };
-        const rem = (nextBag[bagItemId] ?? 0) - 1;
-        if (rem > 0) nextBag[bagItemId] = rem;
-        else delete nextBag[bagItemId];
-
-        const nextBuffs = { ...prevEco.activePotionBuffs };
-        if (bagItemId === 'pot_legendary_phoenix') {
-          nextBuffs.strength = (nextBuffs.strength ?? 0) + 2;
-          nextBuffs.speed = (nextBuffs.speed ?? 0) + 2;
-          nextBuffs.resistance = (nextBuffs.resistance ?? 0) + 2;
-          nextBuffs.mana = (nextBuffs.mana ?? 0) + 2;
-        } else if (bagItemId === 'pot_rare_crimson_elixir') {
-          nextBuffs.strength = (nextBuffs.strength ?? 0) + 1;
-          nextBuffs.resistance = (nextBuffs.resistance ?? 0) + 1;
-        } else if (def.potionBuff) {
-          nextBuffs[def.potionBuff] = (nextBuffs[def.potionBuff] ?? 0) + 1;
-        }
-
-        return {
-          ...prev,
-          economy: {
-            ...prevEco,
-            bag: nextBag,
-            activePotionBuffs: nextBuffs,
-          },
-        };
-      });
-      return {
-        ok: true,
-        message: `${def.name} ativada! Bônus aplicado aos atributos do herói para a próxima batalha.`,
-      };
-    }
+    const incubatingEggId = VALID_DRAGON_IDS.find(
+      (id) => profile.campaign.eggs[id].status === 'found' && profile.campaign.eggs[id].isIncubating
+    );
+    const activeDragonId = profile.campaign.activeDragonId;
 
     if (def.incubationEnergyGain || def.dragonXpGain) {
-      const incubatingEggId = VALID_DRAGON_IDS.find(
-        (id) => profile.campaign.eggs[id].status === 'found' && profile.campaign.eggs[id].isIncubating
+      const canInfuse = Boolean(def.incubationEnergyGain && incubatingEggId);
+      const canFeedDragon = Boolean(
+        def.dragonXpGain && activeDragonId && profile.campaign.dragons[activeDragonId]?.unlocked
       );
-      const activeDragonId = profile.campaign.activeDragonId;
+      if (!canInfuse && !canFeedDragon) {
+        return {
+          ok: false,
+          message: 'Ative um Dragão Companheiro ou inicie uma Incubação antes de usar este item.',
+        };
+      }
+    }
+
+    const isConsumableInBag =
+      (def.kind === 'recipe' && Boolean(def.unlocksRecipeId)) ||
+      def.kind === 'potion' ||
+      Boolean(def.incubationEnergyGain || def.dragonXpGain) ||
+      Boolean(def.essenceGrant || def.fragmentGrant) ||
+      bagItemId === 'spc_dungeon_key';
+
+    if (!isConsumableInBag) {
+      return { ok: false, message: 'Use este material diretamente na Forja do Ferreiro Torin.' };
+    }
+
+    const claimKey = `use_bag:${bagItemId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Uso do item já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.useBagItem({
+        playerId: profile.playerId,
+        bagItemId,
+        currentEquipmentCount: profile.inventory.length,
+        maxEquipmentSlots: eco.maxEquipmentSlots,
+        activeEggId: incubatingEggId ?? null,
+        activeDragonId: activeDragonId ?? null,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para usar itens da mochila.'
+            : apiRes.error === 'recipe_already_unlocked'
+              ? 'Esta receita já está desbloqueada no Ferreiro.'
+              : apiRes.error === 'no_active_egg_or_dragon'
+                ? 'Ative um Dragão Companheiro ou inicie uma Incubação antes de usar este item.'
+                : 'Não foi possível usar este item no servidor.',
+        };
+      }
+
+      const balances = apiRes.serverBalances;
+      const serverBag = apiRes.bag;
+      const serverUnlocked = apiRes.unlockedRecipes;
+
+      const decrementBag = (prevBag: Record<string, number>) => {
+        if (serverBag) return { ...serverBag };
+        const nextBag = { ...prevBag };
+        const rem = (nextBag[bagItemId] ?? 0) - 1;
+        if (rem > 0) nextBag[bagItemId] = rem;
+        else delete nextBag[bagItemId];
+        return nextBag;
+      };
+
+      if (def.kind === 'recipe' && def.unlocksRecipeId) {
+        setProfile((prev) => {
+          const prevEco = normalizeEconomyState(prev.economy);
+          return {
+            ...prev,
+            economy: {
+              ...prevEco,
+              bag: decrementBag(prevEco.bag),
+              unlockedRecipes: serverUnlocked
+                ? [...serverUnlocked]
+                : Array.from(new Set([...prevEco.unlockedRecipes, def.unlocksRecipeId!])),
+            },
+          };
+        });
+        return { ok: true, message: `Receita aprendida: ${def.name}! Visite o Ferreiro Torin.` };
+      }
+
+      if (def.kind === 'potion') {
+        setProfile((prev) => {
+          const prevEco = normalizeEconomyState(prev.economy);
+          const nextBuffs = { ...prevEco.activePotionBuffs };
+          if (bagItemId === 'pot_legendary_phoenix') {
+            nextBuffs.strength = (nextBuffs.strength ?? 0) + 2;
+            nextBuffs.speed = (nextBuffs.speed ?? 0) + 2;
+            nextBuffs.resistance = (nextBuffs.resistance ?? 0) + 2;
+            nextBuffs.mana = (nextBuffs.mana ?? 0) + 2;
+          } else if (bagItemId === 'pot_rare_crimson_elixir') {
+            nextBuffs.strength = (nextBuffs.strength ?? 0) + 1;
+            nextBuffs.resistance = (nextBuffs.resistance ?? 0) + 1;
+          } else if (def.potionBuff) {
+            nextBuffs[def.potionBuff] = (nextBuffs[def.potionBuff] ?? 0) + 1;
+          }
+          return {
+            ...prev,
+            economy: {
+              ...prevEco,
+              bag: decrementBag(prevEco.bag),
+              activePotionBuffs: nextBuffs,
+            },
+          };
+        });
+        return {
+          ok: true,
+          message: `${def.name} ativada! Bônus aplicado aos atributos do herói para a próxima batalha.`,
+        };
+      }
 
       if (def.incubationEnergyGain && incubatingEggId) {
         setProfile((prev) => {
           const prevEco = normalizeEconomyState(prev.economy);
-          const nextBag = { ...prevEco.bag };
-          const rem = (nextBag[bagItemId] ?? 0) - 1;
-          if (rem > 0) nextBag[bagItemId] = rem;
-          else delete nextBag[bagItemId];
           const egg = prev.campaign.eggs[incubatingEggId];
           return {
             ...prev,
@@ -1946,7 +3182,7 @@ export default function App() {
                 },
               },
             },
-            economy: { ...prevEco, bag: nextBag },
+            economy: { ...prevEco, bag: decrementBag(prevEco.bag) },
           };
         });
         return {
@@ -1958,10 +3194,6 @@ export default function App() {
       if (def.dragonXpGain && activeDragonId && profile.campaign.dragons[activeDragonId]?.unlocked) {
         setProfile((prev) => {
           const prevEco = normalizeEconomyState(prev.economy);
-          const nextBag = { ...prevEco.bag };
-          const rem = (nextBag[bagItemId] ?? 0) - 1;
-          if (rem > 0) nextBag[bagItemId] = rem;
-          else delete nextBag[bagItemId];
           const prevDragon = prev.campaign.dragons[activeDragonId];
           const { dragon } = grantDragonXp(prevDragon, def.dragonXpGain!);
           return {
@@ -1973,7 +3205,7 @@ export default function App() {
                 [activeDragonId]: dragon,
               },
             },
-            economy: { ...prevEco, bag: nextBag },
+            economy: { ...prevEco, bag: decrementBag(prevEco.bag) },
           };
         });
         return {
@@ -1982,203 +3214,226 @@ export default function App() {
         };
       }
 
-      return {
-        ok: false,
-        message: 'Ative um Dragão Companheiro ou inicie uma Incubação antes de usar este item.',
-      };
-    }
+      if (def.essenceGrant || def.fragmentGrant) {
+        setProfile((prev) => {
+          const prevEco = normalizeEconomyState(prev.economy);
+          return {
+            ...prev,
+            campaign: {
+              ...prev.campaign,
+              elementalEssence: balances
+                ? Math.max(0, balances.essences)
+                : prev.campaign.elementalEssence + (def.essenceGrant ?? 0),
+              ancestralFragments: balances
+                ? Math.max(0, balances.fragments)
+                : (prev.campaign.ancestralFragments ?? 0) + (def.fragmentGrant ?? 0),
+            },
+            economy: { ...prevEco, bag: decrementBag(prevEco.bag) },
+          };
+        });
+        return { ok: true, message: `${def.name} absorvido ao seu estoque global!` };
+      }
 
-    if (def.essenceGrant || def.fragmentGrant) {
-      setProfile((prev) => {
-        const prevEco = normalizeEconomyState(prev.economy);
-        const nextBag = { ...prevEco.bag };
-        const rem = (nextBag[bagItemId] ?? 0) - 1;
-        if (rem > 0) nextBag[bagItemId] = rem;
-        else delete nextBag[bagItemId];
+      if (bagItemId === 'spc_dungeon_key') {
+        const bonusItem = apiRes.rolledItem ?? null;
+        setProfile((prev) => {
+          const prevEco = normalizeEconomyState(prev.economy);
+          return {
+            ...prev,
+            coins: balances ? Math.max(0, balances.coins) : prev.coins + 160,
+            inventory: bonusItem ? [bonusItem, ...prev.inventory] : prev.inventory,
+            campaign: {
+              ...prev.campaign,
+              elementalEssence: balances
+                ? Math.max(0, balances.essences)
+                : prev.campaign.elementalEssence + 20,
+              ancestralFragments: balances
+                ? Math.max(0, balances.fragments)
+                : (prev.campaign.ancestralFragments ?? 0) + (bonusItem ? 0 : 2),
+            },
+            economy: { ...prevEco, bag: decrementBag(prevEco.bag) },
+          };
+        });
         return {
-          ...prev,
-          campaign: {
-            ...prev.campaign,
-            elementalEssence: prev.campaign.elementalEssence + (def.essenceGrant ?? 0),
-            ancestralFragments: (prev.campaign.ancestralFragments ?? 0) + (def.fragmentGrant ?? 0),
-          },
-          economy: { ...prevEco, bag: nextBag },
+          ok: true,
+          message: bonusItem
+            ? `Cofre Sombrio aberto! +160 Ouro, +20 Essências e ${bonusItem.name}!`
+            : 'Cofre Sombrio aberto! +160 Ouro, +20 Essências e +2 Fragmentos Ancestrais!',
         };
-      });
-      return { ok: true, message: `${def.name} absorvido ao seu estoque global!` };
-    }
+      }
 
-    if (bagItemId === 'spc_dungeon_key') {
-      const hasSpace = profile.inventory.length < eco.maxEquipmentSlots;
-      const bonusItem = hasSpace ? rollChestEquipment('hunter') : null;
-      setProfile((prev) => {
-        const prevEco = normalizeEconomyState(prev.economy);
-        const nextBag = { ...prevEco.bag };
-        const rem = (nextBag[bagItemId] ?? 0) - 1;
-        if (rem > 0) nextBag[bagItemId] = rem;
-        else delete nextBag[bagItemId];
-        return {
-          ...prev,
-          coins: prev.coins + 160,
-          inventory: bonusItem ? [bonusItem, ...prev.inventory] : prev.inventory,
-          campaign: {
-            ...prev.campaign,
-            elementalEssence: prev.campaign.elementalEssence + 20,
-            ancestralFragments:
-              (prev.campaign.ancestralFragments ?? 0) + (bonusItem ? 0 : 2),
-          },
-          economy: { ...prevEco, bag: nextBag },
-        };
-      });
-      return {
-        ok: true,
-        message: bonusItem
-          ? `Cofre Sombrio aberto! +160 Ouro, +20 Essências e ${bonusItem.name}!`
-          : 'Cofre Sombrio aberto! +160 Ouro, +20 Essências e +2 Fragmentos Ancestrais!',
-      };
+      return { ok: false, message: 'Use este material diretamente na Forja do Ferreiro Torin.' };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
     }
-
-    return { ok: false, message: 'Use este material diretamente na Forja do Ferreiro Torin.' };
   };
 
-  const handleBuyChest = (tier: 'hunter' | 'arcane'): EquipmentItem | null => {
+  const handleBuyChest = async (tier: 'hunter' | 'arcane'): Promise<EquipmentItem | null> => {
+    const eco = normalizeEconomyState(profile.economy);
+    if (profile.inventory.length >= eco.maxEquipmentSlots) return null;
     if (tier === 'hunter' && profile.coins < 220) return null;
     if (tier === 'arcane' && profile.crystals < 30) return null;
 
-    const newItem = rollChestEquipment(tier);
-    setProfile((prev) => {
-      if (tier === 'hunter' && prev.coins < 220) return prev;
-      if (tier === 'arcane' && prev.crystals < 30) return prev;
-      return {
-        ...prev,
-        coins: tier === 'hunter' ? prev.coins - 220 : prev.coins,
-        crystals: tier === 'arcane' ? prev.crystals - 30 : prev.crystals,
-        inventory: [newItem, ...prev.inventory],
-      };
-    });
-    return newItem;
+    const claimKey = `open_chest:${tier}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return null;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.openChest({
+        playerId: profile.playerId,
+        tier,
+        currentEquipmentCount: profile.inventory.length,
+        maxEquipmentSlots: eco.maxEquipmentSlots,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced' || !apiRes.rolledItem) {
+        applyServerEconomySnapshot(apiRes);
+        return null;
+      }
+
+      const balances = apiRes.serverBalances;
+      const newItem = apiRes.rolledItem;
+
+      setProfile((prev) => {
+        if (!balances && tier === 'hunter' && prev.coins < 220) return prev;
+        if (!balances && tier === 'arcane' && prev.crystals < 30) return prev;
+        return {
+          ...prev,
+          coins: balances
+            ? Math.max(0, balances.coins)
+            : tier === 'hunter'
+              ? prev.coins - 220
+              : prev.coins,
+          crystals: balances
+            ? Math.max(0, balances.crystals)
+            : tier === 'arcane'
+              ? prev.crystals - 30
+              : prev.crystals,
+          inventory: [newItem, ...prev.inventory],
+        };
+      });
+      return newItem;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleExchangeCrystalsForCoins = (
+  const handleExchangeCrystalsForCoins = async (
     crystalsCost: number,
     coinsGain: number
-  ): boolean => {
+  ): Promise<boolean> => {
+    if (crystalsCost !== 10 && crystalsCost !== 25) return false;
     if (profile.crystals < crystalsCost) return false;
-    setProfile((prev) => {
-      if (prev.crystals < crystalsCost) return prev;
-      return {
-        ...prev,
-        crystals: prev.crystals - crystalsCost,
-        coins: prev.coins + coinsGain,
-      };
-    });
-    return true;
-  };
 
-  const handleClaimMission = (missionId: string) => {
-    setProfile((prev) => {
-      const m = prev.missions.find((entry) => entry.id === missionId);
-      if (!m || m.claimed || m.progress < m.target) return prev;
-      const xpRes = grantAccountXp(prev, m.rewardAccountXp);
-      const updated = {
-        ...prev,
-        accountLevel: xpRes.accountLevel,
-        accountXp: xpRes.accountXp,
-        coins: prev.coins + m.rewardCoins,
-        crystals: prev.crystals + m.rewardCrystals,
-        missions: prev.missions.map((entry) =>
-          entry.id === missionId ? { ...entry, claimed: true } : entry
-        ),
-      };
-      return grantProfileBattlePassXp(updated, 65);
-    });
-  };
-
-  const handleClaimWeeklyMission = (missionId: string) => {
-    setProfile((prev) => {
-      const list = prev.weeklyMissions ?? [];
-      const m = list.find((entry) => entry.id === missionId);
-      if (!m || m.claimed || m.progress < m.target) return prev;
-      const xpRes = grantAccountXp(prev, m.rewardAccountXp);
-      const updated = {
-        ...prev,
-        accountLevel: xpRes.accountLevel,
-        accountXp: xpRes.accountXp,
-        coins: prev.coins + m.rewardCoins,
-        crystals: prev.crystals + m.rewardCrystals,
-        weeklyMissions: list.map((entry) =>
-          entry.id === missionId ? { ...entry, claimed: true } : entry
-        ),
-      };
-      return grantProfileBattlePassXp(updated, 140);
-    });
-  };
-
-  const applySingleBattlePassReward = (
-    prev: PlayerProfile,
-    reward: BattlePassReward
-  ): PlayerProfile => {
-    const prevEco = normalizeEconomyState(prev.economy);
-    let nextProfile = prev;
-
-    if (reward.kind === 'coins') {
-      nextProfile = { ...nextProfile, coins: nextProfile.coins + (reward.amount ?? 0) };
-    } else if (reward.kind === 'crystals') {
-      nextProfile = { ...nextProfile, crystals: nextProfile.crystals + (reward.amount ?? 0) };
-    } else if (reward.kind === 'essence') {
-      nextProfile = {
-        ...nextProfile,
-        campaign: {
-          ...nextProfile.campaign,
-          elementalEssence: nextProfile.campaign.elementalEssence + (reward.amount ?? 0),
-        },
-      };
-    } else if (reward.kind === 'fragments') {
-      nextProfile = {
-        ...nextProfile,
-        campaign: {
-          ...nextProfile.campaign,
-          ancestralFragments: (nextProfile.campaign.ancestralFragments ?? 0) + (reward.amount ?? 0),
-        },
-      };
-    } else if (reward.kind === 'bag_item' && reward.bagItemId) {
-      const nextBag = { ...prevEco.bag };
-      nextBag[reward.bagItemId] = Math.min(
-        999,
-        (nextBag[reward.bagItemId] ?? 0) + (reward.amount ?? 1)
-      );
-      nextProfile = {
-        ...nextProfile,
-        economy: {
-          ...prevEco,
-          bag: nextBag,
-        },
-      };
-    } else if (reward.kind === 'chest') {
-      if (nextProfile.inventory.length < prevEco.maxEquipmentSlots) {
-        const item = rollChestEquipment(reward.chestTier ?? 'hunter');
-        nextProfile = { ...nextProfile, inventory: [item, ...nextProfile.inventory] };
-      } else {
-        nextProfile = { ...nextProfile, coins: nextProfile.coins + 250 };
+    const claimKey = `exchange_crystals:${crystalsCost}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.exchangeCrystals({
+        playerId: profile.playerId,
+        crystalsCost,
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return false;
       }
-    } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
-      const tpl = EQUIPMENT_TEMPLATE_MAP[reward.equipmentTemplateId];
-      if (tpl && nextProfile.inventory.length < prevEco.maxEquipmentSlots) {
-        const item = instantiateEquipment(tpl, 1);
-        nextProfile = { ...nextProfile, inventory: [item, ...nextProfile.inventory] };
-      } else {
-        nextProfile = { ...nextProfile, coins: nextProfile.coins + 450 };
-      }
-    } else if (reward.kind === 'dragon_unlock' && reward.dragonId) {
-      nextProfile = unlockDragonFromBattlePass(nextProfile, reward.dragonId);
-      if (reward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
-        nextProfile = { ...nextProfile, equippedTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID };
-      }
+
+      const balances = apiRes.serverBalances;
+      const gain = apiRes.coinsGained ?? coinsGain;
+
+      setProfile((prev) => {
+        if (!balances && prev.crystals < crystalsCost) return prev;
+        return {
+          ...prev,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals - crystalsCost,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + gain,
+        };
+      });
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
     }
-    return nextProfile;
   };
 
-  const handleActivateBattlePassPremium = (): { ok: boolean; message: string } => {
+  const handleClaimMission = async (missionId: string) => {
+    const mission = profile.missions.find((entry) => entry.id === missionId);
+    if (!mission || mission.claimed || mission.progress < mission.target) return;
+    const claimKey = `mission_daily:${missionId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'mission_daily',
+        payload: { missionId },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return;
+      }
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const m = prev.missions.find((entry) => entry.id === missionId);
+        if (!m || m.claimed || m.progress < m.target) return prev;
+        const xpRes = grantAccountXp(prev, m.rewardAccountXp);
+        const updated = {
+          ...prev,
+          accountLevel: xpRes.accountLevel,
+          accountXp: xpRes.accountXp,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + m.rewardCoins,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + m.rewardCrystals,
+          missions: prev.missions.map((entry) =>
+            entry.id === missionId ? { ...entry, claimed: true } : entry
+          ),
+        };
+        return grantProfileBattlePassXp(updated, 65);
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleClaimWeeklyMission = async (missionId: string) => {
+    const weeklyList = profile.weeklyMissions ?? [];
+    const mission = weeklyList.find((entry) => entry.id === missionId);
+    if (!mission || mission.claimed || mission.progress < mission.target) return;
+    const claimKey = `mission_weekly:${missionId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'mission_weekly',
+        payload: { missionId },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return;
+      }
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const list = prev.weeklyMissions ?? [];
+        const m = list.find((entry) => entry.id === missionId);
+        if (!m || m.claimed || m.progress < m.target) return prev;
+        const xpRes = grantAccountXp(prev, m.rewardAccountXp);
+        const updated = {
+          ...prev,
+          accountLevel: xpRes.accountLevel,
+          accountXp: xpRes.accountXp,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + m.rewardCoins,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + m.rewardCrystals,
+          weeklyMissions: list.map((entry) =>
+            entry.id === missionId ? { ...entry, claimed: true } : entry
+          ),
+        };
+        return grantProfileBattlePassXp(updated, 140);
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleActivateBattlePassPremium = async (): Promise<{ ok: boolean; message: string }> => {
     const bp = normalizeBattlePassState(profile.battlePass);
     if (bp.isPremium) {
       return { ok: false, message: 'O Passe Dracônico já está ativo nesta temporada.' };
@@ -2189,25 +3444,56 @@ export default function App() {
         message: `Você precisa de ${BATTLE_PASS_PREMIUM_COST_CRYSTALS} Cristais para ativar o Passe Dracônico.`,
       };
     }
-    setProfile((prev) => {
-      const currBp = normalizeBattlePassState(prev.battlePass);
-      if (currBp.isPremium || prev.crystals < BATTLE_PASS_PREMIUM_COST_CRYSTALS) return prev;
+
+    const claimKey = 'bp_activate_premium';
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Ativação do Passe já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'bp_activate_premium',
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para ativar o Passe Dracônico.'
+            : apiRes.error === 'battle_pass_already_premium'
+              ? 'O Passe Dracônico já está ativo nesta temporada.'
+              : 'Saldo de Cristais insuficiente no servidor para ativar o Passe.',
+        };
+      }
+      const balances = apiRes.serverBalances;
+
+      setProfile((prev) => {
+        const currBp = normalizeBattlePassState(prev.battlePass);
+        if (currBp.isPremium || (!balances && prev.crystals < BATTLE_PASS_PREMIUM_COST_CRYSTALS)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          crystals: balances
+            ? Math.max(0, balances.crystals)
+            : prev.crystals - BATTLE_PASS_PREMIUM_COST_CRYSTALS,
+          battlePass: {
+            ...currBp,
+            isPremium: true,
+          },
+        };
+      });
       return {
-        ...prev,
-        crystals: prev.crystals - BATTLE_PASS_PREMIUM_COST_CRYSTALS,
-        battlePass: {
-          ...currBp,
-          isPremium: true,
-        },
+        ok: true,
+        message: 'Passe Dracônico desbloqueado! +25% XP ativo e trilha Premium liberada.',
       };
-    });
-    return {
-      ok: true,
-      message: 'Passe Dracônico desbloqueado! +25% XP ativo e trilha Premium liberada.',
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleBuyBattlePassLevel = (): { ok: boolean; message: string } => {
+  const handleBuyBattlePassLevel = async (): Promise<{ ok: boolean; message: string }> => {
     const bp = normalizeBattlePassState(profile.battlePass);
     if (bp.level >= BATTLE_PASS_MAX_LEVEL) {
       return { ok: false, message: 'Você já atingiu o nível máximo do Passe de Batalha!' };
@@ -2218,32 +3504,67 @@ export default function App() {
         message: `Você precisa de ${BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS} Cristais para avançar +1 nível.`,
       };
     }
-    setProfile((prev) => {
-      const currBp = normalizeBattlePassState(prev.battlePass);
-      if (
-        currBp.level >= BATTLE_PASS_MAX_LEVEL ||
-        prev.crystals < BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS
-      ) {
-        return prev;
-      }
-      const nextLevel = Math.min(BATTLE_PASS_MAX_LEVEL, currBp.level + 1);
-      return {
-        ...prev,
-        crystals: prev.crystals - BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
-        battlePass: {
-          ...currBp,
-          level: nextLevel,
-          xp: nextLevel >= BATTLE_PASS_MAX_LEVEL ? 0 : currBp.xp,
+
+    const claimKey = 'bp_buy_level';
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Compra de nível já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'bp_buy_level',
+        payload: {
+          clientBpLevel: bp.level,
+          clientBpBonusLevel: bp.bonusLevel ?? 0,
         },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para avançar o Passe.'
+            : 'Não foi possível avançar o nível do Passe no servidor.',
+        };
+      }
+      const balances = apiRes.serverBalances;
+      const nextLvlFromServer = apiRes.battlePass?.level;
+
+      setProfile((prev) => {
+        const currBp = normalizeBattlePassState(prev.battlePass);
+        if (
+          currBp.level >= BATTLE_PASS_MAX_LEVEL ||
+          (!balances && prev.crystals < BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS)
+        ) {
+          return prev;
+        }
+        const nextLevel = Math.min(BATTLE_PASS_MAX_LEVEL, nextLvlFromServer ?? currBp.level + 1);
+        return {
+          ...prev,
+          crystals: balances
+            ? Math.max(0, balances.crystals)
+            : prev.crystals - BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
+          battlePass: {
+            ...currBp,
+            level: nextLevel,
+            xp: nextLevel >= BATTLE_PASS_MAX_LEVEL ? 0 : currBp.xp,
+          },
+        };
+      });
+      return {
+        ok: true,
+        message: `Passe de Batalha avançado para o Nível ${Math.min(BATTLE_PASS_MAX_LEVEL, nextLvlFromServer ?? bp.level + 1)}!`,
       };
-    });
-    return { ok: true, message: `Passe de Batalha avançado para o Nível ${bp.level + 1}!` };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleClaimBattlePassReward = (
+  const handleClaimBattlePassReward = async (
     level: number,
     track: 'free' | 'premium'
-  ): { ok: boolean; message: string } => {
+  ): Promise<{ ok: boolean; message: string }> => {
     const tier = BATTLE_PASS_TIERS.find((t) => t.level === level);
     if (!tier) return { ok: false, message: 'Nível de Passe inválido.' };
     const bp = normalizeBattlePassState(profile.battlePass);
@@ -2255,69 +3576,218 @@ export default function App() {
     if (claimedArr.includes(level)) {
       return { ok: false, message: 'Recompensa já resgatada.' };
     }
-    const reward = track === 'free' ? tier.free : tier.premium;
-    setProfile((prev) => {
-      const currBp = normalizeBattlePassState(prev.battlePass);
-      if (currBp.level < level) return prev;
-      if (track === 'premium' && !currBp.isPremium) return prev;
-      const arr = track === 'free' ? currBp.claimedFreeLevels : currBp.claimedPremiumLevels;
-      if (arr.includes(level)) return prev;
-      const nextProfile = applySingleBattlePassReward(prev, reward);
-      return {
-        ...nextProfile,
-        battlePass: {
-          ...currBp,
-          claimedFreeLevels:
-            track === 'free' ? [...currBp.claimedFreeLevels, level] : currBp.claimedFreeLevels,
-          claimedPremiumLevels:
-            track === 'premium'
-              ? [...currBp.claimedPremiumLevels, level]
-              : currBp.claimedPremiumLevels,
+
+    const claimKey = `bp_claim:${level}:${track}`;
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Resgate já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const eco = normalizeEconomyState(profile.economy);
+      const reward = track === 'free' ? tier.free : tier.premium;
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'bp_claim_reward',
+        payload: {
+          level,
+          track,
+          clientBpLevel: bp.level,
+          clientBpBonusLevel: bp.bonusLevel ?? 0,
+          currentEquipmentCount: profile.inventory.length,
+          maxEquipmentSlots: eco.maxEquipmentSlots,
         },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para resgatar recompensas do Passe.'
+            : apiRes.error === 'bp_reward_already_claimed'
+              ? 'Recompensa já resgatada.'
+              : 'Não foi possível validar o resgate no servidor.',
+        };
+      }
+
+      setProfile((prev) => {
+        const currBp = normalizeBattlePassState(prev.battlePass);
+        if (currBp.level < level) return prev;
+        if (track === 'premium' && !currBp.isPremium) return prev;
+        const arr = track === 'free' ? currBp.claimedFreeLevels : currBp.claimedPremiumLevels;
+        if (arr.includes(level)) return prev;
+
+        let nextProfile = prev;
+        if (reward.kind === 'hero_unlock' && reward.heroId) {
+          if (!nextProfile.unlockedHeroes.includes(reward.heroId)) {
+            nextProfile = {
+              ...nextProfile,
+              unlockedHeroes: [...nextProfile.unlockedHeroes, reward.heroId],
+            };
+          }
+        }
+        if (reward.kind === 'dragon_unlock' && reward.dragonId) {
+          nextProfile = unlockDragonFromBattlePass(nextProfile, reward.dragonId);
+          if (reward.unlockHeroId && !nextProfile.unlockedHeroes.includes(reward.unlockHeroId)) {
+            nextProfile = {
+              ...nextProfile,
+              unlockedHeroes: [...nextProfile.unlockedHeroes, reward.unlockHeroId],
+            };
+          }
+        }
+        if (apiRes.unlockedHeroes && apiRes.unlockedHeroes.length > 0) {
+          nextProfile = {
+            ...nextProfile,
+            unlockedHeroes: Array.from(
+              new Set([...nextProfile.unlockedHeroes, ...apiRes.unlockedHeroes])
+            ),
+          };
+        }
+        if (apiRes.unlockedTitleId) {
+          nextProfile = { ...nextProfile, equippedTitleId: apiRes.unlockedTitleId };
+        }
+        if (apiRes.rolledItems && apiRes.rolledItems.length > 0) {
+          nextProfile = {
+            ...nextProfile,
+            inventory: [...apiRes.rolledItems, ...nextProfile.inventory],
+          };
+        }
+        const prevEco = normalizeEconomyState(nextProfile.economy);
+        const balances = apiRes.serverBalances;
+        nextProfile = {
+          ...nextProfile,
+          coins: balances ? Math.max(0, balances.coins) : nextProfile.coins,
+          crystals: balances ? Math.max(0, balances.crystals) : nextProfile.crystals,
+          campaign: balances
+            ? {
+                ...nextProfile.campaign,
+                elementalEssence: Math.max(0, balances.essences),
+                ancestralFragments: Math.max(0, balances.fragments),
+              }
+            : nextProfile.campaign,
+          economy: apiRes.bag
+            ? { ...prevEco, bag: { ...apiRes.bag } }
+            : prevEco,
+        };
+
+        return {
+          ...nextProfile,
+          battlePass: {
+            ...currBp,
+            claimedFreeLevels:
+              track === 'free' ? [...currBp.claimedFreeLevels, level] : currBp.claimedFreeLevels,
+            claimedPremiumLevels:
+              track === 'premium'
+                ? [...currBp.claimedPremiumLevels, level]
+                : currBp.claimedPremiumLevels,
+          },
+        };
+      });
+      return {
+        ok: true,
+        message:
+          reward.kind === 'hero_unlock'
+            ? `${reward.label} desbloqueado! Confira na tela de Heróis de Darkoria.`
+            : reward.kind === 'dragon_unlock'
+              ? reward.unlockHeroId
+                ? `${reward.label} resgatados! Visite Heróis e Meus Dragões.`
+                : `${reward.label} resgatado! Visite Meus Dragões para incubar o ovo.`
+              : `Recompensa resgatada: ${reward.label}!`,
       };
-    });
-    return {
-      ok: true,
-      message:
-        reward.kind === 'dragon_unlock'
-          ? `${reward.label} resgatado! Visite Meus Dragões para incubar o ovo.`
-          : `Recompensa resgatada: ${reward.label}!`,
-    };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleClaimAllBattlePassRewards = (): { ok: boolean; message: string } => {
+  const handleClaimBonusBattlePassChest = async (): Promise<{
+    ok: boolean;
+    message: string;
+    reward?: EndgameDragonChestReward;
+  }> => {
+    const bp = normalizeBattlePassState(profile.battlePass);
+    const pending = getPendingBonusChestsCount(bp);
+    if (pending <= 0) {
+      return {
+        ok: false,
+        message: 'Nenhum Baú Dracônico de Endgame pendente. Complete partidas para encher a barra!',
+      };
+    }
+
+    const claimKey = 'bp_claim_bonus_chest';
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Abertura de baú já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const nextChestIndex = (bp.claimedBonusLevels ?? 0) + 1;
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'bp_claim_bonus_chest',
+        payload: {
+          clientBpLevel: bp.level,
+          clientBpBonusLevel: bp.bonusLevel ?? 0,
+        },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para abrir o Baú Dracônico.'
+            : 'Nenhum Baú Dracônico pendente validado no servidor.',
+        };
+      }
+
+      const reward = apiRes.chest ?? rollEndgameDragonChestReward(nextChestIndex);
+
+      setProfile((prev) => {
+        const currBp = normalizeBattlePassState(prev.battlePass);
+        if (getPendingBonusChestsCount(currBp) <= 0) return prev;
+        const prevEco = normalizeEconomyState(prev.economy);
+        const balances = apiRes.serverBalances;
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + reward.coins,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + reward.elementalEssence,
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + reward.ancestralFragments,
+          },
+          economy: apiRes.bag ? { ...prevEco, bag: { ...apiRes.bag } } : prevEco,
+          battlePass: {
+            ...currBp,
+            claimedBonusLevels:
+              apiRes.battlePass?.claimedBonusLevels ?? (currBp.claimedBonusLevels ?? 0) + 1,
+          },
+        };
+      });
+
+      const parts = [
+        `+${reward.coins} Ouro`,
+        `+${reward.elementalEssence} Essências`,
+        `+${reward.enchantStones} Pedra(s) de Encantamento`,
+      ];
+      if (reward.ancestralFragments > 0) {
+        parts.push(`+${reward.ancestralFragments} Fragmento(s) Ancestrais`);
+      }
+      return {
+        ok: true,
+        reward,
+        message: `Baú Dracônico #${reward.bonusLevelIndex} aberto: ${parts.join(' · ')}!`,
+      };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleClaimAllBattlePassRewards = async (): Promise<{ ok: boolean; message: string }> => {
     const bp = normalizeBattlePassState(profile.battlePass);
     const freeSet = new Set(bp.claimedFreeLevels);
     const premSet = new Set(bp.claimedPremiumLevels);
     let claimedCount = 0;
-
-    setProfile((prev) => {
-      let curr = prev;
-      const currBp = normalizeBattlePassState(curr.battlePass);
-      const nextFree = new Set(currBp.claimedFreeLevels);
-      const nextPrem = new Set(currBp.claimedPremiumLevels);
-
-      for (const tier of BATTLE_PASS_TIERS) {
-        if (tier.level > currBp.level) break;
-        if (!nextFree.has(tier.level)) {
-          curr = applySingleBattlePassReward(curr, tier.free);
-          nextFree.add(tier.level);
-        }
-        if (currBp.isPremium && !nextPrem.has(tier.level)) {
-          curr = applySingleBattlePassReward(curr, tier.premium);
-          nextPrem.add(tier.level);
-        }
-      }
-
-      return {
-        ...curr,
-        battlePass: {
-          ...currBp,
-          claimedFreeLevels: Array.from(nextFree).sort((a, b) => a - b),
-          claimedPremiumLevels: Array.from(nextPrem).sort((a, b) => a - b),
-        },
-      };
-    });
 
     for (const tier of BATTLE_PASS_TIERS) {
       if (tier.level > bp.level) break;
@@ -2325,28 +3795,188 @@ export default function App() {
       if (bp.isPremium && !premSet.has(tier.level)) claimedCount += 1;
     }
 
-    if (claimedCount === 0) {
+    const pendingBonus = getPendingBonusChestsCount(bp);
+    const totalPending = claimedCount + pendingBonus;
+    if (totalPending === 0) {
       return { ok: false, message: 'Nenhuma recompensa pendente para resgatar.' };
     }
-    return {
-      ok: true,
-      message: `${claimedCount} recompensa(s) do Passe de Batalha resgatadas!`,
-    };
+
+    const claimKey = 'bp_claim_all';
+    if (inFlightClaimsRef.current.has(claimKey)) {
+      return { ok: false, message: 'Resgate em lote já em andamento.' };
+    }
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const eco = normalizeEconomyState(profile.economy);
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'bp_claim_all',
+        payload: {
+          clientBpLevel: bp.level,
+          clientBpBonusLevel: bp.bonusLevel ?? 0,
+          currentEquipmentCount: profile.inventory.length,
+          maxEquipmentSlots: eco.maxEquipmentSlots,
+        },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return {
+          ok: false,
+          message: apiRes.offline
+            ? 'Sem conexão com o servidor. Conecte-se para resgatar as recompensas do Passe.'
+            : 'Não foi possível resgatar as recompensas no servidor.',
+        };
+      }
+
+      const preRolledChests: EndgameDragonChestReward[] = apiRes.bonusChests ?? [];
+
+      setProfile((prev) => {
+        let curr = prev;
+        const currBp = normalizeBattlePassState(curr.battlePass);
+        const nextFree = new Set(currBp.claimedFreeLevels);
+        const nextPrem = new Set(currBp.claimedPremiumLevels);
+
+        for (const tier of BATTLE_PASS_TIERS) {
+          if (tier.level > currBp.level) break;
+          if (!nextFree.has(tier.level)) {
+            if (tier.free.kind === 'hero_unlock' && tier.free.heroId) {
+              if (!curr.unlockedHeroes.includes(tier.free.heroId)) {
+                curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, tier.free.heroId] };
+              }
+            }
+            if (tier.free.kind === 'dragon_unlock' && tier.free.dragonId) {
+              curr = unlockDragonFromBattlePass(curr, tier.free.dragonId);
+            }
+            nextFree.add(tier.level);
+          }
+          if (currBp.isPremium && !nextPrem.has(tier.level)) {
+            if (tier.premium.kind === 'hero_unlock' && tier.premium.heroId) {
+              if (!curr.unlockedHeroes.includes(tier.premium.heroId)) {
+                curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, tier.premium.heroId] };
+              }
+            }
+            if (tier.premium.kind === 'dragon_unlock' && tier.premium.dragonId) {
+              curr = unlockDragonFromBattlePass(curr, tier.premium.dragonId);
+              if (
+                tier.premium.unlockHeroId &&
+                !curr.unlockedHeroes.includes(tier.premium.unlockHeroId)
+              ) {
+                curr = {
+                  ...curr,
+                  unlockedHeroes: [...curr.unlockedHeroes, tier.premium.unlockHeroId],
+                };
+              }
+              if (tier.premium.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
+                curr = { ...curr, equippedTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID };
+              }
+            }
+            nextPrem.add(tier.level);
+          }
+        }
+        if (apiRes.unlockedHeroes && apiRes.unlockedHeroes.length > 0) {
+          curr = {
+            ...curr,
+            unlockedHeroes: Array.from(new Set([...curr.unlockedHeroes, ...apiRes.unlockedHeroes])),
+          };
+        }
+        if (apiRes.unlockedTitleId) {
+          curr = { ...curr, equippedTitleId: apiRes.unlockedTitleId };
+        }
+        if (apiRes.rolledItems && apiRes.rolledItems.length > 0) {
+          curr = {
+            ...curr,
+            inventory: [...apiRes.rolledItems, ...curr.inventory],
+          };
+        }
+        const currEco = normalizeEconomyState(curr.economy);
+        const balances = apiRes.serverBalances;
+        return {
+          ...curr,
+          coins: balances ? Math.max(0, balances.coins) : curr.coins,
+          crystals: balances ? Math.max(0, balances.crystals) : curr.crystals,
+          campaign: balances
+            ? {
+                ...curr.campaign,
+                elementalEssence: Math.max(0, balances.essences),
+                ancestralFragments: Math.max(0, balances.fragments),
+              }
+            : curr.campaign,
+          economy: apiRes.bag ? { ...currEco, bag: { ...apiRes.bag } } : currEco,
+          battlePass: {
+            ...currBp,
+            claimedFreeLevels: Array.from(nextFree).sort((a, b) => a - b),
+            claimedPremiumLevels: Array.from(nextPrem).sort((a, b) => a - b),
+            claimedBonusLevels:
+              apiRes.battlePass?.claimedBonusLevels ??
+              (currBp.claimedBonusLevels ?? 0) + preRolledChests.length,
+          },
+        };
+      });
+
+      const finalCount = apiRes.claimedCount ?? totalPending;
+      if (preRolledChests.length > 0) {
+        const totalCoins = preRolledChests.reduce((acc, c) => acc + c.coins, 0);
+        const totalEss = preRolledChests.reduce((acc, c) => acc + c.elementalEssence, 0);
+        const totalStones = preRolledChests.reduce((acc, c) => acc + c.enchantStones, 0);
+        const totalFrags = preRolledChests.reduce((acc, c) => acc + c.ancestralFragments, 0);
+        return {
+          ok: true,
+          message: `${finalCount} recompensa(s) resgatadas (incl. ${preRolledChests.length} Baú(s) Dracônico(s): +${totalCoins} Ouro, +${totalEss} Essências, +${totalStones} Pedras${totalFrags > 0 ? `, +${totalFrags} Frag.` : ''})!`,
+        };
+      }
+
+      return {
+        ok: true,
+        message: `${finalCount} recompensa(s) do Passe de Batalha resgatadas!`,
+      };
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
-  const handleClaimAchievement = (achievementId: string) => {
-    setProfile((prev) => {
-      const ach = ACHIEVEMENTS.find((entry) => entry.id === achievementId);
-      if (!ach) return prev;
-      if (prev.claimedAchievements.includes(achievementId)) return prev;
-      if (getAchievementProgress(prev, ach) < ach.target) return prev;
-      return {
-        ...prev,
-        coins: prev.coins + ach.rewardCoins,
-        crystals: prev.crystals + ach.rewardCrystals,
-        claimedAchievements: [...prev.claimedAchievements, achievementId],
-      };
-    });
+  const handleClaimAchievement = async (achievementId: string) => {
+    const ach = ACHIEVEMENTS.find((entry) => entry.id === achievementId);
+    if (!ach || profile.claimedAchievements.includes(achievementId)) return;
+    if (getAchievementProgress(profile, ach) < ach.target) return;
+
+    const claimKey = `achievement:${achievementId}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'achievement',
+        payload: { achievementId },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        if (apiRes.persistenceStatus === 'server_synced' && apiRes.error === 'achievement_already_claimed') {
+          applyServerEconomySnapshot(apiRes);
+          setProfile((prev) =>
+            prev.claimedAchievements.includes(achievementId)
+              ? prev
+              : { ...prev, claimedAchievements: [...prev.claimedAchievements, achievementId] }
+          );
+        } else {
+          applyServerEconomySnapshot(apiRes);
+        }
+        return;
+      }
+
+      const balances = apiRes.serverBalances;
+      setProfile((prev) => {
+        const entry = ACHIEVEMENTS.find((a) => a.id === achievementId);
+        if (!entry || prev.claimedAchievements.includes(achievementId)) return prev;
+        if (getAchievementProgress(prev, entry) < entry.target) return prev;
+        return {
+          ...prev,
+          coins: balances ? Math.max(0, balances.coins) : prev.coins + entry.rewardCoins,
+          crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + entry.rewardCrystals,
+          claimedAchievements: [...prev.claimedAchievements, achievementId],
+        };
+      });
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
   };
 
   const handleEquipTitle = (titleId: string) => {
@@ -2408,6 +4038,7 @@ export default function App() {
             await syncCloudProfile(user, nextProfile, {
               guildId: resolvedGuildId,
               guildTag: resolvedGuildTag,
+              force: true,
             });
           } catch {
             // Non-fatal cloud upload fallback; 4s auto-save will retry
@@ -2417,6 +4048,7 @@ export default function App() {
         setProfile((prev) => ({ ...prev, playerName: preferredName }));
       }
 
+      invalidateServerSession(latestProfileRef.current.playerId);
       setLoginModalOpen(false);
       if (enterLobby) {
         setScreen('menu');
@@ -2427,6 +4059,7 @@ export default function App() {
   };
 
   const handleSignOutAccount = async (): Promise<void> => {
+    invalidateServerSession();
     await signOutUser();
     setFirebaseUser(null);
     setActiveGuildId('');
@@ -2453,8 +4086,41 @@ export default function App() {
     setScreen('menu');
   };
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const ok = await checkIsAdminVerified(firebaseUser);
+      if (!active) return;
+      setIsAdminVerified(ok);
+      if (!ok) setAdminModalOpen(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser]);
+
   return (
     <>
+      {adminAnnouncement && (
+        <div
+          className="fixed top-2 left-1/2 -translate-x-1/2 z-[100] max-w-[calc(100vw-24px)] sm:max-w-[540px] w-full px-3.5 py-2 rounded-xl border-2 border-amber-400/90 bg-gradient-to-r from-[#1a1004]/95 via-[#2e1c07]/95 to-[#1a1004]/95 text-amber-100 shadow-[0_8px_28px_rgba(245,158,11,0.35)] flex items-center justify-between gap-2"
+          role="alert"
+        >
+          <div className="min-w-0 text-xs font-semibold leading-snug break-words">
+            <span className="text-amber-300 font-extrabold uppercase tracking-wider mr-1.5">
+              Aviso Global:
+            </span>
+            {adminAnnouncement.text}
+          </div>
+          <button
+            type="button"
+            onClick={() => multiplayerService.dismissAdminAnnouncement()}
+            className="shrink-0 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200 cursor-pointer"
+          >
+            OK
+          </button>
+        </div>
+      )}
       {screen === 'splash' && (
         <SplashScreen
           profile={profile}
@@ -2473,9 +4139,16 @@ export default function App() {
           firebaseUser={firebaseUser}
           onNavigate={setScreen}
           onStartHunt={startNewHunt}
+          onStartOpenWorld={handleStartOpenWorld}
+          onStartFinalChallenge={handleStartFinalChallenge}
           onOpenSettings={() => setSettingsOpen(true)}
           onUpdateSettings={handleUpdateSettings}
           onOpenLogin={() => setLoginModalOpen(true)}
+          onOpenGoogleDrive={() => setGoogleDriveOpen(true)}
+          isAdmin={isAdminVerified}
+          onOpenAdmin={() => {
+            if (isAdminVerified) setAdminModalOpen(true);
+          }}
         />
       )}
 
@@ -2483,6 +4156,9 @@ export default function App() {
         <CampaignScreen
           profile={profile}
           onStartRegionExpedition={handleStartRegionExpedition}
+          onStartCampaignStage={handleStartCampaignStage}
+          onStartCampaignCoop={handleStartCampaignCoop}
+          onClaimChapterReward={handleClaimChapterReward}
           onClaimFiveDragonsMastery={handleClaimFiveDragonsMastery}
           onNavigate={setScreen}
           onBack={() => setScreen('menu')}
@@ -2537,6 +4213,7 @@ export default function App() {
           onActivatePremium={handleActivateBattlePassPremium}
           onBuyLevel={handleBuyBattlePassLevel}
           onClaimReward={handleClaimBattlePassReward}
+          onClaimBonusChest={handleClaimBonusBattlePassChest}
           onClaimAll={handleClaimAllBattlePassRewards}
           onGoToDragons={() => setScreen('dragons')}
           onBack={() => setScreen('menu')}
@@ -2558,6 +4235,13 @@ export default function App() {
           onUpgradeHero={handleUpgradeHero}
           onAllocateSkillNode={handleAllocateSkillNode}
           onResetSkillTree={handleResetSkillTree}
+          onEquipItem={handleEquipItem}
+          onUnequipSlot={handleUnequipSlot}
+          onUpgradeItem={handleUpgradeItem}
+          onOpenInventoryForSlot={(slot) => {
+            setInventoryInitialSlot(slot);
+            setScreen('inventory');
+          }}
           onBack={() => setScreen('menu')}
           onPlayNow={startNewHunt}
         />
@@ -2583,6 +4267,8 @@ export default function App() {
           firebaseUser={firebaseUser}
           activeGuildId={activeGuildId}
           activeGuildTag={activeGuildTag}
+          pendingCampaignCoop={pendingCampaignCoop}
+          onClearPendingCampaignCoop={() => setPendingCampaignCoop(null)}
           onGuildChanged={(gid, gtag) => {
             setActiveGuildId(gid);
             setActiveGuildTag(gtag);
@@ -2595,9 +4281,28 @@ export default function App() {
 
       {screen === 'gameplay' && (
         <GameplayScreen
+          key={matchKey}
           profile={profile}
           matchKey={matchKey}
           activeMultiplayerMatch={activeMultiplayerMatch}
+          activeGuildTag={activeGuildTag}
+          campaignStageConfig={activeCampaignStageConfig}
+          openWorldTile={
+            openWorldActive
+              ? (getWorldTileByCoords(
+                  (profile.currentCoords ?? getDefaultWorldCoords()).x,
+                  (profile.currentCoords ?? getDefaultWorldCoords()).y
+                ) ?? null)
+              : null
+          }
+          openWorldInitialSpawn={openWorldActive ? openWorldInitialSpawn : null}
+          onWorldTileTransition={handleWorldTileTransition}
+          onWorldZaapTeleport={handleWorldZaapTeleport}
+          onOpenWorldNpcAction={handleOpenWorldNpcAction}
+          onOpenWorldResourceGathered={handleOpenWorldResourceGathered}
+          onOpenWorldGroupDefeated={handleOpenWorldGroupDefeated}
+          onOpenWorldDefeat={handleOpenWorldDefeat}
+          onCraftTorinRecipe={handleCraftTorinSync}
           onMatchFinished={handleMatchFinished}
           onEggDiscoveredImmediate={handleEggDiscoveredImmediate}
           onExitToMenu={() => {
@@ -2605,15 +4310,31 @@ export default function App() {
               multiplayerService.leaveRoom();
             }
             setActiveMultiplayerMatch(null);
+            setActiveCampaignStageConfig(null);
+            setOpenWorldActive(false);
+            setOpenWorldInitialSpawn(null);
             setScreen('menu');
           }}
           onExitToMultiplayer={() => {
             setActiveMultiplayerMatch(null);
+            setActiveCampaignStageConfig(null);
             setScreen('multiplayer');
           }}
           onOpenSettings={() => setSettingsOpen(true)}
           onUpdateSettings={handleUpdateSettings}
           onRestartMatch={() => {
+            if (activeCampaignStageConfig) {
+              const fiveDragonsAwakened = VALID_DRAGON_IDS.every(
+                (id) => profile.campaign.dragons[id]?.unlocked
+              );
+              void campaignApiService.startStageSession(
+                profile.playerId,
+                activeCampaignStageConfig.stageId,
+                activeCampaignStageConfig.difficulty,
+                normalizeNarrativeCampaignState(profile.campaign.narrative),
+                fiveDragonsAwakened
+              );
+            }
             setLastResult(null);
             setMatchKey((k) => k + 1);
             setScreen('gameplay');
@@ -2624,15 +4345,27 @@ export default function App() {
       {screen === 'result' && lastResult && (
         <MatchResultScreen
           result={lastResult}
-          onPlayAgain={startNewHunt}
+          onPlayAgain={() => {
+            if (activeCampaignStageConfig) {
+              handleStartCampaignStage(
+                activeCampaignStageConfig.stageId,
+                activeCampaignStageConfig.difficulty
+              );
+            } else {
+              startNewHunt();
+            }
+          }}
+          onNextCampaignStage={handleContinueCampaignStage}
           onGoToTreasures={() => {
             if (activeMultiplayerMatch) {
               multiplayerService.leaveRoom();
               setActiveMultiplayerMatch(null);
             }
+            setActiveCampaignStageConfig(null);
             setScreen('treasures');
           }}
           onBackToMenu={() => {
+            setActiveCampaignStageConfig(null);
             if (activeMultiplayerMatch) {
               setActiveMultiplayerMatch(null);
               setScreen('multiplayer');
@@ -2646,17 +4379,21 @@ export default function App() {
       {screen === 'inventory' && (
         <InventoryScreen
           profile={profile}
+          initialSlotFilter={inventoryInitialSlot}
+          onConsumeInitialSlotFilter={() => setInventoryInitialSlot(null)}
           onEquipItem={handleEquipItem}
           onUnequipSlot={handleUnequipSlot}
-          onUpgradeItem={(id) => {
-            void handleUpgradeItem(id);
-          }}
+          onUpgradeItem={handleUpgradeItem}
           onAscendItem={handleAscendItem}
           onDismantleItem={handleDismantleItem}
+          onDismantleDuplicates={handleDismantleDuplicateLv1Items}
           onUseBagItem={handleUseBagItem}
           onGoToShop={() => setScreen('shop')}
           onGoToTreasures={() => setScreen('treasures')}
-          onBack={() => setScreen('menu')}
+          onBack={() => {
+            setInventoryInitialSlot(null);
+            setScreen('menu');
+          }}
         />
       )}
 
@@ -2675,7 +4412,47 @@ export default function App() {
           onBuyChest={handleBuyChest}
           onExchangeCrystalsForCoins={handleExchangeCrystalsForCoins}
           onUseBagItem={handleUseBagItem}
+          onUnlockHero={handleUnlockHero}
+          onSelectHero={handleSelectHero}
           onOpenBattlePass={() => setScreen('battle_pass')}
+          onGrantMonetizationRewards={async ({
+            coins,
+            crystals,
+            guaranteedArcaneChests,
+            freeHunterChest,
+          }) => {
+            let rolledItem: EquipmentItem | null = null;
+            if ((guaranteedArcaneChests && guaranteedArcaneChests > 0) || freeHunterChest) {
+              const allTemplates = Object.values(EQUIPMENT_TEMPLATE_MAP);
+              const pool = guaranteedArcaneChests
+                ? allTemplates.filter(
+                    (t) =>
+                      t.rarity === 'raro' ||
+                      t.rarity === 'epico' ||
+                      t.rarity === 'lendario' ||
+                      t.rarity === 'mitico'
+                  )
+                : allTemplates.filter(
+                    (t) =>
+                      t.rarity === 'incomum' ||
+                      t.rarity === 'raro' ||
+                      t.rarity === 'epico' ||
+                      t.rarity === 'lendario'
+                  );
+              const pick =
+                pool[Math.floor(Math.random() * pool.length)] ?? allTemplates[0];
+              if (pick) {
+                rolledItem = instantiateEquipment(pick, 1);
+              }
+            }
+            setProfile((prev) => ({
+              ...prev,
+              coins: prev.coins + Math.max(0, Math.round(coins)),
+              crystals: prev.crystals + Math.max(0, Math.round(crystals)),
+              inventory: rolledItem ? [rolledItem, ...prev.inventory] : prev.inventory,
+            }));
+            return rolledItem;
+          }}
           onGoToInventory={() => setScreen('inventory')}
           onBack={() => setScreen('menu')}
         />
@@ -2700,6 +4477,7 @@ export default function App() {
           onClaimAchievement={handleClaimAchievement}
           onEquipTitle={handleEquipTitle}
           onOpenLogin={() => setLoginModalOpen(true)}
+          onOpenGoogleDrive={() => setGoogleDriveOpen(true)}
           onSignOut={handleSignOutAccount}
           onRefreshVerification={handleRefreshEmailVerification}
           onBack={() => setScreen('menu')}
@@ -2712,12 +4490,26 @@ export default function App() {
         onClose={() => setLoginModalOpen(false)}
       />
 
+      <GoogleDriveBackupModal
+        open={googleDriveOpen}
+        profile={profile}
+        onRestoreBackup={handleApplyCloudProfile}
+        onClose={() => setGoogleDriveOpen(false)}
+      />
+
       {settingsOpen && (
         <SettingsModal
           settings={profile.settings}
           onUpdateSettings={handleUpdateSettings}
           onResetSave={handleResetSave}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {isAdminVerified && adminModalOpen && (
+        <AdminCommandCenter
+          firebaseUser={firebaseUser}
+          onClose={() => setAdminModalOpen(false)}
         />
       )}
     </>

@@ -4,25 +4,54 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { getDragonEvolutionStage } from '../../data/dragons';
+import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../../data/dragons';
+import { BIOME_MONSTER_POOLS } from '../../data/enemies';
 import { ENCHANTMENT_COLORS } from '../../data/equipment';
 import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../../data/villains';
-import { DragonEvolutionStage, DragonId, HeroId } from '../../types/game';
+import { DragonEvolutionStage, DragonId, GameSettings, HeroId, MonsterTypeId, WorldMapTile } from '../../types/game';
 import { RemotePlayer3DState } from '../../types/multiplayer';
 import { CompanionDragonEntity, DarkoriaEngine, PlayerEntity } from '../engine';
 import { buildEnvironment3D, Environment3DHandle } from './environment3d';
 import { ExpeditionObjects3D } from './expedition3d';
+import { glbAssetManager, GlbLoadingProgress } from './glbAssetManager';
 import {
-  BIOME_PALETTES,
+  checkActiveFramebufferComplete,
+  GraphicsDiagnosticsSnapshot,
+  GraphicsIntegrityMonitor,
+  isMatrix4Finite,
+  isVector3Finite,
+  safeDamp,
+  safeFinite,
+  sanitizeObject3DTransforms,
+  verifyFramebufferNotPureBlack,
+} from './graphicsIntegrity';
+import {
   createProceduralTexturePack,
   ProceduralTexturePack,
+  resolveBiomePaletteForScene,
   toWorldSize,
   toWorldX,
   toWorldZ,
 } from './materials';
 import { CompanionDragonRig3D, EnemyRig3D, HeroRig3D, ModelFactory3D } from './models3d';
 import { OpenWorldObjects3D } from './openWorld3d';
+import type { HeroVisualLoadout } from './realisticAnatomy3d';
+import {
+  AdaptiveMobileScaler,
+  AdaptiveQualityState,
+  computeResponsiveDpr,
+} from './adaptiveQuality';
 import { VfxManager3D } from './vfx3d';
+import { isSoftwareWebGL } from './webglCapability';
+import { WorldTransitions3D } from './worldTransitions3d';
+
+export interface DarkoriaScene3DOptions {
+  monitor?: GraphicsIntegrityMonitor;
+  onIntegrityChange?: (snapshot: GraphicsDiagnosticsSnapshot) => void;
+  onRequestSceneRebuild?: (reason: string) => void;
+  disableComposer?: boolean;
+  worldTile?: WorldMapTile | null;
+}
 
 const _projVec = new THREE.Vector3();
 
@@ -33,39 +62,29 @@ interface DyingEnemyRig {
   wispAccum: number;
 }
 
-function detectSoftwareWebGL(): boolean {
-  try {
-    const probeCanvas = document.createElement('canvas');
-    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 export class DarkoriaScene3D {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
   public readonly isSoftwareGl: boolean;
+  public readonly integrityMonitor: GraphicsIntegrityMonitor;
 
-  private readonly envTexture: THREE.Texture;
+  private readonly container: HTMLElement;
+  private readonly fallbackBgHex: number;
+  private envTexture: THREE.Texture;
   private readonly textures: ProceduralTexturePack;
   private readonly env3D: Environment3DHandle;
   private readonly expedition3D: ExpeditionObjects3D | null = null;
   private readonly openWorld3D: OpenWorldObjects3D;
+  private readonly worldTransitions3D: WorldTransitions3D | null = null;
   private readonly modelFactory: ModelFactory3D;
   private readonly heroRig: HeroRig3D;
-  private readonly weaponAuraGroup: THREE.Group | null = null;
-  private readonly weaponAuraMotes: THREE.Mesh[] = [];
+  private readonly weaponAuraGroups: THREE.Group[] = [];
+  private readonly weaponAuraMotes: THREE.Mesh[][] = [];
   private readonly weaponAuraGeo: THREE.BufferGeometry[] = [];
   private readonly weaponAuraMat: THREE.Material[] = [];
-  private readonly companionRig: CompanionDragonRig3D | null = null;
+  private companionRig: CompanionDragonRig3D | null = null;
+  private companionKey: string | null = null;
   private readonly vfx: VfxManager3D;
   private readonly enemyRigs = new Map<number, { rig: EnemyRig3D; isBoss: boolean }>();
   private readonly activeEnemyIds = new Set<number>();
@@ -90,8 +109,19 @@ export class DarkoriaScene3D {
     }
   >();
   private readonly activeRemoteIds = new Set<string>();
-  private readonly quality: 'high' | 'balanced' | 'mobile_eco';
-  private readonly resolutionScale: number;
+  private quality: 'high' | 'balanced' | 'mobile_eco';
+  private resolutionScale: number;
+  private readonly isMobileDevice: boolean;
+  private userBloomEnabled: boolean;
+  private userShadowsEnabled: boolean;
+  private readonly disableComposer: boolean;
+  private readonly adaptiveScaler: AdaptiveMobileScaler;
+  private renderFrameCount = 0;
+  private readonly unsubMonitor: (() => void) | null = null;
+  private readonly onRequestSceneRebuild?: (reason: string) => void;
+  private rebuildRequested = false;
+  private blackFrameRecoveryAttempted = false;
+  private checkGlErrorNextFrame = true;
 
   // Selective HDR Arcane Bloom post-processing pipeline (hardware GPU only; bypassed on software WebGL)
   private composer: EffectComposer | null = null;
@@ -99,10 +129,13 @@ export class DarkoriaScene3D {
   private renderPass: RenderPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private outputPass: OutputPass | null = null;
-  private readonly baseBloomStrength = 0.28;
+  private readonly baseBloomStrength = 0.24;
 
   // Dynamic 3-point & reusable 3-PointLight combat pool (zero runtime light instantiation for Android 60 FPS)
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
+  private readonly backRimLight: THREE.DirectionalLight;
   private readonly heroLight: THREE.PointLight;
   private readonly combatLightPool: Array<{
     light: THREE.PointLight;
@@ -113,6 +146,15 @@ export class DarkoriaScene3D {
   private readonly colorIceBlue = new THREE.Color(0x38bdf8);
   private readonly colorRadiantGold = new THREE.Color(0xfbbf24);
   private fxLightEnergy = 0;
+  private readonly weaponEnchantHex: string | null = null;
+  private readonly weaponSwingSparkHex: string | null = null;
+  private prevSwingAnimTimer = 0;
+  private prevDodgeActiveTimer = 0;
+  private companionTier = 2;
+  private dragonTrailAccum = 0;
+  private prevDragonSkillAnim = 0;
+  private prevDragonFrenzyTimer = 0;
+  private frenzyRingAccum = 0;
 
   // Smooth damped isometric camera & 100ms tactical impact micro-shake state
   private camTargetX = 0;
@@ -126,18 +168,56 @@ export class DarkoriaScene3D {
   private microShakeMag = 0;
   private width = 1;
   private height = 1;
+  private cachedTargetDpr = 1;
+  private lowHpVignetteGrad: CanvasGradient | null = null;
+  private lowHpVignetteW = 0;
+  private lowHpVignetteH = 0;
   private disposed = false;
+  private contextLost = false;
+  private readonly handleContextLost: (ev: Event) => void;
+  private readonly handleContextRestored: () => void;
 
-  constructor(container: HTMLElement, engine: DarkoriaEngine) {
-    this.isSoftwareGl = detectSoftwareWebGL();
+  constructor(
+    container: HTMLElement,
+    engine: DarkoriaEngine,
+    visualLoadout?: HeroVisualLoadout | null,
+    options?: DarkoriaScene3DOptions
+  ) {
+    this.container = container;
+    this.isSoftwareGl = isSoftwareWebGL();
+    this.integrityMonitor = options?.monitor ?? new GraphicsIntegrityMonitor(3);
+    this.onRequestSceneRebuild = options?.onRequestSceneRebuild;
+    this.disableComposer = Boolean(options?.disableComposer);
+    if (options?.onIntegrityChange) {
+      this.unsubMonitor = this.integrityMonitor.subscribe(options.onIntegrityChange);
+    }
+
     const quality = engine.settings.performanceMode;
     this.quality = quality;
     this.resolutionScale = engine.settings.resolutionScale ?? 1.0;
+    this.isMobileDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        window.innerWidth <= 920 ||
+        quality === 'mobile_eco' ||
+        /android|iphone|ipad|ipod/i.test(navigator.userAgent || ''));
+    this.userBloomEnabled = engine.settings.bloomEnabled ?? true;
+    this.userShadowsEnabled = engine.settings.shadowsEnabled ?? true;
+    this.adaptiveScaler = new AdaptiveMobileScaler({
+      quality,
+      targetFps: engine.settings.targetFps === 30 ? 30 : 60,
+      userBloomEnabled: this.userBloomEnabled,
+      userShadowsEnabled: this.userShadowsEnabled,
+      isSoftwareGl: this.isSoftwareGl,
+      isMobileDevice: this.isMobileDevice,
+    });
     const castShadows =
       !this.isSoftwareGl &&
-      (engine.settings.shadowsEnabled ?? true) &&
+      this.userShadowsEnabled &&
       quality !== 'mobile_eco';
-    const palette = BIOME_PALETTES[engine.map.id];
+    const chapterId = engine.campaignStageDef?.chapterId ?? null;
+    const palette = resolveBiomePaletteForScene(engine.map.id, chapterId);
+    this.fallbackBgHex = palette.fogColor || 0x0b0816;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && quality !== 'mobile_eco',
@@ -146,13 +226,11 @@ export class DarkoriaScene3D {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.12;
 
-    // Guarantee pixel ratio <= 2 on mobile/desktop GPUs (1 on software WebGL), scaled by Android optimization setting
-    const initialDpr = this.isSoftwareGl
-      ? 1
-      : Math.min(2, Math.max(0.65, (window.devicePixelRatio || 1) * this.resolutionScale));
-    this.renderer.setPixelRatio(initialDpr);
+    // Cap DPR at 1.5 on mobile/touch/eco devices (max 2 on desktop, 1 on software WebGL)
+    this.cachedTargetDpr = this.computeTargetDpr();
+    this.renderer.setPixelRatio(this.cachedTargetDpr);
 
     this.renderer.shadowMap.enabled = castShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -164,28 +242,50 @@ export class DarkoriaScene3D {
     container.innerHTML = '';
     container.appendChild(domEl);
 
-    // Scene & subtle edge FogExp2 for atmospheric depth
+    this.handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      this.contextLost = true;
+      this.integrityMonitor.markContextLost('Contexto WebGL perdido durante o combate.');
+    };
+    this.handleContextRestored = () => {
+      this.contextLost = false;
+      glbAssetManager.invalidateGpuResourcesForContextLoss();
+      if (this.onRequestSceneRebuild) {
+        // Reconstrução completa garante recriação limpa de VAOs, CanvasTextures de heróis/dragões e FBOs
+        this.integrityMonitor.markContextRestored('Contexto WebGL restaurado; recriando cena 3D');
+        this.integrityMonitor.setMode('rebuilding', 'Contexto WebGL restaurado; reconstruindo cena 3D');
+        this.onRequestSceneRebuild('webglcontextrestored');
+        return;
+      }
+      const restored = this.rebuildGpuResourcesInPlace(container);
+      if (restored) {
+        void this.retryFailedAssets();
+      }
+    };
+    domEl.addEventListener('webglcontextlost', this.handleContextLost);
+    domEl.addEventListener('webglcontextrestored', this.handleContextRestored);
+
+    // Scene & biome-coherent clamped FogExp2 (preserves mid-range combat contrast)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(palette.fogColor);
-    this.scene.fog = new THREE.FogExp2(palette.fogColor, 0.0135);
+    this.scene.background = new THREE.Color(this.fallbackBgHex);
+    const clampedFogDensity = Math.min(0.0128, Math.max(0.0092, palette.fogDensity * 0.78));
+    this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, clampedFogDensity);
 
     // Studio IBL reflections for realistic metallic armor, weapons & wet ground sheen
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envTexture = pmrem.fromScene(roomEnv, 0.04).texture;
+    this.envTexture = this.createEnvTexture();
     this.scene.environment = this.envTexture;
-    roomEnv.dispose();
-    pmrem.dispose();
 
     // Angled Isometric 3D Camera (shallow 38° FOV for rich tabletop ARPG depth)
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 165);
 
-    // HemisphereLight: dark slate-violet sky (#4a4e69) + deep dark-brown ground bounce (#22223b)
-    const hemi = new THREE.HemisphereLight(0x4a4e69, 0x22223b, 1.05);
-    this.scene.add(hemi);
+    // Biome-coherent HemisphereLight blended with neutral sky lift so dark regions stay readable
+    const hemiSky = new THREE.Color(palette.skyTint).lerp(new THREE.Color(0x5c6488), 0.48);
+    this.hemiLight = new THREE.HemisphereLight(hemiSky.getHex(), palette.groundTint, 1.12);
+    this.scene.add(this.hemiLight);
 
-    // Warm golden DirectionalLight (#ffd166) casting soft 1024x1024 shadows (60 FPS Android target)
-    this.keyLight = new THREE.DirectionalLight(0xffd166, 2.35);
+    // Warm/biome-tinted DirectionalLight casting optimized shadows around the hero
+    const keyCol = new THREE.Color(palette.keyLightColor).lerp(new THREE.Color(0xfff3dc), 0.3);
+    this.keyLight = new THREE.DirectionalLight(keyCol.getHex(), palette.keyLightIntensity);
     this.keyLight.position.set(14, 28, 16);
     if (castShadows) {
       this.keyLight.castShadow = true;
@@ -204,16 +304,24 @@ export class DarkoriaScene3D {
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    const rimLight = new THREE.DirectionalLight(palette.rimLightColor, palette.rimLightIntensity * 0.85);
-    rimLight.position.set(-18, 14, -18);
-    this.scene.add(rimLight);
+    // Primary biome rim light + cool slate opposing rim light for crisp silhouette separation
+    this.rimLight = new THREE.DirectionalLight(
+      palette.rimLightColor,
+      palette.rimLightIntensity * 1.15
+    );
+    this.rimLight.position.set(-18, 12, -16);
+    this.scene.add(this.rimLight);
+
+    this.backRimLight = new THREE.DirectionalLight(palette.backRimColor, 0.95);
+    this.backRimLight.position.set(15, 10, -16);
+    this.scene.add(this.backRimLight);
 
     // Enchanted Hero Weapon / Lantern Local Glow Light
     this.heroLight = new THREE.PointLight(
       new THREE.Color(engine.hero.accentColor).getHex(),
-      3.8,
-      15,
-      1.55
+      2.55,
+      13,
+      1.6
     );
     this.heroLight.position.set(0, 2.4, 0);
     this.scene.add(this.heroLight);
@@ -235,7 +343,8 @@ export class DarkoriaScene3D {
     this.textures = createProceduralTexturePack(
       engine.map.id,
       this.renderer.capabilities.getMaxAnisotropy(),
-      quality
+      quality,
+      palette
     );
 
     // Build 3D Biome Environment (anti-tiling terrain, sculpted landmarks & atmospheric motes)
@@ -245,7 +354,8 @@ export class DarkoriaScene3D {
       engine.worldSize,
       this.textures,
       castShadows,
-      quality
+      quality,
+      chapterId
     );
     this.scene.add(this.env3D.group);
 
@@ -255,69 +365,106 @@ export class DarkoriaScene3D {
       castShadows,
       quality === 'mobile_eco'
     );
-    this.heroRig = this.modelFactory.createHeroRig(engine.hero.id);
+    const biomePool = BIOME_MONSTER_POOLS[engine.map.id] ?? [];
+    const monsterSet = new Set<MonsterTypeId>(biomePool);
+    for (let i = 0; i < engine.enemies.length; i++) {
+      const mType = engine.enemies[i].monsterType;
+      if (mType) monsterSet.add(mType);
+    }
+    void this.modelFactory.preloadSceneGlbModels(
+      engine.hero.id,
+      [engine.bossDef.id],
+      Array.from(monsterSet)
+    );
+    this.heroRig = this.modelFactory.createHeroRig(engine.hero.id, visualLoadout);
     this.scene.add(this.heroRig.root);
 
-    if (engine.weaponEnchantment) {
-      const hexStr = ENCHANTMENT_COLORS[engine.weaponEnchantment.element] ?? '#FBBF24';
+    const isTheronHero = engine.hero.id === 'theron';
+    if (engine.weaponEnchantment || isTheronHero) {
+      const hexStr = engine.weaponEnchantment
+        ? ENCHANTMENT_COLORS[engine.weaponEnchantment.element] ?? '#FBBF24'
+        : '#FBBF24';
+      if (engine.weaponEnchantment) {
+        this.weaponEnchantHex = hexStr;
+      }
+      this.weaponSwingSparkHex = hexStr;
       const elemColor = new THREE.Color(hexStr);
-      this.heroLight.color.lerp(elemColor, 0.58);
+      const innerEmissiveColor = isTheronHero && !engine.weaponEnchantment
+        ? new THREE.Color('#A855F7')
+        : elemColor;
+      this.heroLight.color.lerp(elemColor, engine.weaponEnchantment ? 0.58 : 0.42);
 
-      const auraGroup = new THREE.Group();
-      const ringGeo = new THREE.TorusGeometry(0.32, 0.028, 8, 24);
+      const ringGeo = new THREE.TorusGeometry(isTheronHero ? 0.36 : 0.34, 0.032, 8, 28);
       const ringMat = new THREE.MeshStandardMaterial({
         color: elemColor,
         emissive: elemColor,
-        emissiveIntensity: 2.15,
-        roughness: 0.2,
-        metalness: 0.6,
+        emissiveIntensity: 2.35,
+        roughness: 0.18,
+        metalness: 0.62,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.92,
       });
-      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-      ringMesh.rotation.x = Math.PI * 0.5;
-      ringMesh.position.y = 0.25;
-      auraGroup.add(ringMesh);
       this.weaponAuraGeo.push(ringGeo);
       this.weaponAuraMat.push(ringMat);
 
-      const moteGeo = new THREE.OctahedronGeometry(0.065, 0);
-      const moteMat = new THREE.MeshStandardMaterial({
-        color: elemColor,
-        emissive: elemColor,
-        emissiveIntensity: 2.4,
+      const innerRingGeo = new THREE.TorusGeometry(0.21, 0.022, 6, 20);
+      const innerRingMat = new THREE.MeshStandardMaterial({
+        color: isTheronHero && !engine.weaponEnchantment ? 0xe9d5ff : 0xffffff,
+        emissive: innerEmissiveColor,
+        emissiveIntensity: 2.65,
         roughness: 0.15,
-        metalness: 0.3,
+        metalness: 0.5,
+        transparent: true,
+        opacity: 0.84,
+      });
+      this.weaponAuraGeo.push(innerRingGeo);
+      this.weaponAuraMat.push(innerRingMat);
+
+      const moteGeo = new THREE.OctahedronGeometry(0.072, 0);
+      const moteMat = new THREE.MeshStandardMaterial({
+        color: innerEmissiveColor,
+        emissive: innerEmissiveColor,
+        emissiveIntensity: 2.55,
+        roughness: 0.14,
+        metalness: 0.32,
       });
       this.weaponAuraGeo.push(moteGeo);
       this.weaponAuraMat.push(moteMat);
 
+      const anchors =
+        this.heroRig.weaponAnchors && this.heroRig.weaponAnchors.length > 0
+          ? this.heroRig.weaponAnchors
+          : [this.heroRig.weaponPivot];
       const moteCount = quality === 'mobile_eco' ? 2 : 4;
-      for (let m = 0; m < moteCount; m++) {
-        const mote = new THREE.Mesh(moteGeo, moteMat);
-        const angle = (Math.PI * 2 * m) / moteCount;
-        mote.position.set(Math.cos(angle) * 0.34, 0.22 + m * 0.14, Math.sin(angle) * 0.34);
-        auraGroup.add(mote);
-        this.weaponAuraMotes.push(mote);
+
+      for (const anchor of anchors) {
+        const auraGroup = new THREE.Group();
+        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        ringMesh.rotation.x = Math.PI * 0.5;
+        ringMesh.position.y = 0.25;
+        auraGroup.add(ringMesh);
+
+        const innerRingMesh = new THREE.Mesh(innerRingGeo, innerRingMat);
+        innerRingMesh.rotation.x = Math.PI * 0.36;
+        innerRingMesh.position.y = 0.28;
+        auraGroup.add(innerRingMesh);
+
+        const anchorMotes: THREE.Mesh[] = [];
+        for (let m = 0; m < moteCount; m++) {
+          const mote = new THREE.Mesh(moteGeo, moteMat);
+          const angle = (Math.PI * 2 * m) / moteCount;
+          mote.position.set(Math.cos(angle) * 0.36, 0.22 + m * 0.14, Math.sin(angle) * 0.36);
+          auraGroup.add(mote);
+          anchorMotes.push(mote);
+        }
+
+        anchor.add(auraGroup);
+        this.weaponAuraGroups.push(auraGroup);
+        this.weaponAuraMotes.push(anchorMotes);
       }
-
-      this.heroRig.weaponPivot.add(auraGroup);
-      this.weaponAuraGroup = auraGroup;
     }
 
-    if (engine.companion) {
-      const evoStage = getDragonEvolutionStage(engine.companion.level).stage;
-      this.companionRig = this.modelFactory.createCompanionDragonRig(
-        engine.companion.dragonId,
-        evoStage
-      );
-      this.companionRig.root.position.set(
-        toWorldX(engine.companion.x),
-        0,
-        toWorldZ(engine.companion.y)
-      );
-      this.scene.add(this.companionRig.root);
-    }
+    this.syncLocalCompanionRig(engine);
 
     if (engine.map.isCampaignRegion && engine.map.eggId) {
       this.expedition3D = new ExpeditionObjects3D(engine.map.eggId, this.textures);
@@ -327,6 +474,11 @@ export class DarkoriaScene3D {
     // Build Open-World 3D Landmarks (Hidden Chests, Regional NPC, Arcane Portal, Rare Elite Halos)
     this.openWorld3D = new OpenWorldObjects3D(engine, this.textures);
     this.scene.add(this.openWorld3D.group);
+
+    if (options?.worldTile) {
+      this.worldTransitions3D = new WorldTransitions3D(options.worldTile, engine.worldSize);
+      this.scene.add(this.worldTransitions3D.group);
+    }
 
     // Build 3D Combat VFX Manager
     this.vfx = new VfxManager3D(this.textures, quality);
@@ -340,110 +492,438 @@ export class DarkoriaScene3D {
     this.heroRig.root.position.set(this.camTargetX, 0, this.camTargetZ);
     this.updateCameraTransform(0.016, engine);
 
-    const initW = Math.max(1, container.clientWidth || window.innerWidth);
-    const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+    const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
 
-    // Setup Selective High-Threshold HDR Bloom (threshold: 0.85, strength: 0.45, radius: 0.36) on hardware GPUs
-    // Only HDR emissive elements (>0.85 linear luminance: arrows, crystals, monster eyes, purple fissures, specials)
-    // emit a real optical halo while terrain, trees, rocks & armor remain 100% razor-sharp.
-    if (!this.isSoftwareGl && (engine.settings.bloomEnabled ?? true)) {
-      const gl = this.renderer.getContext();
-      const isWebGL2 = this.renderer.capabilities.isWebGL2;
-      const hasColorBufferFloat = isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
-      const hasColorBufferHalfFloat =
-        isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_half_float'));
-      const supportsHalfFloatRT = hasColorBufferFloat || hasColorBufferHalfFloat;
-
-      // Spec-safe MSAA: WebGL2 guarantees multisampled RGBA16F only with EXT_color_buffer_float
-      const allowMsaa = isWebGL2 && (!supportsHalfFloatRT || hasColorBufferFloat);
-      const dpr = initialDpr;
-      const rt = new THREE.WebGLRenderTarget(
-        Math.max(1, Math.round(initW * dpr)),
-        Math.max(1, Math.round(initH * dpr)),
-        {
-          type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
-          samples: allowMsaa ? (quality === 'high' ? 4 : quality === 'balanced' ? 2 : 0) : 0,
-        }
-      );
-      this.composerRenderTarget = rt;
-      this.composer = new EffectComposer(this.renderer, rt);
-      this.composer.setPixelRatio(dpr);
-
-      this.renderPass = new RenderPass(this.scene, this.camera);
-      this.composer.addPass(this.renderPass);
-
-      const bloomScale = quality === 'mobile_eco' ? 0.5 : 1.0;
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(
-          Math.max(1, Math.floor(initW * dpr * bloomScale)),
-          Math.max(1, Math.floor(initH * dpr * bloomScale))
-        ),
-        this.baseBloomStrength, // strength: 0.28 (balanced, refined arcane glow)
-        0.4, // radius: 0.4
-        0.9 // threshold: 0.9 (high cutoff — affects ONLY HDR emissives in 3D canvas)
-      );
-      this.composer.addPass(this.bloomPass);
-
-      // OutputPass applies ACESFilmicToneMapping + SRGBColorSpace cleanly after linear HDR bloom
-      this.outputPass = new OutputPass();
-      this.composer.addPass(this.outputPass);
-    }
+    // Setup Selective High-Threshold HDR Bloom with runtime FBO completeness verification
+    this.buildPostProcessingComposer(initW, initH);
 
     this.resize(initW, initH);
 
     // Pre-warm shaders on hardware GPUs to eliminate first-frame combat hitch
     if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.integrityMonitor.reportRecoveredAnomaly(
+          'SHADER_OR_FBO_ERROR',
+          `Falha ao pré-compilar shaders: ${msg}`,
+          'Compilação preguiçosa ativada'
+        );
+      }
+    }
+  }
+
+  private createEnvTexture(): THREE.Texture {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    const tex = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
+    pmrem.dispose();
+    return tex;
+  }
+
+  private disposePostProcessingComposer(): void {
+    if (this.bloomPass) {
+      this.bloomPass.dispose();
+      this.bloomPass = null;
+    }
+    if (this.outputPass) {
+      this.outputPass.dispose();
+      this.outputPass = null;
+    }
+    if (this.renderPass) {
+      this.renderPass.dispose();
+      this.renderPass = null;
+    }
+    if (this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+    }
+    if (this.composerRenderTarget) {
+      this.composerRenderTarget.dispose();
+      this.composerRenderTarget = null;
+    }
+  }
+
+  private buildPostProcessingComposer(initW: number, initH: number): void {
+    this.disposePostProcessingComposer();
+
+    if (this.isSoftwareGl || this.disableComposer || !this.userBloomEnabled) {
+      this.integrityMonitor.setMode('direct', 'Renderização direta WebGL ativa');
+      return;
+    }
+
+    const gl = this.renderer.getContext();
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
+    const hasColorBufferFloat = isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
+    const hasColorBufferHalfFloat =
+      isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_half_float'));
+    const supportsHalfFloatRT = hasColorBufferFloat || hasColorBufferHalfFloat;
+
+    const allowMsaa = isWebGL2 && (!supportsHalfFloatRT || hasColorBufferFloat);
+    const dpr = this.cachedTargetDpr;
+    const rtW = Math.max(1, Math.round(initW * dpr));
+    const rtH = Math.max(1, Math.round(initH * dpr));
+
+    const candidates: Array<{ type: THREE.TextureDataType; samples: number; label: string }> = [
+      {
+        type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        samples: allowMsaa ? (this.quality === 'high' ? 4 : this.quality === 'balanced' ? 2 : 0) : 0,
+        label: 'HDR+MSAA',
+      },
+      {
+        type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        samples: 0,
+        label: 'HDR no-MSAA',
+      },
+      {
+        type: THREE.UnsignedByteType,
+        samples: 0,
+        label: 'LDR FBO',
+      },
+    ];
+
+    let selectedRt: THREE.WebGLRenderTarget | null = null;
+    const prevTarget = this.renderer.getRenderTarget();
+
+    for (let i = 0; i < candidates.length; i++) {
+      const cfg = candidates[i];
+      if (i > 0 && cfg.samples === candidates[i - 1].samples && cfg.type === candidates[i - 1].type) {
+        continue;
+      }
+      const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
+        type: cfg.type,
+        samples: cfg.samples,
+      });
+      this.renderer.setRenderTarget(rt);
+      const check = checkActiveFramebufferComplete(gl);
+      if (check.complete) {
+        selectedRt = rt;
+        break;
+      }
+      rt.dispose();
+    }
+
+    this.renderer.setRenderTarget(prevTarget);
+
+    if (!selectedRt) {
+      this.integrityMonitor.reportRecoveredAnomaly(
+        'SHADER_OR_FBO_ERROR',
+        'Framebuffer HDR incompatível com o driver gráfico.',
+        'Renderização direta segura ativada (sem FBO)'
+      );
+      this.integrityMonitor.setMode('direct');
+      return;
+    }
+
+    try {
+      this.composerRenderTarget = selectedRt;
+      this.composer = new EffectComposer(this.renderer, selectedRt);
+      this.composer.setPixelRatio(dpr);
+
+      this.renderPass = new RenderPass(this.scene, this.camera);
+      this.composer.addPass(this.renderPass);
+
+      const bloomScale = this.quality === 'mobile_eco' ? 0.5 : 1.0;
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(
+          Math.max(1, Math.floor(initW * dpr * bloomScale)),
+          Math.max(1, Math.floor(initH * dpr * bloomScale))
+        ),
+        this.baseBloomStrength,
+        0.36,
+        0.92
+      );
+      this.composer.addPass(this.bloomPass);
+
+      this.outputPass = new OutputPass();
+      this.composer.addPass(this.outputPass);
+      this.checkGlErrorNextFrame = true;
+      this.integrityMonitor.setMode('composer', 'Pipeline HDR Bloom validado');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.disposePostProcessingComposer();
+      this.integrityMonitor.reportRecoveredAnomaly(
+        'SHADER_OR_FBO_ERROR',
+        `Erro ao montar EffectComposer: ${msg}`,
+        'Renderização direta segura ativada'
+      );
+      this.integrityMonitor.setMode('direct');
+    }
+  }
+
+  private downgradeToDirectRender(reason: string): void {
+    this.disposePostProcessingComposer();
+    try {
+      this.renderer.setRenderTarget(null);
+    } catch {
+      // Ignore if context is lost
+    }
+    this.integrityMonitor.reportRecoveredAnomaly(
+      'SHADER_OR_FBO_ERROR',
+      reason,
+      'Alternado automaticamente para renderização WebGL direta'
+    );
+    this.integrityMonitor.setMode('direct');
+  }
+
+  public rebuildGpuResourcesInPlace(container?: HTMLElement): boolean {
+    if (this.disposed) return false;
+    try {
+      const targetContainer = container ?? this.renderer.domElement.parentElement ?? this.container;
+      const w = Math.max(1, targetContainer?.clientWidth || this.width || window.innerWidth || 1280);
+      const h = Math.max(1, targetContainer?.clientHeight || this.height || window.innerHeight || 720);
+      this.renderer.setRenderTarget(null);
+      this.envTexture.dispose();
+      this.envTexture = this.createEnvTexture();
+      this.scene.environment = this.envTexture;
+      for (const entry of Object.values(this.textures)) {
+        if (entry && typeof entry === 'object' && 'isTexture' in entry) {
+          (entry as THREE.Texture).needsUpdate = true;
+        }
+      }
+      // Marca TODAS as texturas e materiais da cena (incluindo heróis, dragões, monstros e bioma) para re-upload na GPU
+      this.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material)
+          ? mesh.material
+          : mesh.material
+            ? [mesh.material]
+            : [];
+        for (let i = 0; i < mats.length; i++) {
+          const mat = mats[i] as THREE.MeshStandardMaterial & Record<string, unknown>;
+          if (!mat) continue;
+          const texKeys = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap'];
+          for (let k = 0; k < texKeys.length; k++) {
+            const tex = mat[texKeys[k]] as THREE.Texture | undefined;
+            if (tex && tex.isTexture) {
+              tex.needsUpdate = true;
+            }
+          }
+          mat.needsUpdate = true;
+        }
+      });
+      this.keyLight.shadow.map?.dispose();
+      this.keyLight.shadow.map = null;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.buildPostProcessingComposer(w, h);
+      this.width = 0;
+      this.resize(w, h, true);
+      this.checkGlErrorNextFrame = true;
+      this.integrityMonitor.markContextRestored('Recursos GPU reconstruídos com sucesso');
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.integrityMonitor.reportRenderFailure('CONTEXT_RESTORE_FAILED', msg);
+      return false;
+    }
+  }
+
+  public applyLiveSettings(settings: GameSettings): void {
+    if (this.disposed) return;
+    try {
+      this.quality = settings.performanceMode;
+      this.resolutionScale = settings.resolutionScale ?? 1.0;
+      this.userBloomEnabled = settings.bloomEnabled ?? true;
+      this.userShadowsEnabled = settings.shadowsEnabled ?? true;
+
+      const castShadows =
+        !this.isSoftwareGl &&
+        this.userShadowsEnabled &&
+        this.quality !== 'mobile_eco' &&
+        this.adaptiveScaler.getState().allowDynamicShadows;
+      this.keyLight.castShadow = castShadows;
+      this.renderer.shadowMap.enabled = castShadows;
+      if (castShadows) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+
+      if (!this.userBloomEnabled) {
+        this.disposePostProcessingComposer();
+        this.renderer.setRenderTarget(null);
+        if (this.integrityMonitor.getMode() === 'composer') {
+          this.integrityMonitor.setMode('direct', 'Bloom desativado pelo jogador');
+        }
+      } else if (!this.isSoftwareGl && !this.disableComposer) {
+        if (!this.composer) {
+          this.buildPostProcessingComposer(Math.max(1, this.width), Math.max(1, this.height));
+        } else if (this.bloomPass) {
+          this.bloomPass.enabled = this.adaptiveScaler.getState().allowBloom;
+          this.integrityMonitor.setMode(
+            this.bloomPass.enabled ? 'composer' : 'direct',
+            'Preferência de Bloom atualizada'
+          );
+        }
+      }
+
+      this.checkGlErrorNextFrame = true;
+      if (this.width > 0 && this.height > 0) {
+        this.resize(this.width, this.height, true);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.downgradeToDirectRender(`Erro ao aplicar configurações de vídeo: ${msg}`);
+    }
+  }
+
+  public getDiagnostics(): GraphicsDiagnosticsSnapshot {
+    return this.integrityMonitor.getSnapshot();
+  }
+
+  public getRenderStats(): {
+    renderFrameCount: number;
+    width: number;
+    height: number;
+    contextLost: boolean;
+    disposed: boolean;
+    usingComposer: boolean;
+    domConnected: boolean;
+    cameraFinite: boolean;
+  } {
+    return {
+      renderFrameCount: this.renderFrameCount,
+      width: this.width,
+      height: this.height,
+      contextLost: this.contextLost,
+      disposed: this.disposed,
+      usingComposer:
+        Boolean(this.composer) &&
+        Boolean(this.bloomPass?.enabled) &&
+        this.integrityMonitor.getMode() === 'composer',
+      domConnected: Boolean(this.renderer.domElement?.parentElement),
+      cameraFinite:
+        isVector3Finite(this.camera.position) &&
+        isMatrix4Finite(this.camera.matrixWorld) &&
+        isMatrix4Finite(this.camera.projectionMatrix),
+    };
+  }
+
+  private computeTargetDpr(): number {
+    return computeResponsiveDpr({
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      userResolutionScale: this.resolutionScale,
+      adaptiveScaleMultiplier: this.adaptiveScaler.getState().scaleMultiplier,
+      isMobileDevice: this.isMobileDevice,
+      quality: this.quality,
+      isSoftwareGl: this.isSoftwareGl,
+    });
+  }
+
+  public getAdaptiveQualityState(): AdaptiveQualityState {
+    return this.adaptiveScaler.getState();
+  }
+
+  private applyAdaptiveQuality(state: AdaptiveQualityState): void {
+    if (this.bloomPass) {
+      const nextBloom = state.allowBloom && this.userBloomEnabled;
+      this.bloomPass.enabled = nextBloom;
+      if (!nextBloom && this.integrityMonitor.getMode() === 'composer') {
+        this.renderer.setRenderTarget(null);
+        this.integrityMonitor.setMode('direct', 'Qualidade adaptativa desativou Bloom');
+      } else if (nextBloom && this.composer && this.integrityMonitor.getMode() === 'direct') {
+        this.checkGlErrorNextFrame = true;
+        this.integrityMonitor.setMode('composer', 'Qualidade adaptativa reativou Bloom');
+      }
+    }
+
+    if (this.userShadowsEnabled && this.quality !== 'mobile_eco' && !this.isSoftwareGl) {
+      this.keyLight.castShadow = state.allowDynamicShadows;
+      this.renderer.shadowMap.enabled = state.allowDynamicShadows;
+      this.renderer.shadowMap.autoUpdate = state.allowDynamicShadows && state.shadowUpdateInterval <= 1;
+      if (state.allowDynamicShadows) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
+
+    if (this.width > 0 && this.height > 0) {
+      this.resize(this.width, this.height, true);
     }
   }
 
   public adjustZoom(delta: number): void {
+    if (!Number.isFinite(delta)) return;
     this.targetZoom = THREE.MathUtils.clamp(this.targetZoom + delta, 0.78, 1.32);
   }
 
-  public resize(width: number, height: number): void {
+  public resize(width: number, height: number, forceDprRefresh = false): void {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      // Ignora colapsos transitórios de layout (0x0) sem destruir o buffer atual válido
+      return;
+    }
     const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
-    const desiredDpr = this.isSoftwareGl
-      ? 1
-      : Math.min(2, Math.max(0.65, (window.devicePixelRatio || 1) * this.resolutionScale));
-    const dprChanged = this.renderer.getPixelRatio() !== desiredDpr;
+    if (w === this.width && h === this.height && !forceDprRefresh) return;
+
+    if (w !== this.width || h !== this.height || forceDprRefresh) {
+      this.cachedTargetDpr = this.computeTargetDpr();
+    }
+    const desiredDpr = safeFinite(this.cachedTargetDpr, 1);
+    const dprChanged = Math.abs(this.renderer.getPixelRatio() - desiredDpr) >= 0.01;
     if (dprChanged) {
       this.renderer.setPixelRatio(desiredDpr);
     }
     if (w === this.width && h === this.height && !dprChanged) return;
     this.width = w;
     this.height = h;
-    this.camera.aspect = w / h;
+    this.camera.aspect = THREE.MathUtils.clamp(w / Math.max(1, h), 0.25, 4.0);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
 
-    if (this.composer) {
-      this.composer.setPixelRatio(desiredDpr);
-      this.composer.setSize(w, h);
-      if (this.bloomPass && this.quality === 'mobile_eco') {
-        this.bloomPass.setSize(
-          Math.max(1, Math.floor(w * desiredDpr * 0.5)),
-          Math.max(1, Math.floor(h * desiredDpr * 0.5))
-        );
+    if (this.composer && this.composerRenderTarget) {
+      try {
+        this.composer.setPixelRatio(desiredDpr);
+        this.composer.setSize(w, h);
+        this.checkGlErrorNextFrame = true;
+        if (this.bloomPass) {
+          const bloomScale =
+            this.quality === 'mobile_eco' || this.adaptiveScaler.getState().tier >= 1 ? 0.5 : 1.0;
+          this.bloomPass.setSize(
+            Math.max(1, Math.floor(w * desiredDpr * bloomScale)),
+            Math.max(1, Math.floor(h * desiredDpr * bloomScale))
+          );
+        }
+        // Valida completude do FBO após redimensionamento (crítico em Adreno/Mali durante troca de orientação Android)
+        if (this.bloomPass?.enabled && this.integrityMonitor.getMode() === 'composer') {
+          const gl = this.renderer.getContext();
+          const prevTarget = this.renderer.getRenderTarget();
+          this.renderer.setRenderTarget(this.composerRenderTarget);
+          const check = checkActiveFramebufferComplete(gl);
+          this.renderer.setRenderTarget(prevTarget);
+          if (!check.complete) {
+            this.downgradeToDirectRender(
+              `Framebuffer HDR incompleto após redimensionamento (${check.status})`
+            );
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.downgradeToDirectRender(`Erro ao redimensionar EffectComposer: ${msg}`);
       }
     }
   }
 
   private updateCameraTransform(dt: number, engine: DarkoriaEngine): void {
-    const px = toWorldX(engine.player.x);
-    const pz = toWorldZ(engine.player.y);
+    const rawPx = toWorldX(safeFinite(engine.player.x, engine.worldSize * 0.5));
+    const rawPz = toWorldZ(safeFinite(engine.player.y, engine.worldSize * 0.5));
+    const px = safeFinite(rawPx, 0);
+    const pz = safeFinite(rawPz, 0);
 
-    // Smooth exponential camera follow (zero jitter)
-    this.camTargetX = THREE.MathUtils.damp(this.camTargetX, px, 8.5, dt);
-    this.camTargetZ = THREE.MathUtils.damp(this.camTargetZ, pz, 8.5, dt);
+    // Smooth exponential camera follow (immune to NaN latching)
+    this.camTargetX = safeDamp(this.camTargetX, px, 8.5, dt, px);
+    this.camTargetZ = safeDamp(this.camTargetZ, pz, 8.5, dt, pz);
 
     // Automatically widen isometric framing slightly during boss encounters or portrait phones
     const aspect = this.width / Math.max(1, this.height);
     const portraitBoost = aspect < 0.85 ? 1.24 : aspect < 1.1 ? 1.12 : 1.0;
     const bossBoost = engine.enemies.some((e) => e.kind === 'boss') ? 1.1 : 1.0;
-    const desiredZoom = this.targetZoom * portraitBoost * bossBoost;
-    this.zoomFactor = THREE.MathUtils.damp(this.zoomFactor, desiredZoom, 4.5, dt);
+    const desiredZoom = safeFinite(this.targetZoom, 1.0) * portraitBoost * bossBoost;
+    this.zoomFactor = THREE.MathUtils.clamp(
+      safeDamp(this.zoomFactor, desiredZoom, 4.5, dt, 1.0),
+      0.72,
+      1.65
+    );
 
     if (this.microShakeTime > 0) {
       this.microShakeTime = Math.max(0, this.microShakeTime - dt);
@@ -463,7 +943,7 @@ export class DarkoriaScene3D {
         const t = this.microShakeTime / Math.max(0.001, this.microShakeDuration);
         totalMag += this.microShakeMag * t * t;
       }
-      totalMag = Math.min(0.52, totalMag);
+      totalMag = safeFinite(Math.min(0.52, totalMag), 0);
       if (totalMag > 0.001) {
         shakeX = (Math.random() - 0.5) * totalMag;
         shakeZ = (Math.random() - 0.5) * totalMag;
@@ -479,6 +959,27 @@ export class DarkoriaScene3D {
       this.camTargetZ + camBack + shakeZ
     );
     this.camera.lookAt(this.camTargetX + shakeX * 0.4, 0.75, this.camTargetZ + shakeZ * 0.4);
+    this.camera.updateMatrixWorld();
+
+    if (
+      !isVector3Finite(this.camera.position) ||
+      !isMatrix4Finite(this.camera.matrixWorld) ||
+      !isMatrix4Finite(this.camera.projectionMatrix)
+    ) {
+      this.camTargetX = px;
+      this.camTargetZ = pz;
+      this.zoomFactor = 1.0;
+      this.camera.aspect = Math.max(0.25, this.width / Math.max(1, this.height));
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(px, 20.5, pz + 15.8);
+      this.camera.lookAt(px, 0.75, pz);
+      this.camera.updateMatrixWorld();
+      this.integrityMonitor.reportRecoveredAnomaly(
+        'NAN_CAMERA_OR_SCENE',
+        'Matriz ou posição de câmera inválida detectada.',
+        'Câmera reposicionada automaticamente no herói'
+      );
+    }
 
     // Keep shadow-casting directional key light tightly centered on hero
     this.keyLight.position.set(this.camTargetX + 14, 28, this.camTargetZ + 16);
@@ -487,18 +988,105 @@ export class DarkoriaScene3D {
 
     // Organic enchanted hero aura flicker
     this.heroLight.position.set(px, 2.35, pz);
-    this.heroLight.intensity = 3.6 + Math.sin(engine.elapsedSec * 7.2) * 0.35;
+    this.heroLight.intensity = 2.45 + Math.sin(safeFinite(engine.elapsedSec, 0) * 7.2) * 0.25;
+  }
+
+  private syncLocalCompanionRig(engine: DarkoriaEngine): void {
+    if (!engine.companion) {
+      if (this.companionRig) {
+        this.scene.remove(this.companionRig.root);
+        this.companionRig.dispose();
+        this.companionRig = null;
+        this.companionKey = null;
+      }
+      return;
+    }
+
+    const evoStage = getDragonEvolutionStage(engine.companion.level).stage;
+    const nextKey = `${engine.companion.dragonId}:${evoStage}`;
+    if (this.companionRig && this.companionKey === nextKey) {
+      return;
+    }
+
+    if (this.companionRig) {
+      this.scene.remove(this.companionRig.root);
+      this.companionRig.dispose();
+      this.companionRig = null;
+    }
+
+    const tierMap: Record<DragonEvolutionStage, number> = {
+      filhote: 1,
+      jovem: 2,
+      adulto: 3,
+      ancestral: 4,
+      lendario: 5,
+    };
+    this.companionTier = tierMap[evoStage] ?? 2;
+    this.companionRig = this.modelFactory.createCompanionDragonRig(
+      engine.companion.dragonId,
+      evoStage
+    );
+    this.companionRig.root.position.set(
+      toWorldX(engine.companion.x),
+      0,
+      toWorldZ(engine.companion.y)
+    );
+    this.scene.add(this.companionRig.root);
+    this.companionKey = nextKey;
   }
 
   public syncAndRender(engine: DarkoriaEngine, rawDt: number): void {
     if (this.disposed) return;
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+    const gl = this.renderer.getContext();
+    if (this.contextLost || gl.isContextLost?.()) {
+      if (!this.contextLost) {
+        this.contextLost = true;
+        this.integrityMonitor.markContextLost('Contexto WebGL perdido durante o quadro de renderização.');
+      }
+      return;
+    }
+
+    // Garante que o canvas WebGL permaneça anexado ao contêiner da arena
+    if (!this.renderer.domElement.parentElement && this.container?.isConnected) {
+      this.container.appendChild(this.renderer.domElement);
+    }
+
+    // Garante que background e fog da cena nunca fiquem nulos ou preto puro
+    if (!(this.scene.background instanceof THREE.Color)) {
+      this.scene.background = new THREE.Color(this.fallbackBgHex);
+    }
+
+    if (this.width <= 1 || this.height <= 1) {
+      const parent = this.renderer.domElement.parentElement ?? this.container;
+      const pw = parent?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
+      const ph = parent?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0);
+      if (pw > 1 && ph > 1) {
+        this.resize(pw, ph, true);
+      }
+    }
+
+    const safeRawDt = safeFinite(rawDt, 0.016);
+    const dt = Math.min(0.05, Math.max(0.001, safeRawDt));
     const frozen =
       engine.isPaused ||
       Boolean(engine.pendingLevelUpChoices) ||
       Boolean(engine.pendingEggDiscovery);
+    const adaptiveState = this.adaptiveScaler.recordFrame(safeRawDt, frozen);
+    if (adaptiveState.changed) {
+      this.applyAdaptiveQuality(adaptiveState);
+    }
+    this.renderFrameCount += 1;
+    if (
+      adaptiveState.allowDynamicShadows &&
+      adaptiveState.shadowUpdateInterval > 1 &&
+      this.renderFrameCount % adaptiveState.shadowUpdateInterval === 0
+    ) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     const simDt = frozen ? 0 : dt;
-    const elapsed = engine.elapsedSec;
+    const elapsed = safeFinite(engine.elapsedSec, 0);
 
     // 1. Update 3D Environment animations (seal, braziers, crystals, motes)
     if (!frozen) {
@@ -508,33 +1096,121 @@ export class DarkoriaScene3D {
       this.expedition3D.sync(engine, elapsed);
     }
     this.openWorld3D.sync(engine, elapsed);
-
-    // 2. Sync & Animate Sculpted 3D Hero Rig & Optional Flying Companion Dragon
-    const px = toWorldX(engine.player.x);
-    const pz = toWorldZ(engine.player.y);
-    this.heroRig.root.position.set(px, 0, pz);
-    this.heroRig.update(engine.player, elapsed, simDt);
-    if (this.weaponAuraGroup) {
-      this.weaponAuraGroup.rotation.y = elapsed * 2.8;
-      for (let m = 0; m < this.weaponAuraMotes.length; m++) {
-        const mote = this.weaponAuraMotes[m];
-        const a = elapsed * 3.4 + (Math.PI * 2 * m) / Math.max(1, this.weaponAuraMotes.length);
-        mote.position.set(
-          Math.cos(a) * 0.34,
-          0.22 + Math.sin(elapsed * 4.2 + m * 1.4) * 0.16,
-          Math.sin(a) * 0.34
-        );
-        mote.rotation.y = elapsed * 4.0 + m;
-      }
+    if (this.worldTransitions3D && !frozen) {
+      this.worldTransitions3D.update(elapsed, engine);
     }
 
+    // 2. Sync & Animate Sculpted 3D Hero Rig & Optional Flying Companion Dragon
+    const px = safeFinite(toWorldX(safeFinite(engine.player.x, engine.worldSize * 0.5)), 0);
+    const pz = safeFinite(toWorldZ(safeFinite(engine.player.y, engine.worldSize * 0.5)), 0);
+    this.heroRig.root.visible = true;
+    this.heroRig.root.position.set(px, 0, pz);
+    this.heroRig.update(engine.player, elapsed, simDt);
+    if (this.weaponAuraGroups.length > 0) {
+      const isSwinging = engine.player.swingAnimTimer > 0;
+      const swingBoost = isSwinging ? 1.24 : 1.0;
+      for (let g = 0; g < this.weaponAuraGroups.length; g++) {
+        const auraGroup = this.weaponAuraGroups[g];
+        const motes = this.weaponAuraMotes[g] ?? [];
+        auraGroup.scale.setScalar(swingBoost);
+        auraGroup.rotation.y = elapsed * (isSwinging ? 5.2 : 2.8) * (g % 2 === 0 ? 1 : -1);
+        for (let m = 0; m < motes.length; m++) {
+          const mote = motes[m];
+          const a =
+            elapsed * (isSwinging ? 5.8 : 3.4) +
+            (Math.PI * 2 * m) / Math.max(1, motes.length);
+          const orbitR = isSwinging ? 0.42 : 0.36;
+          mote.position.set(
+            Math.cos(a) * orbitR,
+            0.22 + Math.sin(elapsed * 4.2 + m * 1.4) * 0.16,
+            Math.sin(a) * orbitR
+          );
+          mote.rotation.y = elapsed * 4.0 + m;
+        }
+      }
+      if (
+        !frozen &&
+        this.weaponSwingSparkHex &&
+        engine.player.swingAnimTimer > this.prevSwingAnimTimer + 0.04
+      ) {
+        this.vfx.spawnWeaponEnchantSpark(px, pz, engine.player.swingAngle, this.weaponSwingSparkHex);
+      }
+    }
+    this.prevSwingAnimTimer = engine.player.swingAnimTimer;
+
+    if (!frozen && engine.dodgeActiveTimer > 0) {
+      const isBurst = this.prevDodgeActiveTimer <= 0;
+      this.vfx.spawnDashTrailVfx(px, pz, engine.player.facingAngle, engine.hero.accentColor, isBurst);
+    }
+    this.prevDodgeActiveTimer = engine.dodgeActiveTimer;
+
+    this.syncLocalCompanionRig(engine);
+
     if (this.companionRig && engine.companion) {
-      this.companionRig.root.position.set(
-        toWorldX(engine.companion.x),
-        0,
-        toWorldZ(engine.companion.y)
-      );
+      const dx = toWorldX(engine.companion.x);
+      const dz = toWorldZ(engine.companion.y);
+      this.companionRig.root.position.set(dx, 0, dz);
       this.companionRig.update(engine.companion, elapsed, simDt);
+
+      if (!frozen) {
+        const dragonDef = DRAGON_EGG_MAP[engine.companion.dragonId];
+        const frenzyActive = engine.dragonFrenzyTimer > 0;
+        const trailInterval = frenzyActive
+          ? this.quality === 'mobile_eco' || adaptiveState.tier >= 2
+            ? 0.085
+            : 0.042
+          : this.quality === 'mobile_eco' || adaptiveState.tier >= 2
+            ? 0.14
+            : 0.075;
+        this.dragonTrailAccum += simDt;
+        if (this.dragonTrailAccum >= trailInterval) {
+          this.dragonTrailAccum = 0;
+          const tailOffset = -0.48;
+          const tx = dx - Math.cos(engine.companion.facingAngle) * tailOffset;
+          const tz = dz - Math.sin(engine.companion.facingAngle) * tailOffset;
+          this.vfx.spawnDragonTrailMote(
+            tx,
+            1.75 + this.companionTier * 0.08,
+            tz,
+            frenzyActive ? '#A855F7' : dragonDef.primaryColor,
+            frenzyActive ? '#FBBF24' : dragonDef.glowColor,
+            frenzyActive ? Math.min(5, this.companionTier + 1) : this.companionTier
+          );
+        }
+        if (frenzyActive) {
+          const enteredFrenzy = this.prevDragonFrenzyTimer <= 0;
+          this.frenzyRingAccum += simDt;
+          if (enteredFrenzy || this.frenzyRingAccum >= 1.15) {
+            this.frenzyRingAccum = 0;
+            this.vfx.spawnLocalRing(
+              dx,
+              dz,
+              '#FBBF24',
+              0.45,
+              2.8 + this.companionTier * 0.35,
+              0.42
+            );
+            if (enteredFrenzy) {
+              this.vfx.spawnBurst3D(dx, 1.5, dz, '#A855F7', 12, 6.2, 1.05, 3.0);
+            }
+          }
+        } else {
+          this.frenzyRingAccum = 0;
+        }
+        this.prevDragonFrenzyTimer = engine.dragonFrenzyTimer;
+
+        if (engine.companion.skillAnimTimer > this.prevDragonSkillAnim + 0.1) {
+          this.vfx.spawnLocalRing(
+            dx,
+            dz,
+            dragonDef.glowColor,
+            0.45,
+            2.2 + this.companionTier * 0.35,
+            0.42
+          );
+        }
+        this.prevDragonSkillAnim = engine.companion.skillAnimTimer;
+      }
     }
 
     // Reusable 3-PointLight Combat Pool (Slot 0: Burst/Special/Shockwave, Slots 1-2: Live Projectiles & Spells)
@@ -556,7 +1232,7 @@ export class DarkoriaScene3D {
       }
 
       if (burstSlot.energy > 0.05) {
-        burstSlot.energy = THREE.MathUtils.damp(burstSlot.energy, 0, 6.8, simDt);
+        burstSlot.energy = safeDamp(burstSlot.energy, 0, 6.8, simDt, 0);
         burstSlot.light.intensity = burstSlot.energy;
       } else {
         burstSlot.energy = 0;
@@ -613,20 +1289,28 @@ export class DarkoriaScene3D {
             );
           }
           slot.light.color.copy(this.tmpLightColor);
-          slot.light.position.set(toWorldX(pr.x), 1.45, toWorldZ(pr.y));
+          slot.light.position.set(
+            safeFinite(toWorldX(pr.x), px),
+            1.45,
+            safeFinite(toWorldZ(pr.y), pz)
+          );
           const targetInt = pr.style === 'orb' ? maxProjLightIntensity : maxProjLightIntensity * 0.78;
-          slot.energy = THREE.MathUtils.damp(slot.energy, targetInt, 14, simDt);
+          slot.energy = safeDamp(slot.energy, targetInt, 14, simDt, 0);
           slot.light.intensity = slot.energy;
         } else {
           // Fallback: if a second recent ring explosion exists, illuminate it briefly; otherwise fade smoothly
           const ringFallback = engine.rings.length > 1 + s ? engine.rings[engine.rings.length - 2 - s] : null;
           if (ringFallback && ringFallback.life > ringFallback.maxLife * 0.55) {
             slot.light.color.set(ringFallback.color);
-            slot.light.position.set(toWorldX(ringFallback.x), 2.0, toWorldZ(ringFallback.y));
-            slot.energy = THREE.MathUtils.damp(slot.energy, 5.5, 10, simDt);
+            slot.light.position.set(
+              safeFinite(toWorldX(ringFallback.x), px),
+              2.0,
+              safeFinite(toWorldZ(ringFallback.y), pz)
+            );
+            slot.energy = safeDamp(slot.energy, 5.5, 10, simDt, 0);
             slot.light.intensity = slot.energy;
           } else if (slot.energy > 0.04) {
-            slot.energy = THREE.MathUtils.damp(slot.energy, 0, 9.5, simDt);
+            slot.energy = safeDamp(slot.energy, 0, 9.5, simDt, 0);
             slot.light.intensity = slot.energy;
           } else {
             slot.energy = 0;
@@ -636,7 +1320,7 @@ export class DarkoriaScene3D {
       }
     } else if (burstSlot && burstSlot.energy > 0.05) {
       // Allow Level-Up golden light burst to breathe & decay smoothly while Level-Up modal is displayed
-      burstSlot.energy = THREE.MathUtils.damp(burstSlot.energy, 0, 2.2, dt);
+      burstSlot.energy = safeDamp(burstSlot.energy, 0, 2.2, dt, 0);
       burstSlot.light.intensity = burstSlot.energy;
       this.fxLightEnergy = burstSlot.energy;
     }
@@ -655,7 +1339,11 @@ export class DarkoriaScene3D {
       }
       const isVanished = Boolean(enemy.vanishTimer && enemy.vanishTimer > 0);
       entry.rig.root.visible = !isVanished;
-      entry.rig.root.position.set(toWorldX(enemy.x), 0, toWorldZ(enemy.y));
+      entry.rig.root.position.set(
+        safeFinite(toWorldX(enemy.x), px),
+        0,
+        safeFinite(toWorldZ(enemy.y), pz)
+      );
       if (!isVanished) {
         entry.rig.update(enemy, elapsed, simDt);
       }
@@ -713,9 +1401,15 @@ export class DarkoriaScene3D {
       this.prevSpecialCasts = engine.specialCasts;
     }
 
-    // 4. Update Isometric Camera first so smoke billboards and X-Ray occlusion align with current frame's view
+    // 4. Update Isometric Camera first so smoke billboards, X-Ray occlusion, and LOD distances align with current frame's view
     this.updateCameraTransform(dt, engine);
     this.env3D.updateOcclusion(this.camera.position, px, pz, dt);
+    this.heroRig.lod?.update(this.camera);
+    this.enemyRigs.forEach((entry) => {
+      if (entry.rig.root.visible) {
+        entry.rig.lod?.update(this.camera);
+      }
+    });
 
     // 5. Sync 3D Combat VFX, Pooled Projectiles, Slash Trails, Specials, Level-Up Pillar & Particle Pools
     this.vfx.sync(engine, elapsed, simDt, this.camera.quaternion, dt);
@@ -723,25 +1417,125 @@ export class DarkoriaScene3D {
     // Apply signature special ability / Boss Impact / Level-Up flash light pulse onto Pool Slot 0
     if (this.vfx.pendingFlashColor !== null && burstSlot) {
       burstSlot.light.color.setHex(this.vfx.pendingFlashColor);
-      burstSlot.light.position.set(this.vfx.pendingFlashX, 2.5, this.vfx.pendingFlashZ);
-      burstSlot.energy = Math.max(burstSlot.energy, this.vfx.pendingFlashEnergy);
+      burstSlot.light.position.set(
+        safeFinite(this.vfx.pendingFlashX, px),
+        2.5,
+        safeFinite(this.vfx.pendingFlashZ, pz)
+      );
+      burstSlot.energy = Math.max(burstSlot.energy, safeFinite(this.vfx.pendingFlashEnergy, 6));
       burstSlot.light.intensity = burstSlot.energy;
       this.fxLightEnergy = burstSlot.energy;
       this.vfx.pendingFlashColor = null;
     }
 
-    // Subtle dynamic bloom surge during special ability detonations, smoothly returning to 0.28
-    if (this.bloomPass) {
+    // Subtle dynamic bloom surge during special ability detonations, smoothly returning to 0.24
+    if (this.bloomPass && this.bloomPass.enabled) {
       const surge = this.fxLightEnergy > 5.0 ? Math.min(0.07, (this.fxLightEnergy - 5.0) * 0.012) : 0;
       const targetStrength = this.baseBloomStrength + surge;
-      this.bloomPass.strength = THREE.MathUtils.damp(this.bloomPass.strength, targetStrength, 10, dt);
+      this.bloomPass.strength = THREE.MathUtils.clamp(
+        safeDamp(this.bloomPass.strength, targetStrength, 10, dt, this.baseBloomStrength),
+        0,
+        0.45
+      );
     }
 
-    // 6. Render Frame (Selective HDR Bloom Composer on GPU, direct render on software WebGL)
-    if (this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    // Sanitiza transformações de entidades principais antes de renderizar (previne NaN no Bloom HDR)
+    sanitizeObject3DTransforms(this.heroRig.root, px, 0, pz);
+    if (this.companionRig) {
+      sanitizeObject3DTransforms(this.companionRig.root, px, 0, pz);
+    }
+    this.enemyRigs.forEach((entry) => {
+      sanitizeObject3DTransforms(entry.rig.root, px, 0, pz);
+    });
+
+    // Check GLB asset warnings periodically during combat startup without blocking gameplay
+    if (this.renderFrameCount % 120 === 1) {
+      const failedGlbs = glbAssetManager.getFailedAssetKeys();
+      for (let f = 0; f < failedGlbs.length; f++) {
+        this.integrityMonitor.reportAssetWarning(failedGlbs[f].key, failedGlbs[f].reason);
+      }
+    }
+
+    // 6. Render Frame with automatic composer->direct fallback, black-frame probe, and WebGL error recovery
+    const useComposer =
+      Boolean(this.composer) &&
+      Boolean(this.bloomPass?.enabled) &&
+      this.userBloomEnabled &&
+      this.integrityMonitor.getMode() === 'composer';
+
+    try {
+      if (useComposer && this.composer) {
+        this.composer.render();
+        if (this.renderFrameCount <= 6 || this.checkGlErrorNextFrame || this.renderFrameCount % 60 === 0) {
+          this.checkGlErrorNextFrame = false;
+          const glErr = gl.getError();
+          if (glErr !== gl.NO_ERROR) {
+            this.downgradeToDirectRender(`Erro WebGL ${glErr} durante render HDR Bloom.`);
+            this.renderer.render(this.scene, this.camera);
+          }
+        }
+      } else {
+        this.renderer.setRenderTarget(null);
+        this.renderer.render(this.scene, this.camera);
+      }
+
+      // Sonda esparsa de baixo custo para detectar quadro 100% preto silencioso (FBO/Bloom/Shader corrompido)
+      if (
+        !this.isSoftwareGl &&
+        !this.blackFrameRecoveryAttempted &&
+        (this.renderFrameCount === 10 || this.renderFrameCount % 180 === 10)
+      ) {
+        const drawingW = gl.drawingBufferWidth || Math.round(this.width * this.cachedTargetDpr);
+        const drawingH = gl.drawingBufferHeight || Math.round(this.height * this.cachedTargetDpr);
+        if (!verifyFramebufferNotPureBlack(gl, drawingW, drawingH)) {
+          this.blackFrameRecoveryAttempted = true;
+          if (useComposer) {
+            this.downgradeToDirectRender(
+              'Quadro preto silencioso detectado no EffectComposer HDR; ativando modo direto.'
+            );
+            this.renderer.render(this.scene, this.camera);
+          } else {
+            const directive = this.integrityMonitor.reportRenderFailure(
+              'BLACK_FRAME_DETECTED',
+              'Buffer WebGL retornou apenas pixels pretos durante o combate.'
+            );
+            if (directive === 'rebuild_scene' && !this.rebuildRequested) {
+              this.rebuildRequested = true;
+              this.onRequestSceneRebuild?.('black_frame_detected');
+            }
+          }
+          return;
+        }
+      }
+
+      this.integrityMonitor.resetConsecutiveErrors();
+      this.rebuildRequested = false;
+      if (this.renderFrameCount % 180 === 20) {
+        this.blackFrameRecoveryAttempted = false;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (useComposer) {
+        this.downgradeToDirectRender(`Exceção no EffectComposer: ${msg}`);
+        try {
+          this.renderer.setRenderTarget(null);
+          this.renderer.render(this.scene, this.camera);
+          return;
+        } catch (directErr) {
+          const dMsg = directErr instanceof Error ? directErr.message : String(directErr);
+          const directive = this.integrityMonitor.reportRenderFailure('RENDER_EXCEPTION', dMsg);
+          if (directive === 'rebuild_scene' && !this.rebuildRequested) {
+            this.rebuildRequested = true;
+            this.onRequestSceneRebuild?.(`render_exception:${dMsg}`);
+          }
+          return;
+        }
+      }
+      const directive = this.integrityMonitor.reportRenderFailure('RENDER_EXCEPTION', msg);
+      if (directive === 'rebuild_scene' && !this.rebuildRequested) {
+        this.rebuildRequested = true;
+        this.onRequestSceneRebuild?.(`render_exception:${msg}`);
+      }
     }
   }
 
@@ -834,12 +1628,12 @@ export class DarkoriaScene3D {
         this.remoteHeroRigs.set(rp.clientId, entry);
       }
 
-      const targetX = toWorldX(rp.x);
-      const targetZ = toWorldZ(rp.y);
+      const targetX = safeFinite(toWorldX(rp.x), entry.curX);
+      const targetZ = safeFinite(toWorldZ(rp.y), entry.curZ);
       const prevX = entry.curX;
       const prevZ = entry.curZ;
-      entry.curX = THREE.MathUtils.damp(entry.curX, targetX, 14, clampedDt);
-      entry.curZ = THREE.MathUtils.damp(entry.curZ, targetZ, 14, clampedDt);
+      entry.curX = safeDamp(entry.curX, targetX, 14, clampedDt, targetX);
+      entry.curZ = safeDamp(entry.curZ, targetZ, 14, clampedDt, targetZ);
 
       const moveDist = Math.hypot(entry.curX - prevX, entry.curZ - prevZ);
       const isMoving = rp.animState === 'run' || moveDist > 0.015;
@@ -922,8 +1716,8 @@ export class DarkoriaScene3D {
         const orbitAngle = elapsed * 1.45 + i * 2.1;
         const desiredDX = entry.curX + Math.cos(orbitAngle) * 1.75;
         const desiredDZ = entry.curZ + Math.sin(orbitAngle) * 1.55;
-        entry.dragonCurX = THREE.MathUtils.damp(entry.dragonCurX, desiredDX, 6.5, clampedDt);
-        entry.dragonCurZ = THREE.MathUtils.damp(entry.dragonCurZ, desiredDZ, 6.5, clampedDt);
+        entry.dragonCurX = safeDamp(entry.dragonCurX, desiredDX, 6.5, clampedDt, desiredDX);
+        entry.dragonCurZ = safeDamp(entry.dragonCurZ, desiredDZ, 6.5, clampedDt, desiredDZ);
 
         entry.dragonProxy.level = rp.dragonLevel || 1;
         entry.dragonProxy.facingAngle = rp.facingAngle;
@@ -965,22 +1759,30 @@ export class DarkoriaScene3D {
   ): void {
     ctx.clearRect(0, 0, width, height);
 
-    // 1. Subtle Low-HP Crimson Vignette
+    // 1. Subtle Low-HP Crimson Vignette (cached gradient + alpha modulation)
     const hpRatio = engine.player.hp / Math.max(1, engine.player.maxHp);
     if (hpRatio <= 0.3) {
       const pulse = 0.22 + Math.sin(engine.elapsedSec * 7.5) * 0.1;
-      const vig = ctx.createRadialGradient(
-        width * 0.5,
-        height * 0.5,
-        Math.min(width, height) * 0.28,
-        width * 0.5,
-        height * 0.5,
-        Math.max(width, height) * 0.72
-      );
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, `rgba(185, 28, 28, ${pulse.toFixed(3)})`);
-      ctx.fillStyle = vig;
+      if (!this.lowHpVignetteGrad || this.lowHpVignetteW !== width || this.lowHpVignetteH !== height) {
+        const vig = ctx.createRadialGradient(
+          width * 0.5,
+          height * 0.5,
+          Math.min(width, height) * 0.28,
+          width * 0.5,
+          height * 0.5,
+          Math.max(width, height) * 0.72
+        );
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(185, 28, 28, 1)');
+        this.lowHpVignetteGrad = vig;
+        this.lowHpVignetteW = width;
+        this.lowHpVignetteH = height;
+      }
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = this.lowHpVignetteGrad;
       ctx.fillRect(0, 0, width, height);
+      ctx.restore();
     }
 
     // 2. Projected 3D Enemy Overhead HP Bars, Category Badges, 7 Elite Modifier Tags & Magic Shields
@@ -1111,6 +1913,49 @@ export class DarkoriaScene3D {
       }
     }
 
+    // Narrative Campaign Stage Objects Projected Labels & HP Bars
+    for (const obj of engine.campaignStageObjects) {
+      if (obj.collected) continue;
+      _projVec.set(toWorldX(obj.x), 2.85, toWorldZ(obj.y));
+      _projVec.project(this.camera);
+      if (_projVec.z > 1) continue;
+      const ox = (_projVec.x * 0.5 + 0.5) * width;
+      const oy = (-_projVec.y * 0.5 + 0.5) * height;
+      if (ox < -90 || ox > width + 90 || oy < -40 || oy > height + 40) continue;
+
+      ctx.save();
+      ctx.font = '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(7, 5, 14, 0.94)';
+      const icon =
+        obj.kind === 'portal'
+          ? '⬡ '
+          : obj.kind === 'cage'
+            ? '🗝 '
+            : obj.kind === 'protect_ally'
+              ? '🛡 '
+              : obj.kind === 'secret_seal'
+                ? '❖ '
+                : obj.kind === 'material_node'
+                  ? '✦ '
+                  : '★ ';
+      ctx.strokeText(`${icon}${obj.label}`, ox, oy - (obj.maxHp ? 8 : 2));
+      ctx.fillStyle = obj.accentColor;
+      ctx.fillText(`${icon}${obj.label}`, ox, oy - (obj.maxHp ? 8 : 2));
+
+      if (obj.maxHp && obj.hp !== undefined) {
+        const barW = 64;
+        const pct = Math.max(0, Math.min(1, obj.hp / Math.max(1, obj.maxHp)));
+        ctx.fillStyle = 'rgba(8, 6, 14, 0.88)';
+        ctx.fillRect(ox - barW * 0.5 - 1, oy - 5, barW + 2, 7);
+        ctx.fillStyle = obj.kind === 'protect_ally' ? '#34D399' : '#C084FC';
+        ctx.fillRect(ox - barW * 0.5, oy - 4, barW * pct, 5);
+      }
+      ctx.restore();
+    }
+
     // Remote Multiplayer Hunters Projected Overhead Nameplates & HP Bars
     this.remoteHeroRigs.forEach((entry) => {
       const rp = entry.state;
@@ -1144,26 +1989,30 @@ export class DarkoriaScene3D {
       ctx.restore();
     });
 
-    // 3. Projected 3D Floating Damage Numbers & Skill Callouts
+    // 3. Projected 3D Floating Damage Numbers & Skill Callouts (compact & legible)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (const ft of engine.floatingTexts) {
+    const visibleFloating =
+      engine.floatingTexts.length > 26
+        ? engine.floatingTexts.slice(-26)
+        : engine.floatingTexts;
+    for (const ft of visibleFloating) {
       const progress = 1 - ft.life / Math.max(0.01, ft.maxLife);
-      const liftY = 1.65 + progress * 1.45;
+      const liftY = 1.6 + progress * 1.25;
       _projVec.set(toWorldX(ft.x), liftY, toWorldZ(ft.y));
       _projVec.project(this.camera);
       if (_projVec.z > 1) continue;
 
       const sx = (_projVec.x * 0.5 + 0.5) * width;
       const sy = (-_projVec.y * 0.5 + 0.5) * height;
-      const alpha = Math.max(0, Math.min(1, (ft.life / ft.maxLife) * 1.45));
-      const fontSize = Math.round(14 * ft.scale);
+      const alpha = Math.max(0, Math.min(0.92, (ft.life / ft.maxLife) * 1.35));
+      const fontSize = Math.round(10.5 * Math.min(1.18, ft.scale));
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(7, 5, 14, 0.92)';
+      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(7, 5, 14, 0.88)';
       ctx.strokeText(ft.text, sx, sy);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, sx, sy);
@@ -1344,6 +2193,24 @@ export class DarkoriaScene3D {
       ctx.fill();
     }
 
+    // Narrative Campaign Stage Markers on Minimap
+    for (const obj of engine.campaignStageObjects) {
+      if (obj.collected) continue;
+      const mx = x0 + obj.x * scale;
+      const my = y0 + obj.y * scale;
+      ctx.fillStyle = obj.accentColor;
+      ctx.beginPath();
+      ctx.arc(mx, my, obj.kind === 'material_node' ? 2.1 : 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      if (obj.kind === 'portal' || obj.kind === 'protect_ally' || obj.kind === 'secret_seal') {
+        ctx.strokeStyle = obj.accentColor;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(mx, my, 4.6 + Math.sin(engine.elapsedSec * 5.5) * 1.1, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
     if (engine.secretSanctum?.unlocked) {
       const sx = x0 + engine.secretSanctum.x * scale;
       const sy = y0 + engine.secretSanctum.y * scale;
@@ -1449,9 +2316,22 @@ export class DarkoriaScene3D {
     };
   }
 
+  public getGlbLoadingProgress(): GlbLoadingProgress {
+    return glbAssetManager.getProgress();
+  }
+
+  public async retryFailedAssets(): Promise<string[]> {
+    const recovered = await glbAssetManager.retryFailedAssets();
+    for (let i = 0; i < recovered.length; i++) {
+      this.integrityMonitor.clearAssetWarning(recovered[i]);
+    }
+    return recovered;
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.unsubMonitor?.();
     this.enemyRigs.forEach((entry) => this.modelFactory.disposeEnemyRig(entry.rig));
     this.enemyRigs.clear();
     for (const item of this.dyingRigs) {
@@ -1460,9 +2340,12 @@ export class DarkoriaScene3D {
     }
     this.dyingRigs.length = 0;
     this.heroRig.dispose();
-    if (this.weaponAuraGroup && this.weaponAuraGroup.parent) {
-      this.weaponAuraGroup.parent.remove(this.weaponAuraGroup);
+    for (const auraGroup of this.weaponAuraGroups) {
+      if (auraGroup.parent) {
+        auraGroup.parent.remove(auraGroup);
+      }
     }
+    this.weaponAuraGroups.length = 0;
     for (const geo of this.weaponAuraGeo) geo.dispose();
     for (const mat of this.weaponAuraMat) mat.dispose();
     this.weaponAuraGeo.length = 0;
@@ -1478,38 +2361,78 @@ export class DarkoriaScene3D {
     });
     this.remoteHeroRigs.clear();
     if (this.companionRig) {
+      this.scene.remove(this.companionRig.root);
       this.companionRig.dispose();
+      this.companionRig = null;
+      this.companionKey = null;
     }
     if (this.expedition3D) {
       this.expedition3D.dispose();
     }
     this.openWorld3D.dispose();
-    this.modelFactory.dispose();
+    if (this.worldTransitions3D) {
+      this.worldTransitions3D.dispose();
+    }
+    this.modelFactory.dispose(true);
     this.vfx.dispose();
     this.env3D.dispose();
     this.textures.dispose();
     this.envTexture.dispose();
-    if (this.bloomPass) {
-      this.bloomPass.dispose();
-      this.bloomPass = null;
+    this.hemiLight.dispose();
+    this.keyLight.shadow.map?.dispose();
+    this.keyLight.dispose();
+    this.rimLight.dispose();
+    this.backRimLight.dispose();
+    this.heroLight.dispose();
+    for (const slot of this.combatLightPool) {
+      slot.light.dispose();
     }
-    if (this.outputPass) {
-      this.outputPass.dispose();
-      this.outputPass = null;
-    }
-    if (this.renderPass) {
-      this.renderPass.dispose();
-      this.renderPass = null;
-    }
-    if (this.composer) {
-      this.composer.dispose();
-      this.composer = null;
-    }
-    if (this.composerRenderTarget) {
-      this.composerRenderTarget.dispose();
-      this.composerRenderTarget = null;
+    this.combatLightPool.length = 0;
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+        mesh.geometry.dispose();
+      }
+      const mats = Array.isArray(mesh.material)
+        ? mesh.material
+        : mesh.material
+          ? [mesh.material]
+          : [];
+      for (const mat of mats) {
+        if (!mat) continue;
+        const values = Object.values(mat as unknown as Record<string, unknown>);
+        for (const val of values) {
+          if (val instanceof THREE.Texture) {
+            val.dispose();
+          }
+        }
+        mat.dispose();
+      }
+    });
+    this.scene.environment = null;
+    this.scene.background = null;
+    this.scene.fog = null;
+    this.scene.clear();
+    this.disposePostProcessingComposer();
+    glbAssetManager.purgeUnusedNow();
+    const wasContextLost =
+      this.contextLost || Boolean(this.renderer.getContext()?.isContextLost?.());
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    try {
+      this.renderer.renderLists?.dispose?.();
+      this.renderer.setRenderTarget(null);
+    } catch {
+      // Ignora se contexto já foi perdido
     }
     this.renderer.dispose();
+    if (!wasContextLost) {
+      try {
+        this.renderer.forceContextLoss();
+      } catch {
+        // Ignora se contexto já foi liberado pelo navegador
+      }
+    }
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
     }

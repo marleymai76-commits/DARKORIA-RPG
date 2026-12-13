@@ -1,20 +1,68 @@
-import { HeroDefinition, HeroId } from '../types/game';
+import type { HeroDefinition, HeroId, HeroRarity } from '../types/game.ts';
 
 export const SPLASH_BG_URL =
-  '/src/assets/images/darkoria_splash_bg_1795260101733.jpg';
+  '/assets/images/darkoria_splash_bg_1795260101733.jpg';
 
 export const OFFICIAL_HOME_BG_URL =
-  '/src/assets/images/darkoria_official_home_bg_1795430454058.jpg';
+  '/assets/images/darkoria_official_home_bg_1795430454058.jpg';
+
+export const HERO_RARITY_META: Record<
+  HeroRarity,
+  {
+    label: string;
+    shortLabel: string;
+    powerMultiplier: number;
+    badgeClass: string;
+    textClass: string;
+    borderClass: string;
+  }
+> = {
+  comum: {
+    label: 'Comum',
+    shortLabel: 'INICIAL',
+    powerMultiplier: 1.0,
+    badgeClass: 'bg-slate-700/60 border-slate-400/50 text-slate-200',
+    textClass: 'text-slate-300',
+    borderClass: 'border-slate-500/40',
+  },
+  raro: {
+    label: 'Raro',
+    shortLabel: 'RARO',
+    powerMultiplier: 1.12,
+    badgeClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
+    textClass: 'text-sky-300',
+    borderClass: 'border-sky-400/50',
+  },
+  raro_superior: {
+    label: 'Raro Superior',
+    shortLabel: 'RARO SUPERIOR',
+    powerMultiplier: 1.12,
+    badgeClass: 'bg-indigo-500/25 border-indigo-400/65 text-indigo-200',
+    textClass: 'text-indigo-300',
+    borderClass: 'border-indigo-400/60',
+  },
+  epico: {
+    label: 'Épico',
+    shortLabel: 'ÉPICO SUPREMO',
+    powerMultiplier: 1.25,
+    badgeClass:
+      'bg-gradient-to-r from-amber-500/35 via-purple-600/35 to-amber-500/35 border-amber-300/80 text-amber-100',
+    textClass: 'text-amber-300',
+    borderClass: 'border-amber-400/75',
+  },
+};
 
 export const HEROES: HeroDefinition[] = [
   {
     id: 'kael',
     name: 'KAEL',
     title: 'Lâmina da Vigília',
-    role: 'Guerreiro',
+    role: 'Duelista Equilibrado',
+    rarity: 'comum',
+    rarityPowerMultiplier: 1.0,
     description:
-      'Cavaleiro equilibrado e resistente que desfere cortes amplos com sua espada rúnica, ideal para segurar hordas de perto.',
-    portraitUrl: '/src/assets/images/hero_kael_1795260114237.jpg',
+      'Cavaleiro equilibrado e resistente (+22% de dano contra Chefes e Guardiões) que desfere cortes amplos com sua espada rúnica.',
+    portraitUrl: '/assets/images/figure_kael_1795610292561.jpg',
     accentColor: '#DC2626',
     secondaryColor: '#F59E0B',
     archetype: 'melee_cleave',
@@ -77,16 +125,20 @@ export const HEROES: HeroDefinition[] = [
     ],
     unlockCostCoins: 0,
     unlockCostCrystals: 0,
+    allowCoinUnlock: true,
+    unlockMethodLabel: 'Inicial · Grátis (Passe Grátis Nv. 1)',
     starterUnlocked: true,
   },
   {
     id: 'lunara',
     name: 'LUNARA',
     title: 'Caçadora do Crepúsculo',
-    role: 'Arqueira',
+    role: 'Atiradora de Precisão',
+    rarity: 'raro',
+    rarityPowerMultiplier: 1.12,
     description:
-      'Atiradora ágil equipada com arco arcano de longo alcance. Abate monstros à distância com flechas rápidas e precisas.',
-    portraitUrl: '/src/assets/images/hero_lunara_1795260101801.jpg',
+      'Atiradora de precisão com arco arcano. Ganha até +14% de chance crítica quanto maior a distância do alvo.',
+    portraitUrl: '/assets/images/figure_lunara_1795610292999.jpg',
     accentColor: '#38BDF8',
     secondaryColor: '#9333EA',
     archetype: 'ranged_arrow',
@@ -147,18 +199,22 @@ export const HEROES: HeroDefinition[] = [
         color: '#38BDF8',
       },
     ],
-    unlockCostCoins: 0,
-    unlockCostCrystals: 0,
-    starterUnlocked: true,
+    unlockCostCoins: 4500,
+    unlockCostCrystals: 350,
+    allowCoinUnlock: true,
+    unlockMethodLabel: '4.500 Moedas, 350 Cristais ou Passe Grátis Nv. 10',
+    starterUnlocked: false,
   },
   {
     id: 'morvan',
     name: 'MORVAN',
     title: 'Oráculo das Sombras',
-    role: 'Mago',
+    role: 'Controlador de Área AoE',
+    rarity: 'raro',
+    rarityPowerMultiplier: 1.12,
     description:
-      'Feiticeiro sombrio que conjura orbes perseguidores com dano em área, destruindo agrupamentos densos de criaturas.',
-    portraitUrl: '/src/assets/images/hero_morvan_1795260101890.jpg',
+      'Controlador de área AoE: seus orbes reduzem a resistência elemental dos inimigos atingidos em 10% por 4s.',
+    portraitUrl: '/assets/images/figure_morvan_1795610293308.jpg',
     accentColor: '#9333EA',
     secondaryColor: '#C084FC',
     archetype: 'magic_orb',
@@ -219,18 +275,22 @@ export const HEROES: HeroDefinition[] = [
         color: '#E879F9',
       },
     ],
-    unlockCostCoins: 450,
-    unlockCostCrystals: 20,
+    unlockCostCoins: 7500,
+    unlockCostCrystals: 550,
+    allowCoinUnlock: true,
+    unlockMethodLabel: '7.500 Moedas, 550 Cristais ou Passe Premium Nv. 15',
     starterUnlocked: false,
   },
   {
     id: 'ryker',
     name: 'RYKER',
     title: 'Lâmina Silenciosa',
-    role: 'Assassino',
+    role: 'Assassino de Velocidade',
+    rarity: 'raro_superior',
+    rarityPowerMultiplier: 1.12,
     description:
-      'Extremamente veloz e letal com adagas gêmeas carmesins. Altíssima taxa de ataque e golpes críticos devastadores.',
-    portraitUrl: '/src/assets/images/hero_ryker_1795260101892.jpg',
+      'Assassino de velocidade: cada acerto crítico reduz a recarga do Dash em 0,5s e acumula +5% de dano no próximo golpe (até 4x).',
+    portraitUrl: '/assets/images/figure_ryker_1795610294119.jpg',
     accentColor: '#EF4444',
     secondaryColor: '#F43F5E',
     archetype: 'fast_daggers',
@@ -291,33 +351,37 @@ export const HEROES: HeroDefinition[] = [
         color: '#FB7185',
       },
     ],
-    unlockCostCoins: 650,
-    unlockCostCrystals: 30,
+    unlockCostCoins: 12000,
+    unlockCostCrystals: 850,
+    allowCoinUnlock: true,
+    unlockMethodLabel: '12.000 Moedas, 850 Cristais ou Passe Premium Nv. 22',
     starterUnlocked: false,
   },
   {
     id: 'theron',
     name: 'THERON',
     title: 'Bastião Dourado',
-    role: 'Paladino',
+    role: 'Colosso Épico Supremo',
+    rarity: 'epico',
+    rarityPowerMultiplier: 1.25,
     description:
-      'Guardião blindado de altíssima resistência que golpeia com martelo sagrado em ondas de choque e regenera vida.',
-    portraitUrl: '/src/assets/images/hero_theron_1795260100489.jpg',
+      'Herói ÉPICO Supremo com +15% atributos base, aura rúnica permanente e duas passivas exclusivas: Esmagamento Rúnico (3º golpe atordoa e causa 175% vs escudos) e Convocação Suprema (Frenesi Elemental 2x no dragão).',
+    portraitUrl: '/assets/images/figure_theron_1795610296015.jpg',
     accentColor: '#F59E0B',
-    secondaryColor: '#FDE68A',
+    secondaryColor: '#A855F7',
     archetype: 'holy_hammer',
     baseStats: {
-      maxHp: 210,
-      damage: 28,
-      attackSpeed: 1.12,
-      moveSpeed: 204,
-      range: 152,
-      critChance: 0.12,
-      armor: 0.24,
+      maxHp: 245,
+      damage: 33,
+      attackSpeed: 1.29,
+      moveSpeed: 225,
+      range: 168,
+      critChance: 0.18,
+      armor: 0.28,
     },
     growthPerLevel: {
-      maxHp: 24,
-      damage: 3.1,
+      maxHp: 28,
+      damage: 3.7,
     },
     specialSkill: {
       name: 'Égide Sagrada',
@@ -358,13 +422,16 @@ export const HEROES: HeroDefinition[] = [
         id: 'theron_sacred_aegis',
         name: 'Égide Sagrada',
         shortLabel: 'Suprema',
-        description: 'Invulnerabilidade total (3s), cura de 35% HP e explosão divina em grande área.',
+        description:
+          'Invulnerabilidade total (3s), cura de 35% HP, explosão divina e ativa Frenesi Elemental (2x) no dragão por 6s.',
         cooldown: 17,
         color: '#FEF08A',
       },
     ],
-    unlockCostCoins: 850,
-    unlockCostCrystals: 40,
+    unlockCostCoins: 0,
+    unlockCostCrystals: 1500,
+    allowCoinUnlock: false,
+    unlockMethodLabel: 'Exclusivo: 1.500 Cristais ou Passe Premium Nv. 30',
     starterUnlocked: false,
   },
 ];
@@ -376,6 +443,8 @@ export const HERO_MAP: Record<HeroId, HeroDefinition> = HEROES.reduce(
   },
   {} as Record<HeroId, HeroDefinition>
 );
+
+export const HERO_MAX_LEVEL = 60;
 
 export function getHeroUpgradeCost(currentLevel: number): number {
   return Math.round(120 * Math.pow(1.42, Math.max(0, currentLevel - 1)));

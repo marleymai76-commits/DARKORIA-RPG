@@ -1,20 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
-import { getDragonEvolutionStage } from '../data/dragons';
-import { DragonId, HeroId } from '../types/game';
-import { CompanionDragonEntity, PlayerEntity } from '../game/engine';
-import {
-  createProceduralTexturePack,
-  ProceduralTexturePack,
-} from '../game/three/materials';
+import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../data/dragons';
+import { HERO_MAP } from '../data/heroes';
+import type { CompanionDragonEntity, PlayerEntity } from '../game/engine';
+import type { HeroShowcaseAction } from '../game/three/kaelAAA';
+import { createProceduralTexturePack } from '../game/three/materials';
 import {
   CompanionDragonRig3D,
   HeroRig3D,
-  HeroShowcaseAction,
   ModelFactory3D,
 } from '../game/three/models3d';
+import type { HeroVisualLoadout } from '../game/three/realisticAnatomy3d';
+import { isSoftwareWebGL } from '../game/three/webglCapability';
+import { DragonId, HeroId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 
 interface LobbyHeroStage3DProps {
@@ -22,259 +22,138 @@ interface LobbyHeroStage3DProps {
   accentColor: string;
   activeDragonId?: DragonId | null;
   activeDragonLevel?: number;
+  equippedLoadout?: HeroVisualLoadout | null;
   showActionControls?: boolean;
   className?: string;
 }
 
-const KAEL_ACTIONS: { id: HeroShowcaseAction; label: string }[] = [
+const CORE_ACTIONS: { id: HeroShowcaseAction; label: string }[] = [
   { id: 'idle', label: 'Idle' },
   { id: 'attack', label: 'Ataque' },
   { id: 'defend', label: 'Defesa' },
+  { id: 'move', label: 'Mover' },
   { id: 'victory', label: 'Vitória' },
   { id: 'damage', label: 'Dano' },
-  { id: 'move', label: 'Mover' },
 ];
 
-const LUNARA_ACTIONS: { id: HeroShowcaseAction; label: string }[] = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'walk', label: 'Walk' },
-  { id: 'run', label: 'Run' },
-  { id: 'attack', label: 'Attack' },
-  { id: 'skill', label: 'Skill' },
-  { id: 'victory', label: 'Victory' },
-];
-
-const MORVAN_ACTIONS: { id: HeroShowcaseAction; label: string }[] = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'walk', label: 'Walk' },
-  { id: 'run', label: 'Run' },
-  { id: 'attack', label: 'Orbe' },
-  { id: 'spell_nova', label: 'Explosão' },
-  { id: 'spell_storm', label: 'Tempestade' },
-  { id: 'ultimate', label: 'Apocalipse' },
-  { id: 'victory', label: 'Victory' },
-];
-
-const RYKER_ACTIONS: { id: HeroShowcaseAction; label: string }[] = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'walk', label: 'Walk' },
-  { id: 'run', label: 'Run' },
-  { id: 'attack', label: 'Corte X' },
-  { id: 'shadow_step', label: 'Sombra' },
-  { id: 'blade_dance', label: 'Dança' },
-  { id: 'ultimate', label: 'Execução' },
-  { id: 'victory', label: 'Victory' },
-];
-
-const THERON_ACTIONS: { id: HeroShowcaseAction; label: string }[] = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'walk', label: 'Walk' },
-  { id: 'run', label: 'Run' },
-  { id: 'attack', label: 'Golpe' },
-  { id: 'defend', label: 'Égide' },
-  { id: 'skill', label: 'Martelos' },
-  { id: 'ultimate', label: 'Suprema' },
-  { id: 'victory', label: 'Vitória' },
-];
+const HERO_SIGNATURE_ACTION: Partial<
+  Record<HeroId, { id: HeroShowcaseAction; label: string }>
+> = {
+  lunara: { id: 'skill', label: 'Chuva' },
+  morvan: { id: 'spell_nova', label: 'Explosão' },
+  ryker: { id: 'shadow_step', label: 'Sombra' },
+  theron: { id: 'ultimate', label: 'Suprema' },
+};
 
 type ViewPresetId = 'front' | 'side' | 'back';
 
 const VIEW_PRESETS: { id: ViewPresetId; label: string; yaw: number }[] = [
-  { id: 'front', label: 'Frente', yaw: 0.2 },
-  { id: 'side', label: 'Lado', yaw: Math.PI * 0.5 },
+  { id: 'front', label: 'Frente', yaw: 0 },
+  { id: 'side', label: 'Lado', yaw: 0.78 },
   { id: 'back', label: 'Costas', yaw: Math.PI },
 ];
 
-function detectSoftwareWebGL(): boolean {
-  try {
-    const probeCanvas = document.createElement('canvas');
-    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
+interface HeroStage3DPalette {
+  runeHex: number;
+  rimHex: number;
+  keyHex: number;
+  fogHex: number;
+  emberPrimary: number;
+  emberSecondary: number;
+  studioBg: string;
 }
 
-function detectMobileEcoDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-  const cores = navigator.hardwareConcurrency || 4;
-  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  return isMobile && (cores <= 6 || (typeof mem === 'number' && mem <= 4));
+const HERO_STAGE_PALETTES: Record<HeroId, HeroStage3DPalette> = {
+  kael: {
+    runeHex: 0x38bdf8,
+    rimHex: 0xdc2626,
+    keyHex: 0xfff0dc,
+    fogHex: 0x0b0816,
+    emberPrimary: 0x38bdf8,
+    emberSecondary: 0xef4444,
+    studioBg:
+      'radial-gradient(ellipse at 50% 42%, rgba(56,189,248,0.16) 0%, rgba(185,28,28,0.14) 44%, #070510 82%)',
+  },
+  lunara: {
+    runeHex: 0x38bdf8,
+    rimHex: 0x9333ea,
+    keyHex: 0xe6f2ff,
+    fogHex: 0x09081a,
+    emberPrimary: 0x38bdf8,
+    emberSecondary: 0xc084fc,
+    studioBg:
+      'radial-gradient(ellipse at 50% 42%, rgba(56,189,248,0.2) 0%, rgba(126,34,206,0.16) 44%, #070510 82%)',
+  },
+  morvan: {
+    runeHex: 0xa855f7,
+    rimHex: 0xe879f9,
+    keyHex: 0xf1e8ff,
+    fogHex: 0x0c0719,
+    emberPrimary: 0xc084fc,
+    emberSecondary: 0x7e22ce,
+    studioBg:
+      'radial-gradient(ellipse at 50% 42%, rgba(168,85,247,0.22) 0%, rgba(88,28,135,0.18) 44%, #070510 82%)',
+  },
+  ryker: {
+    runeHex: 0xf43f5e,
+    rimHex: 0xe11d48,
+    keyHex: 0xffe8ed,
+    fogHex: 0x100610,
+    emberPrimary: 0xf43f5e,
+    emberSecondary: 0x9333ea,
+    studioBg:
+      'radial-gradient(ellipse at 50% 42%, rgba(244,63,94,0.2) 0%, rgba(136,19,55,0.18) 44%, #070510 82%)',
+  },
+  theron: {
+    runeHex: 0xfbbf24,
+    rimHex: 0xd97706,
+    keyHex: 0xfff5dc,
+    fogHex: 0x120c14,
+    emberPrimary: 0xfde047,
+    emberSecondary: 0xf59e0b,
+    studioBg:
+      'radial-gradient(ellipse at 50% 42%, rgba(251,191,36,0.22) 0%, rgba(180,83,9,0.16) 44%, #070510 82%)',
+  },
+};
+
+const MIN_ZOOM = 0.78;
+const MAX_ZOOM = 1.48;
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
 }
 
-function createRuneCircleTexture(size: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const scale = size / 512;
-    ctx.scale(scale, scale);
-    const cx = 256;
-    const cy = 256;
-    ctx.clearRect(0, 0, 512, 512);
-
-    const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, 244);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-    grad.addColorStop(0.52, 'rgba(255, 255, 255, 0.14)');
-    grad.addColorStop(0.84, 'rgba(255, 255, 255, 0.42)');
-    grad.addColorStop(0.95, 'rgba(255, 255, 255, 0.06)');
-    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 244, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 226, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 184, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 134, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.lineWidth = 2.2;
-    for (let offset = 0; offset < 2; offset++) {
-      ctx.beginPath();
-      for (let i = 0; i <= 4; i++) {
-        const angle = (i * Math.PI * 2) / 4 + (offset * Math.PI) / 4 - Math.PI / 2;
-        const px = cx + Math.cos(angle) * 134;
-        const py = cy + Math.sin(angle) * 134;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const runeCount = 16;
-    for (let i = 0; i < runeCount; i++) {
-      const a = (i / runeCount) * Math.PI * 2;
-      ctx.save();
-      ctx.translate(cx + Math.cos(a) * 204, cy + Math.sin(a) * 204);
-      ctx.rotate(a + Math.PI / 2);
-      ctx.beginPath();
-      const variant = i % 4;
-      if (variant === 0) {
-        ctx.moveTo(0, -12);
-        ctx.lineTo(0, 12);
-        ctx.moveTo(0, -6);
-        ctx.lineTo(8, -12);
-        ctx.moveTo(0, 1);
-        ctx.lineTo(8, -4);
-      } else if (variant === 1) {
-        ctx.moveTo(-6, -11);
-        ctx.lineTo(6, 0);
-        ctx.lineTo(-6, 11);
-        ctx.moveTo(0, -11);
-        ctx.lineTo(0, 11);
-      } else if (variant === 2) {
-        ctx.moveTo(0, -12);
-        ctx.lineTo(8, 0);
-        ctx.lineTo(0, 12);
-        ctx.lineTo(-8, 0);
-        ctx.closePath();
-      } else {
-        ctx.moveTo(-6, 11);
-        ctx.lineTo(0, -12);
-        ctx.lineTo(6, 11);
-        ctx.moveTo(-4, 2);
-        ctx.lineTo(4, 2);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.save();
-      ctx.translate(cx + Math.cos(a) * 159, cy + Math.sin(a) * 159);
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.moveTo(9, 0);
-      ctx.lineTo(0, 4.8);
-      ctx.lineTo(-9, 0);
-      ctx.lineTo(0, -4.8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+function normalizeAngleDiff(target: number, current: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
 }
 
-function createSoftRadialTexture(
-  innerRgba: string,
-  midRgba: string,
-  outerRgba: string
-): THREE.CanvasTexture {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, innerRgba);
-    grad.addColorStop(0.45, midRgba);
-    grad.addColorStop(1, outerRgba);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createIdlePlayerStub(): PlayerEntity {
+function createLobbyPlayerProxy(): PlayerEntity {
   return {
     x: 0,
     y: 0,
     vx: 0,
     vy: 0,
-    radius: 20,
+    radius: 22,
     facingAngle: Math.PI / 2,
     hp: 1000,
     maxHp: 1000,
-    damage: 100,
-    attackSpeed: 1.5,
-    moveSpeed: 230,
-    range: 90,
-    critChance: 0.15,
+    damage: 120,
+    attackSpeed: 1,
+    moveSpeed: 260,
+    range: 140,
+    critChance: 0.2,
     critMultiplier: 1.8,
-    armor: 10,
+    armor: 15,
     extraProjectiles: 0,
-    pickupRadius: 110,
+    pickupRadius: 80,
     vampirismHeal: 0,
     thornsRatio: 0,
     specialPowerMult: 1,
     specialCooldown: 0,
-    specialMaxCooldown: 10,
+    specialMaxCooldown: 8,
     attackTimer: 0,
     swingAnimTimer: 0,
     swingAngle: 0,
@@ -290,928 +169,769 @@ function createIdlePlayerStub(): PlayerEntity {
   };
 }
 
-function createIdleCompanionStub(dragonId: DragonId): CompanionDragonEntity {
+function createLobbyCompanionProxy(
+  dragonId: DragonId,
+  level: number
+): CompanionDragonEntity {
   return {
     dragonId,
-    level: 1,
+    level,
     x: 0,
     y: 0,
     vx: 0,
     vy: 0,
-    facingAngle: Math.PI / 2 - 0.22,
-    wingPhase: 0.6,
+    facingAngle: Math.PI / 2,
+    wingPhase: 0.4,
     attackTimer: 0,
     skillTimer: 0,
-    skillMaxCooldown: 10,
+    skillMaxCooldown: 8,
     attackAnimTimer: 0,
     skillAnimTimer: 0,
   };
 }
 
-interface StageContext {
-  scene: THREE.Scene;
-  camera: THREE.PerspectiveCamera;
-  turntableGroup: THREE.Group;
-  heroSlot: THREE.Group;
-  dragonSlot: THREE.Group;
-  modelFactory: ModelFactory3D;
-  runeMat: THREE.MeshBasicMaterial;
-  outerRuneMat: THREE.MeshBasicMaterial;
-  energyRingMat: THREE.MeshBasicMaterial;
-  rimLightPrimary: THREE.DirectionalLight;
-  rimLightSecondary: THREE.DirectionalLight;
-  uplight: THREE.PointLight;
-  particleColorsAttr: THREE.BufferAttribute;
-  particleCount: number;
-  heroRig: HeroRig3D | null;
-  companionRig: CompanionDragonRig3D | null;
-  companionStub: CompanionDragonEntity | null;
-  activeHeroId: HeroId;
-  targetYaw: number;
-  currentYaw: number;
-  angularVelocity: number;
-  baseCameraDist: number;
-  zoomFactor: number;
-  currentZoomFactor: number;
-  isDragging: boolean;
-  currentAction: HeroShowcaseAction;
-}
-
-const DEFAULT_HERO_YAW = 0.2;
-const MIN_ZOOM = 0.68; // Close-up detail inspection
-const MAX_ZOOM = 1.28; // Scenic wide stage view
-
 export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
   heroId,
   accentColor,
   activeDragonId = null,
-  activeDragonLevel = 5,
-  showActionControls = true,
+  activeDragonLevel = 1,
+  equippedLoadout = null,
+  showActionControls = false,
   className = '',
 }) => {
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const stageRef = useRef<StageContext | null>(null);
+  const hero = HERO_MAP[heroId];
+  const palette = HERO_STAGE_PALETTES[heroId] ?? HERO_STAGE_PALETTES.kael;
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+
+  const [activeView, setActiveView] = useState<ViewPresetId | null>('front');
+  const [autoSpin, setAutoSpin] = useState(false);
+  const [activeAction, setActiveAction] = useState<HeroShowcaseAction>('idle');
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
+
+  const heroRigRef = useRef<HeroRig3D | null>(null);
+  const dragonRigRef = useRef<CompanionDragonRig3D | null>(null);
+  const equippedLoadoutRef = useRef<HeroVisualLoadout | null>(equippedLoadout);
+  equippedLoadoutRef.current = equippedLoadout;
+
+  const stageStateRef = useRef({
+    yaw: 0,
+    targetYaw: 0,
+    angularVelocity: 0,
+    autoSpin: false,
+    zoom: 1,
+    targetZoom: 1,
+    isDragging: false,
+    action: 'idle' as HeroShowcaseAction,
+    actionElapsed: 0,
+  });
+
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartZoomRef = useRef<number>(1);
   const dragPointerIdRef = useRef<number | null>(null);
   const lastDragXRef = useRef<number>(0);
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartZoomRef = useRef<number>(1);
 
-  const [webglUnavailable, setWebglUnavailable] = useState(false);
-  const [activeAction, setActiveAction] = useState<HeroShowcaseAction>('idle');
-  const [activeView, setActiveView] = useState<ViewPresetId | null>('front');
-
-  // Initialize persistent HD 3D Dark-Fantasy Studio Stage once on mount
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
+    setFallbackImgFailed(false);
+    setActiveAction('idle');
+    setActiveView('front');
+    stageStateRef.current.action = 'idle';
+    stageStateRef.current.actionElapsed = 0;
+    stageStateRef.current.targetYaw = 0;
+    stageStateRef.current.yaw = 0;
+    stageStateRef.current.angularVelocity = 0;
+  }, [heroId]);
 
-    const isSoftwareGl = detectSoftwareWebGL();
-    const isMobileEco = detectMobileEcoDevice();
-    const particleCount = isSoftwareGl ? 28 : isMobileEco ? 38 : 64;
-    const rockCount = isSoftwareGl || isMobileEco ? 4 : 7;
+  useEffect(() => {
+    stageStateRef.current.autoSpin = autoSpin;
+  }, [autoSpin]);
 
-    let renderer: THREE.WebGLRenderer;
+  interface LobbyStageRuntime {
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    fog: THREE.FogExp2;
+    keyLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    counterRimLight: THREE.DirectionalLight;
+    runeSideKicker: THREE.PointLight;
+    accentPointLight: THREE.PointLight;
+    runeDiscMat: THREE.MeshBasicMaterial;
+    emberColors: Float32Array;
+    emberColorAttr: THREE.BufferAttribute;
+    emberCount: number;
+    turntableGroup: THREE.Group;
+    modelFactory: ModelFactory3D;
+    isSoftwareGl: boolean;
+    activeHeroRig: HeroRig3D | null;
+    activeDragonRig: CompanionDragonRig3D | null;
+    activeDragonAnchor: THREE.Group | null;
+    companionProxy: CompanionDragonEntity | null;
+  }
+
+  const stageRuntimeRef = useRef<LobbyStageRuntime | null>(null);
+  const initialPaletteRef = useRef<HeroStage3DPalette>(palette);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const mount = canvasMountRef.current;
+    if (!viewport || !mount) return;
+
+    setWebglFailed(false);
+
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const isSoftwareGl = isSoftwareWebGL();
+    const maxPixelRatio = isSoftwareGl ? 1 : isMobile ? 1.5 : 2;
+    const initPal = initialPaletteRef.current;
+
+    let renderer: THREE.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
         alpha: true,
-        powerPreference: 'high-performance',
+        powerPreference: isMobile ? 'default' : 'high-performance',
       });
     } catch {
-      setWebglUnavailable(true);
+      setWebglFailed(true);
       return;
     }
 
-    const basePixelRatio = isSoftwareGl
-      ? 1
-      : isMobileEco
-        ? Math.min(window.devicePixelRatio || 1, 1.85)
-        : Math.min(window.devicePixelRatio || 1, 2.5);
-    let currentDpr = basePixelRatio;
-    renderer.setPixelRatio(currentDpr);
+    const glCtx = renderer.getContext();
+    if (!glCtx) {
+      renderer.dispose();
+      setWebglFailed(true);
+      return;
+    }
+
+    const canvas = renderer.domElement;
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    mount.replaceChildren(canvas);
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
+    renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0x000000, 0);
-
-    const initW = Math.max(120, container.clientWidth);
-    const initH = Math.max(120, container.clientHeight);
-    renderer.setSize(initW, initH, false);
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    renderer.domElement.style.display = 'block';
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    const fog = new THREE.FogExp2(initPal.fogHex, 0.052);
+    scene.fog = fog;
 
-    // Metallic PBR Reflections via RoomEnvironment PMREM
-    const pmrem = new THREE.PMREMGenerator(renderer);
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.04);
-    const envTexture = envTarget.texture;
-    scene.environment = envTexture;
-    scene.environmentIntensity = 0.92;
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     roomEnv.dispose();
-    pmrem.dispose();
+    scene.environment = envTarget.texture;
 
-    const camera = new THREE.PerspectiveCamera(34, initW / initH, 0.1, 45);
-    camera.position.set(0, 1.48, 5.15);
-    camera.lookAt(0, 1.0, 0);
+    const initialW = Math.max(200, viewport.clientWidth || 320);
+    const initialH = Math.max(220, viewport.clientHeight || 280);
+    const camera = new THREE.PerspectiveCamera(34, initialW / initialH, 0.1, 45);
+    camera.position.set(0, 1.46, 4.68);
+    camera.lookAt(0, 0.98, 0);
 
-    // Cinematographic Dynamic 3-Point Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xd8b4fe, 0x150d22, 0.78);
+    const syncSize = () => {
+      const w = Math.max(200, viewport.clientWidth || 320);
+      const h = Math.max(220, viewport.clientHeight || 280);
+      const dpr = Math.min(window.devicePixelRatio || 1, maxPixelRatio);
+      renderer!.setPixelRatio(dpr);
+      renderer!.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    };
+    syncSize();
+
+    // --- Studio 3-Point + Softbox + Hero Rim + Dynamic Arcane Accent Lighting ---
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x160f29, 0.74);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffe8c7, 2.55);
-    keyLight.position.set(2.4, 4.5, 4.0);
-    keyLight.target.position.set(0, 1.0, 0);
-    scene.add(keyLight.target);
-    if (!isSoftwareGl) {
-      keyLight.castShadow = true;
-      const shadowRes = isMobileEco ? 512 : 1024;
-      keyLight.shadow.mapSize.set(shadowRes, shadowRes);
-      keyLight.shadow.camera.near = 0.5;
-      keyLight.shadow.camera.far = 14;
-      keyLight.shadow.camera.left = -2.3;
-      keyLight.shadow.camera.right = 2.3;
-      keyLight.shadow.camera.top = 2.8;
-      keyLight.shadow.camera.bottom = -1.2;
-      keyLight.shadow.bias = -0.0005;
-      keyLight.shadow.normalBias = 0.024;
-      keyLight.shadow.radius = 3;
-    }
+    const keyLight = new THREE.DirectionalLight(initPal.keyHex, 2.35);
+    keyLight.position.set(2.4, 4.6, 3.4);
+    keyLight.castShadow = !isSoftwareGl;
+    keyLight.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 14;
+    keyLight.shadow.camera.left = -2.4;
+    keyLight.shadow.camera.right = 2.4;
+    keyLight.shadow.camera.top = 2.8;
+    keyLight.shadow.camera.bottom = -1.2;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const arcaneFillDir = new THREE.DirectionalLight(0xa855f7, 1.55);
-    arcaneFillDir.position.set(-3.6, 2.2, 1.6);
-    scene.add(arcaneFillDir);
+    const fillLight = new THREE.DirectionalLight(0x94a3b8, 0.95);
+    fillLight.position.set(-2.8, 2.1, 2.2);
+    scene.add(fillLight);
 
-    const arcaneFillPoint = new THREE.PointLight(0x9333ea, 2.6, 9, 1.5);
-    arcaneFillPoint.position.set(-2.0, 1.5, 1.2);
-    scene.add(arcaneFillPoint);
+    const rimLight = new THREE.DirectionalLight(initPal.rimHex, 2.35);
+    rimLight.position.set(-1.8, 3.1, -3.3);
+    scene.add(rimLight);
 
-    const rimLightPrimary = new THREE.DirectionalLight(0xfbbf24, 2.75);
-    rimLightPrimary.position.set(1.8, 3.4, -3.9);
-    scene.add(rimLightPrimary);
+    const counterRimLight = new THREE.DirectionalLight(initPal.runeHex, 1.85);
+    counterRimLight.position.set(2.1, 2.7, -3.1);
+    scene.add(counterRimLight);
 
-    const rimLightSecondary = new THREE.DirectionalLight(0xf97316, 1.65);
-    rimLightSecondary.position.set(-2.2, 2.9, -3.7);
-    scene.add(rimLightSecondary);
+    const warmSideFill = new THREE.PointLight(0xffe7cc, 1.15, 9.0, 1.6);
+    warmSideFill.position.set(-2.3, 2.1, 2.1);
+    scene.add(warmSideFill);
 
-    const uplight = new THREE.PointLight(new THREE.Color(accentColor), 2.2, 5.8, 1.6);
-    uplight.position.set(0, 0.24, 0.45);
-    scene.add(uplight);
+    const runeSideKicker = new THREE.PointLight(initPal.runeHex, 1.35, 8.5, 1.6);
+    runeSideKicker.position.set(2.4, 1.9, -1.5);
+    scene.add(runeSideKicker);
 
-    const textures: ProceduralTexturePack = createProceduralTexturePack(
-      'eldoria_ruins',
-      renderer.capabilities.getMaxAnisotropy(),
-      isSoftwareGl || isMobileEco ? 'mobile_eco' : 'high'
+    const accentPointLight = new THREE.PointLight(initPal.runeHex, 2.1, 6.5, 1.5);
+    accentPointLight.position.set(0.35, 0.95, 1.45);
+    scene.add(accentPointLight);
+
+    // --- Persistent Procedural PBR Textures & Rig Factory ---
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const texQuality = isSoftwareGl || isMobile ? 'mobile_eco' : 'balanced';
+    const texturePack = createProceduralTexturePack('cursed_forest', maxAniso, texQuality);
+    const modelFactory = new ModelFactory3D(texturePack, !isSoftwareGl, isMobile || isSoftwareGl);
+
+    const stageGeos: THREE.BufferGeometry[] = [];
+    const stageMats: THREE.Material[] = [];
+    const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+      stageGeos.push(g);
+      return g;
+    };
+    const trackMat = <T extends THREE.Material>(m: T): T => {
+      stageMats.push(m);
+      return m;
+    };
+
+    const carvedStoneMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2a2638,
+        map: texturePack.stoneColor,
+        bumpMap: texturePack.stoneBump,
+        bumpScale: 0.048,
+        roughness: 0.78,
+        metalness: 0.18,
+      })
     );
-    const modelFactory = new ModelFactory3D(
-      textures,
-      !isSoftwareGl,
-      isSoftwareGl || isMobileEco
+    const darkBasaltMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x13111d,
+        bumpMap: texturePack.stoneBump,
+        bumpScale: 0.055,
+        roughness: 0.86,
+        metalness: 0.12,
+      })
+    );
+    const pedestalGoldTrimMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xe3af40,
+        roughness: 0.24,
+        metalness: 0.94,
+        anisotropy: 0.76,
+        emissive: 0x3b2606,
+        emissiveIntensity: 0.22,
+      })
     );
 
-    const localGeos: THREE.BufferGeometry[] = [];
-    const localMats: THREE.Material[] = [];
-    const localTexs: THREE.Texture[] = [];
-
-    // --- 360-Degree Turntable Group ---
     const turntableGroup = new THREE.Group();
-    turntableGroup.rotation.y = DEFAULT_HERO_YAW;
     scene.add(turntableGroup);
 
-    // Medieval Circular Carved Dark-Stone Platform
-    const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x221e33,
-      roughness: 0.72,
-      metalness: 0.24,
-      bumpMap: textures.stoneBump,
-      bumpScale: 0.045,
-    });
-    const darkStoneMat = new THREE.MeshStandardMaterial({
-      color: 0x131021,
-      roughness: 0.84,
-      metalness: 0.18,
-      bumpMap: textures.stoneBump,
-      bumpScale: 0.052,
-    });
-    const goldTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xe6b13c,
-      roughness: 0.25,
-      metalness: 0.9,
-      bumpMap: textures.metalBrushedBump,
-      bumpScale: 0.02,
-    });
-    localMats.push(stoneMat, darkStoneMat, goldTrimMat);
+    const plinthGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.0, -0.44),
+          new THREE.Vector2(1.56, -0.44),
+          new THREE.Vector2(1.54, -0.31),
+          new THREE.Vector2(1.42, -0.25),
+          new THREE.Vector2(1.36, -0.15),
+          new THREE.Vector2(1.24, -0.09),
+          new THREE.Vector2(1.18, 0.0),
+          new THREE.Vector2(0.0, 0.0),
+        ],
+        36
+      )
+    );
+    const stonePlinth = new THREE.Mesh(plinthGeo, carvedStoneMat);
+    stonePlinth.receiveShadow = true;
+    stonePlinth.castShadow = !isSoftwareGl;
+    turntableGroup.add(stonePlinth);
 
-    const segs = isMobileEco ? 24 : 36;
-    const baseGeo = new THREE.CylinderGeometry(1.32, 1.48, 0.22, segs);
-    const midGeo = new THREE.CylinderGeometry(1.14, 1.26, 0.2, segs);
-    const topGeo = new THREE.CylinderGeometry(1.04, 1.12, 0.08, segs);
-    const trimRingGeo = new THREE.TorusGeometry(1.08, 0.03, 10, segs + 12);
-    const lowerTrimGeo = new THREE.TorusGeometry(1.28, 0.024, 10, segs + 12);
-    const studGeo = new THREE.OctahedronGeometry(0.058, 0);
-    localGeos.push(baseGeo, midGeo, topGeo, trimRingGeo, lowerTrimGeo, studGeo);
-
-    const baseMesh = new THREE.Mesh(baseGeo, darkStoneMat);
-    baseMesh.position.y = -0.37;
-    baseMesh.receiveShadow = true;
-    turntableGroup.add(baseMesh);
-
-    const midMesh = new THREE.Mesh(midGeo, stoneMat);
-    midMesh.position.y = -0.17;
-    midMesh.receiveShadow = true;
-    turntableGroup.add(midMesh);
-
-    const topMesh = new THREE.Mesh(topGeo, stoneMat);
-    topMesh.position.y = -0.04;
-    topMesh.receiveShadow = true;
-    turntableGroup.add(topMesh);
-
-    const trimRing = new THREE.Mesh(trimRingGeo, goldTrimMat);
-    trimRing.rotation.x = Math.PI / 2;
-    trimRing.position.y = -0.015;
-    turntableGroup.add(trimRing);
-
-    const lowerTrim = new THREE.Mesh(lowerTrimGeo, goldTrimMat);
-    lowerTrim.rotation.x = Math.PI / 2;
-    lowerTrim.position.y = -0.26;
-    turntableGroup.add(lowerTrim);
-
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const stud = new THREE.Mesh(studGeo, goldTrimMat);
-      stud.position.set(Math.cos(a) * 1.2, -0.14, Math.sin(a) * 1.2);
-      stud.rotation.y = -a;
-      turntableGroup.add(stud);
+    const shardGeo = trackGeo(new THREE.DodecahedronGeometry(0.16, 0));
+    const shardCount = 10;
+    for (let i = 0; i < shardCount; i++) {
+      const ang = (i / shardCount) * Math.PI * 2 + 0.18;
+      const rad = 1.24 + (i % 2) * 0.09;
+      const shard = new THREE.Mesh(shardGeo, darkBasaltMat);
+      shard.position.set(Math.cos(ang) * rad, -0.14 - (i % 3) * 0.03, Math.sin(ang) * rad);
+      shard.rotation.set(i * 0.6, ang, i * 0.45);
+      shard.scale.set(1.1 + (i % 3) * 0.22, 0.75 + (i % 2) * 0.35, 0.95);
+      shard.receiveShadow = true;
+      turntableGroup.add(shard);
     }
 
-    // Glowing Magic Runes + Concentric Luminous Energy Rings
-    const runeTex = createRuneCircleTexture(isMobileEco ? 256 : 512);
-    runeTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    localTexs.push(runeTex);
+    const rimTrimGeo = trackGeo(new THREE.TorusGeometry(1.18, 0.022, 10, 48));
+    rimTrimGeo.rotateX(Math.PI / 2);
+    const rimTrim = new THREE.Mesh(rimTrimGeo, pedestalGoldTrimMat);
+    rimTrim.position.y = -0.005;
+    turntableGroup.add(rimTrim);
 
-    const runePlaneGeo = new THREE.PlaneGeometry(2.04, 2.04);
-    const outerRunePlaneGeo = new THREE.PlaneGeometry(2.85, 2.85);
-    const energyRingGeo = new THREE.RingGeometry(1.12, 1.22, segs);
-    energyRingGeo.rotateX(-Math.PI / 2);
-    localGeos.push(runePlaneGeo, outerRunePlaneGeo, energyRingGeo);
-
-    const initialAccent = new THREE.Color(accentColor);
-    const runeMat = new THREE.MeshBasicMaterial({
-      map: runeTex,
-      color: initialAccent,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const outerRuneMat = new THREE.MeshBasicMaterial({
-      map: runeTex,
-      color: new THREE.Color(0xa855f7),
-      transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const energyRingMat = new THREE.MeshBasicMaterial({
-      color: initialAccent,
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    localMats.push(runeMat, outerRuneMat, energyRingMat);
-
-    const runeDisc = new THREE.Mesh(runePlaneGeo, runeMat);
-    runeDisc.rotation.x = -Math.PI / 2;
-    runeDisc.position.y = 0.008;
+    const runeDiscGeo = trackGeo(new THREE.PlaneGeometry(2.12, 2.12));
+    runeDiscGeo.rotateX(-Math.PI / 2);
+    const runeDiscMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: texturePack.arcaneRuneCircleTexture,
+        color: initPal.runeHex,
+        transparent: true,
+        alphaTest: 0.02,
+        opacity: 0.76,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
+    const runeDisc = new THREE.Mesh(runeDiscGeo, runeDiscMat);
+    runeDisc.position.y = 0.009;
     turntableGroup.add(runeDisc);
 
-    const outerRuneDisc = new THREE.Mesh(outerRunePlaneGeo, outerRuneMat);
-    outerRuneDisc.rotation.x = -Math.PI / 2;
-    outerRuneDisc.position.y = -0.46;
-    turntableGroup.add(outerRuneDisc);
-
-    const floatingEnergyRing = new THREE.Mesh(energyRingGeo, energyRingMat);
-    floatingEnergyRing.position.y = 0.05;
-    turntableGroup.add(floatingEnergyRing);
-
-    // --- Magical Mist Layers ---
-    const mistTex = createSoftRadialTexture(
-      'rgba(168, 85, 247, 0.36)',
-      'rgba(59, 130, 246, 0.16)',
-      'rgba(24, 12, 48, 0)'
-    );
-    localTexs.push(mistTex);
-
-    const mistGeo = new THREE.PlaneGeometry(4.6, 4.6);
-    mistGeo.rotateX(-Math.PI / 2);
-    localGeos.push(mistGeo);
-
-    const mistMatA = new THREE.MeshBasicMaterial({
-      map: mistTex,
-      transparent: true,
-      opacity: 0.55,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mistMatB = new THREE.MeshBasicMaterial({
-      map: mistTex,
-      color: 0xc084fc,
-      transparent: true,
-      opacity: 0.35,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    localMats.push(mistMatA, mistMatB);
-
-    const mistLayerA = new THREE.Mesh(mistGeo, mistMatA);
-    mistLayerA.position.y = -0.44;
-    scene.add(mistLayerA);
-
-    const mistLayerB = new THREE.Mesh(mistGeo, mistMatB);
-    mistLayerB.position.y = -0.32;
-    mistLayerB.scale.setScalar(0.84);
-    scene.add(mistLayerB);
-
-    // --- Suspended Dark-Fantasy Rocks around the Rear Background ---
-    const rockGeo = new THREE.DodecahedronGeometry(0.28, 0);
-    localGeos.push(rockGeo);
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x1f1930,
-      roughness: 0.85,
-      metalness: 0.22,
-      bumpMap: textures.stoneBump,
-      bumpScale: 0.05,
-      emissive: 0x3b0764,
-      emissiveIntensity: 0.28,
-    });
-    localMats.push(rockMat);
-
-    const floatingRocks: {
-      mesh: THREE.Mesh;
-      baseY: number;
-      phase: number;
-      bobAmp: number;
-      rotSpeed: number;
-    }[] = [];
-
-    const rockConfigs = [
-      { x: -1.75, y: 0.72, z: -1.55, s: 0.85 },
-      { x: 1.82, y: 1.15, z: -1.68, s: 0.72 },
-      { x: -1.42, y: 1.92, z: -2.1, s: 0.55 },
-      { x: 1.48, y: 0.38, z: -1.35, s: 0.62 },
-      { x: -2.15, y: 1.48, z: -2.25, s: 0.68 },
-      { x: 2.08, y: 2.05, z: -2.35, s: 0.52 },
-      { x: 0.15, y: 2.38, z: -2.6, s: 0.48 },
+    const pillarSpecs: Array<[number, number, number, number, number]> = [
+      [-3.5, -4.4, 0.42, 4.2, 0.22],
+      [-2.1, -5.2, 0.34, 3.1, -0.15],
+      [2.3, -5.0, 0.36, 3.4, 0.14],
+      [3.7, -4.2, 0.45, 4.4, -0.2],
     ];
-
-    for (let i = 0; i < rockCount; i++) {
-      const rc = rockConfigs[i % rockConfigs.length];
-      const rock = new THREE.Mesh(rockGeo, rockMat);
-      rock.position.set(rc.x, rc.y, rc.z);
-      rock.scale.set(rc.s * 1.15, rc.s * 0.88, rc.s);
-      rock.rotation.set(i * 0.8, i * 1.3, i * 0.5);
-      scene.add(rock);
-      floatingRocks.push({
-        mesh: rock,
-        baseY: rc.y,
-        phase: i * 1.15,
-        bobAmp: 0.08 + (i % 3) * 0.03,
-        rotSpeed: 0.18 + (i % 4) * 0.08,
-      });
+    for (const [px, pz, rad, h, tilt] of pillarSpecs) {
+      const pGeo = trackGeo(new THREE.CylinderGeometry(rad * 0.72, rad, h, 8));
+      const pillar = new THREE.Mesh(pGeo, darkBasaltMat);
+      pillar.position.set(px, h * 0.5 - 0.8, pz);
+      pillar.rotation.z = tilt;
+      scene.add(pillar);
     }
 
-    // Slots for Hero and Companion Dragon
-    const heroSlot = new THREE.Group();
-    turntableGroup.add(heroSlot);
+    const emberCount = isSoftwareGl ? 20 : isMobile ? 30 : 44;
+    const emberPositions = new Float32Array(emberCount * 3);
+    const emberColors = new Float32Array(emberCount * 3);
+    const emberSpeeds = new Float32Array(emberCount);
+    const emberRadii = new Float32Array(emberCount);
+    const emberPhases = new Float32Array(emberCount);
+    const cPrim = new THREE.Color(initPal.emberPrimary);
+    const cSec = new THREE.Color(initPal.emberSecondary);
 
-    const dragonSlot = new THREE.Group();
-    turntableGroup.add(dragonSlot);
-
-    // --- Floating Magical Ember & Twilight Particles ---
-    const particlePositions = new Float32Array(particleCount * 3);
-    const particleColors = new Float32Array(particleCount * 3);
-    const particleAngles = new Float32Array(particleCount);
-    const particleRadii = new Float32Array(particleCount);
-    const particleSpeeds = new Float32Array(particleCount);
-    const particlePhases = new Float32Array(particleCount);
-
-    for (let i = 0; i < particleCount; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 0.6 + Math.random() * 1.05;
-      const y = -0.3 + Math.random() * 2.95;
-      particleAngles[i] = a;
-      particleRadii[i] = r;
-      particleSpeeds[i] = 0.22 + Math.random() * 0.44;
-      particlePhases[i] = Math.random() * Math.PI * 2;
-      particlePositions[i * 3] = Math.cos(a) * r;
-      particlePositions[i * 3 + 1] = y;
-      particlePositions[i * 3 + 2] = Math.sin(a) * r;
+    for (let i = 0; i < emberCount; i++) {
+      const angle = (i / emberCount) * Math.PI * 2 + (i % 5) * 0.37;
+      const rad = 0.88 + (((i * 73) % 100) / 100) * 0.68;
+      emberPhases[i] = angle;
+      emberRadii[i] = rad;
+      emberSpeeds[i] = 0.3 + (((i * 37) % 100) / 100) * 0.44;
+      emberPositions[i * 3] = Math.cos(angle) * rad;
+      emberPositions[i * 3 + 1] = (((i * 29) % 100) / 100) * 2.35;
+      emberPositions[i * 3 + 2] = Math.sin(angle) * rad;
+      const c = i % 2 === 0 ? cPrim : cSec;
+      emberColors[i * 3] = c.r;
+      emberColors[i * 3 + 1] = c.g;
+      emberColors[i * 3 + 2] = c.b;
     }
 
-    const particleGeo = new THREE.BufferGeometry();
-    const posAttr = new THREE.BufferAttribute(particlePositions, 3);
-    const colAttr = new THREE.BufferAttribute(particleColors, 3);
-    particleGeo.setAttribute('position', posAttr);
-    particleGeo.setAttribute('color', colAttr);
-    localGeos.push(particleGeo);
-
-    const emberTex = createSoftRadialTexture(
-      'rgba(255, 255, 255, 1)',
-      'rgba(210, 235, 255, 0.75)',
-      'rgba(147, 51, 234, 0)'
+    const emberGeo = trackGeo(new THREE.BufferGeometry());
+    const emberPosAttr = new THREE.BufferAttribute(emberPositions, 3);
+    const emberColorAttr = new THREE.BufferAttribute(emberColors, 3);
+    emberGeo.setAttribute('position', emberPosAttr);
+    emberGeo.setAttribute('color', emberColorAttr);
+    const emberMat = trackMat(
+      new THREE.PointsMaterial({
+        size: 0.065,
+        map: texturePack.glowSpriteTexture,
+        vertexColors: true,
+        transparent: true,
+        alphaTest: 0.04,
+        opacity: 0.64,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+      })
     );
-    localTexs.push(emberTex);
+    const emberPoints = new THREE.Points(emberGeo, emberMat);
+    turntableGroup.add(emberPoints);
 
-    const particleMat = new THREE.PointsMaterial({
-      size: 0.145,
-      map: emberTex,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.88,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      sizeAttenuation: true,
-    });
-    localMats.push(particleMat);
-
-    const particles = new THREE.Points(particleGeo, particleMat);
-    scene.add(particles);
-
-    const stage: StageContext = {
+    const runtime: LobbyStageRuntime = {
+      renderer,
       scene,
       camera,
+      fog,
+      keyLight,
+      rimLight,
+      counterRimLight,
+      runeSideKicker,
+      accentPointLight,
+      runeDiscMat,
+      emberColors,
+      emberColorAttr,
+      emberCount,
       turntableGroup,
-      heroSlot,
-      dragonSlot,
       modelFactory,
-      runeMat,
-      outerRuneMat,
-      energyRingMat,
-      rimLightPrimary,
-      rimLightSecondary,
-      uplight,
-      particleColorsAttr: colAttr,
-      particleCount,
-      heroRig: null,
-      companionRig: null,
-      companionStub: null,
-      activeHeroId: heroId,
-      targetYaw: DEFAULT_HERO_YAW,
-      currentYaw: DEFAULT_HERO_YAW,
-      angularVelocity: 0,
-      baseCameraDist: 5.15,
-      zoomFactor: 1.0,
-      currentZoomFactor: 1.0,
-      isDragging: false,
-      currentAction: 'idle',
+      isSoftwareGl,
+      activeHeroRig: null,
+      activeDragonRig: null,
+      activeDragonAnchor: null,
+      companionProxy: null,
     };
-    stageRef.current = stage;
+    stageRuntimeRef.current = runtime;
 
-    const updateCameraSize = (w: number, h: number) => {
-      const safeW = Math.max(100, Math.floor(w));
-      const safeH = Math.max(100, Math.floor(h));
-      camera.aspect = safeW / safeH;
-      const aspectRatio = safeW / safeH;
-      stage.baseCameraDist = aspectRatio < 0.78 ? 5.65 : aspectRatio > 1.25 ? 4.85 : 5.15;
-      camera.updateProjectionMatrix();
-      renderer.setSize(safeW, safeH, false);
-    };
-    updateCameraSize(initW, initH);
-
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const cr = entry.contentRect;
-        if (cr.width > 0 && cr.height > 0) {
-          updateCameraSize(cr.width, cr.height);
-        }
-      }
-    });
-    ro.observe(container);
-
-    let isVisible = true;
-    const io = new IntersectionObserver(
-      (entries) => {
-        isVisible = entries[0]?.isIntersecting ?? true;
-      },
-      { threshold: 0.02 }
-    );
-    io.observe(container);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        lastTimeMs = performance.now();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    // Animation Loop with Adaptive Android FPS Guard & Software WebGL fenceSync
-    const idlePlayer = createIdlePlayerStub();
-    let rafId = 0;
-    let fenceTimer = 0;
+    // --- Reusable Proxies & Paced Loop ---
+    const playerProxy = createLobbyPlayerProxy();
+    let contextLost = false;
+    let isInViewport = true;
+    let isTabVisible = typeof document !== 'undefined' ? !document.hidden : true;
+    let frameId = 0;
     let disposed = false;
-    let lastTimeMs = performance.now();
+    let prevNow = performance.now();
     let elapsedSec = 0;
-    let slowFrameCount = 0;
 
-    const afterDraw = (next: () => void) => {
-      if (disposed) return;
-      if (!isSoftwareGl) {
-        rafId = requestAnimationFrame(next);
-        return;
+    const afterDraw = (cb: () => void) => {
+      const gl2 = renderer?.getContext() as WebGL2RenderingContext | null;
+      if (gl2 && typeof gl2.fenceSync === 'function') {
+        const sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl2.flush();
+        const poll = () => {
+          if (disposed) {
+            if (sync) gl2.deleteSync(sync);
+            return;
+          }
+          const status = sync ? gl2.getSyncParameter(sync, gl2.SYNC_STATUS) : gl2.SIGNALED;
+          if (status === gl2.UNSIGNALED) {
+            frameId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) gl2.deleteSync(sync);
+            frameId = window.setTimeout(cb, 80);
+          }
+        };
+        frameId = window.setTimeout(poll, 5);
+      } else {
+        frameId = window.setTimeout(cb, 80);
       }
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (typeof gl.fenceSync === 'function') {
-        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        if (sync) {
-          gl.flush();
-          const poll = () => {
-            if (disposed) {
-              gl.deleteSync(sync);
-              return;
-            }
-            const status = gl.clientWaitSync(sync, 0, 0);
-            if (status === gl.WAIT_FAILED || status !== gl.TIMEOUT_EXPIRED) {
-              gl.deleteSync(sync);
-              rafId = requestAnimationFrame(next);
-            } else {
-              fenceTimer = window.setTimeout(poll, 16);
-            }
-          };
-          fenceTimer = window.setTimeout(poll, 16);
-          return;
-        }
-      }
-      rafId = requestAnimationFrame(next);
     };
+
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+    };
+    const handleContextRestored = () => {
+      contextLost = false;
+      syncSize();
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => syncSize())
+        : null;
+    resizeObserver?.observe(viewport);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isInViewport = entries.some((entry) => entry.isIntersecting);
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    intersectionObserver?.observe(viewport);
+
+    const handleVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const tick = () => {
       if (disposed) return;
-      const nowMs = performance.now();
-      const rawFrameMs = nowMs - lastTimeMs;
-      lastTimeMs = nowMs;
+      const now = performance.now();
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
+      prevNow = now;
 
-      if (!isVisible || document.visibilityState === 'hidden') {
-        rafId = requestAnimationFrame(tick);
-        return;
+      if (!contextLost && isInViewport && isTabVisible) {
+        elapsedSec += rawDt;
+
+        const state = stageStateRef.current;
+        state.actionElapsed += rawDt;
+
+        if (state.autoSpin && !state.isDragging) {
+          state.targetYaw += rawDt * 0.68;
+        } else if (!state.isDragging && Math.abs(state.angularVelocity) > 0.002) {
+          state.targetYaw += state.angularVelocity * rawDt;
+          state.angularVelocity *= Math.pow(0.08, rawDt);
+        } else if (!state.isDragging) {
+          state.angularVelocity = 0;
+        }
+
+        const yawDiff = normalizeAngleDiff(state.targetYaw, state.yaw);
+        state.yaw += yawDiff * Math.min(1, rawDt * 12);
+        state.zoom += (state.targetZoom - state.zoom) * Math.min(1, rawDt * 10);
+
+        turntableGroup.rotation.y = state.yaw;
+
+        const camZ = 4.68 / state.zoom;
+        const camY = 1.46 - (state.zoom - 1) * 0.18;
+        const lookY = 1.0 + (state.zoom - 1) * 0.06;
+        camera.position.set(0, camY, camZ);
+        camera.lookAt(0, lookY, 0);
+
+        playerProxy.facingAngle = Math.PI / 2;
+        playerProxy.walkPhase =
+          state.action === 'move' || state.action === 'walk' || state.action === 'run'
+            ? elapsedSec * 9.5
+            : 0;
+        if (runtime.activeHeroRig) {
+          runtime.activeHeroRig.update(playerProxy, elapsedSec, rawDt);
+          runtime.activeHeroRig.auraRing.visible = false;
+        }
+
+        if (runtime.activeDragonRig && runtime.companionProxy) {
+          if (runtime.activeDragonAnchor) {
+            runtime.activeDragonAnchor.position.y = 1.15 + Math.sin(elapsedSec * 2.2) * 0.06;
+          }
+          runtime.activeDragonRig.update(runtime.companionProxy, elapsedSec, rawDt);
+        }
+
+        const isActionBoost = state.action !== 'idle';
+        runeDisc.rotation.y = elapsedSec * (isActionBoost ? 1.15 : 0.42);
+        runeDiscMat.opacity =
+          (isActionBoost ? 0.9 : 0.72) + Math.sin(elapsedSec * 3.1) * 0.08;
+        accentPointLight.intensity =
+          (isActionBoost ? 2.9 : 2.15) + Math.sin(elapsedSec * 4.2) * 0.35;
+
+        const posArr = emberPosAttr.array as Float32Array;
+        const speedMult =
+          state.action === 'move' || state.action === 'walk' || state.action === 'run'
+            ? 1.7
+            : state.action === 'victory' || state.action === 'ultimate'
+              ? 1.45
+              : 1.0;
+        for (let i = 0; i < emberCount; i++) {
+          const idx = i * 3;
+          let py = posArr[idx + 1] + emberSpeeds[i] * speedMult * rawDt;
+          if (py > 2.55) py = 0.05;
+          const ang = emberPhases[i] + elapsedSec * 0.42;
+          const r = emberRadii[i] * (0.94 + Math.sin(elapsedSec * 1.8 + i) * 0.06);
+          posArr[idx] = Math.cos(ang) * r;
+          posArr[idx + 1] = py;
+          posArr[idx + 2] = Math.sin(ang) * r;
+        }
+        emberPosAttr.needsUpdate = true;
+
+        renderer!.render(scene, camera);
       }
 
-      if (!isSoftwareGl && rawFrameMs > 40 && currentDpr > 1.1) {
-        slowFrameCount++;
-        if (slowFrameCount > 18) {
-          currentDpr = Math.max(1.0, currentDpr - 0.25);
-          renderer.setPixelRatio(currentDpr);
-          slowFrameCount = 0;
-        }
+      if (isSoftwareGl) {
+        afterDraw(tick);
       } else {
-        slowFrameCount = Math.max(0, slowFrameCount - 1);
+        frameId = window.requestAnimationFrame(tick);
       }
-
-      const dt = Math.min(0.05, Math.max(0.001, rawFrameMs / 1000));
-      elapsedSec += dt;
-
-      // Smooth damped camera zoom
-      stage.currentZoomFactor = THREE.MathUtils.damp(
-        stage.currentZoomFactor,
-        stage.zoomFactor,
-        12,
-        dt
-      );
-      const camZ = stage.baseCameraDist * stage.currentZoomFactor;
-      const camY = THREE.MathUtils.lerp(1.48, 1.32, Math.max(0, 1 - stage.currentZoomFactor));
-      camera.position.set(0, camY, camZ);
-      camera.lookAt(0, 1.0, 0);
-
-      // 360-degree turntable inertia + subtle heroic idle sway
-      if (!stage.isDragging) {
-        if (Math.abs(stage.angularVelocity) > 0.0004) {
-          stage.targetYaw += stage.angularVelocity * dt;
-          stage.angularVelocity *= Math.exp(-4.6 * dt);
-        } else {
-          stage.angularVelocity = 0;
-        }
-      }
-
-      stage.currentYaw = THREE.MathUtils.damp(stage.currentYaw, stage.targetYaw, 14, dt);
-      const idleBreathYaw = stage.isDragging ? 0 : Math.sin(elapsedSec * 0.62) * 0.045;
-      turntableGroup.rotation.y = stage.currentYaw + idleBreathYaw;
-
-      // Update Hero Articulated Animations
-      const heroRig = stage.heroRig;
-      if (heroRig) {
-        heroRig.update(idlePlayer, elapsedSec, dt);
-        heroRig.auraRing.visible = false;
-      }
-
-      // Companion Dragon Flight & Companion Behavior
-      if (stage.companionRig && stage.companionStub) {
-        if (stage.activeHeroId === 'lunara') {
-          // Graceful sweeping orbital flight curving beside & behind Lunara
-          const orbitSpeed =
-            stage.currentAction === 'skill' || stage.currentAction === 'victory' ? 1.15 : 0.62;
-          const orbitAng = -0.85 + Math.sin(elapsedSec * orbitSpeed) * 0.95;
-          const radius = stage.currentAction === 'victory' ? 0.96 : 1.08;
-          const dx = Math.cos(orbitAng) * radius;
-          const dz = Math.sin(orbitAng) * radius - 0.16;
-          stage.dragonSlot.position.x = THREE.MathUtils.damp(stage.dragonSlot.position.x, dx, 6, dt);
-          stage.dragonSlot.position.z = THREE.MathUtils.damp(stage.dragonSlot.position.z, dz, 6, dt);
-          stage.dragonSlot.position.y = THREE.MathUtils.damp(
-            stage.dragonSlot.position.y,
-            stage.currentAction === 'victory' ? 0.55 : 0.34 + Math.sin(elapsedSec * 1.4) * 0.12,
-            6,
-            dt
-          );
-          // Turn dragon head gently forward/inward as it banks along arc
-          stage.companionStub.facingAngle =
-            Math.PI / 2 - 0.18 + Math.cos(elapsedSec * orbitSpeed) * 0.28;
-        } else {
-          // Kael & other heroes: commanding hover behind shoulder
-          stage.dragonSlot.position.x = 0.78 + Math.sin(elapsedSec * 1.25) * 0.08;
-          stage.dragonSlot.position.z = -0.58 + Math.cos(elapsedSec * 1.05) * 0.08;
-          stage.dragonSlot.position.y = 0.36;
-          stage.companionStub.facingAngle = Math.PI / 2 - 0.22;
-        }
-        stage.companionRig.update(stage.companionStub, elapsedSec, dt);
-      }
-
-      // Platform Runes, Energy Rings & Dynamic Rim Lighting Shimmer
-      const runePulse = 0.8 + Math.sin(elapsedSec * 2.6) * 0.18;
-      runeMat.opacity = runePulse;
-      runeDisc.rotation.z = elapsedSec * 0.16;
-      outerRuneDisc.rotation.z = -elapsedSec * 0.11;
-      outerRuneMat.opacity = 0.28 + Math.sin(elapsedSec * 2.1 + 1.1) * 0.09;
-      floatingEnergyRing.position.y = 0.055 + Math.sin(elapsedSec * 2.3) * 0.025;
-      energyRingMat.opacity = 0.34 + Math.sin(elapsedSec * 3.1) * 0.14;
-
-      uplight.intensity = 2.0 + Math.sin(elapsedSec * 2.6) * 0.45;
-      rimLightPrimary.intensity = 2.65 + Math.sin(elapsedSec * 1.8) * 0.25;
-
-      mistLayerA.rotation.y = elapsedSec * 0.08;
-      mistLayerB.rotation.y = -elapsedSec * 0.12;
-
-      for (let i = 0; i < floatingRocks.length; i++) {
-        const fr = floatingRocks[i];
-        fr.mesh.position.y = fr.baseY + Math.sin(elapsedSec * 1.1 + fr.phase) * fr.bobAmp;
-        fr.mesh.rotation.y += fr.rotSpeed * dt;
-        fr.mesh.rotation.x += fr.rotSpeed * 0.45 * dt;
-      }
-
-      const posArr = posAttr.array as Float32Array;
-      for (let i = 0; i < particleCount; i++) {
-        const idx = i * 3;
-        let y = posArr[idx + 1] + particleSpeeds[i] * dt;
-        if (y > 2.7) {
-          y = -0.28;
-        }
-        const swirl = particleAngles[i] + elapsedSec * 0.32 + particlePhases[i];
-        const r =
-          particleRadii[i] *
-          (0.94 + Math.sin(elapsedSec * 1.35 + particlePhases[i]) * 0.08);
-        posArr[idx] = Math.cos(swirl) * r;
-        posArr[idx + 1] = y;
-        posArr[idx + 2] = Math.sin(swirl) * r;
-      }
-      posAttr.needsUpdate = true;
-
-      renderer.render(scene, camera);
-      afterDraw(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    if (isSoftwareGl) {
+      tick();
+    } else {
+      frameId = window.requestAnimationFrame(tick);
+    }
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(rafId);
-      if (fenceTimer) window.clearTimeout(fenceTimer);
-      ro.disconnect();
-      io.disconnect();
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
 
-      if (stage.heroRig) {
-        stage.heroRig.dispose();
-        stage.heroRig = null;
-      }
-      if (stage.companionRig) {
-        stage.companionRig.dispose();
-        stage.companionRig = null;
-      }
-
+      stageRuntimeRef.current = null;
+      heroRigRef.current = null;
+      dragonRigRef.current = null;
+      runtime.activeHeroRig?.dispose();
+      runtime.activeDragonRig?.dispose();
       modelFactory.dispose();
-      textures.dispose();
-      envTexture.dispose();
+      texturePack.dispose();
+      stageGeos.forEach((g) => g.dispose());
+      stageMats.forEach((m) => m.dispose());
+      hemiLight.dispose();
+      keyLight.shadow.map?.dispose();
+      keyLight.dispose();
+      fillLight.dispose();
+      rimLight.dispose();
+      counterRimLight.dispose();
+      warmSideFill.dispose();
+      runeSideKicker.dispose();
+      accentPointLight.dispose();
       envTarget.dispose();
-      localGeos.forEach((g) => g.dispose());
-      localMats.forEach((m) => m.dispose());
-      localTexs.forEach((t) => t.dispose());
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
+      pmremGenerator.dispose();
+      renderer?.renderLists?.dispose?.();
+      renderer?.dispose();
+      if (renderer && !contextLost) {
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // Ignora se contexto já foi liberado pelo navegador
+        }
       }
-      stageRef.current = null;
+      mount.replaceChildren();
     };
-    // Persistent stage initializes once; hero/dragon/accent swaps happen live below
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Instantaneous live swap of Hero, Companion Dragon, Lighting & Platform Accent
+  // Swap only hero/dragon rigs and palette lighting while preserving WebGLRenderer & PMREM
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
+    const runtime = stageRuntimeRef.current;
+    if (!runtime) return;
 
-    stage.activeHeroId = heroId;
-
-    // 1. Swap Hero Rig
-    if (stage.heroRig) {
-      stage.heroSlot.remove(stage.heroRig.root);
-      stage.heroRig.dispose();
-      stage.heroRig = null;
+    if (runtime.activeHeroRig) {
+      runtime.turntableGroup.remove(runtime.activeHeroRig.root);
+      runtime.activeHeroRig.dispose();
+      runtime.activeHeroRig = null;
+      heroRigRef.current = null;
     }
-    const newHeroRig = stage.modelFactory.createHeroRig(heroId);
-    newHeroRig.auraRing.visible = false;
-    newHeroRig.setShowcaseAction?.('idle');
-    stage.heroSlot.add(newHeroRig.root);
-    stage.heroRig = newHeroRig;
-    stage.currentAction = 'idle';
-    setActiveAction('idle');
-
-    // 2. Swap Companion Dragon (Equipped campaign dragon OR Kael/Lunara signature guardian dragon)
-    if (stage.companionRig) {
-      stage.dragonSlot.remove(stage.companionRig.root);
-      stage.companionRig.dispose();
-      stage.companionRig = null;
-      stage.companionStub = null;
+    if (runtime.activeDragonAnchor) {
+      runtime.turntableGroup.remove(runtime.activeDragonAnchor);
+      runtime.activeDragonAnchor = null;
     }
+    if (runtime.activeDragonRig) {
+      runtime.activeDragonRig.dispose();
+      runtime.activeDragonRig = null;
+      dragonRigRef.current = null;
+    }
+    runtime.companionProxy = null;
 
-    const dragonToShow: DragonId | 'kael_guardian' | 'lunara_guardian' | null =
-      activeDragonId ??
-      (heroId === 'kael'
-        ? 'kael_guardian'
-        : heroId === 'lunara'
-          ? 'lunara_guardian'
-          : null);
+    runtime.fog.color.setHex(palette.fogHex);
+    runtime.keyLight.color.setHex(palette.keyHex);
+    runtime.rimLight.color.setHex(palette.rimHex);
+    runtime.counterRimLight.color.setHex(palette.runeHex);
+    runtime.runeSideKicker.color.setHex(palette.runeHex);
+    runtime.accentPointLight.color.setHex(palette.runeHex);
+    runtime.runeDiscMat.color.setHex(palette.runeHex);
 
-    if (dragonToShow) {
-      const evoStage = activeDragonId
-        ? getDragonEvolutionStage(activeDragonLevel).stage
-        : 'jovem';
-      const compRig = stage.modelFactory.createCompanionDragonRig(dragonToShow, evoStage);
-      compRig.root.children.forEach((child, idx) => {
-        if (idx > 0 && child.position.y < 0.1) {
-          child.visible = false;
+    const nextPrim = new THREE.Color(palette.emberPrimary);
+    const nextSec = new THREE.Color(palette.emberSecondary);
+    for (let i = 0; i < runtime.emberCount; i++) {
+      const c = i % 2 === 0 ? nextPrim : nextSec;
+      runtime.emberColors[i * 3] = c.r;
+      runtime.emberColors[i * 3 + 1] = c.g;
+      runtime.emberColors[i * 3 + 2] = c.b;
+    }
+    runtime.emberColorAttr.needsUpdate = true;
+
+    void runtime.modelFactory.preloadSceneGlbModels(heroId);
+    const heroRig = runtime.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
+    heroRig.root.position.set(0, 0, 0);
+    heroRig.setShowcaseAction?.(stageStateRef.current.action);
+    heroRig.auraRing.visible = false;
+    heroRig.root.traverse((obj) => {
+      if (obj.name === 'heroContactShadow' || obj.userData?.isGroundShadow === true) {
+        obj.visible = false;
+      }
+    });
+    runtime.turntableGroup.add(heroRig.root);
+    runtime.activeHeroRig = heroRig;
+    heroRigRef.current = heroRig;
+
+    if (activeDragonId) {
+      const stage = getDragonEvolutionStage(activeDragonLevel).stage;
+      const dragonRig = runtime.modelFactory.createCompanionDragonRig(activeDragonId, stage);
+      const stageTierScale =
+        stage === 'filhote'
+          ? 0.68
+          : stage === 'jovem'
+            ? 0.82
+            : stage === 'adulto'
+              ? 0.96
+              : stage === 'ancestral'
+                ? 1.08
+                : 1.2;
+      const targetStageVisualScale =
+        stage === 'filhote'
+          ? 0.48
+          : stage === 'jovem'
+            ? 0.51
+            : stage === 'adulto'
+              ? 0.54
+              : stage === 'ancestral'
+                ? 0.57
+                : 0.6;
+      const dragonAnchorGroup = new THREE.Group();
+      dragonAnchorGroup.position.set(0.74, 1.15, 0.16);
+      dragonAnchorGroup.scale.setScalar(targetStageVisualScale / stageTierScale);
+      dragonRig.root.position.set(0, 0, 0);
+      dragonRig.root.traverse((obj) => {
+        if (
+          obj.name === 'dragonGroundShadow' ||
+          obj.name === 'dragonGroundAura' ||
+          obj.userData?.isGroundShadow === true
+        ) {
+          obj.visible = false;
         }
       });
-      const scale =
-        dragonToShow === 'kael_guardian'
-          ? 0.68
-          : dragonToShow === 'lunara_guardian'
-            ? 0.64
-            : 0.62;
-      compRig.root.scale.setScalar(scale);
-      stage.dragonSlot.position.set(0.78, 0.36, -0.58);
-      stage.dragonSlot.add(compRig.root);
-      stage.companionRig = compRig;
-      stage.companionStub = createIdleCompanionStub(
-        dragonToShow === 'kael_guardian' || dragonToShow === 'lunara_guardian'
-          ? 'ignar'
-          : dragonToShow
-      );
+      const companionProxy = createLobbyCompanionProxy(activeDragonId, activeDragonLevel);
+      dragonRig.update(companionProxy, 0.016, 0.016);
+      dragonAnchorGroup.add(dragonRig.root);
+      runtime.turntableGroup.add(dragonAnchorGroup);
+      runtime.activeDragonRig = dragonRig;
+      runtime.activeDragonAnchor = dragonAnchorGroup;
+      runtime.companionProxy = companionProxy;
+      dragonRigRef.current = dragonRig;
     }
 
-    // 3. Tune Studio Rim Lights, Platform Runes & Floating Particles to Hero Palette
-    const isLunara = heroId === 'lunara';
-    const isKael = heroId === 'kael';
-    const isMorvan = heroId === 'morvan';
-    const isRyker = heroId === 'ryker';
-    const isTheron = heroId === 'theron';
-
-    const primaryAccent = new THREE.Color(
-      isKael
-        ? '#FBBF24'
-        : isLunara
-          ? '#38BDF8'
-          : isMorvan
-            ? '#C084FC'
-            : isRyker
-              ? '#EF4444'
-              : isTheron
-                ? '#FDE047'
-                : accentColor
-    );
-    const secondaryAccent = new THREE.Color(
-      isKael
-        ? 0xef4444
-        : isLunara
-          ? 0xa855f7
-          : isMorvan
-            ? 0x7e22ce
-            : isRyker
-              ? 0x6b21a8
-              : isTheron
-                ? 0xf59e0b
-                : 0xc084fc
-    );
-    const tertiaryAccent = new THREE.Color(
-      isKael
-        ? 0xfbbf24
-        : isLunara
-          ? 0xf97316
-          : isMorvan
-            ? 0xe879f9
-            : isRyker
-              ? 0xfb7185
-              : isTheron
-                ? 0xfffbeb
-                : 0xfbbf24
-    );
-
-    stage.runeMat.color.copy(primaryAccent);
-    stage.energyRingMat.color.copy(primaryAccent);
-    stage.outerRuneMat.color.copy(secondaryAccent);
-    stage.uplight.color.copy(primaryAccent);
-    stage.rimLightPrimary.color.setHex(
-      isLunara
-        ? 0x60a5fa
-        : isMorvan
-          ? 0xc084fc
-          : isRyker
-            ? 0xf43f5e
-            : isTheron
-              ? 0xfef08a
-              : 0xfbbf24
-    );
-    stage.rimLightSecondary.color.setHex(
-      isLunara
-        ? 0xf97316
-        : isMorvan
-          ? 0x7e22ce
-          : isRyker
-            ? 0x7e22ce
-            : isTheron
-              ? 0xf59e0b
-              : 0xf97316
-    );
-
-    const colArr = stage.particleColorsAttr.array as Float32Array;
-    const tmpCol = new THREE.Color();
-    for (let i = 0; i < stage.particleCount; i++) {
-      const mod = i % 3;
-      if (mod === 0) tmpCol.copy(primaryAccent);
-      else if (mod === 1) tmpCol.copy(secondaryAccent);
-      else tmpCol.copy(tertiaryAccent);
-      colArr[i * 3] = tmpCol.r;
-      colArr[i * 3 + 1] = tmpCol.g;
-      colArr[i * 3 + 2] = tmpCol.b;
+    if (!runtime.isSoftwareGl) {
+      try {
+        runtime.renderer.compile(runtime.scene, runtime.camera);
+      } catch {
+        // Skip precompile if context was temporarily unavailable
+      }
     }
-    stage.particleColorsAttr.needsUpdate = true;
-  }, [heroId, activeDragonId, activeDragonLevel, accentColor]);
+  }, [heroId, activeDragonId, activeDragonLevel, palette]);
 
-  // 360-degree touch & mouse drag + two-finger pinch-to-zoom handlers
+  useEffect(() => {
+    equippedLoadoutRef.current = equippedLoadout ?? null;
+    heroRigRef.current?.applyLoadout?.(equippedLoadout ?? null);
+  }, [equippedLoadout]);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const state = stageStateRef.current;
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      pinchStartDistRef.current = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchStartZoomRef.current = state.targetZoom;
+      dragPointerIdRef.current = null;
+      state.isDragging = false;
+      return;
+    }
 
     if (activePointersRef.current.size === 1) {
       dragPointerIdRef.current = e.pointerId;
       lastDragXRef.current = e.clientX;
-      stage.isDragging = true;
-      stage.angularVelocity = 0;
-    } else if (activePointersRef.current.size === 2) {
-      // Begin mobile two-finger pinch zoom
-      const pts = Array.from(activePointersRef.current.values());
-      pinchStartDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      pinchStartZoomRef.current = stage.zoomFactor;
-      stage.isDragging = false;
+      state.isDragging = true;
+      state.angularVelocity = 0;
+      if (autoSpin) setAutoSpin(false);
+      e.currentTarget.setPointerCapture(e.pointerId);
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current;
-    if (!stage || !activePointersRef.current.has(e.pointerId)) return;
-    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const state = stageStateRef.current;
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
 
-    if (activePointersRef.current.size >= 2 && pinchStartDistRef.current) {
+    if (activePointersRef.current.size === 2 && pinchStartDistRef.current) {
       const pts = Array.from(activePointersRef.current.values());
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      if (dist > 10) {
-        const ratio = pinchStartDistRef.current / dist;
-        stage.zoomFactor = THREE.MathUtils.clamp(
-          pinchStartZoomRef.current * ratio,
-          MIN_ZOOM,
-          MAX_ZOOM
-        );
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (dist > 0) {
+        const ratio = dist / pinchStartDistRef.current;
+        state.targetZoom = clamp(pinchStartZoomRef.current * ratio, MIN_ZOOM, MAX_ZOOM);
       }
       return;
     }
@@ -1219,9 +939,9 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     if (dragPointerIdRef.current === e.pointerId) {
       const dx = e.clientX - lastDragXRef.current;
       lastDragXRef.current = e.clientX;
-      const deltaRad = dx * 0.0135;
-      stage.targetYaw += deltaRad;
-      stage.angularVelocity = THREE.MathUtils.clamp(deltaRad * 42, -9, 9);
+      const deltaRad = dx * 0.0155;
+      state.targetYaw += deltaRad;
+      state.angularVelocity = clamp(deltaRad * 38, -8, 8);
       if (Math.abs(dx) > 1.5 && activeView !== null) {
         setActiveView(null);
       }
@@ -1229,7 +949,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current;
+    const state = stageStateRef.current;
     activePointersRef.current.delete(e.pointerId);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -1239,24 +959,29 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     }
     if (dragPointerIdRef.current === e.pointerId) {
       dragPointerIdRef.current = null;
-      if (stage) {
-        stage.isDragging = false;
-      }
+      state.isDragging = false;
     }
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const step = e.deltaY > 0 ? 0.08 : -0.08;
-    stage.zoomFactor = THREE.MathUtils.clamp(stage.zoomFactor + step, MIN_ZOOM, MAX_ZOOM);
+    const state = stageStateRef.current;
+    const step = e.deltaY < 0 ? 0.1 : -0.1;
+    state.targetZoom = clamp(state.targetZoom + step, MIN_ZOOM, MAX_ZOOM);
   };
 
   const handleAdjustZoom = (e: React.MouseEvent<HTMLButtonElement>, delta: number) => {
     e.stopPropagation();
-    const stage = stageRef.current;
-    if (!stage) return;
-    stage.zoomFactor = THREE.MathUtils.clamp(stage.zoomFactor + delta, MIN_ZOOM, MAX_ZOOM);
+    const state = stageStateRef.current;
+    state.targetZoom = clamp(state.targetZoom + delta, MIN_ZOOM, MAX_ZOOM);
+  };
+
+  const handleToggleAutoSpin = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    setAutoSpin((prev) => {
+      const next = !prev;
+      if (next) setActiveView(null);
+      return next;
+    });
   };
 
   const handleSelectViewPreset = (
@@ -1264,10 +989,11 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     preset: { id: ViewPresetId; yaw: number }
   ) => {
     e.stopPropagation();
-    const stage = stageRef.current;
-    if (!stage) return;
-    stage.angularVelocity = 0;
-    stage.targetYaw = preset.yaw;
+    setAutoSpin(false);
+    const state = stageStateRef.current;
+    state.angularVelocity = 0;
+    const currentCycle = Math.round(state.yaw / (Math.PI * 2)) * (Math.PI * 2);
+    state.targetYaw = currentCycle + preset.yaw;
     setActiveView(preset.id);
   };
 
@@ -1276,109 +1002,59 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     action: HeroShowcaseAction
   ) => {
     e.stopPropagation();
-    const stage = stageRef.current;
-    if (!stage) return;
-    stage.currentAction = action;
-    stage.heroRig?.setShowcaseAction?.(action);
-    if (action === 'victory' || action === 'ultimate') {
-      stage.companionRig?.triggerFireBreath?.(2.6);
-    } else if (
-      action === 'skill' ||
-      action === 'spell_nova' ||
-      action === 'spell_storm' ||
-      action === 'shadow_step' ||
-      action === 'blade_dance'
-    ) {
-      stage.companionRig?.triggerFireBreath?.(1.85);
-    } else if (action === 'attack') {
-      stage.companionRig?.triggerFireBreath?.(0.95);
-    }
+    const state = stageStateRef.current;
+    state.action = action;
+    state.actionElapsed = 0;
     setActiveAction(action);
+    heroRigRef.current?.setShowcaseAction?.(action);
+    if (action === 'victory' || action === 'ultimate' || action === 'spell_nova') {
+      dragonRigRef.current?.triggerFireBreath?.(1.65);
+    }
   };
 
-  if (webglUnavailable) {
-    return (
-      <HeroAvatar
-        heroId={heroId}
-        size="xl"
-        className={`w-full h-full aspect-square border-amber-400/50 shadow-[0_0_28px_rgba(147,51,234,0.28)] ${className}`}
-      />
-    );
-  }
+  const actionsList = useMemo(() => {
+    const sig = HERO_SIGNATURE_ACTION[heroId];
+    return sig ? [...CORE_ACTIONS, sig] : CORE_ACTIONS;
+  }, [heroId]);
 
-  const actionsList =
-    heroId === 'kael'
-      ? KAEL_ACTIONS
-      : heroId === 'lunara'
-        ? LUNARA_ACTIONS
-        : heroId === 'morvan'
-          ? MORVAN_ACTIONS
-          : heroId === 'ryker'
-            ? RYKER_ACTIONS
-            : heroId === 'theron'
-              ? THERON_ACTIONS
-              : null;
-
-  const stageBgGradient =
-    heroId === 'lunara'
-      ? 'radial-gradient(ellipse at 50% 32%, rgba(56,189,248,0.28) 0%, rgba(88,28,135,0.58) 38%, rgba(15,16,42,0.95) 72%, rgba(7,8,20,0.99) 100%)'
-      : heroId === 'morvan'
-        ? 'radial-gradient(ellipse at 50% 32%, rgba(168,85,247,0.34) 0%, rgba(76,29,149,0.58) 34%, rgba(19,9,36,0.96) 68%, rgba(5,3,11,0.99) 100%)'
-        : heroId === 'ryker'
-          ? 'radial-gradient(ellipse at 50% 32%, rgba(220,38,38,0.32) 0%, rgba(91,18,52,0.56) 34%, rgba(20,7,24,0.96) 68%, rgba(6,3,10,0.99) 100%)'
-          : heroId === 'theron'
-            ? 'radial-gradient(ellipse at 50% 30%, rgba(251,191,36,0.34) 0%, rgba(124,45,18,0.52) 34%, rgba(26,15,24,0.96) 70%, rgba(8,6,14,0.99) 100%)'
-            : 'radial-gradient(ellipse at 50% 34%, rgba(107,33,168,0.48) 0%, rgba(28,14,50,0.94) 54%, rgba(8,6,16,0.99) 100%)';
+  const activeDragonDef = activeDragonId ? DRAGON_EGG_MAP[activeDragonId] ?? null : null;
+  const activeDragonStage = activeDragonId
+    ? getDragonEvolutionStage(activeDragonLevel)
+    : null;
 
   return (
     <div
-      className={`relative w-full h-full rounded-2xl overflow-hidden border border-amber-400/45 select-none cursor-grab active:cursor-grabbing shadow-[inset_0_0_34px_rgba(88,28,135,0.48),0_0_28px_rgba(147,51,234,0.26)] ${className}`}
-      style={{
-        touchAction: 'none',
-        background: stageBgGradient,
-      }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
-      onWheel={handleWheel}
-      role="region"
-      aria-label="Palco 3D interativo do herói — arraste para girar 360 graus ou use o zoom"
+      className={`flex flex-col w-full h-full min-h-[380px] rounded-2xl overflow-hidden border border-amber-400/50 bg-[#080612] select-none shadow-[inset_0_0_32px_rgba(88,28,135,0.36),0_0_28px_rgba(147,51,234,0.22)] ${className}`}
     >
-      {/* Dedicated isolated WebGL canvas host */}
-      <div ref={mountRef} className="w-full h-full" />
-
-      {/* Subtle studio vignette frame (strictly zero backdrop-filter over WebGL) */}
-      <div
-        className="pointer-events-none absolute inset-0 rounded-2xl"
-        style={{
-          boxShadow:
-            'inset 0 -28px 34px rgba(7, 5, 14, 0.78), inset 0 1px 0 rgba(251, 191, 36, 0.28)',
-        }}
-        aria-hidden="true"
-      />
-
-      {/* Top Camera Bar: 360° badge, Front/Side/Back presets & Zoom In/Out */}
-      <div
-        className="absolute top-2 inset-x-2 flex items-center justify-between gap-1 flex-wrap"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-1">
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#0b0816]/82 border border-amber-400/30 text-[10px] font-medium text-amber-200/95 tracking-wide pointer-events-none">
-            <RotateCw className="w-2.5 h-2.5 text-amber-400" />
+      {/* Top Camera Toolbar (Dedicated bar — zero overlap with 3D model or dragon medallion) */}
+      <div className="shrink-0 px-2.5 py-2 flex items-center justify-between gap-2 bg-[#0b0816] border-b border-amber-400/20 z-10">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={handleToggleAutoSpin}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold tracking-wide transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+              autoSpin
+                ? 'bg-amber-500 text-[#0b0816] border-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+                : 'bg-[#141024] text-amber-200 border-amber-400/40 hover:border-amber-300'
+            }`}
+            title={autoSpin ? 'Pausar rotação 360°' : 'Girar 360° automaticamente'}
+          >
+            <RotateCw
+              className={`w-3 h-3 ${autoSpin ? 'animate-spin text-[#0b0816]' : 'text-amber-400'}`}
+            />
             360°
-          </span>
+          </button>
           {VIEW_PRESETS.map((vp) => {
-            const isCurr = activeView === vp.id;
+            const isCurr = activeView === vp.id && !autoSpin;
             return (
               <button
                 key={vp.id}
                 type="button"
                 onClick={(e) => handleSelectViewPreset(e, vp)}
-                className={`px-1.5 py-0.5 rounded-md text-[9px] font-semibold transition-colors cursor-pointer border ${
+                className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                   isCurr
-                    ? 'bg-sky-500/85 text-[#08101e] border-sky-300'
-                    : 'bg-[#0b0816]/82 text-slate-200 border-purple-400/30 hover:border-amber-400/55 hover:text-amber-200'
+                    ? 'bg-sky-400 text-[#08101e] border-sky-200'
+                    : 'bg-[#141024] text-slate-200 border-purple-400/35 hover:border-amber-400/55 hover:text-amber-200'
                 }`}
               >
                 {vp.label}
@@ -1387,35 +1063,95 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
           })}
         </div>
 
-        {/* Zoom Controls */}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={(e) => handleAdjustZoom(e, -0.14)}
-            className="w-6 h-6 rounded-md bg-[#0b0816]/85 hover:bg-purple-900/85 border border-purple-400/35 text-slate-200 hover:text-amber-200 flex items-center justify-center transition-colors cursor-pointer"
-            aria-label="Aproximar câmera"
-            title="Aproximar"
-          >
-            <ZoomIn className="w-3 h-3" />
-          </button>
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={(e) => handleAdjustZoom(e, 0.14)}
-            className="w-6 h-6 rounded-md bg-[#0b0816]/85 hover:bg-purple-900/85 border border-purple-400/35 text-slate-200 hover:text-amber-200 flex items-center justify-center transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-md bg-[#141024] hover:bg-purple-900/90 border border-purple-400/35 text-slate-200 hover:text-amber-200 flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Aproximar câmera"
+            title="Aproximar"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => handleAdjustZoom(e, -0.14)}
+            className="w-7 h-7 rounded-md bg-[#141024] hover:bg-purple-900/90 border border-purple-400/35 text-slate-200 hover:text-amber-200 flex items-center justify-center transition-colors cursor-pointer"
             aria-label="Afastar câmera"
             title="Afastar"
           >
-            <ZoomOut className="w-3 h-3" />
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Interactive Hero-Specific 3D Animation Controls */}
-      {showActionControls && actionsList && (
+      {/* Center Unobstructed 3D WebGL Miniature Viewport */}
+      <div
+        ref={viewportRef}
+        className="relative flex-1 min-h-[240px] cursor-grab active:cursor-grabbing overflow-hidden"
+        style={{ touchAction: 'none', background: palette.studioBg }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onWheel={handleWheel}
+        role="region"
+        aria-label={`Visor 3D de miniatura colecionável de ${hero.name} — arraste para girar 360 graus ou use o zoom`}
+      >
+        {!webglFailed ? (
+          <div
+            ref={canvasMountRef}
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          />
+        ) : (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+            {!fallbackImgFailed ? (
+              <img
+                src={hero.portraitUrl}
+                alt={`${hero.name} — ${hero.role}`}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                onError={() => setFallbackImgFailed(true)}
+                className="w-52 h-52 rounded-2xl object-cover object-center border shadow-2xl"
+                style={{ borderColor: accentColor }}
+              />
+            ) : (
+              <HeroAvatar heroId={heroId} size="xl" />
+            )}
+          </div>
+        )}
+
+        {/* Subtle Edge Vignette (zero backdrop-blur over WebGL canvas) */}
         <div
-          className="absolute bottom-2 inset-x-2 flex flex-wrap items-center justify-center gap-1"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
+          className="pointer-events-none absolute inset-0"
+          style={{
+            boxShadow: 'inset 0 -22px 28px rgba(7, 5, 14, 0.72)',
+          }}
+          aria-hidden="true"
+        />
+
+        {/* Active Companion Dragon Medallion tucked safely inside viewport corner */}
+        {activeDragonDef && (
+          <div
+            className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-lg bg-[#0b0816]/92 border border-amber-400/45 px-2 py-1 shadow-[0_4px_14px_rgba(0,0,0,0.65)]"
+            title={`${activeDragonDef.dragonName} (${activeDragonStage?.label ?? 'Companheiro'} Nv.${activeDragonLevel})`}
+          >
+            <img
+              src={activeDragonDef.dragonImageUrl}
+              alt={activeDragonDef.dragonName}
+              referrerPolicy="no-referrer"
+              className="w-4 h-4 rounded object-cover border border-amber-300/60"
+            />
+            <span className="font-display text-[9px] font-bold tracking-wide text-amber-200 whitespace-nowrap">
+              {activeDragonDef.dragonName}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Interactive 3D Animation Controls Dock (Dedicated bar below stone base) */}
+      {showActionControls && (
+        <div className="shrink-0 px-2 py-2 flex flex-wrap items-center justify-center gap-1.5 bg-[#0b0816] border-t border-amber-400/20 z-10">
           {actionsList.map((act) => {
             const selected = activeAction === act.id;
             return (
@@ -1423,16 +1159,16 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
                 key={act.id}
                 type="button"
                 onClick={(e) => handleSelectAction(e, act.id)}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide transition-colors cursor-pointer border ${
+                className={`px-2.5 py-1 rounded-md text-[10px] font-semibold tracking-wide transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                   selected
                     ? heroId === 'lunara'
-                      ? 'bg-sky-400/95 text-[#08101e] border-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.55)]'
+                      ? 'bg-sky-400 text-[#08101e] border-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.45)]'
                       : heroId === 'morvan'
-                        ? 'bg-purple-500/95 text-white border-purple-200 shadow-[0_0_12px_rgba(168,85,247,0.65)]'
+                        ? 'bg-purple-500 text-white border-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.5)]'
                         : heroId === 'ryker'
-                          ? 'bg-rose-600/95 text-white border-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.65)]'
-                          : 'bg-amber-500/95 text-[#0b0816] border-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
-                    : 'bg-[#0b0816]/82 text-slate-200 border-purple-400/35 hover:border-amber-400/60 hover:text-amber-200'
+                          ? 'bg-rose-600 text-white border-rose-300 shadow-[0_0_10px_rgba(244,63,94,0.5)]'
+                          : 'bg-amber-500 text-[#0b0816] border-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+                    : 'bg-[#141024] text-slate-200 border-purple-400/35 hover:border-amber-400/60 hover:text-amber-200'
                 }`}
               >
                 {act.label}

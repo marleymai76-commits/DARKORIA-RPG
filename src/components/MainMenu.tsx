@@ -10,6 +10,7 @@ import {
   Flame,
   Gem,
   Globe,
+  HardDrive,
   LogIn,
   Map as MapIcon,
   Music,
@@ -28,7 +29,7 @@ import {
 } from 'lucide-react';
 import {
   BATTLE_PASS_MAX_LEVEL,
-  getBattlePassXpForLevel,
+  getBattlePassCurrentXpRequirement,
   getClaimableBattlePassCount,
   normalizeBattlePassState,
 } from '../data/battlePass';
@@ -37,6 +38,11 @@ import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { getClaimableAchievementsCount, getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
+import {
+  type CloudSyncStatus,
+  getCloudSyncStatus,
+  subscribeCloudSyncStatus,
+} from '../services/firebase';
 import { getAccountXpForLevel, normalizeEconomyState } from '../services/storage';
 import { GameSettings, PlayerProfile, ScreenId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
@@ -47,9 +53,14 @@ interface MainMenuProps {
   firebaseUser: User | null;
   onNavigate: (screen: ScreenId) => void;
   onStartHunt: () => void;
+  onStartOpenWorld?: () => void;
+  onStartFinalChallenge?: () => void;
   onOpenSettings: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onOpenLogin: () => void;
+  onOpenGoogleDrive?: () => void;
+  isAdmin?: boolean;
+  onOpenAdmin?: () => void;
 }
 
 interface MenuDestination {
@@ -61,17 +72,40 @@ interface MenuDestination {
   badgeCount?: number;
 }
 
+function readDismissedBannerState(storageKey: string, currentProgressKey: string): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { dismissed?: boolean; progressKey?: string };
+    if (!parsed?.dismissed) return false;
+    return parsed.progressKey === currentProgressKey;
+  } catch {
+    return false;
+  }
+}
+
 export function MainMenu({
   profile,
   firebaseUser,
   onNavigate,
   onStartHunt,
+  onStartOpenWorld,
+  onStartFinalChallenge,
   onOpenSettings,
   onUpdateSettings,
   onOpenLogin,
+  onOpenGoogleDrive,
+  isAdmin = false,
+  onOpenAdmin,
 }: MainMenuProps) {
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus());
+
+  useEffect(() => {
+    return subscribeCloudSyncStatus(setCloudStatus);
+  }, []);
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
+  const closeBannerTimerRef = useRef<number | null>(null);
 
   const hero = HERO_MAP[profile.selectedHeroId];
   const map = MAP_LOOKUP[profile.selectedMapId];
@@ -90,6 +124,14 @@ export function MainMenu({
   const dragonsHatchedCount = DRAGON_EGGS.filter(
     (d) => profile.campaign.dragons[d.id].unlocked
   ).length;
+  const isLegendComplete = dragonsHatchedCount >= DRAGON_EGGS.length;
+  const legendProgressKey = `${eggsFoundCount}:${dragonsHatchedCount}:${isLegendComplete ? 1 : 0}`;
+  const bannerStorageKey = `darkoria_home_campaign_banner_${profile.playerId}`;
+  const [bannerDismissed, setBannerDismissed] = useState<boolean>(() =>
+    readDismissedBannerState(bannerStorageKey, legendProgressKey)
+  );
+  const [bannerClosing, setBannerClosing] = useState(false);
+
   const campaignPct = Math.round(((eggsFoundCount + dragonsHatchedCount) / 10) * 100);
   const activeDragonDef = profile.campaign.activeDragonId
     ? DRAGON_EGG_MAP[profile.campaign.activeDragonId]
@@ -97,12 +139,25 @@ export function MainMenu({
   const economy = normalizeEconomyState(profile.economy);
   const activePotionBuffs = economy.activePotionBuffs;
   const bp = normalizeBattlePassState(profile.battlePass);
-  const bpXpReq = getBattlePassXpForLevel(bp.level);
-  const bpXpPct =
-    bp.level >= BATTLE_PASS_MAX_LEVEL ? 100 : Math.min(100, Math.round((bp.xp / bpXpReq) * 100));
+  const bpXpReq = getBattlePassCurrentXpRequirement(bp);
+  const bpXpPct = Math.min(100, Math.round((bp.xp / Math.max(1, bpXpReq)) * 100));
+  const bpBonusLevel = bp.bonusLevel ?? 0;
   const bpClaimable = getClaimableBattlePassCount(bp);
 
   const isAudioMuted = !profile.settings.bgmEnabled && !profile.settings.sfxEnabled;
+
+  useEffect(() => {
+    setBannerClosing(false);
+    setBannerDismissed(readDismissedBannerState(bannerStorageKey, legendProgressKey));
+  }, [bannerStorageKey, legendProgressKey]);
+
+  useEffect(() => {
+    return () => {
+      if (closeBannerTimerRef.current !== null) {
+        window.clearTimeout(closeBannerTimerRef.current);
+      }
+    };
+  }, []);
 
   // Close audio popover when clicking outside
   useEffect(() => {
@@ -135,7 +190,48 @@ export function MainMenu({
 
   const handleContinueCampaign = () => {
     audioEngine.playEpicStart();
+    if (isLegendComplete && onStartFinalChallenge) {
+      onStartFinalChallenge();
+      return;
+    }
     onNavigate('campaign');
+  };
+
+  const handleDismissCampaignBanner = () => {
+    if (bannerClosing || bannerDismissed) return;
+    audioEngine.playUiClick();
+    setBannerClosing(true);
+    try {
+      window.sessionStorage.setItem(
+        bannerStorageKey,
+        JSON.stringify({ dismissed: true, progressKey: legendProgressKey })
+      );
+    } catch {
+      // Non-fatal in restricted storage environments
+    }
+    if (closeBannerTimerRef.current !== null) {
+      window.clearTimeout(closeBannerTimerRef.current);
+    }
+    closeBannerTimerRef.current = window.setTimeout(() => {
+      setBannerDismissed(true);
+      setBannerClosing(false);
+      closeBannerTimerRef.current = null;
+    }, 220);
+  };
+
+  const handleRestoreCampaignBanner = () => {
+    audioEngine.playUiClick();
+    if (closeBannerTimerRef.current !== null) {
+      window.clearTimeout(closeBannerTimerRef.current);
+      closeBannerTimerRef.current = null;
+    }
+    try {
+      window.sessionStorage.removeItem(bannerStorageKey);
+    } catch {
+      // Non-fatal in restricted storage environments
+    }
+    setBannerClosing(false);
+    setBannerDismissed(false);
   };
 
   const secondaryMenuItems: MenuDestination[] = [
@@ -198,7 +294,7 @@ export function MainMenu({
 
       {/* TOP PLAYER HUD BAR */}
       <header
-        className="relative z-30 w-full border-b border-amber-500/20 bg-[#090612]/72 backdrop-blur-md"
+        className="relative z-30 w-full border-b border-amber-500/20 bg-[#090612]/94"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-4">
@@ -321,15 +417,45 @@ export function MainMenu({
               <button
                 type="button"
                 onClick={() => handleMenuAction('profile')}
-                className="hidden md:flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer whitespace-nowrap shrink-0"
+                className={`hidden md:flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                  firebaseUser.emailVerified && cloudStatus === 'synced'
+                    ? 'text-emerald-300 hover:text-emerald-200'
+                    : 'text-amber-300 hover:text-amber-200'
+                }`}
                 title={
                   firebaseUser.emailVerified
-                    ? `Conectado: ${firebaseUser.email ?? firebaseUser.displayName ?? 'Conta Nuvem'}`
+                    ? cloudStatus === 'synced'
+                      ? `Nuvem Sincronizada: ${firebaseUser.email ?? firebaseUser.displayName ?? 'Conta Nuvem'}`
+                      : 'Operando em Modo Local (sincroniza automaticamente a cada 3 min ou ao concluir eventos)'
                     : 'Confirme seu e-mail no Perfil para ativar o Cloud Save'
                 }
               >
                 <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span>{firebaseUser.emailVerified ? 'Nuvem Ativa' : 'Verificar E-mail'}</span>
+                <span>
+                  {!firebaseUser.emailVerified
+                    ? 'Verificar E-mail'
+                    : cloudStatus === 'synced'
+                      ? 'Nuvem Sincronizada'
+                      : 'Modo Local'}
+                </span>
+              </button>
+            )}
+
+            {isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onOpenAdmin();
+                }}
+                className="darkoria-btn-press min-h-[34px] px-2 py-1 rounded-lg bg-gradient-to-b from-amber-500/25 to-purple-900/40 hover:brightness-125 border border-amber-400/70 text-amber-200 flex items-center gap-1 cursor-pointer shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.28)]"
+                title="Super Admin Command Center"
+                aria-label="Abrir Painel Administrativo"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider">
+                  Admin
+                </span>
               </button>
             )}
 
@@ -377,7 +503,7 @@ export function MainMenu({
               </button>
 
               {audioPanelOpen && (
-                <div className="animate-darkoria-modal-in absolute right-0 mt-2 w-72 rounded-2xl bg-[#110C1F]/96 backdrop-blur-xl border border-amber-400/40 p-4 shadow-[0_18px_48px_rgba(0,0,0,0.85)] space-y-3.5 z-50">
+                <div className="animate-darkoria-modal-in absolute right-0 mt-2 w-72 rounded-2xl bg-[#110C1F]/98 border border-amber-400/40 p-4 shadow-[0_18px_48px_rgba(0,0,0,0.85)] space-y-3.5 z-50">
                   <div className="flex items-center justify-between border-b border-white/10 pb-2">
                     <span className="font-display text-xs font-bold tracking-wider text-amber-200">
                       ÁUDIO DE DARKORIA
@@ -536,74 +662,106 @@ export function MainMenu({
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-end">
           {/* LEFT: CAMPAIGN HIGHLIGHT PANEL */}
-          <section
-            aria-label="Destaque da Campanha"
-            className="animate-darkoria-menu-enter lg:col-span-5 rounded-2xl p-[1.5px] bg-gradient-to-br from-amber-400/60 via-purple-500/35 to-rose-600/45 shadow-[0_18px_42px_rgba(0,0,0,0.75)]"
-            style={{ animationDelay: '70ms' }}
-          >
-            <div className="rounded-[15px] bg-[#0D0919]/84 backdrop-blur-md p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                  <h2 className="font-display text-[13px] sm:text-base font-bold tracking-wider text-amber-200 truncate">
-                    A LENDA DOS CINCO DRAGÕES
-                  </h2>
+          {!bannerDismissed && (
+            <section
+              aria-label="Destaque da Campanha"
+              className={`animate-darkoria-menu-enter lg:col-span-5 rounded-2xl p-[1.5px] bg-gradient-to-br from-amber-400/60 via-purple-500/35 to-rose-600/45 shadow-[0_18px_42px_rgba(0,0,0,0.75)] transition-all duration-200 ease-out origin-top ${
+                bannerClosing
+                  ? 'opacity-0 scale-[0.97] -translate-y-2 pointer-events-none'
+                  : 'opacity-100 scale-100 translate-y-0'
+              }`}
+              style={{ animationDelay: '70ms' }}
+            >
+              <div className="rounded-[15px] bg-[#0D0919]/95 p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0 pt-0.5">
+                    <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                    <h2 className="font-display text-xs sm:text-[15px] font-bold tracking-wider text-amber-200 truncate">
+                      A LENDA DOS CINCO DRAGÕES
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isLegendComplete ? (
+                      <span className="px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500/30 to-yellow-400/25 border border-amber-300/75 text-[10px] font-display font-extrabold tracking-wider text-amber-200 whitespace-nowrap shadow-[0_0_14px_rgba(251,191,36,0.3)]">
+                        100% CONCLUÍDO
+                      </span>
+                    ) : (
+                      <span className="font-mono-num text-[11px] font-semibold text-amber-300/90 whitespace-nowrap">
+                        {eggsFoundCount}/5 Ovos
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleDismissCampaignBanner}
+                      className="darkoria-btn-press w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 hover:border-amber-400/50 text-slate-400 hover:text-amber-100 flex items-center justify-center cursor-pointer transition-colors"
+                      aria-label="Fechar banner A Lenda dos Cinco Dragões"
+                      title="Ocultar cartão"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <span className="font-mono-num text-[11px] font-semibold text-amber-300/90 whitespace-nowrap shrink-0">
-                  {eggsFoundCount}/5 Ovos
-                </span>
-              </div>
 
-              <p className="text-xs text-slate-200/90 leading-snug">
-                Cinco ovos ancestrais foram perdidos pelo mundo. Encontre-os, desperte seus
-                dragões e impeça o retorno de Azrak, o Devorador de Almas.
-              </p>
+                <p className="text-xs text-slate-200/90 leading-snug">
+                  {isLegendComplete
+                    ? 'Os cinco dragões ancestrais estão despertos! Enfrente Azrak no Desafio Final ou domine o Modo Pesadelo.'
+                    : 'Cinco ovos ancestrais foram perdidos pelo mundo. Encontre-os, desperte seus dragões e impeça o retorno de Azrak, o Devorador de Almas.'}
+                </p>
 
-              {/* Saved Campaign Progress Meter */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-slate-300/90">
+                {/* Saved Campaign Progress Meter */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-300/90">
+                    <span>
+                      Progresso da Jornada · {dragonsHatchedCount}/5 dragões despertos
+                    </span>
+                    <span className="font-mono-num font-bold text-amber-200">{campaignPct}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-black/75 border border-white/10 overflow-hidden">
+                    <div
+                      className="darkoria-shimmer-bar h-full bg-gradient-to-r from-rose-600 via-amber-400 to-emerald-400 transition-[width] duration-300"
+                      style={{ width: `${Math.max(6, campaignPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleContinueCampaign}
+                  className={`darkoria-btn-press relative overflow-hidden w-full max-w-[245px] mx-auto py-2 px-4 rounded-xl hover:brightness-115 border font-display font-semibold text-xs tracking-wider flex items-center justify-center gap-1.5 cursor-pointer ${
+                    isLegendComplete
+                      ? 'bg-gradient-to-r from-[#7F1D1D] via-[#B45309] to-[#D97706] border-amber-300/85 text-amber-50 shadow-[0_0_24px_rgba(245,158,11,0.36)]'
+                      : 'bg-gradient-to-r from-[#2D1A4B] via-[#4A1D42] to-[#78350F] border-amber-400/65 text-amber-100 shadow-[0_0_22px_rgba(245,158,11,0.22)]'
+                  }`}
+                >
                   <span>
-                    Progresso da Jornada · {dragonsHatchedCount}/5 dragões despertos
+                    {isLegendComplete ? 'DESAFIO FINAL: AZRAK' : 'CONTINUAR A JORNADA'}
                   </span>
-                  <span className="font-mono-num font-bold text-amber-200">{campaignPct}%</span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-black/75 border border-white/10 overflow-hidden">
-                  <div
-                    className="darkoria-shimmer-bar h-full bg-gradient-to-r from-rose-600 via-amber-400 to-emerald-400 transition-[width] duration-300"
-                    style={{ width: `${Math.max(6, campaignPct)}%` }}
-                  />
-                </div>
+                  <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={handleContinueCampaign}
-                className="darkoria-btn-press relative overflow-hidden w-full max-w-[230px] mx-auto py-2 px-4 rounded-xl bg-gradient-to-r from-[#2D1A4B] via-[#4A1D42] to-[#78350F] hover:brightness-115 border border-amber-400/65 text-amber-100 font-display font-semibold text-xs tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_22px_rgba(245,158,11,0.22)]"
-              >
-                <span>CONTINUAR A JORNADA</span>
-                <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              </button>
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* RIGHT: DOMINANT JOGAR CTA + 7 OFFICIAL MENU BUTTONS */}
           <section
             aria-label="Menu principal de Darkoria"
-            className="animate-darkoria-menu-enter lg:col-span-7 space-y-3"
+            className={`animate-darkoria-menu-enter space-y-3 transition-all duration-200 ${
+              bannerDismissed ? 'lg:col-span-8 lg:col-start-3' : 'lg:col-span-7'
+            }`}
             style={{ animationDelay: '130ms' }}
           >
             {/* Primary Dominant Button: JOGAR */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="flex justify-center">
               <button
                 type="button"
                 onClick={handleStartPlay}
-                className="darkoria-cta-play animate-darkoria-gold-pulse relative overflow-hidden w-full max-w-[240px] mx-auto py-2.5 px-6 rounded-2xl border-2 border-amber-200/80 bg-gradient-to-r from-[#991B1B] via-[#D97706] to-[#F59E0B] text-[#0A0710] font-display font-bold text-base tracking-[0.18em] flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap"
+                className="darkoria-cta-play animate-darkoria-gold-pulse relative overflow-hidden w-auto min-w-[168px] max-w-[196px] mx-auto py-1.5 px-5 rounded-xl border-[1.5px] border-amber-200/85 bg-gradient-to-r from-[#991B1B] via-[#D97706] to-[#F59E0B] text-[#0A0710] font-display font-bold text-sm tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <div
-                  className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                  className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-20 bg-gradient-to-r from-transparent via-white/40 to-transparent"
                   aria-hidden="true"
                 />
-                <Play className="relative z-10 w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
+                <Play className="relative z-10 w-3.5 h-3.5 fill-current shrink-0" />
                 <span className="relative z-10">JOGAR</span>
               </button>
             </div>
@@ -623,13 +781,27 @@ export function MainMenu({
                   </>
                 ) : null}
               </span>
-              <button
-                type="button"
-                onClick={() => handleMenuAction('maps')}
-                className="text-amber-300 hover:text-amber-200 font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap"
-              >
-                Alterar Arena ({profile.selectedGameMode === 'survival' ? 'Survival' : 'Hunt'})
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                {onStartOpenWorld && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onStartOpenWorld();
+                    }}
+                    className="text-sky-300 hover:text-sky-200 font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                  >
+                    Mundo Aberto [{profile.currentCoords?.x ?? 0},{profile.currentCoords?.y ?? 0}]
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleMenuAction('maps')}
+                  className="text-amber-300 hover:text-amber-200 font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                >
+                  Alterar Arena ({profile.selectedGameMode === 'survival' ? 'Survival' : profile.selectedGameMode === 'open_world' ? 'Mundo' : 'Hunt'})
+                </button>
+              </div>
             </div>
 
             {/* Highlighted Seasonal Battle Pass Bar */}
@@ -647,7 +819,9 @@ export function MainMenu({
                   <div className="text-[10px] text-slate-300 leading-snug">
                     {bp.isPremium ? 'Passe Dracônico Ativo · ' : 'Libere os Dragões 2 a 5 · '}
                     <span className="font-mono-num text-amber-200">
-                      Nível {bp.level}/{BATTLE_PASS_MAX_LEVEL}
+                      {bp.level >= BATTLE_PASS_MAX_LEVEL
+                        ? `Nível ${BATTLE_PASS_MAX_LEVEL} + Nível Bónus ${bpBonusLevel}`
+                        : `Nível ${bp.level}/${BATTLE_PASS_MAX_LEVEL}`}
                     </span>
                   </div>
                 </div>
@@ -682,7 +856,7 @@ export function MainMenu({
                     key={item.id}
                     type="button"
                     onClick={() => handleMenuAction(item.id)}
-                    className={`darkoria-btn-press group relative overflow-hidden min-h-[48px] px-3 py-2.5 rounded-xl bg-[#100B1D]/82 hover:bg-[#1B1330]/92 backdrop-blur-md border border-amber-500/25 ${item.hoverBorder} flex items-center justify-center gap-2 cursor-pointer transition-all shadow-[0_6px_18px_rgba(0,0,0,0.48)] ${
+                    className={`darkoria-btn-press group relative overflow-hidden min-h-[48px] px-3 py-2.5 rounded-xl bg-[#100B1D]/94 hover:bg-[#1B1330]/96 border border-amber-500/25 ${item.hoverBorder} flex items-center justify-center gap-2 cursor-pointer transition-all shadow-[0_6px_18px_rgba(0,0,0,0.48)] ${
                       isWideOnSmall ? 'col-span-2 sm:col-span-2 lg:col-span-2' : ''
                     }`}
                   >
@@ -706,6 +880,22 @@ export function MainMenu({
 
             {/* Quiet Unboxed Quick Links for Full Feature Continuity (World Map, Treasures, Multiplayer) */}
             <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-3 gap-y-1.5 pt-0.5 text-[11px] sm:text-xs text-slate-300/85">
+              {bannerDismissed && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleRestoreCampaignBanner}
+                    className="inline-flex items-center gap-1 hover:text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+                    title="Reexibir banner A Lenda dos Cinco Dragões"
+                  >
+                    <Crown className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Lenda dos Dragões</span>
+                  </button>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => handleMenuAction('world_map')}
@@ -747,6 +937,24 @@ export function MainMenu({
                 <Globe className="w-3.5 h-3.5 text-sky-400" />
                 <span>Multiplayer</span>
               </button>
+              {onOpenGoogleDrive && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenGoogleDrive();
+                    }}
+                    className="inline-flex items-center gap-1 hover:text-sky-200 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <HardDrive className="w-3.5 h-3.5 text-sky-300" />
+                    <span>Google Drive</span>
+                  </button>
+                </>
+              )}
             </div>
           </section>
         </div>

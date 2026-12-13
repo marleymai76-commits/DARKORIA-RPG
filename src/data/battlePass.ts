@@ -1,12 +1,21 @@
-import { BattlePassState, DragonId, ItemRarity } from '../types/game';
+import type { BattlePassState, DragonId, HeroId, ItemRarity } from '../types/game.ts';
 
 export const BATTLE_PASS_SEASON_ID = 'season_1_dragons' as const;
 export const BATTLE_PASS_SEASON_TITLE = 'Temporada 1: A Lenda dos Cinco Dragões';
 export const BATTLE_PASS_MAX_LEVEL = 30;
+export const BATTLE_PASS_BONUS_XP_PER_LEVEL = 550;
 export const BATTLE_PASS_PREMIUM_COST_CRYSTALS = 450;
 export const BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS = 65;
 export const BATTLE_PASS_PREMIUM_XP_BONUS = 0.25;
 export const BATTLE_PASS_SOVEREIGN_TITLE_ID = 'soberano_cinco_dragoes';
+
+export interface EndgameDragonChestReward {
+  coins: number;
+  elementalEssence: number;
+  enchantStones: number;
+  ancestralFragments: number;
+  bonusLevelIndex: number;
+}
 
 export type BattlePassRewardKind =
   | 'coins'
@@ -16,7 +25,8 @@ export type BattlePassRewardKind =
   | 'bag_item'
   | 'chest'
   | 'equipment'
-  | 'dragon_unlock';
+  | 'dragon_unlock'
+  | 'hero_unlock';
 
 export interface BattlePassReward {
   kind: BattlePassRewardKind;
@@ -29,6 +39,9 @@ export interface BattlePassReward {
   equipmentTemplateId?: string;
   dragonId?: DragonId;
   dragonNumber?: 2 | 3 | 4 | 5;
+  heroId?: HeroId;
+  unlockHeroId?: HeroId;
+  duplicateCrystals?: number;
   unlockTitleId?: string;
   unlockTitleName?: string;
 }
@@ -45,6 +58,12 @@ export function getBattlePassXpForLevel(level: number): number {
   return 140 + (safeLevel - 1) * 28;
 }
 
+export function getBattlePassCurrentXpRequirement(state: BattlePassState): number {
+  return state.level >= BATTLE_PASS_MAX_LEVEL
+    ? BATTLE_PASS_BONUS_XP_PER_LEVEL
+    : getBattlePassXpForLevel(state.level);
+}
+
 export function createDefaultBattlePassState(): BattlePassState {
   return {
     seasonId: BATTLE_PASS_SEASON_ID,
@@ -53,6 +72,8 @@ export function createDefaultBattlePassState(): BattlePassState {
     isPremium: false,
     claimedFreeLevels: [],
     claimedPremiumLevels: [],
+    bonusLevel: 0,
+    claimedBonusLevels: 0,
   };
 }
 
@@ -66,11 +87,20 @@ export function normalizeBattlePassState(
     1,
     Math.min(BATTLE_PASS_MAX_LEVEL, Math.floor(Number(raw.level) || 1))
   );
-  const xpRequired = getBattlePassXpForLevel(level);
-  const xp =
+  const bonusLevel =
     level >= BATTLE_PASS_MAX_LEVEL
-      ? 0
-      : Math.max(0, Math.min(xpRequired - 1, Math.floor(Number(raw.xp) || 0)));
+      ? Math.max(0, Math.floor(Number(raw.bonusLevel) || 0))
+      : 0;
+  const claimedBonusLevels =
+    level >= BATTLE_PASS_MAX_LEVEL
+      ? Math.max(0, Math.min(bonusLevel, Math.floor(Number(raw.claimedBonusLevels) || 0)))
+      : 0;
+
+  const xpRequired =
+    level >= BATTLE_PASS_MAX_LEVEL
+      ? BATTLE_PASS_BONUS_XP_PER_LEVEL
+      : getBattlePassXpForLevel(level);
+  const xp = Math.max(0, Math.min(xpRequired - 1, Math.floor(Number(raw.xp) || 0)));
 
   const sanitizeClaimed = (arr: unknown): number[] => {
     if (!Array.isArray(arr)) return [];
@@ -90,17 +120,24 @@ export function normalizeBattlePassState(
     isPremium: Boolean(raw.isPremium),
     claimedFreeLevels: sanitizeClaimed(raw.claimedFreeLevels),
     claimedPremiumLevels: sanitizeClaimed(raw.claimedPremiumLevels),
+    bonusLevel,
+    claimedBonusLevels,
   };
 }
 
 export function grantBattlePassXp(
   rawState: Partial<BattlePassState> | undefined,
   baseXp: number
-): { state: BattlePassState; effectiveXp: number; levelsGained: number } {
+): {
+  state: BattlePassState;
+  effectiveXp: number;
+  levelsGained: number;
+  bonusLevelsGained: number;
+} {
   const current = normalizeBattlePassState(rawState);
   const safeBase = Math.max(0, Math.round(baseXp));
-  if (safeBase <= 0 || current.level >= BATTLE_PASS_MAX_LEVEL) {
-    return { state: current, effectiveXp: 0, levelsGained: 0 };
+  if (safeBase <= 0) {
+    return { state: current, effectiveXp: 0, levelsGained: 0, bonusLevelsGained: 0 };
   }
 
   const effectiveXp = current.isPremium
@@ -110,6 +147,8 @@ export function grantBattlePassXp(
   let level = current.level;
   let xp = current.xp + effectiveXp;
   let levelsGained = 0;
+  let bonusLevel = current.bonusLevel ?? 0;
+  let bonusLevelsGained = 0;
 
   while (level < BATTLE_PASS_MAX_LEVEL && xp >= getBattlePassXpForLevel(level)) {
     xp -= getBattlePassXpForLevel(level);
@@ -119,7 +158,11 @@ export function grantBattlePassXp(
 
   if (level >= BATTLE_PASS_MAX_LEVEL) {
     level = BATTLE_PASS_MAX_LEVEL;
-    xp = 0;
+    while (xp >= BATTLE_PASS_BONUS_XP_PER_LEVEL) {
+      xp -= BATTLE_PASS_BONUS_XP_PER_LEVEL;
+      bonusLevel += 1;
+      bonusLevelsGained += 1;
+    }
   }
 
   return {
@@ -127,9 +170,37 @@ export function grantBattlePassXp(
       ...current,
       level,
       xp,
+      bonusLevel,
+      claimedBonusLevels: current.claimedBonusLevels ?? 0,
     },
     effectiveXp,
     levelsGained,
+    bonusLevelsGained,
+  };
+}
+
+export function getPendingBonusChestsCount(
+  rawState: Partial<BattlePassState> | undefined
+): number {
+  const bp = normalizeBattlePassState(rawState);
+  if (bp.level < BATTLE_PASS_MAX_LEVEL) return 0;
+  return Math.max(0, (bp.bonusLevel ?? 0) - (bp.claimedBonusLevels ?? 0));
+}
+
+export function rollEndgameDragonChestReward(
+  bonusLevelIndex: number
+): EndgameDragonChestReward {
+  const coins = 650 + Math.floor(Math.random() * 451); // 650..1100 Ouro
+  const elementalEssence = 55 + Math.floor(Math.random() * 41); // 55..95 Essências
+  const enchantStones = 2 + Math.floor(Math.random() * 3); // 2..4 Pedras de Encantamento
+  const ancestralFragments =
+    Math.random() < 0.5 ? 2 + Math.floor(Math.random() * 4) : 0; // 50% chance de 2..5 Fragmentos
+  return {
+    coins,
+    elementalEssence,
+    enchantStones,
+    ancestralFragments,
+    bonusLevelIndex: Math.max(1, Math.floor(bonusLevelIndex)),
   };
 }
 
@@ -145,6 +216,7 @@ export function getClaimableBattlePassCount(
     if (!freeClaimed.has(lvl)) count += 1;
     if (bp.isPremium && !premClaimed.has(lvl)) count += 1;
   }
+  count += getPendingBonusChestsCount(bp);
   return count;
 }
 
@@ -210,16 +282,67 @@ export const BATTLE_PASS_DRAGON_MILESTONES: Array<{
   },
 ];
 
+export const BATTLE_PASS_HERO_MILESTONES: Array<{
+  heroId: HeroId;
+  heroName: string;
+  rarityLabel: string;
+  accentColor: string;
+  track: 'free' | 'premium';
+  level: number;
+}> = [
+  {
+    heroId: 'kael',
+    heroName: 'KAEL',
+    rarityLabel: 'Comum · Inicial',
+    accentColor: '#94A3B8',
+    track: 'free',
+    level: 1,
+  },
+  {
+    heroId: 'lunara',
+    heroName: 'LUNARA',
+    rarityLabel: 'Raro',
+    accentColor: '#38BDF8',
+    track: 'free',
+    level: 10,
+  },
+  {
+    heroId: 'morvan',
+    heroName: 'MORVAN',
+    rarityLabel: 'Raro',
+    accentColor: '#A855F7',
+    track: 'premium',
+    level: 15,
+  },
+  {
+    heroId: 'ryker',
+    heroName: 'RYKER',
+    rarityLabel: 'Raro Superior',
+    accentColor: '#EF4444',
+    track: 'premium',
+    level: 22,
+  },
+  {
+    heroId: 'theron',
+    heroName: 'THERON',
+    rarityLabel: 'Épico Supremo',
+    accentColor: '#FBBF24',
+    track: 'premium',
+    level: 30,
+  },
+];
+
 export const BATTLE_PASS_TIERS: BattlePassTier[] = [
   {
     level: 1,
     isMilestone: true,
     free: {
       kind: 'coins',
-      label: '250 Ouro',
-      subtitle: 'Reserva inicial da temporada',
+      label: 'Herói Inicial KAEL + 250 Ouro',
+      subtitle: 'Kael já desbloqueado no Nv. 1 · Reserva inicial da temporada',
       rarity: 'comum',
       amount: 250,
+      heroId: 'kael',
     },
     premium: {
       kind: 'dragon_unlock',
@@ -373,11 +496,12 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     level: 10,
     isMilestone: true,
     free: {
-      kind: 'chest',
-      label: 'Baú de Caçador',
-      subtitle: 'Equipamento de caça',
+      kind: 'hero_unlock',
+      label: 'Herói Raro: LUNARA',
+      subtitle: 'Atiradora de Precisão (Grátis · +250 Cristais se já possuir)',
       rarity: 'raro',
-      chestTier: 'hunter',
+      heroId: 'lunara',
+      duplicateCrystals: 250,
     },
     premium: {
       kind: 'dragon_unlock',
@@ -469,11 +593,12 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       dragonNumber: 2,
     },
     premium: {
-      kind: 'chest',
-      label: 'Baú Arcano',
-      subtitle: 'Recompensa de meio de temporada',
-      rarity: 'epico',
-      chestTier: 'arcane',
+      kind: 'hero_unlock',
+      label: 'Herói Raro: MORVAN',
+      subtitle: 'Controlador AoE (+350 Cristais se já possuir)',
+      rarity: 'raro',
+      heroId: 'morvan',
+      duplicateCrystals: 350,
     },
   },
   {
@@ -584,6 +709,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
   },
   {
     level: 22,
+    isMilestone: true,
     free: {
       kind: 'bag_item',
       label: '3× Pedra de Encantamento',
@@ -593,11 +719,12 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 3,
     },
     premium: {
-      kind: 'crystals',
-      label: '65 Cristais Arcanos',
-      subtitle: 'Cristais da cidadela',
+      kind: 'hero_unlock',
+      label: 'Herói Raro Superior: RYKER',
+      subtitle: 'Assassino de Velocidade (+450 Cristais se já possuir)',
       rarity: 'epico',
-      amount: 65,
+      heroId: 'ryker',
+      duplicateCrystals: 450,
     },
   },
   {
@@ -733,11 +860,14 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     },
     premium: {
       kind: 'dragon_unlock',
-      label: '5º Dragão: AETHERION',
-      subtitle: 'Selo de Luz + Ovo + Título "Soberano dos Cinco Dragões"',
+      label: '5º Dragão AETHERION + Herói Épico THERON',
+      subtitle:
+        'Recompensa Final Suprema: Selo de Luz + Theron Épico (+600 Cristais se já possuir) + Título',
       rarity: 'ancestral',
       dragonId: 'aetherion',
       dragonNumber: 5,
+      unlockHeroId: 'theron',
+      duplicateCrystals: 600,
       unlockTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID,
       unlockTitleName: 'Soberano dos Cinco Dragões',
     },

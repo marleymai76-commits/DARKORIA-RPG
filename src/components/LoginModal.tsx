@@ -412,7 +412,7 @@ export function LoginModal({ open, onAuthenticated, onClose }: LoginModalProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/88 flex items-center justify-center p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Vincular conta ou fazer login em Darkoria"

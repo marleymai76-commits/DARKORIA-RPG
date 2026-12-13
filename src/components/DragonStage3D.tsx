@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DRAGON_EGG_MAP } from '../data/dragons';
 import { CompanionDragonEntity } from '../game/engine';
 import { createProceduralTexturePack } from '../game/three/materials';
 import { CompanionDragonRig3D, ModelFactory3D } from '../game/three/models3d';
+import { isSoftwareWebGL } from '../game/three/webglCapability';
 import { DragonEvolutionStage, DragonId } from '../types/game';
 
 interface DragonStage3DProps {
@@ -16,20 +17,6 @@ interface DragonStage3DProps {
   bondNonce?: number;
   onHatchRevealed?: () => void;
   className?: string;
-}
-
-function detectSoftwareWebGL(): boolean {
-  try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return false;
-  }
 }
 
 function createEggTextures(
@@ -50,7 +37,6 @@ function createEggTextures(
   c.fillStyle = grad;
   c.fillRect(0, 0, size, size);
 
-  // Overlapping dragon-egg scales
   c.strokeStyle = 'rgba(10, 6, 18, 0.55)';
   c.lineWidth = 2;
   const rows = 14;
@@ -66,7 +52,6 @@ function createEggTextures(
     }
   }
 
-  // Glowing elemental fracture veins canvas
   const emCanvas = document.createElement('canvas');
   emCanvas.width = size;
   emCanvas.height = size;
@@ -97,7 +82,6 @@ function createEggTextures(
   drawCrack(size * 0.55, 12, 8, 22, 4.0);
   drawCrack(size * 0.78, 28, 6, 16, 3.0);
 
-  // Also paint faint crack lines into albedo so shell reads even under low emissive
   c.globalAlpha = 0.55;
   c.drawImage(emCanvas, 0, 0);
   c.globalAlpha = 1;
@@ -119,9 +103,8 @@ function createEggLatheGeometry(): THREE.LatheGeometry {
   const pts: THREE.Vector2[] = [];
   const steps = 18;
   for (let i = 0; i <= steps; i++) {
-    const t = i / steps; // 0 bottom -> 1 top
+    const t = i / steps;
     const angle = t * Math.PI;
-    // Tapered upper half for authentic dragon-egg silhouette
     const taper = 1 - t * 0.28;
     const r = Math.sin(angle) * 0.58 * taper;
     const y = (t - 0.5) * 1.48;
@@ -148,6 +131,76 @@ function createStubDragonEntity(dragonId: DragonId, level: number): CompanionDra
   };
 }
 
+interface ShellShard {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+}
+
+interface DragonStageRuntime {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  altarLight: THREE.PointLight;
+  rimLight: THREE.DirectionalLight;
+  runeRingMat: THREE.MeshBasicMaterial;
+  eggGroup: THREE.Group;
+  eggMat: THREE.MeshStandardMaterial;
+  eggColorMap: THREE.CanvasTexture;
+  eggEmissiveMap: THREE.CanvasTexture;
+  shardGroup: THREE.Group;
+  shardMat: THREE.MeshStandardMaterial;
+  shards: ShellShard[];
+  shockMesh: THREE.Mesh;
+  shockMat: THREE.MeshBasicMaterial;
+  emberMat: THREE.PointsMaterial;
+  dragonHolder: THREE.Group;
+  modelFactory: ModelFactory3D;
+  isSoftwareGl: boolean;
+  activeDragonRig: CompanionDragonRig3D | null;
+  dragonStub: CompanionDragonEntity;
+  mode: 'showcase' | 'hatch';
+  effectiveStage: DragonEvolutionStage;
+  lockedEggPreview: boolean;
+  baseHolderScale: number;
+  baseCamZ: number;
+  aspectRatio: number;
+  elapsed: number;
+  bondTimer: number;
+  roarZoomTimer: number;
+  shockTimer: number;
+  hatchRevealedNotified: boolean;
+  hatchBurstTriggered: boolean;
+  resetShards: () => void;
+}
+
+const STAGE_STUB_LEVEL_MAP: Record<DragonEvolutionStage, number> = {
+  filhote: 1,
+  jovem: 15,
+  adulto: 25,
+  ancestral: 35,
+  lendario: 45,
+};
+
+const STAGE_HOLDER_SCALE_MAP: Record<DragonEvolutionStage, number> = {
+  filhote: 1.0,
+  jovem: 0.9,
+  adulto: 0.78,
+  ancestral: 0.68,
+  lendario: 0.6,
+};
+
+const STAGE_CAMERA_Z_MAP: Record<DragonEvolutionStage, number> = {
+  filhote: 4.9,
+  jovem: 5.25,
+  adulto: 5.55,
+  ancestral: 5.9,
+  lendario: 6.2,
+};
+
 export function DragonStage3D({
   dragonId,
   mode,
@@ -161,13 +214,44 @@ export function DragonStage3D({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const onRevealedRef = useRef(onHatchRevealed);
   onRevealedRef.current = onHatchRevealed;
+  const runtimeRef = useRef<DragonStageRuntime | null>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
+  const initialPropsRef = useRef({
+    dragonId,
+    mode,
+    evolutionStage,
+    lockedEggPreview,
+  });
+
+  useEffect(() => {
+    setFallbackImgFailed(false);
+  }, [dragonId]);
 
   const actionTriggerRef = useRef<{
     roar: () => void;
     bond: () => void;
   }>({
-    roar: () => {},
-    bond: () => {},
+    roar: () => {
+      const rt = runtimeRef.current;
+      if (!rt?.activeDragonRig) return;
+      rt.activeDragonRig.triggerFireBreath?.(1.75);
+      rt.roarZoomTimer = 1.4;
+      rt.shockTimer = 0.75;
+    },
+    bond: () => {
+      const rt = runtimeRef.current;
+      if (!rt) return;
+      rt.bondTimer = 1.5;
+      rt.shockTimer = 0.85;
+      if (rt.activeDragonRig) {
+        if (rt.activeDragonRig.triggerInteract) {
+          rt.activeDragonRig.triggerInteract();
+        } else {
+          rt.activeDragonRig.triggerFireBreath?.(0.75);
+        }
+      }
+    },
   });
 
   useEffect(() => {
@@ -186,18 +270,40 @@ export function DragonStage3D({
     const container = mountRef.current;
     if (!container) return;
 
-    const def = DRAGON_EGG_MAP[dragonId];
-    const isSoftwareGl = detectSoftwareWebGL();
+    setWebglFailed(false);
+    const init = initialPropsRef.current;
+    const def = DRAGON_EGG_MAP[init.dragonId];
+    const isSoftwareGl = isSoftwareWebGL();
 
-    const width = Math.max(1, container.clientWidth || 360);
-    const height = Math.max(1, container.clientHeight || 280);
+    const width = Math.max(120, container.clientWidth || 360);
+    const height = Math.max(120, container.clientHeight || 280);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const isMobileViewport =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 920);
+    const getTargetDpr = () =>
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2);
+
+    let renderer: THREE.WebGLRenderer | null = null;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        alpha: true,
+        powerPreference: isMobileViewport ? 'default' : 'high-performance',
+      });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+
+    const glCtx = renderer.getContext();
+    if (!glCtx) {
+      renderer.dispose();
+      setWebglFailed(true);
+      return;
+    }
+
+    renderer.setPixelRatio(getTargetDpr());
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -208,25 +314,26 @@ export function DragonStage3D({
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.touchAction = 'none';
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
+    container.replaceChildren(renderer.domElement);
 
     const scene = new THREE.Scene();
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
     scene.environment = envTarget.texture;
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 60);
-    camera.position.set(0, 1.95, 5.1);
-    camera.lookAt(0, 1.2, 0);
+    const initialAspect = width / height;
+    const camera = new THREE.PerspectiveCamera(40, initialAspect, 0.1, 60);
+    camera.position.set(0, 1.95, 5.2);
+    camera.lookAt(0, 1.15, 0);
 
-    // Balanced 3-Point Studio + Elemental Lighting
-    const hemiLight = new THREE.HemisphereLight(0xcbd5ff, 0x160f24, 1.05);
+    const hemiLight = new THREE.HemisphereLight(0xcbd5ff, 0x160f24, 1.1);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.2);
+    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.25);
     keyLight.position.set(3.6, 5.6, 4.2);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(512, 512);
@@ -237,17 +344,16 @@ export function DragonStage3D({
     const primaryColor = new THREE.Color(def.primaryColor);
     const glowColor = new THREE.Color(def.glowColor);
 
-    const rimLight = new THREE.DirectionalLight(glowColor, 1.9);
+    const rimLight = new THREE.DirectionalLight(glowColor, 1.95);
     rimLight.position.set(-3.4, 2.8, -3.5);
     scene.add(rimLight);
 
-    const altarLight = new THREE.PointLight(primaryColor, 2.8, 9, 1.6);
+    const altarLight = new THREE.PointLight(primaryColor, 2.9, 9, 1.6);
     altarLight.position.set(0, 0.9, 0.4);
     scene.add(altarLight);
 
     const ownedGeos: THREE.BufferGeometry[] = [];
     const ownedMats: THREE.Material[] = [];
-    const ownedTexs: THREE.Texture[] = [];
 
     const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
       ownedGeos.push(g);
@@ -257,23 +363,17 @@ export function DragonStage3D({
       ownedMats.push(m);
       return m;
     };
-    const trackTex = <T extends THREE.Texture>(t: T): T => {
-      ownedTexs.push(t);
-      return t;
-    };
 
     const textures = createProceduralTexturePack(
       def.regionId,
-      renderer.capabilities.getMaxAnisotropy(),
+      Math.min(8, renderer.capabilities.getMaxAnisotropy()),
       isSoftwareGl ? 'mobile_eco' : 'high'
     );
     const modelFactory = new ModelFactory3D(textures, !isSoftwareGl, isSoftwareGl);
 
-    // Root turntable for interactive 360 drag
     const turntable = new THREE.Group();
     scene.add(turntable);
 
-    // Sculpted Runic Pedestal
     const pedestalGeo = trackGeo(new THREE.CylinderGeometry(1.38, 1.62, 0.28, 28));
     const pedestalMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -303,7 +403,6 @@ export function DragonStage3D({
     runeRing.position.y = 0.02;
     turntable.add(runeRing);
 
-    // Sculpted 3D Elemental Egg Group (used in hatch mode & lockedEggPreview)
     const eggGroup = new THREE.Group();
     eggGroup.position.set(0, 0.92, 0);
     const { colorMap: eggColMap, emissiveMap: eggEmMap } = createEggTextures(
@@ -311,9 +410,7 @@ export function DragonStage3D({
       def.secondaryColor,
       def.glowColor
     );
-    eggColMap.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    trackTex(eggColMap);
-    trackTex(eggEmMap);
+    eggColMap.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
     const eggGeo = trackGeo(createEggLatheGeometry());
     const eggMat = trackMat(
@@ -321,7 +418,7 @@ export function DragonStage3D({
         map: eggColMap,
         emissive: glowColor,
         emissiveMap: eggEmMap,
-        emissiveIntensity: mode === 'hatch' ? 1.2 : 0.85,
+        emissiveIntensity: init.mode === 'hatch' ? 1.2 : 0.85,
         roughness: 0.28,
         metalness: 0.36,
       })
@@ -342,57 +439,60 @@ export function DragonStage3D({
     const eggCollar = new THREE.Mesh(eggBaseCollarGeo, eggBaseCollarMat);
     eggCollar.position.y = -0.68;
     eggGroup.add(eggCollar);
-
-    const showEggInitially = mode === 'hatch' || lockedEggPreview;
-    eggGroup.visible = showEggInitially;
+    eggGroup.visible = init.mode === 'hatch' || init.lockedEggPreview;
     turntable.add(eggGroup);
 
-    // Eggshell Rupture Shards (for Hatch Cinematic)
-    interface ShellShard {
-      mesh: THREE.Mesh;
-      vx: number;
-      vy: number;
-      vz: number;
-      rx: number;
-      ry: number;
-    }
     const shards: ShellShard[] = [];
     const shardGroup = new THREE.Group();
     shardGroup.visible = false;
     turntable.add(shardGroup);
 
-    if (mode === 'hatch') {
-      const shardGeo = trackGeo(new THREE.OctahedronGeometry(0.16, 0));
-      const shardMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: primaryColor,
-          emissive: glowColor,
-          emissiveIntensity: 0.7,
-          roughness: 0.35,
-          metalness: 0.45,
-          transparent: true,
-          opacity: 1,
-        })
-      );
-      for (let i = 0; i < 14; i++) {
-        const m = new THREE.Mesh(shardGeo, shardMat);
-        const angle = (i / 14) * Math.PI * 2;
-        const elev = (i % 3) * 0.35 + 0.15;
-        m.scale.set(1.2, 0.55, 0.9);
-        m.position.set(Math.cos(angle) * 0.25, 0.95 + (i % 4) * 0.12, Math.sin(angle) * 0.25);
-        shardGroup.add(m);
-        shards.push({
-          mesh: m,
-          vx: Math.cos(angle) * (2.6 + (i % 3) * 0.8),
-          vy: 2.2 + elev * 3.1,
-          vz: Math.sin(angle) * (2.6 + (i % 3) * 0.8),
-          rx: 4.5 + (i % 5),
-          ry: 3.2 + (i % 4),
-        });
-      }
+    const shardGeo = trackGeo(new THREE.OctahedronGeometry(0.16, 0));
+    const shardMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: primaryColor,
+        emissive: glowColor,
+        emissiveIntensity: 0.7,
+        roughness: 0.35,
+        metalness: 0.45,
+        transparent: true,
+        opacity: 1,
+      })
+    );
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(shardGeo, shardMat);
+      m.scale.set(1.2, 0.55, 0.9);
+      shardGroup.add(m);
+      shards.push({
+        mesh: m,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 4.5 + (i % 5),
+        ry: 3.2 + (i % 4),
+      });
     }
 
-    // Expanding Elemental Shockwave Ring (Hatch Burst & Bond Pulse)
+    const resetShards = () => {
+      for (let i = 0; i < shards.length; i++) {
+        const angle = (i / shards.length) * Math.PI * 2;
+        const elev = (i % 3) * 0.35 + 0.15;
+        const sh = shards[i];
+        sh.mesh.position.set(
+          Math.cos(angle) * 0.25,
+          0.95 + (i % 4) * 0.12,
+          Math.sin(angle) * 0.25
+        );
+        sh.mesh.rotation.set(0, 0, 0);
+        sh.vx = Math.cos(angle) * (2.6 + (i % 3) * 0.8);
+        sh.vy = 2.2 + elev * 3.1;
+        sh.vz = Math.sin(angle) * (2.6 + (i % 3) * 0.8);
+      }
+      shardMat.opacity = 1;
+      shardGroup.visible = false;
+    };
+    resetShards();
+
     const shockGeo = trackGeo(new THREE.RingGeometry(0.35, 0.52, 36));
     shockGeo.rotateX(-Math.PI / 2);
     const shockMat = trackMat(
@@ -410,50 +510,10 @@ export function DragonStage3D({
     shockMesh.visible = false;
     turntable.add(shockMesh);
 
-    // 3D Companion Dragon Rig
-    let dragonRig: CompanionDragonRig3D | null = null;
     const dragonHolder = new THREE.Group();
+    dragonHolder.position.set(0, -0.15, 0);
     turntable.add(dragonHolder);
 
-    const effectiveStage: DragonEvolutionStage = mode === 'hatch' ? 'filhote' : evolutionStage;
-    const stageStubLevelMap: Record<DragonEvolutionStage, number> = {
-      filhote: 1,
-      jovem: 15,
-      adulto: 25,
-      ancestral: 35,
-      lendario: 45,
-    };
-    const stageCameraZMap: Record<DragonEvolutionStage, number> = {
-      filhote: 4.85,
-      jovem: 5.15,
-      adulto: 5.5,
-      ancestral: 5.95,
-      lendario: 6.35,
-    };
-    const baseCamZ = lockedEggPreview ? 5.1 : stageCameraZMap[effectiveStage] ?? 5.15;
-    camera.position.z = baseCamZ;
-    const stubLevel = stageStubLevelMap[effectiveStage] ?? 1;
-    const dragonStub = createStubDragonEntity(dragonId, stubLevel);
-
-    if (!lockedEggPreview) {
-      dragonRig = modelFactory.createCompanionDragonRig(dragonId, effectiveStage);
-      // Hide flat ground shadow plane inside studio stage so pedestal reads crisply
-      dragonRig.root.children.forEach((child, idx) => {
-        if (idx === 0 && child.position.y < 0.1) {
-          child.visible = false;
-        }
-      });
-      dragonHolder.position.set(0, -0.42, 0);
-      dragonHolder.add(dragonRig.root);
-      if (mode === 'hatch') {
-        dragonHolder.visible = false;
-        dragonHolder.scale.setScalar(0.05);
-      } else {
-        dragonHolder.scale.setScalar(0.95);
-      }
-    }
-
-    // Orbiting Elemental Embers (Pre-allocated Float32Array)
     const EMBER_COUNT = isSoftwareGl ? 18 : 34;
     const emberPos = new Float32Array(EMBER_COUNT * 3);
     const emberSeed = new Float32Array(EMBER_COUNT);
@@ -477,38 +537,60 @@ export function DragonStage3D({
     const embers = new THREE.Points(emberGeo, emberMat);
     scene.add(embers);
 
-    // Interactive 360 Drag Controls (zero OrbitControls overhead, buttery damping)
+    const initStage: DragonEvolutionStage =
+      init.mode === 'hatch' ? 'filhote' : init.evolutionStage;
+
+    const runtime: DragonStageRuntime = {
+      renderer,
+      scene,
+      camera,
+      altarLight,
+      rimLight,
+      runeRingMat,
+      eggGroup,
+      eggMat,
+      eggColorMap: eggColMap,
+      eggEmissiveMap: eggEmMap,
+      shardGroup,
+      shardMat,
+      shards,
+      shockMesh,
+      shockMat,
+      emberMat,
+      dragonHolder,
+      modelFactory,
+      isSoftwareGl,
+      activeDragonRig: null,
+      dragonStub: createStubDragonEntity(init.dragonId, STAGE_STUB_LEVEL_MAP[initStage] ?? 1),
+      mode: init.mode,
+      effectiveStage: initStage,
+      lockedEggPreview: init.lockedEggPreview,
+      baseHolderScale: STAGE_HOLDER_SCALE_MAP[initStage] ?? 0.9,
+      baseCamZ: init.lockedEggPreview ? 5.1 : STAGE_CAMERA_Z_MAP[initStage] ?? 5.25,
+      aspectRatio: initialAspect,
+      elapsed: 0,
+      bondTimer: 0,
+      roarZoomTimer: 0,
+      shockTimer: 0,
+      hatchRevealedNotified: false,
+      hatchBurstTriggered: false,
+      resetShards,
+    };
+    runtimeRef.current = runtime;
+
     let isDragging = false;
     let lastPointerX = 0;
     let targetYaw = 0.25;
     let currentYaw = 0.25;
-    let bondTimer = 0;
-    let roarZoomTimer = 0;
-    let shockTimer = 0;
-    let hatchRevealedNotified = false;
-    let hatchBurstTriggered = false;
-
-    actionTriggerRef.current = {
-      roar: () => {
-        if (dragonRig) {
-          dragonRig.triggerFireBreath?.(1.75);
-          roarZoomTimer = 1.4;
-          shockTimer = 0.75;
-        }
-      },
-      bond: () => {
-        bondTimer = 1.5;
-        shockTimer = 0.85;
-        if (dragonRig) {
-          dragonRig.triggerFireBreath?.(0.75);
-        }
-      },
-    };
 
     const onPointerDown = (ev: PointerEvent) => {
       isDragging = true;
       lastPointerX = ev.clientX;
-      renderer.domElement.setPointerCapture(ev.pointerId);
+      try {
+        renderer?.domElement.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore pointer capture failure
+      }
     };
     const onPointerMove = (ev: PointerEvent) => {
       if (!isDragging) return;
@@ -519,7 +601,9 @@ export function DragonStage3D({
     const onPointerUp = (ev: PointerEvent) => {
       isDragging = false;
       try {
-        renderer.domElement.releasePointerCapture(ev.pointerId);
+        if (renderer?.domElement.hasPointerCapture(ev.pointerId)) {
+          renderer.domElement.releasePointerCapture(ev.pointerId);
+        }
       } catch {
         // ignore if already released
       }
@@ -530,63 +614,90 @@ export function DragonStage3D({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerUp);
 
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const w = Math.max(1, Math.floor(entry.contentRect.width));
-        const h = Math.max(1, Math.floor(entry.contentRect.height));
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h, false);
-      }
-    });
-    resizeObserver.observe(container);
+    const syncSize = (wRaw: number, hRaw: number) => {
+      if (!renderer) return;
+      const w = Math.max(120, Math.floor(wRaw));
+      const h = Math.max(120, Math.floor(hRaw));
+      renderer.setPixelRatio(getTargetDpr());
+      runtime.aspectRatio = w / h;
+      camera.aspect = runtime.aspectRatio;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    };
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver((entries) => {
+            for (const entry of entries) {
+              syncSize(entry.contentRect.width, entry.contentRect.height);
+            }
+          })
+        : null;
+    resizeObserver?.observe(container);
 
     let disposed = false;
+    let contextLost = false;
     let frameId = 0;
+    let timeoutId = 0;
     let lastTs = performance.now();
-    let elapsed = 0;
+
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+    };
+    const handleContextRestored = () => {
+      contextLost = false;
+      syncSize(container.clientWidth || width, container.clientHeight || height);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
-      gl.flush();
-      const poll = () => {
-        if (disposed) return;
-        const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
+      const gl2 = renderer?.getContext() as WebGL2RenderingContext | null;
+      if (gl2 && typeof gl2.fenceSync === 'function') {
+        const sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl2.flush();
+        const poll = () => {
+          if (disposed) {
+            if (sync) gl2.deleteSync(sync);
+            return;
+          }
+          const state = sync ? gl2.getSyncParameter(sync, gl2.SYNC_STATUS) : gl2.SIGNALED;
+          if (state === gl2.UNSIGNALED) {
+            timeoutId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) gl2.deleteSync(sync);
+            timeoutId = window.setTimeout(cb, 80);
+          }
+        };
+        timeoutId = window.setTimeout(poll, 5);
+      } else {
+        timeoutId = window.setTimeout(cb, 80);
+      }
     };
 
     const tick = () => {
-      if (disposed) return;
+      if (disposed || !renderer) return;
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-      elapsed += dt;
+      if (contextLost || (typeof document !== 'undefined' && document.hidden)) {
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+
+      runtime.elapsed += dt;
+      const elapsed = runtime.elapsed;
 
       if (!isDragging) {
-        targetYaw += dt * (mode === 'hatch' ? 0.42 : 0.28);
+        targetYaw += dt * (runtime.mode === 'hatch' ? 0.42 : 0.28);
       }
       currentYaw = THREE.MathUtils.damp(currentYaw, targetYaw, 8, dt);
       turntable.rotation.y = currentYaw;
-
-      // Rune ring slow spin
       runeRing.rotation.z = elapsed * 0.55;
 
-      // Mode-specific Animation State Machine
-      if (mode === 'hatch') {
+      if (runtime.mode === 'hatch') {
         if (elapsed < 1.45) {
-          // Phase 1: Intensifying Energy Charge & Escalating Egg Tremor
           const p = elapsed / 1.45;
           const shakeAmp = 0.02 + p * p * 0.14;
           eggGroup.position.x = Math.sin(elapsed * 48) * shakeAmp;
@@ -596,20 +707,18 @@ export function DragonStage3D({
           eggMat.emissiveIntensity = 1.0 + p * p * 4.5;
           altarLight.intensity = 2.6 + p * 5.0;
         } else {
-          // Phase 2 & 3: Explosive Rupture -> Dragon Ascent
-          if (!hatchBurstTriggered) {
-            hatchBurstTriggered = true;
+          if (!runtime.hatchBurstTriggered) {
+            runtime.hatchBurstTriggered = true;
             eggGroup.visible = false;
             shardGroup.visible = true;
-            shockTimer = 0.9;
-            if (dragonRig) {
+            runtime.shockTimer = 0.9;
+            if (runtime.activeDragonRig) {
               dragonHolder.visible = true;
-              dragonRig.triggerFireBreath?.(2.0);
+              runtime.activeDragonRig.triggerFireBreath?.(2.0);
             }
           }
 
           const burstT = elapsed - 1.45;
-          // Animate flying shell fragments
           if (burstT < 1.35) {
             for (let i = 0; i < shards.length; i++) {
               const sh = shards[i];
@@ -620,59 +729,67 @@ export function DragonStage3D({
               sh.mesh.rotation.x += sh.rx * dt;
               sh.mesh.rotation.y += sh.ry * dt;
             }
-            const fadeMat = shards[0]?.mesh.material as THREE.MeshStandardMaterial | undefined;
-            if (fadeMat) {
-              fadeMat.opacity = Math.max(0, 1 - burstT / 1.25);
-            }
+            shardMat.opacity = Math.max(0, 1 - burstT / 1.25);
           } else {
             shardGroup.visible = false;
           }
 
-          // Smooth Dragon Ascent from Hatch Burst
-          const nextScale = THREE.MathUtils.damp(dragonHolder.scale.x, 1.02, 5.5, dt);
+          const nextScale = THREE.MathUtils.damp(
+            dragonHolder.scale.x,
+            runtime.baseHolderScale,
+            5.5,
+            dt
+          );
           dragonHolder.scale.setScalar(nextScale);
-          dragonHolder.position.y = THREE.MathUtils.damp(dragonHolder.position.y, -0.36, 4.5, dt);
+          dragonHolder.position.y = THREE.MathUtils.damp(dragonHolder.position.y, -0.15, 4.5, dt);
           altarLight.intensity = THREE.MathUtils.damp(altarLight.intensity, 3.2, 4, dt);
 
-          if (!hatchRevealedNotified && burstT >= 0.65) {
-            hatchRevealedNotified = true;
+          if (!runtime.hatchRevealedNotified && burstT >= 0.65) {
+            runtime.hatchRevealedNotified = true;
             onRevealedRef.current?.();
           }
         }
-      } else if (lockedEggPreview) {
-        // Hovering sealed egg preview
+      } else if (runtime.lockedEggPreview) {
+        eggGroup.position.x = 0;
+        eggGroup.position.z = 0;
         eggGroup.position.y = 0.94 + Math.sin(elapsed * 2.2) * 0.08;
         eggGroup.rotation.y = elapsed * 0.45;
+        eggGroup.rotation.z = 0;
         eggMat.emissiveIntensity = 0.75 + Math.sin(elapsed * 3.0) * 0.25;
       }
 
-      // Bond happy spin & roar camera zoom
-      if (bondTimer > 0) {
-        bondTimer = Math.max(0, bondTimer - dt);
-        const progress = 1 - bondTimer / 1.5;
-        dragonHolder.position.y = -0.42 + Math.sin(progress * Math.PI) * 0.42;
+      if (runtime.bondTimer > 0) {
+        runtime.bondTimer = Math.max(0, runtime.bondTimer - dt);
+        const progress = 1 - runtime.bondTimer / 1.5;
+        dragonHolder.position.y = -0.15 + Math.sin(progress * Math.PI) * 0.42;
         dragonHolder.rotation.y = Math.sin(progress * Math.PI * 2) * 0.65;
-      } else if (mode === 'showcase') {
-        dragonHolder.position.y = THREE.MathUtils.damp(dragonHolder.position.y, -0.42, 6, dt);
+      } else if (runtime.mode === 'showcase') {
+        dragonHolder.position.y = THREE.MathUtils.damp(dragonHolder.position.y, -0.15, 6, dt);
         dragonHolder.rotation.y = THREE.MathUtils.damp(dragonHolder.rotation.y, 0, 6, dt);
+        dragonHolder.scale.setScalar(
+          THREE.MathUtils.damp(dragonHolder.scale.x, runtime.baseHolderScale, 8, dt)
+        );
       }
 
-      if (roarZoomTimer > 0) {
-        roarZoomTimer = Math.max(0, roarZoomTimer - dt);
+      if (runtime.roarZoomTimer > 0) {
+        runtime.roarZoomTimer = Math.max(0, runtime.roarZoomTimer - dt);
       }
+
+      // Responsive horizontal framing for narrow mobile viewports so wings never clip
+      const narrowBoost = runtime.aspectRatio < 1.25 ? (1.25 - runtime.aspectRatio) * 1.45 : 0;
+      const baseZ = runtime.baseCamZ + narrowBoost;
       const targetCamZ =
-        roarZoomTimer > 0
-          ? Math.max(4.4, baseCamZ - 0.65)
-          : mode === 'hatch' && elapsed < 1.45
-            ? 4.5
-            : baseCamZ;
+        runtime.roarZoomTimer > 0
+          ? Math.max(4.4, baseZ - 0.55)
+          : runtime.mode === 'hatch' && elapsed < 1.45
+            ? 4.6
+            : baseZ;
       camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 5, dt);
-      camera.lookAt(0, effectiveStage === 'lendario' || effectiveStage === 'ancestral' ? 1.4 : 1.25, 0);
+      camera.lookAt(0, 1.05, 0);
 
-      // Shockwave Ring expansion
-      if (shockTimer > 0) {
-        shockTimer = Math.max(0, shockTimer - dt);
-        const sp = 1 - shockTimer / 0.9;
+      if (runtime.shockTimer > 0) {
+        runtime.shockTimer = Math.max(0, runtime.shockTimer - dt);
+        const sp = 1 - runtime.shockTimer / 0.9;
         shockMesh.visible = true;
         shockMesh.scale.setScalar(0.8 + sp * 4.4);
         shockMat.opacity = Math.max(0, (1 - sp) * 0.85);
@@ -680,18 +797,16 @@ export function DragonStage3D({
         shockMesh.visible = false;
       }
 
-      // Update Dragon Rig
-      if (dragonRig && dragonHolder.visible) {
-        dragonRig.update(dragonStub, elapsed, dt);
+      if (runtime.activeDragonRig && dragonHolder.visible) {
+        runtime.activeDragonRig.update(runtime.dragonStub, elapsed, dt);
       }
 
-      // Orbiting elemental particles (spiral inward during egg charge, upward celebration after)
       const arr = emberAttr.array as Float32Array;
-      const isCharging = mode === 'hatch' && elapsed < 1.45;
+      const isCharging = runtime.mode === 'hatch' && elapsed < 1.45;
       for (let i = 0; i < EMBER_COUNT; i++) {
         const idx = i * 3;
         const seed = emberSeed[i];
-        const speed = isCharging ? 3.4 : bondTimer > 0 ? 2.8 : 1.1;
+        const speed = isCharging ? 3.4 : runtime.bondTimer > 0 ? 2.8 : 1.1;
         const ang = seed + elapsed * speed;
         const rad = isCharging
           ? Math.max(0.25, 2.2 - (elapsed / 1.45) * 1.55 + (i % 3) * 0.18)
@@ -717,31 +832,194 @@ export function DragonStage3D({
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
-      resizeObserver.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('pointercancel', onPointerUp);
+      clearTimeout(timeoutId);
+      resizeObserver?.disconnect();
+      renderer?.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer?.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer?.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer?.domElement.removeEventListener('pointercancel', onPointerUp);
+      renderer?.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer?.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
-      if (dragonRig) {
-        dragonRig.dispose();
+      runtimeRef.current = null;
+      if (runtime.activeDragonRig) {
+        dragonHolder.remove(runtime.activeDragonRig.root);
+        runtime.activeDragonRig.dispose();
+        runtime.activeDragonRig = null;
       }
+      runtime.eggColorMap.dispose();
+      runtime.eggEmissiveMap.dispose();
       modelFactory.dispose();
       textures.dispose();
       envTarget.dispose();
+      hemiLight.dispose();
+      keyLight.shadow.map?.dispose();
+      keyLight.dispose();
+      rimLight.dispose();
+      altarLight.dispose();
+      scene.environment = null;
+      scene.clear();
       ownedGeos.forEach((g) => g.dispose());
       ownedMats.forEach((m) => m.dispose());
-      ownedTexs.forEach((t) => t.dispose());
-      renderer.dispose();
+      renderer?.renderLists?.dispose?.();
+      renderer?.dispose();
+      if (renderer && !contextLost) {
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // Ignora se contexto já foi liberado pelo navegador
+        }
+      }
+      if (renderer && renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
+  }, []);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (!runtime) return;
+
+    const def = DRAGON_EGG_MAP[dragonId];
+    const effectiveStage: DragonEvolutionStage = mode === 'hatch' ? 'filhote' : evolutionStage;
+
+    if (runtime.activeDragonRig) {
+      runtime.dragonHolder.remove(runtime.activeDragonRig.root);
+      runtime.activeDragonRig.dispose();
+      runtime.activeDragonRig = null;
+    }
+
+    const nextPrimary = new THREE.Color(def.primaryColor);
+    const nextGlow = new THREE.Color(def.glowColor);
+    runtime.rimLight.color.copy(nextGlow);
+    runtime.altarLight.color.copy(nextPrimary);
+    runtime.altarLight.intensity = 2.9;
+    runtime.runeRingMat.color.copy(nextGlow);
+    runtime.shockMat.color.copy(nextGlow);
+    runtime.emberMat.color.copy(nextGlow);
+    runtime.shardMat.color.copy(nextPrimary);
+    runtime.shardMat.emissive.copy(nextGlow);
+
+    const { colorMap: nextEggColMap, emissiveMap: nextEggEmMap } = createEggTextures(
+      def.primaryColor,
+      def.secondaryColor,
+      def.glowColor
+    );
+    nextEggColMap.anisotropy = Math.min(8, runtime.renderer.capabilities.getMaxAnisotropy());
+
+    const prevEggColMap = runtime.eggColorMap;
+    const prevEggEmMap = runtime.eggEmissiveMap;
+    runtime.eggColorMap = nextEggColMap;
+    runtime.eggEmissiveMap = nextEggEmMap;
+    runtime.eggMat.map = nextEggColMap;
+    runtime.eggMat.emissive.copy(nextGlow);
+    runtime.eggMat.emissiveMap = nextEggEmMap;
+    runtime.eggMat.emissiveIntensity = mode === 'hatch' ? 1.2 : 0.85;
+    runtime.eggMat.needsUpdate = true;
+    prevEggColMap.dispose();
+    prevEggEmMap.dispose();
+
+    runtime.eggGroup.position.set(0, 0.92, 0);
+    runtime.eggGroup.rotation.set(0, 0, 0);
+    runtime.eggGroup.visible = mode === 'hatch' || lockedEggPreview;
+    runtime.resetShards();
+
+    runtime.mode = mode;
+    runtime.effectiveStage = effectiveStage;
+    runtime.lockedEggPreview = lockedEggPreview;
+    runtime.baseHolderScale = STAGE_HOLDER_SCALE_MAP[effectiveStage] ?? 0.9;
+    runtime.baseCamZ = lockedEggPreview ? 5.1 : STAGE_CAMERA_Z_MAP[effectiveStage] ?? 5.25;
+    runtime.camera.position.z = runtime.baseCamZ;
+    runtime.elapsed = 0;
+    runtime.bondTimer = 0;
+    runtime.roarZoomTimer = 0;
+    runtime.shockTimer = 0;
+    runtime.hatchRevealedNotified = false;
+    runtime.hatchBurstTriggered = false;
+    runtime.dragonStub = createStubDragonEntity(dragonId, STAGE_STUB_LEVEL_MAP[effectiveStage] ?? 1);
+
+    if (!lockedEggPreview) {
+      const nextRig = runtime.modelFactory.createCompanionDragonRig(dragonId, effectiveStage);
+      nextRig.root.traverse((obj) => {
+        if (
+          obj.name === 'dragonGroundShadow' ||
+          obj.name === 'dragonGroundAura' ||
+          obj.userData?.isGroundShadow === true
+        ) {
+          obj.visible = false;
+        }
+      });
+      nextRig.update(runtime.dragonStub, 0.016, 0.016);
+      runtime.dragonHolder.position.set(0, -0.15, 0);
+      runtime.dragonHolder.rotation.set(0, 0, 0);
+      runtime.dragonHolder.add(nextRig.root);
+      runtime.activeDragonRig = nextRig;
+      if (mode === 'hatch') {
+        runtime.dragonHolder.visible = false;
+        runtime.dragonHolder.scale.setScalar(0.05);
+      } else {
+        runtime.dragonHolder.visible = true;
+        runtime.dragonHolder.scale.setScalar(runtime.baseHolderScale);
+      }
+    } else {
+      runtime.dragonHolder.visible = false;
+    }
+
+    if (!runtime.isSoftwareGl) {
+      try {
+        runtime.renderer.compile(runtime.scene, runtime.camera);
+      } catch {
+        // Ignore transient compile error if context unavailable
+      }
+    }
   }, [dragonId, mode, evolutionStage, lockedEggPreview]);
+
+  const def = DRAGON_EGG_MAP[dragonId];
+
+  if (webglFailed) {
+    return (
+      <div
+        className={`relative w-full h-full flex flex-col items-center justify-center overflow-hidden bg-[#080610] ${className}`}
+        style={{
+          background: `radial-gradient(circle at 50% 45%, ${def.primaryColor}33 0%, #0A0714 72%)`,
+        }}
+        aria-label={`Visualização do dragão ${def.dragonName}`}
+      >
+        {!fallbackImgFailed ? (
+          <img
+            src={def.dragonImageUrl}
+            alt={`Dragão ${def.dragonName}`}
+            referrerPolicy="no-referrer"
+            onError={() => setFallbackImgFailed(true)}
+            className="max-h-[82%] max-w-[82%] object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.85)]"
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-2 px-4 text-center">
+            <div
+              className="w-20 h-20 rounded-full border-2 flex items-center justify-center font-display text-3xl font-extrabold"
+              style={{
+                borderColor: def.glowColor,
+                backgroundColor: `${def.primaryColor}28`,
+                color: def.glowColor,
+              }}
+            >
+              {def.dragonName[0]}
+            </div>
+            <div className="font-display text-sm font-bold text-amber-100 tracking-wider">
+              {def.dragonName}
+            </div>
+            <div className="text-[11px] text-slate-400">{def.elementLabel}</div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
       ref={mountRef}
       className={`relative w-full h-full select-none cursor-grab active:cursor-grabbing ${className}`}
-      aria-label={`Visualização 3D do dragão ${DRAGON_EGG_MAP[dragonId].dragonName}`}
+      aria-label={`Visualização 3D do dragão ${def.dragonName}`}
     />
   );
 }

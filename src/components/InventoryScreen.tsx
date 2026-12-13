@@ -1,95 +1,153 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
   Backpack,
   Check,
   Coins,
+  Crown,
   Flame,
   Gem,
+  Layers,
   Shield,
   Sparkles,
   Sword,
   Trash2,
+  Wind,
+  X,
 } from 'lucide-react';
 import { DRAGON_EGGS } from '../data/dragons';
 import {
+  computeEquipmentStatDelta,
+  EQUIPMENT_SLOT_META,
+  EQUIPMENT_SLOT_ORDER,
+  formatEquipmentBonuses,
   formatRecommendedHeroesLabel,
+  getDismantleDuplicateLv1Candidates,
   getEquipmentAscendCost,
   getEquipmentDismantleValue,
-  getEquipmentEffectiveBonuses,
   getEquipmentUpgradeCost,
+  isItemCompatibleWithSlot,
+  MAX_EQUIPMENT_LEVEL,
   RARITY_META,
+  resolveDefaultTargetSlot,
   SUBTYPE_LABELS,
 } from '../data/equipment';
 import { HERO_MAP } from '../data/heroes';
 import { MARKET_CATALOG_MAP } from '../data/market';
 import { audioEngine } from '../services/audio';
-import { getCombinedHeroCombatStats, normalizeEconomyState } from '../services/storage';
+import {
+  getCombinedHeroCombatStats,
+  getEquippedInstanceIds,
+  getHeroLoadoutPassives,
+  normalizeEconomyState,
+} from '../services/storage';
 import { EquipmentItem, EquipmentSlot, PlayerProfile } from '../types/game';
+import type { MarketActionFeedback } from './ShopScreen';
+import { EmptySlotSilhouette, ShopItemArtwork } from './ShopItemArtwork';
 
 interface InventoryScreenProps {
   profile: PlayerProfile;
-  onEquipItem: (item: EquipmentItem) => void;
+  initialSlotFilter?: EquipmentSlot | null;
+  onConsumeInitialSlotFilter?: () => void;
+  onEquipItem: (item: EquipmentItem, targetSlot?: EquipmentSlot) => void;
   onUnequipSlot: (slot: EquipmentSlot) => void;
-  onUpgradeItem: (instanceId: string) => void;
-  onAscendItem: (instanceId: string) => void;
-  onDismantleItem: (instanceId: string) => void;
-  onUseBagItem: (bagItemId: string) => { ok: boolean; message: string };
+  onUpgradeItem: (instanceId: string) => Promise<MarketActionFeedback | void> | void;
+  onAscendItem: (instanceId: string) => Promise<void> | void;
+  onDismantleItem: (instanceId: string) => Promise<void> | void;
+  onDismantleDuplicates: () => Promise<{ count: number; goldEarned: number }> | { count: number; goldEarned: number };
+  onUseBagItem: (bagItemId: string) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onGoToShop: () => void;
   onGoToTreasures: () => void;
   onBack: () => void;
 }
 
-const SLOT_LABELS: Record<EquipmentSlot, string> = {
-  weapon: 'Arma',
-  armor: 'Armadura',
-  relic: 'Relíquia',
-};
+function getSlotIcon(slot: EquipmentSlot) {
+  switch (slot) {
+    case 'weapon':
+      return Sword;
+    case 'armor':
+      return Shield;
+    case 'helm':
+      return Crown;
+    case 'boots':
+      return Wind;
+    case 'amulet':
+      return Gem;
+    case 'relic':
+    default:
+      return Sparkles;
+  }
+}
 
-function formatBonuses(item: EquipmentItem): string[] {
-  const b = getEquipmentEffectiveBonuses(item);
-  const lines: string[] = [];
-  if (b.damagePct) lines.push(`+${Math.round(b.damagePct * 100)}% Dano`);
-  if (b.maxHpPct) lines.push(`+${Math.round(b.maxHpPct * 100)}% Vida`);
-  if (b.attackSpeedPct) lines.push(`+${Math.round(b.attackSpeedPct * 100)}% Vel. Ataque`);
-  if (b.moveSpeedPct) lines.push(`+${Math.round(b.moveSpeedPct * 100)}% Movimento`);
-  if (b.critChancePct) lines.push(`+${Math.round(b.critChancePct * 100)}% Crítico`);
-  if (b.armorPct) lines.push(`+${Math.round(b.armorPct * 100)}% Armadura`);
-  return lines;
+function isEquipmentSlotFilter(
+  tab: 'all' | EquipmentSlot | 'duplicates' | 'bag'
+): tab is EquipmentSlot {
+  return (EQUIPMENT_SLOT_ORDER as readonly string[]).includes(tab);
 }
 
 export function InventoryScreen({
   profile,
+  initialSlotFilter,
+  onConsumeInitialSlotFilter,
   onEquipItem,
   onUnequipSlot,
   onUpgradeItem,
   onAscendItem,
   onDismantleItem,
+  onDismantleDuplicates,
   onUseBagItem,
   onGoToShop,
   onGoToTreasures,
   onBack,
 }: InventoryScreenProps) {
-  const [filterSlot, setFilterSlot] = useState<'all' | EquipmentSlot | 'bag'>('all');
+  const [filterSlot, setFilterSlot] = useState<
+    'all' | EquipmentSlot | 'duplicates' | 'bag'
+  >(() => initialSlotFilter ?? 'all');
   const [bagNotice, setBagNotice] = useState<{ ok: boolean; message: string } | null>(null);
+  const [confirmBulkDismantle, setConfirmBulkDismantle] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [inspectItemId, setInspectItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSlotFilter) {
+      setFilterSlot(initialSlotFilter);
+      onConsumeInitialSlotFilter?.();
+    }
+  }, [initialSlotFilter, onConsumeInitialSlotFilter]);
+
   const economy = normalizeEconomyState(profile.economy);
   const hero = HERO_MAP[profile.selectedHeroId];
   const stats = getCombinedHeroCombatStats(profile, profile.selectedHeroId);
+  const passives = getHeroLoadoutPassives(profile);
   const eggsFoundCount = DRAGON_EGGS.filter(
     (d) => profile.campaign.eggs[d.id].status !== 'not_found'
   ).length;
 
-  const equippedIds = new Set(
-    [profile.equipped.weapon, profile.equipped.armor, profile.equipped.relic].filter(Boolean)
+  const equippedIds = new Set(getEquippedInstanceIds(profile.equipped));
+
+  const maxSlots = economy.maxEquipmentSlots;
+  const usedSlots = profile.inventory.length;
+  const isFull = usedSlots >= maxSlots;
+  const nearCapacity = usedSlots >= Math.max(1, maxSlots - 8);
+
+  const duplicateSummary = getDismantleDuplicateLv1Candidates(
+    profile.inventory,
+    profile.equipped
   );
+  const duplicateCount = duplicateSummary.duplicates.length;
+
+  const activeSlotFilter = isEquipmentSlotFilter(filterSlot) ? filterSlot : null;
 
   const filteredItems =
     filterSlot === 'bag'
       ? []
-      : profile.inventory.filter((item) =>
-          filterSlot === 'all' ? true : item.slot === filterSlot
-        );
+      : filterSlot === 'duplicates'
+        ? duplicateSummary.duplicates
+        : activeSlotFilter
+          ? profile.inventory.filter((item) => isItemCompatibleWithSlot(item, activeSlotFilter))
+          : profile.inventory;
 
   const bagItems = Object.entries(economy.bag)
     .filter(([, qty]) => qty > 0)
@@ -99,6 +157,34 @@ export function InventoryScreen({
   const activeBuffEntries = Object.entries(economy.activePotionBuffs).filter(
     ([, charges]) => (charges ?? 0) > 0
   );
+
+  const handleBulkDismantle = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await onDismantleDuplicates();
+      setConfirmBulkDismantle(false);
+      if (res.count > 0) {
+        audioEngine.playCoinPickup();
+        const nextUsed = Math.max(0, usedSlots - res.count);
+        setBagNotice({
+          ok: true,
+          message: `${res.count} duplicata(s) Nv.1 desmontada(s) por +${res.goldEarned.toLocaleString('pt-BR')} Ouro! Espaço atual: ${nextUsed}/${maxSlots}.`,
+        });
+        if (filterSlot === 'duplicates') {
+          setFilterSlot('all');
+        }
+      } else {
+        audioEngine.playUiClick();
+        setBagNotice({
+          ok: false,
+          message: 'Nenhuma duplicata Nv.1 elegível para desmonte encontrada.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
@@ -118,10 +204,10 @@ export function InventoryScreen({
             </button>
             <div>
               <h1 className="font-display text-xl sm:text-2xl font-bold text-amber-100">
-                Inventário e Equipamentos
+                Inventário &amp; Loadout de Batalha
               </h1>
               <p className="text-xs text-slate-400">
-                Bônus aplicados diretamente a {hero.name} durante as partidas
+                6 slots equipáveis aplicados diretamente a {hero.name} durante as partidas
               </p>
             </div>
           </div>
@@ -140,70 +226,122 @@ export function InventoryScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Equipped Loadout & Effective Stats */}
+        {/* Left: 6-Slot Equipped Loadout & Effective Stats */}
         <section className="lg:col-span-4 space-y-5">
-          <div className="bg-[#120F1D] border border-purple-500/25 rounded-2xl p-5">
-            <h2 className="font-display text-base font-bold text-amber-200 mb-4">
-              Equipamento Ativo ({hero.name})
-            </h2>
+          <div className="bg-[#120F1D] border border-purple-500/25 rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <div>
+                <h2 className="font-display text-base font-bold text-amber-200">
+                  Loadout Ativo ({hero.name})
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Toque em um slot para filtrar e comparar
+                </p>
+              </div>
+              <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                {equippedIds.size}/6
+              </span>
+            </div>
 
-            <div className="space-y-3">
-              {(['weapon', 'armor', 'relic'] as EquipmentSlot[]).map((slot) => {
+            <div className="grid grid-cols-2 gap-2.5">
+              {EQUIPMENT_SLOT_ORDER.map((slot) => {
                 const eqId = profile.equipped[slot];
                 const item = eqId
                   ? profile.inventory.find((i) => i.instanceId === eqId) ?? null
                   : null;
-                const SlotIcon =
-                  slot === 'weapon' ? Sword : slot === 'armor' ? Shield : Sparkles;
+                const SlotIcon = getSlotIcon(slot);
                 const eqStyle = item ? RARITY_META[item.rarity] : null;
+                const slotMeta = EQUIPMENT_SLOT_META[slot];
+                const isSelectedSlot = filterSlot === slot;
+                const bonusLines = item ? formatEquipmentBonuses(item) : [];
 
                 return (
                   <div
                     key={slot}
-                    className={`rounded-xl p-[1.5px] transition-shadow ${
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      setFilterSlot((prev) => (prev === slot ? 'all' : slot));
+                      setBagNotice(null);
+                      setConfirmBulkDismantle(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        audioEngine.playUiClick();
+                        setFilterSlot((prev) => (prev === slot ? 'all' : slot));
+                      }
+                    }}
+                    className={`rounded-xl p-[1.5px] transition-all cursor-pointer select-none ${
                       eqStyle ? `${eqStyle.frameClass} ${eqStyle.glowClass}` : 'bg-purple-500/20'
-                    }`}
+                    } ${isSelectedSlot ? 'ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.35)]' : ''}`}
                   >
-                    <div className="rounded-[11px] bg-[#181326] p-3.5">
-                      <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                        <span className="flex items-center gap-1.5">
-                          <SlotIcon className="w-3.5 h-3.5 text-amber-400" />
-                          {SLOT_LABELS[slot]}
+                    <div className="h-full rounded-[11px] bg-[#181326] p-2.5 flex flex-col justify-between gap-1.5 min-h-[104px]">
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                        <span className="flex items-center gap-1 font-semibold truncate">
+                          <SlotIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span className="truncate">{slotMeta.shortLabel}</span>
                         </span>
                         {item && (
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               audioEngine.playUiClick();
                               onUnequipSlot(slot);
                             }}
-                            className="text-red-300 hover:text-red-200 font-medium cursor-pointer"
+                            className="text-[10px] text-red-300 hover:text-red-200 font-semibold cursor-pointer shrink-0"
                           >
                             Remover
                           </button>
                         )}
                       </div>
 
-                      {item ? (
-                        <div>
-                          <div className="font-semibold text-sm text-slate-100">
-                            {item.name}{' '}
-                            <span className="font-mono-num text-xs text-amber-300">
-                              Nv.{item.level}
+                      {item && eqStyle ? (
+                        <div className="space-y-2">
+                          <div className="relative">
+                            <ShopItemArtwork
+                              id={`eq_${slot}_${item.instanceId}`}
+                              name={item.name}
+                              rarity={item.rarity}
+                              equipmentItem={item}
+                              subLabel={item.subType ? SUBTYPE_LABELS[item.subType] : EQUIPMENT_SLOT_META[item.slot].shortLabel}
+                              size="md"
+                              className="!h-20 w-full"
+                            />
+                            <span
+                              className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-[9px] font-extrabold uppercase tracking-wider ${eqStyle.textClass}`}
+                            >
+                              {eqStyle.label}
+                            </span>
+                            <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 border border-amber-400/40 font-mono-num text-[10px] font-extrabold text-amber-300">
+                              +Nv.{item.level}
                             </span>
                           </div>
-                          {item.enchantment && (
-                            <div className="text-[11px] text-purple-300 mt-0.5">
-                              ✦ {item.enchantment.label} +{item.enchantment.tier}
+                          <div>
+                            <div className="font-semibold text-[11px] text-slate-100 leading-tight line-clamp-1">
+                              {item.name}
                             </div>
-                          )}
-                          <div className="text-xs text-emerald-300 mt-1">
-                            {formatBonuses(item).join(' · ')}
+                            {item.enchantment && (
+                              <div className="text-[10px] text-purple-300 truncate mt-0.5">
+                                ✦ {item.enchantment.label} +{item.enchantment.tier}
+                              </div>
+                            )}
+                            <div className="text-[10px] text-emerald-300 line-clamp-1 leading-snug mt-0.5">
+                              {bonusLines.slice(0, 2).join(' · ')}
+                            </div>
                           </div>
                         </div>
                       ) : (
-                        <div className="text-xs text-slate-500 italic">
-                          Nenhum item equipado neste espaço
+                        <div className="space-y-1.5">
+                          <EmptySlotSilhouette slot={slot} className="h-20 w-full" />
+                          <div className="text-[10px] text-slate-500 italic leading-snug line-clamp-1">
+                            {slotMeta.emptyHint}
+                          </div>
+                          <div className="text-[10px] text-amber-300/75">
+                            {isSelectedSlot ? 'Filtrando compatíveis' : 'Toque para equipar'}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -256,6 +394,33 @@ export function InventoryScreen({
               </div>
             </div>
 
+            <div className="mt-4 pt-3 border-t border-white/10 grid grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+                <span className="text-slate-400">Poder Elem.</span>
+                <span className="font-mono-num font-bold text-purple-300">
+                  +{Math.round(passives.elementalDamagePct * 100)}%
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+                <span className="text-slate-400">Recarga</span>
+                <span className="font-mono-num font-bold text-sky-300">
+                  -{Math.round(passives.cooldownReductionPct * 100)}%
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+                <span className="text-slate-400">Regen. Vida</span>
+                <span className="font-mono-num font-bold text-emerald-300">
+                  +{passives.hpRegenPerSec.toFixed(1)}/s
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+                <span className="text-slate-400">CD Esquiva</span>
+                <span className="font-mono-num font-bold text-amber-300">
+                  -{Math.round(passives.dodgeCooldownPct * 100)}%
+                </span>
+              </div>
+            </div>
+
             {activeBuffEntries.length > 0 && (
               <div className="mt-4 pt-3 border-t border-white/10 space-y-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
@@ -289,7 +454,9 @@ export function InventoryScreen({
         <section className="lg:col-span-8 flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1 p-1 bg-[#141022] border border-purple-500/25 rounded-xl">
-              {(['all', 'weapon', 'armor', 'relic', 'bag'] as const).map((tab) => (
+              {(
+                ['all', ...EQUIPMENT_SLOT_ORDER, 'duplicates', 'bag'] as const
+              ).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -297,26 +464,45 @@ export function InventoryScreen({
                     audioEngine.playUiClick();
                     setFilterSlot(tab);
                     setBagNotice(null);
+                    setConfirmBulkDismantle(false);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                     filterSlot === tab
                       ? 'bg-amber-500 text-[#0B0812]'
-                      : 'text-slate-300 hover:text-white'
+                      : tab === 'duplicates' && duplicateCount > 0
+                        ? 'text-amber-300 hover:text-amber-100'
+                        : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {tab === 'bag' && <Backpack className="w-3.5 h-3.5" />}
+                  {tab === 'duplicates' && <Layers className="w-3.5 h-3.5" />}
                   <span>
                     {tab === 'all'
                       ? 'Todos'
-                      : tab === 'bag'
-                        ? `Mochila (${bagItems.length})`
-                        : SLOT_LABELS[tab]}
+                      : tab === 'duplicates'
+                        ? `Duplicatas Nv.1 (${duplicateCount})`
+                        : tab === 'bag'
+                          ? `Mochila (${bagItems.length})`
+                          : EQUIPMENT_SLOT_META[tab].shortLabel}
                   </span>
                 </button>
               ))}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className={`px-2.5 py-1.5 rounded-lg border font-mono-num text-xs font-bold ${
+                  isFull
+                    ? 'bg-red-950/60 border-red-400/60 text-red-200'
+                    : nearCapacity
+                      ? 'bg-amber-950/60 border-amber-400/60 text-amber-200'
+                      : 'bg-[#141022] border-purple-500/25 text-slate-300'
+                }`}
+                title="Capacidade de equipamentos no inventário"
+              >
+                Slots: {usedSlots}/{maxSlots}
+              </span>
+
               <button
                 type="button"
                 onClick={() => {
@@ -341,6 +527,119 @@ export function InventoryScreen({
               </button>
             </div>
           </div>
+
+          {activeSlotFilter && (
+            <div className="rounded-xl px-4 py-2.5 bg-[#151126] border border-amber-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="text-amber-200 font-semibold">
+                  Slot: {EQUIPMENT_SLOT_META[activeSlotFilter].label}
+                </span>
+                <span className="text-slate-400 ml-2">
+                  ({EQUIPMENT_SLOT_META[activeSlotFilter].roleDesc}) · Comparação em{' '}
+                  <span className="text-emerald-300 font-semibold">verde</span>/
+                  <span className="text-rose-300 font-semibold">vermelho</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setFilterSlot('all');
+                }}
+                className="text-amber-300 hover:text-amber-200 font-semibold cursor-pointer"
+              >
+                Mostrar todos
+              </button>
+            </div>
+          )}
+
+          {nearCapacity && (
+            <div
+              className={`rounded-xl px-4 py-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+                isFull
+                  ? 'bg-red-950/55 border-red-400/55 text-red-100'
+                  : 'bg-amber-950/55 border-amber-400/55 text-amber-100'
+              }`}
+            >
+              <div className="flex items-start sm:items-center gap-2.5">
+                <AlertTriangle
+                  className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
+                    isFull ? 'text-red-300' : 'text-amber-300'
+                  }`}
+                />
+                <span>
+                  {isFull
+                    ? `Inventário lotado (${usedSlots}/${maxSlots} slots)! Novos equipamentos de drops serão convertidos em ouro até que você libere espaço.`
+                    : `Aviso de capacidade (${usedSlots}/${maxSlots} slots): restam apenas ${maxSlots - usedSlots} espaços livres no inventário.`}
+                </span>
+              </div>
+              {duplicateCount > 0 && filterSlot !== 'duplicates' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setFilterSlot('duplicates');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] font-bold text-xs shrink-0 cursor-pointer"
+                >
+                  Ver {duplicateCount} Duplicata(s) Nv.1
+                </button>
+              )}
+            </div>
+          )}
+
+          {filterSlot !== 'bag' && duplicateCount > 0 && (
+            <div className="rounded-xl px-4 py-2.5 bg-[#151025] border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-amber-200 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>
+                    {duplicateCount} cópia(s) duplicada(s) de Nível 1 pronta(s) para descarte rápido
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Itens equipados, Nv.&gt;1, encantados, únicos e pelo menos 1 cópia de cada modelo ficam protegidos.
+                </p>
+              </div>
+
+              {!confirmBulkDismantle ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setConfirmBulkDismantle(true);
+                  }}
+                  className="min-h-[36px] px-3.5 rounded-lg bg-red-950/70 hover:bg-red-900/75 border border-red-400/45 text-red-100 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    Desmontar Duplicatas Nv.1 (+{duplicateSummary.totalGold.toLocaleString('pt-BR')} Ouro)
+                  </span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleBulkDismantle}
+                    className="min-h-[36px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] font-extrabold text-xs cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    Confirmar ({duplicateCount}x · +{duplicateSummary.totalGold.toLocaleString('pt-BR')} Ouro)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      setConfirmBulkDismantle(false);
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#1F1933] border border-white/15 text-slate-300 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {bagNotice && (
             <div
@@ -389,22 +688,33 @@ export function InventoryScreen({
                       className={`rounded-xl p-[1.5px] ${style.frameClass} ${style.glowClass}`}
                     >
                       <div className="h-full rounded-[11px] bg-gradient-to-b from-[#171228] to-[#110D1D] p-4 flex flex-col justify-between gap-3">
-                        <div>
-                          <div className="flex items-center justify-between text-xs text-slate-400">
-                            <span>
-                              <strong className={style.textClass}>{style.label}</strong> ·{' '}
-                              {def.subLabel}
-                            </span>
-                            <span className="font-mono-num text-amber-200 font-bold">
-                              x{qty}
-                            </span>
-                          </div>
-                          <h3 className="font-display text-base font-bold text-slate-50 mt-1">
-                            {def.name}
-                          </h3>
-                          <p className="text-xs text-slate-400 mt-1">{def.description}</p>
-                          <div className="mt-2 text-xs font-semibold text-emerald-300">
-                            {def.effectSummary}
+                        <div className="flex items-start gap-3">
+                          <ShopItemArtwork
+                            id={`bag_${id}`}
+                            name={def.name}
+                            category={def.category}
+                            subLabel={def.subLabel}
+                            rarity={def.rarity}
+                            size="sm"
+                            className="shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between text-xs text-slate-400">
+                              <span className="truncate">
+                                <strong className={style.textClass}>{style.label}</strong> ·{' '}
+                                {def.subLabel}
+                              </span>
+                              <span className="font-mono-num text-amber-200 font-bold shrink-0">
+                                x{qty}
+                              </span>
+                            </div>
+                            <h3 className="font-display text-sm sm:text-base font-bold text-slate-50 mt-0.5 truncate">
+                              {def.name}
+                            </h3>
+                            <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{def.description}</p>
+                            <div className="mt-1.5 text-[11px] font-semibold text-emerald-300">
+                              {def.effectSummary}
+                            </div>
                           </div>
                         </div>
 
@@ -412,13 +722,20 @@ export function InventoryScreen({
                           {isUsable ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                const res = onUseBagItem(id);
-                                if (res.ok) audioEngine.playChestOpen();
-                                else audioEngine.playUiClick();
-                                setBagNotice(res);
+                              disabled={busy}
+                              onClick={async () => {
+                                if (busy) return;
+                                setBusy(true);
+                                try {
+                                  const res = await onUseBagItem(id);
+                                  if (res.ok) audioEngine.playChestOpen();
+                                  else audioEngine.playUiClick();
+                                  setBagNotice(res);
+                                } finally {
+                                  setBusy(false);
+                                }
                               }}
-                              className="flex-1 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-extrabold cursor-pointer"
+                              className="flex-1 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
                             >
                               {def.kind === 'potion'
                                 ? 'Beber Poção (Próxima Batalha)'
@@ -450,7 +767,7 @@ export function InventoryScreen({
           ) : filteredItems.length === 0 ? (
             <div className="bg-[#120F1D] border border-purple-500/20 rounded-2xl p-8 text-center">
               <p className="text-sm text-slate-300">
-                Nenhum equipamento encontrado nesta categoria.
+                Nenhum equipamento compatível encontrado nesta categoria.
               </p>
               <button
                 type="button"
@@ -468,6 +785,22 @@ export function InventoryScreen({
               {filteredItems.map((item) => {
                 const style = RARITY_META[item.rarity];
                 const isEq = equippedIds.has(item.instanceId);
+                const targetSlotForAction =
+                  activeSlotFilter ?? resolveDefaultTargetSlot(item, profile.equipped);
+                const isEquippedInActiveSlot = activeSlotFilter
+                  ? profile.equipped[activeSlotFilter] === item.instanceId
+                  : isEq;
+                const currentInTargetId = profile.equipped[targetSlotForAction];
+                const currentInTarget = currentInTargetId
+                  ? profile.inventory.find((i) => i.instanceId === currentInTargetId) ?? null
+                  : null;
+                const deltas =
+                  currentInTargetId === item.instanceId
+                    ? []
+                    : computeEquipmentStatDelta(item, currentInTarget);
+
+                const isDuplicateLv1 = duplicateSummary.duplicateIds.has(item.instanceId);
+                const isMaxLevel = item.level >= MAX_EQUIPMENT_LEVEL;
                 const upgradeCost = getEquipmentUpgradeCost(item);
                 const dismantleVal = getEquipmentDismantleValue(item);
                 const ascendCost = getEquipmentAscendCost(item);
@@ -490,37 +823,99 @@ export function InventoryScreen({
                   >
                     <div className="h-full rounded-[11px] bg-gradient-to-b from-[#171228] to-[#110D1D] p-4 flex flex-col justify-between gap-3">
                       <div>
-                        <div className="flex items-center justify-between text-xs text-slate-400">
-                          <span>
-                            <strong className={style.textClass}>{style.label}</strong> ·{' '}
-                            {item.subType ? SUBTYPE_LABELS[item.subType] : SLOT_LABELS[item.slot]}
-                          </span>
-                          <span className="font-mono-num text-amber-300 font-semibold">
-                            Nv.{item.level}
-                          </span>
-                        </div>
-
-                        <h3 className="font-display text-base font-bold text-slate-50 mt-1">
-                          {item.name}
-                        </h3>
-                        {item.enchantment && (
-                          <div className="text-[11px] font-semibold text-purple-300 mt-0.5">
-                            ✦ {item.enchantment.label} +{item.enchantment.tier}
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            audioEngine.playUiClick();
+                            setInspectItemId(item.instanceId);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              audioEngine.playUiClick();
+                              setInspectItemId(item.instanceId);
+                            }
+                          }}
+                          className="flex items-start gap-3 cursor-pointer group"
+                        >
+                          <div className="relative shrink-0">
+                            <ShopItemArtwork
+                              id={`inv_${item.instanceId}`}
+                              name={item.name}
+                              rarity={item.rarity}
+                              equipmentItem={item}
+                              subLabel={item.subType ? SUBTYPE_LABELS[item.subType] : EQUIPMENT_SLOT_META[item.slot].shortLabel}
+                              size="sm"
+                              className="group-hover:brightness-110 transition-all"
+                            />
+                            {isEq && (
+                              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded bg-emerald-600 border border-emerald-300/60 text-[8px] font-black uppercase text-white shadow">
+                                Equipado
+                              </span>
+                            )}
                           </div>
-                        )}
-                        <p className="text-xs text-slate-400 mt-1">{item.description}</p>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                              <span className="truncate">
+                                <strong className={style.textClass}>{style.label}</strong> ·{' '}
+                                {item.subType
+                                  ? SUBTYPE_LABELS[item.subType]
+                                  : EQUIPMENT_SLOT_META[item.slot].shortLabel}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isDuplicateLv1 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-bold text-amber-200">
+                                    Duplicata Nv.1
+                                  </span>
+                                )}
+                                <span className="font-mono-num text-amber-300 font-semibold">
+                                  Nv.{item.level}
+                                </span>
+                              </div>
+                            </div>
+
+                            <h3 className="font-display text-sm sm:text-base font-bold text-slate-50 mt-0.5 truncate group-hover:text-amber-200 transition-colors">
+                              {item.name}
+                            </h3>
+                            {item.enchantment && (
+                              <div className="text-[11px] font-semibold text-purple-300 mt-0.5">
+                                ✦ {item.enchantment.label} +{item.enchantment.tier}
+                              </div>
+                            )}
+                            <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{item.description}</p>
+                          </div>
+                        </div>
 
                         <div className="mt-2.5 text-xs font-semibold text-emerald-300">
-                          {formatBonuses(item).join(' · ')}
+                          {formatEquipmentBonuses(item).join(' · ')}
                         </div>
-                        <div className="mt-1 text-[11px] font-semibold text-amber-200/90">
+
+                        {deltas.length > 0 && currentInTargetId !== item.instanceId && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {deltas.map((d) => (
+                              <span
+                                key={d.key}
+                                className={`px-1.5 py-0.5 rounded border font-mono-num text-[10px] font-bold ${
+                                  d.direction === 'up'
+                                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                                    : 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                                }`}
+                              >
+                                {d.text}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-1.5 text-[11px] font-semibold text-amber-200/90">
                           {formatRecommendedHeroesLabel(item)}
                         </div>
                       </div>
 
                       <div className="space-y-2 pt-3 border-t border-white/10">
                         <div className="flex flex-wrap items-center gap-2">
-                          {isEq ? (
+                          {isEquippedInActiveSlot ? (
                             <span className="flex-1 min-h-[38px] rounded-lg bg-emerald-950/60 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5">
                               <Check className="w-3.5 h-3.5" />
                               Equipado
@@ -530,37 +925,63 @@ export function InventoryScreen({
                               type="button"
                               onClick={() => {
                                 audioEngine.playUiClick();
-                                onEquipItem(item);
+                                onEquipItem(item, activeSlotFilter ?? undefined);
                               }}
-                              className="flex-1 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-bold cursor-pointer whitespace-nowrap"
+                              className="flex-1 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-bold cursor-pointer whitespace-nowrap px-2"
                             >
-                              Equipar
+                              {activeSlotFilter
+                                ? `Equipar (${EQUIPMENT_SLOT_META[activeSlotFilter].shortLabel})`
+                                : isEq
+                                  ? 'Mover de Slot'
+                                  : 'Equipar'}
                             </button>
                           )}
 
                           <button
                             type="button"
-                            disabled={profile.coins < upgradeCost}
-                            onClick={() => {
-                              audioEngine.playUiClick();
-                              onUpgradeItem(item.instanceId);
+                            disabled={busy || isMaxLevel || profile.coins < upgradeCost}
+                            onClick={async () => {
+                              if (busy || isMaxLevel) return;
+                              setBusy(true);
+                              try {
+                                audioEngine.playUiClick();
+                                const res = await onUpgradeItem(item.instanceId);
+                                if (res && !res.ok) {
+                                  setBagNotice({ ok: false, message: res.message });
+                                }
+                              } finally {
+                                setBusy(false);
+                              }
                             }}
-                            title="Aprimorar nível do equipamento"
+                            title={
+                              isMaxLevel
+                                ? `Nível máximo atingido (${MAX_EQUIPMENT_LEVEL})`
+                                : 'Aprimorar nível do equipamento'
+                            }
                             className="min-h-[38px] px-3 rounded-lg bg-[#1E1833] hover:bg-[#292145] disabled:opacity-40 border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             <ArrowUpCircle className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Nv.+1 ({upgradeCost})</span>
+                            <span>
+                              {isMaxLevel ? `Nv. Máx (${MAX_EQUIPMENT_LEVEL})` : `Nv.+1 (${upgradeCost})`}
+                            </span>
                           </button>
 
                           {!isEq && !item.isQuestUnique && (
                             <button
                               type="button"
-                              onClick={() => {
-                                audioEngine.playCoinPickup();
-                                onDismantleItem(item.instanceId);
+                              disabled={busy}
+                              onClick={async () => {
+                                if (busy) return;
+                                setBusy(true);
+                                try {
+                                  audioEngine.playCoinPickup();
+                                  await onDismantleItem(item.instanceId);
+                                } finally {
+                                  setBusy(false);
+                                }
                               }}
                               title={`Vender / Desmontar por +${dismantleVal} ouro`}
-                              className="min-h-[38px] px-2.5 rounded-lg bg-red-950/50 hover:bg-red-900/60 border border-red-500/30 text-red-200 text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              className="min-h-[38px] px-2.5 rounded-lg bg-red-950/50 hover:bg-red-900/60 disabled:opacity-40 border border-red-500/30 text-red-200 text-xs flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               <span className="font-mono-num">+{dismantleVal}</span>
@@ -572,10 +993,16 @@ export function InventoryScreen({
                         {ascendCost && nextRarityStyle && (
                           <button
                             type="button"
-                            disabled={!meetsAscendLevel || !canAffordAscend}
-                            onClick={() => {
-                              audioEngine.playChestOpen();
-                              onAscendItem(item.instanceId);
+                            disabled={busy || !meetsAscendLevel || !canAffordAscend}
+                            onClick={async () => {
+                              if (busy) return;
+                              setBusy(true);
+                              try {
+                                audioEngine.playChestOpen();
+                                await onAscendItem(item.instanceId);
+                              } finally {
+                                setBusy(false);
+                              }
                             }}
                             className={`w-full min-h-[36px] px-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
                               meetsAscendLevel && canAffordAscend
@@ -616,6 +1043,158 @@ export function InventoryScreen({
           )}
         </section>
       </main>
+
+      {/* Item Inspection Modal with Enlarged Artwork */}
+      {(() => {
+        const inspectItem = inspectItemId
+          ? profile.inventory.find((i) => i.instanceId === inspectItemId) ?? null
+          : null;
+        if (!inspectItem) return null;
+        const style = RARITY_META[inspectItem.rarity];
+        const isEq = equippedIds.has(inspectItem.instanceId);
+        const upgradeCost = getEquipmentUpgradeCost(inspectItem);
+        const isMaxLevel = inspectItem.level >= MAX_EQUIPMENT_LEVEL;
+        const targetSlot = resolveDefaultTargetSlot(inspectItem, profile.equipped);
+        const currentInTargetId = profile.equipped[targetSlot];
+        const currentInTarget = currentInTargetId
+          ? profile.inventory.find((i) => i.instanceId === currentInTargetId) ?? null
+          : null;
+        const deltas =
+          currentInTargetId === inspectItem.instanceId
+            ? []
+            : computeEquipmentStatDelta(inspectItem, currentInTarget);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4"
+            onClick={() => setInspectItemId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detalhes de ${inspectItem.name}`}
+          >
+            <div
+              className={`w-full max-w-md rounded-2xl p-[1.5px] ${style.frameClass} ${style.glowClass}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="rounded-[15px] bg-[#140F24] p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className={`text-[11px] font-extrabold uppercase tracking-wider ${style.textClass}`}>
+                      {style.label} · {inspectItem.subType ? SUBTYPE_LABELS[inspectItem.subType] : EQUIPMENT_SLOT_META[inspectItem.slot].shortLabel}
+                    </span>
+                    <h3 className="font-display text-lg font-bold text-slate-50 leading-snug">
+                      {inspectItem.name}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInspectItemId(null)}
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer"
+                    aria-label="Fechar detalhes"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <ShopItemArtwork
+                    id={`inspect_${inspectItem.instanceId}`}
+                    name={inspectItem.name}
+                    rarity={inspectItem.rarity}
+                    equipmentItem={inspectItem}
+                    size="lg"
+                  />
+                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 border border-amber-400/45 font-mono-num text-xs font-extrabold text-amber-300">
+                    +Nv.{inspectItem.level}
+                  </span>
+                  {isEq && (
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-emerald-600/90 border border-emerald-300/60 text-[10px] font-black uppercase text-white">
+                      Equipado
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">{inspectItem.description}</p>
+
+                <div className="rounded-xl bg-black/35 border border-white/10 p-3 space-y-2">
+                  <div className="text-[11px] uppercase font-bold tracking-wider text-slate-400">
+                    Atributos do Item
+                  </div>
+                  <div className="text-xs font-semibold text-emerald-300">
+                    {formatEquipmentBonuses(inspectItem).join(' · ')}
+                  </div>
+                  {deltas.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {deltas.map((d) => (
+                        <span
+                          key={d.key}
+                          className={`px-1.5 py-0.5 rounded border font-mono-num text-[10px] font-bold ${
+                            d.direction === 'up'
+                              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                              : 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                          }`}
+                        >
+                          {d.text}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="text-[11px] font-semibold text-amber-200/90 pt-1">
+                    {formatRecommendedHeroesLabel(inspectItem)}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {isEq ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onUnequipSlot(targetSlot);
+                        setInspectItemId(null);
+                      }}
+                      className="flex-1 min-h-[42px] rounded-xl bg-red-950/70 hover:bg-red-900/75 border border-red-400/45 text-red-100 text-xs font-bold cursor-pointer"
+                    >
+                      Remover do Slot
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onEquipItem(inspectItem, activeSlotFilter ?? undefined);
+                        setInspectItemId(null);
+                      }}
+                      className="flex-1 min-h-[42px] rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-extrabold cursor-pointer"
+                    >
+                      Equipar Agora
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={busy || isMaxLevel || profile.coins < upgradeCost}
+                    onClick={async () => {
+                      if (busy || isMaxLevel) return;
+                      setBusy(true);
+                      try {
+                        audioEngine.playUiClick();
+                        await onUpgradeItem(inspectItem.instanceId);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="flex-1 min-h-[42px] rounded-xl bg-[#1E1833] hover:bg-[#292145] disabled:opacity-45 border border-purple-500/35 text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ArrowUpCircle className="w-4 h-4 text-amber-400" />
+                    <span>{isMaxLevel ? 'Nível Máx.' : `Aprimorar (${upgradeCost})`}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

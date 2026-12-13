@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import {
+  ArrowRight,
+  CheckCircle2,
   Coins,
   Crown,
   Flame,
@@ -13,6 +16,11 @@ import {
   Timer,
   Zap,
 } from 'lucide-react';
+import {
+  CAMPAIGN_CHAPTER_MAP,
+  CAMPAIGN_DIFFICULTY_MAP,
+  CAMPAIGN_STAGE_MAP,
+} from '../data/campaign';
 import { DRAGON_EGG_MAP } from '../data/dragons';
 import { BOSS_MAP } from '../data/enemies';
 import { RARITY_META } from '../data/equipment';
@@ -20,12 +28,14 @@ import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { ENEMY_CATEGORY_META } from '../data/villains';
 import { audioEngine } from '../services/audio';
-import { MatchResult } from '../types/game';
+import { CampaignDifficulty, MatchResult } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
+import { ShopItemArtwork } from './ShopItemArtwork';
 
 interface MatchResultScreenProps {
   result: MatchResult;
   onPlayAgain: () => void;
+  onNextCampaignStage?: (stageId: string, difficulty: CampaignDifficulty) => void;
   onGoToTreasures: () => void;
   onBackToMenu: () => void;
 }
@@ -40,6 +50,7 @@ function formatDuration(sec: number): string {
 export function MatchResultScreen({
   result,
   onPlayAgain,
+  onNextCampaignStage,
   onGoToTreasures,
   onBackToMenu,
 }: MatchResultScreenProps) {
@@ -47,10 +58,25 @@ export function MatchResultScreen({
   const map = MAP_LOOKUP[result.mapId];
   const boss = BOSS_MAP[result.bossId];
 
+  const [isContinuing, setIsContinuing] = useState(false);
+
   const isVictory = result.victory;
+  const campaignSummary = result.campaignSummary ?? null;
+  const nextStageDef =
+    isVictory && campaignSummary?.objectiveCompleted && campaignSummary.unlockedNextStageId
+      ? CAMPAIGN_STAGE_MAP[campaignSummary.unlockedNextStageId] ?? null
+      : null;
+  const nextChapterDef = nextStageDef
+    ? CAMPAIGN_CHAPTER_MAP[nextStageDef.chapterId] ?? null
+    : null;
+  const diffMeta = campaignSummary
+    ? CAMPAIGN_DIFFICULTY_MAP[campaignSummary.difficulty]
+    : null;
   const discoveredEggDef = result.expeditionSummary?.eggCollected
     ? DRAGON_EGG_MAP[result.expeditionSummary.eggId]
-    : null;
+    : campaignSummary?.unlockedDragonEggId
+      ? DRAGON_EGG_MAP[campaignSummary.unlockedDragonEggId]
+      : null;
 
   return (
     <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex items-center justify-center p-4 sm:p-6">
@@ -80,23 +106,130 @@ export function MatchResultScreen({
           >
             {result.isSurvival
               ? `SOBREVIVÊNCIA · ONDA ${result.survivalWaveReached ?? 1}`
-              : result.victoryType === 'boss_slain'
-                ? 'VITÓRIA SUPREMA'
-                : isVictory
-                  ? 'VITÓRIA NA CAÇADA'
-                  : 'CAÇADOR DERROTADO'}
+              : result.victoryType === 'campaign_cleared'
+                ? 'FASE CONCLUÍDA!'
+                : result.victoryType === 'boss_slain'
+                  ? 'VITÓRIA SUPREMA'
+                  : isVictory
+                    ? 'VITÓRIA NA CAÇADA'
+                    : 'CAÇADOR DERROTADO'}
           </h1>
 
           <p className="text-sm text-slate-300 mt-1.5">
             {result.isSurvival
               ? `${hero.name} resistiu por ${formatDuration(result.durationPlayedSec)} e abateu ${result.kills} inimigos até a Onda ${result.survivalWaveReached ?? 1} em ${map.name}.`
-              : result.victoryType === 'boss_slain'
-                ? `${hero.name} derrotou ${boss.name}, ${boss.title}, em ${map.name}!`
-                : isVictory
-                  ? `${hero.name} sobreviveu até o fim da caçada em ${map.name}.`
-                  : `${hero.name} caiu em ${map.name}. Evolua seus equipamentos e tente novamente.`}
+              : result.victoryType === 'campaign_cleared' && campaignSummary
+                ? `${hero.name} superou ${campaignSummary.stageName} (${campaignSummary.chapterTitle})!`
+                : result.victoryType === 'boss_slain'
+                  ? `${hero.name} derrotou ${boss.name}, ${boss.title}, em ${map.name}!`
+                  : isVictory
+                    ? `${hero.name} sobreviveu até o fim da caçada em ${map.name}.`
+                    : `${hero.name} caiu em ${map.name}. Evolua seus equipamentos e tente novamente.`}
           </p>
         </div>
+
+        {/* Narrative Campaign Summary */}
+        {campaignSummary && (
+          <div className="mt-5 rounded-2xl border border-amber-400/40 bg-[#181229] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  {campaignSummary.chapterTitle}
+                </div>
+                <div className="font-display text-base font-bold text-amber-100">
+                  {campaignSummary.stageName}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {diffMeta && (
+                  <span
+                    className="px-2.5 py-0.5 rounded-lg border text-[11px] font-bold uppercase"
+                    style={{
+                      borderColor: `${diffMeta.accentColor}88`,
+                      color: diffMeta.accentColor,
+                      backgroundColor: 'rgba(10, 8, 18, 0.8)',
+                    }}
+                  >
+                    {diffMeta.label}
+                  </span>
+                )}
+                {campaignSummary.isFirstClear && (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-200">
+                    1ª Conclusão
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center justify-between">
+                <span className="text-slate-300">Objetivo Principal</span>
+                <span
+                  className={`font-bold flex items-center gap-1 ${
+                    campaignSummary.objectiveCompleted ? 'text-emerald-300' : 'text-red-300'
+                  }`}
+                >
+                  {campaignSummary.objectiveCompleted ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Concluído
+                    </>
+                  ) : (
+                    'Incompleto'
+                  )}
+                </span>
+              </div>
+              <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center justify-between">
+                <span className="text-slate-300">Missão Secundária</span>
+                <span
+                  className={`font-bold ${
+                    campaignSummary.sideQuestCompleted ? 'text-amber-300' : 'text-slate-400'
+                  }`}
+                >
+                  {campaignSummary.sideQuestCompleted ? '+15% Bônus Ativo' : 'Opcional'}
+                </span>
+              </div>
+            </div>
+
+            {campaignSummary.materialsCollected.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-400 font-semibold mr-1">Materiais de Forja:</span>
+                {campaignSummary.materialsCollected.map((mat) => (
+                  <span
+                    key={mat.itemId}
+                    className="px-2 py-0.5 rounded-md bg-purple-950/75 border border-purple-400/35 text-purple-200 font-semibold"
+                  >
+                    {mat.name} ×{mat.quantity}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {campaignSummary.nightmareRankingBonus && campaignSummary.nightmareRankingBonus > 0 && (
+              <div className="rounded-xl border border-amber-400/60 bg-gradient-to-r from-rose-950/65 to-amber-950/55 px-3.5 py-2.5 text-xs font-bold text-amber-100 flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    Modo Pesadelo Concluído! +{campaignSummary.nightmareRankingBonus} Pontos no Ranking Global
+                  </span>
+                </span>
+                {campaignSummary.nightmareEquipmentRewarded && (
+                  <span className="text-[11px] text-teal-200 font-semibold">
+                    Saque Mítico / Ancestral Garantido
+                  </span>
+                )}
+              </div>
+            )}
+
+            {campaignSummary.unlockedNightmare && (
+              <div className="rounded-xl border border-rose-400/60 bg-rose-950/60 px-3.5 py-2.5 text-xs font-bold text-rose-100 flex items-center gap-2">
+                <Flame className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>
+                  AZRAK FOI DERROTADO! Dificuldade PESADELO desbloqueada para toda a Campanha!
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Discovered Ancestral Egg Highlight */}
         {discoveredEggDef && (
@@ -108,7 +241,7 @@ export function MatchResultScreen({
               src={discoveredEggDef.imageUrl}
               alt={discoveredEggDef.eggName}
               referrerPolicy="no-referrer"
-              className="w-20 h-20 rounded-xl object-cover border shrink-0"
+              className="w-20 h-20 rounded-xl object-cover object-center border shadow-[0_6px_18px_rgba(0,0,0,0.6)] shrink-0"
               style={{ borderColor: discoveredEggDef.glowColor }}
             />
             <div className="flex-1 text-center sm:text-left min-w-0">
@@ -205,7 +338,7 @@ export function MatchResultScreen({
           </div>
         )}
 
-        {/* Battle Loot Drops Showcase (Equipment & Rare Materials from Elites, Mini-Bosses & Bosses) */}
+        {/* Battle Loot Drops Showcase */}
         {result.lootDrops && result.lootDrops.length > 0 && (
           <div className="mt-5 pt-5 border-t border-white/10">
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -226,8 +359,16 @@ export function MatchResultScreen({
                     key={drop.id}
                     className={`rounded-xl p-[1px] ${rarityMeta.frameClass}`}
                   >
-                    <div className="rounded-[11px] bg-[#161126] px-3 py-2.5 flex items-center justify-between gap-2.5">
-                      <div className="min-w-0">
+                    <div className="rounded-[11px] bg-[#161126] px-2.5 py-2 flex items-center gap-2.5">
+                      <ShopItemArtwork
+                        id={`loot_${drop.id}`}
+                        name={drop.name}
+                        category={drop.kind === 'equipment' ? 'weapons' : 'materials'}
+                        rarity={drop.rarity}
+                        size="xs"
+                        className="shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span
                             className={`text-[10px] font-display font-bold uppercase tracking-wider ${rarityMeta.textClass}`}
@@ -329,8 +470,58 @@ export function MatchResultScreen({
           </div>
         </div>
 
+        {/* Post-Stage Progression Guidance */}
+        {isVictory && campaignSummary?.objectiveCompleted && nextStageDef ? (
+          <div className="mt-6 rounded-xl border border-emerald-400/50 bg-emerald-950/35 px-4 py-3 text-xs text-emerald-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-bold uppercase tracking-wider text-emerald-300">
+                Próxima Fase Liberada:{' '}
+              </span>
+              <span className="font-semibold text-white">
+                {nextChapterDef ? `${nextChapterDef.title} · ` : ''}
+                {nextStageDef.name}
+              </span>
+            </div>
+            <span className="text-[11px] text-emerald-200/85">
+              Clique em CONTINUE para avançar automaticamente.
+            </span>
+          </div>
+        ) : isVictory && campaignSummary?.objectiveCompleted && !nextStageDef ? (
+          <div className="mt-6 rounded-xl border border-amber-400/50 bg-amber-950/35 px-4 py-3 text-xs text-amber-100 leading-relaxed">
+            <strong className="text-amber-300">Jornada Final Concluída!</strong> Você superou a
+            última fase da campanha. Use <strong>JOGAR NOVAMENTE</strong> para buscar novos recordes
+            ou volte ao <strong>Menu Principal</strong> para explorar o Modo Pesadelo e Baús de Endgame.
+          </div>
+        ) : !isVictory ? (
+          <div className="mt-6 rounded-xl border border-red-400/40 bg-red-950/30 px-4 py-3 text-xs text-red-100 leading-relaxed">
+            <strong className="text-red-300">Fase não concluída.</strong> Fortaleça seus
+            equipamentos no Inventário, ative um Dragão companheiro e clique em{' '}
+            <strong>TENTAR NOVAMENTE</strong> ou retorne ao <strong>Menu Principal</strong>.
+          </div>
+        ) : null}
+
         {/* Action Buttons */}
-        <div className="mt-7 flex flex-col sm:flex-row gap-3">
+        <div className="mt-5 flex flex-col sm:flex-row gap-3">
+          {isVictory &&
+            campaignSummary?.objectiveCompleted &&
+            nextStageDef &&
+            onNextCampaignStage && (
+              <button
+                type="button"
+                disabled={isContinuing}
+                onClick={() => {
+                  if (isContinuing) return;
+                  setIsContinuing(true);
+                  audioEngine.playEpicStart();
+                  onNextCampaignStage(nextStageDef.id, campaignSummary.difficulty);
+                }}
+                className="flex-1 min-h-[52px] rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 hover:brightness-110 disabled:opacity-60 text-[#071510] font-display font-black text-sm tracking-[0.14em] flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(16,185,129,0.38)] whitespace-nowrap"
+              >
+                <span>CONTINUE</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+
           <button
             type="button"
             onClick={() => {

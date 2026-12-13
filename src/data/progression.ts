@@ -1,4 +1,4 @@
-import {
+import type {
   AchievementDefinition,
   DailyMission,
   EquipmentStatsBonus,
@@ -7,8 +7,9 @@ import {
   SkillNodeDefinition,
   SkillTreeBranch,
   TitleDefinition,
-} from '../types/game';
-import { DRAGON_EGGS } from './dragons';
+} from '../types/game.ts';
+import { DRAGON_EGGS } from './dragons.ts';
+import { CAMPAIGN_CHAPTERS, CAMPAIGN_STAGE_ORDER } from './campaign.ts';
 
 export const SKILL_BRANCH_LABELS: Record<
   SkillTreeBranch,
@@ -544,6 +545,27 @@ export const PLAYER_TITLES: TitleDefinition[] = [
       'Marco de Conclusão da Fase 1 ("Mestre dos Cinco Dragões"): +10% permanente em todos os atributos.',
     color: '#FDE047',
   },
+  {
+    id: 'libertador_vila',
+    name: 'Libertador de Eldoria',
+    description: 'Conquistado ao concluir o Capítulo 1 e derrotar o Rei Goblin.',
+    color: '#A3E635',
+    sourceAchievementId: 'ach_camp_ch1',
+  },
+  {
+    id: 'matador_azrak',
+    name: 'Carrasco de Azrak',
+    description: 'Conquistado ao concluir todos os 7 Capítulos da Campanha e derrotar AZRAK.',
+    color: '#F43F5E',
+    sourceAchievementId: 'ach_camp_ch7',
+  },
+  {
+    id: 'senhor_pesadelo',
+    name: 'Soberano do Pesadelo',
+    description: 'Conquistado ao concluir uma fase da Campanha na Dificuldade Pesadelo.',
+    color: '#E879F9',
+    sourceAchievementId: 'ach_camp_nightmare',
+  },
 ];
 
 export const TITLE_MAP: Record<string, TitleDefinition> = PLAYER_TITLES.reduce(
@@ -718,6 +740,49 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     rewardCrystals: 150,
     unlockTitleId: 'despertar_lendario',
   },
+  {
+    id: 'ach_camp_ch1',
+    title: 'O Despertar da Vigília',
+    description: 'Conclua todas as 4 fases do Capítulo 1 e derrote o Rei Goblin.',
+    category: 'campanha',
+    metric: 'campaignChaptersCleared',
+    target: 1,
+    rewardCoins: 500,
+    rewardCrystals: 35,
+    unlockTitleId: 'libertador_vila',
+  },
+  {
+    id: 'ach_camp_ch4',
+    title: 'Metade da Jornada',
+    description: 'Conclua 16 fases da Campanha Narrativa de DARKORIA.',
+    category: 'campanha',
+    metric: 'campaignStagesCleared',
+    target: 16,
+    rewardCoins: 950,
+    rewardCrystals: 65,
+  },
+  {
+    id: 'ach_camp_ch7',
+    title: 'Queda de AZRAK',
+    description: 'Complete os 7 Capítulos da Campanha e derrote AZRAK no Abismo das Almas.',
+    category: 'campanha',
+    metric: 'campaignChaptersCleared',
+    target: 7,
+    rewardCoins: 2500,
+    rewardCrystals: 180,
+    unlockTitleId: 'matador_azrak',
+  },
+  {
+    id: 'ach_camp_nightmare',
+    title: 'Conquistador do Pesadelo',
+    description: 'Vença uma fase da Campanha Narrativa na Dificuldade Pesadelo.',
+    category: 'campanha',
+    metric: 'nightmareCleared',
+    target: 1,
+    rewardCoins: 1600,
+    rewardCrystals: 120,
+    unlockTitleId: 'senhor_pesadelo',
+  },
 ];
 
 export const DRAGON_LEGENDARY_ACHIEVEMENT_IDS: readonly string[] = [
@@ -767,6 +832,22 @@ export function getAchievementProgress(
       return profile.forgedAscensionsCount ?? 0;
     case 'accountLevel':
       return profile.accountLevel;
+    case 'campaignStagesCleared': {
+      const completed = profile.campaign?.narrative?.completedStages ?? {};
+      return CAMPAIGN_STAGE_ORDER.filter((id) => Boolean(completed[id])).length;
+    }
+    case 'campaignChaptersCleared': {
+      const completed = profile.campaign?.narrative?.completedStages ?? {};
+      return CAMPAIGN_CHAPTERS.filter((ch) =>
+        ch.stages.every((st) => Boolean(completed[st.id]))
+      ).length;
+    }
+    case 'nightmareCleared': {
+      const completed = profile.campaign?.narrative?.completedStages ?? {};
+      return Object.values(completed).filter(
+        (rec) => Array.isArray(rec.completedDifficulties) && rec.completedDifficulties.includes('pesadelo')
+      ).length;
+    }
     default:
       return 0;
   }
@@ -790,7 +871,13 @@ export function getUnlockedTitleIds(profile: PlayerProfile): string[] {
   if (profile.campaign?.fiveDragonsMasteryClaimed) {
     ids.push('senhor_cinco_dragoes');
   }
-  return ids;
+  if (profile.campaign?.narrative?.completedStages?.['cap1_s4']) {
+    ids.push('libertador_vila');
+  }
+  if (profile.campaign?.narrative?.azrakDefeated) {
+    ids.push('matador_azrak');
+  }
+  return Array.from(new Set(ids));
 }
 
 export function getEquippedTitle(profile: PlayerProfile): TitleDefinition {

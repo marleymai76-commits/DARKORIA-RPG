@@ -5,8 +5,8 @@ import { PlayerProfile } from '../types/game';
 
 interface MissionsScreenProps {
   profile: PlayerProfile;
-  onClaimMission: (missionId: string) => void;
-  onClaimWeeklyMission: (missionId: string) => void;
+  onClaimMission: (missionId: string) => Promise<void> | void;
+  onClaimWeeklyMission: (missionId: string) => Promise<void> | void;
   onBack: () => void;
 }
 
@@ -17,6 +17,7 @@ export function MissionsScreen({
   onBack,
 }: MissionsScreenProps) {
   const [tab, setTab] = useState<'daily' | 'weekly'>('daily');
+  const [busyMissionId, setBusyMissionId] = useState<string | null>(null);
 
   const weeklyList = profile.weeklyMissions ?? [];
   const dailyClaimable = profile.missions.filter(
@@ -183,18 +184,25 @@ export function MissionsScreen({
                   ) : ready ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        audioEngine.playChestOpen();
-                        if (tab === 'daily') {
-                          onClaimMission(mission.id);
-                        } else {
-                          onClaimWeeklyMission(mission.id);
+                      disabled={busyMissionId !== null}
+                      onClick={async () => {
+                        if (busyMissionId !== null) return;
+                        setBusyMissionId(mission.id);
+                        try {
+                          audioEngine.playChestOpen();
+                          if (tab === 'daily') {
+                            await onClaimMission(mission.id);
+                          } else {
+                            await onClaimWeeklyMission(mission.id);
+                          }
+                        } finally {
+                          setBusyMissionId(null);
                         }
                       }}
-                      className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                     >
                       <Gift className="w-4 h-4" />
-                      <span>Resgatar</span>
+                      <span>{busyMissionId === mission.id ? 'Resgatando...' : 'Resgatar'}</span>
                     </button>
                   ) : (
                     <div className="min-h-[44px] px-4 rounded-xl bg-[#1A1529] border border-white/10 text-slate-400 text-xs font-medium flex items-center justify-center whitespace-nowrap">

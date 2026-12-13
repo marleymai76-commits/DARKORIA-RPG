@@ -223,11 +223,12 @@ export const GAME_MODES: GameModeDefinition[] = [
 ];
 
 export const MATCH_DURATION_OPTIONS: Array<{
-  seconds: 120 | 180 | 300;
+  seconds: 120 | 180 | 300 | 600;
   label: string;
   subtitle: string;
 }> = [
+  { seconds: 600, label: '10 Minutos', subtitle: 'Padrão (Épico)' },
+  { seconds: 300, label: '5 Minutos', subtitle: 'Caçada Longa' },
+  { seconds: 180, label: '3 Minutos', subtitle: 'Caçada Média' },
   { seconds: 120, label: '2 Minutos', subtitle: 'Caçada Rápida' },
-  { seconds: 180, label: '3 Minutos', subtitle: 'Padrão' },
-  { seconds: 300, label: '5 Minutos', subtitle: 'Caçada Épica' },
 ];

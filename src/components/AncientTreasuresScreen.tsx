@@ -6,10 +6,13 @@ import { EggIncubationSanctuary } from './EggIncubationSanctuary';
 
 interface AncientTreasuresScreenProps {
   profile: PlayerProfile;
-  onStartIncubation: (eggId: DragonId) => void;
-  onInfuseIncubation: (eggId: DragonId, mode: 'fragments' | 'essence' | 'coins') => void;
-  onClaimIncubationMission: (eggId: DragonId, missionId: string) => void;
-  onHatchEgg: (eggId: DragonId) => void;
+  onStartIncubation: (eggId: DragonId) => Promise<boolean | void> | void;
+  onInfuseIncubation: (
+    eggId: DragonId,
+    mode: 'fragments' | 'essence' | 'coins'
+  ) => Promise<boolean | void> | void;
+  onClaimIncubationMission: (eggId: DragonId, missionId: string) => Promise<boolean | void> | void;
+  onHatchEgg: (eggId: DragonId) => Promise<boolean | void> | void;
   onEquipDragon?: (dragonId: DragonId) => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;

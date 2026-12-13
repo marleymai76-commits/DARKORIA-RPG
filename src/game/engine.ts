@@ -1,4 +1,9 @@
 import {
+  CAMPAIGN_CHAPTER_MAP,
+  CAMPAIGN_DIFFICULTY_MAP,
+  CAMPAIGN_STAGE_MAP,
+} from '../data/campaign';
+import {
   DRAGON_EGG_MAP,
   DRAGON_SKILLS_MAP,
   getDragonEffectiveStats,
@@ -9,24 +14,35 @@ import {
 import { BIOME_MONSTER_POOLS, BOSS_MAP, MONSTER_MAP, MONSTERS } from '../data/enemies';
 import { EVOLUTIONS } from '../data/evolutions';
 import { ENCHANTMENT_COLORS } from '../data/equipment';
+import {
+  resolveHeroDragonSynergy,
+} from '../data/balancedHeroes';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { REGIONAL_WORLD_CONFIG } from '../data/worldEvents';
 import {
   BOSS_CATEGORY_BY_ID,
+  calculateDynamicEnemyScaling,
+  calculateDynamicHeroPower,
+  DynamicEnemyScalingResult,
   EGG_GUARDIAN_MECHANICS,
   ELITE_MODIFIER_META,
   ENEMY_CATEGORY_META,
   getLootRarityColor,
   MINI_BOSS_BY_MAP,
   rollEliteModifiers,
+  rollNightmareStageEquipment,
   rollVillainLoot,
 } from '../data/villains';
 import { audioEngine } from '../services/audio';
 import {
   BossDefinition,
   BossId,
+  CampaignDifficulty,
+  CampaignMatchSummary,
   CampaignRegionId,
+  CampaignStageDefinition,
+  CampaignStageHudState,
   ChestRarity,
   DragonId,
   DragonSkillSlot,
@@ -37,6 +53,7 @@ import {
   EvolutionDefinition,
   GameSettings,
   HeroDefinition,
+  HeroLoadoutPassives,
   HeroStats,
   HudSnapshot,
   ItemRarity,
@@ -45,9 +62,75 @@ import {
   MatchResult,
   MonsterTypeId,
   NetworkInputCommand,
+  StoryDialogueLine,
   WorldEventHudState,
+  WorldMapTile,
+  WorldNpcDefinition,
   WorldQuestHudState,
+  WorldResourceNode,
 } from '../types/game';
+import { getResourceMaterialForNode } from '../data/worldMap';
+
+export type OpenWorldCombatPhase = 'exploration' | 'battle';
+
+export interface LiveMonsterGroup {
+  id: string;
+  name: string;
+  members: Array<{
+    monsterType: MonsterTypeId;
+    count: number;
+    level: number;
+    isElite?: boolean;
+  }>;
+  totalLevel: number;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  patrolAngle: number;
+  patrolSpeed: number;
+  patrolRadius: number;
+  aggressive: boolean;
+  aggroRadius: number;
+  touchRadius: number;
+  state: 'patrolling' | 'engaged' | 'respawning';
+  respawnTimerSec: number;
+  color: string;
+}
+
+export interface LiveResourceNode {
+  id: string;
+  name: string;
+  kind: WorldResourceNode['kind'];
+  itemId: string;
+  materialName: string;
+  color: string;
+  x: number;
+  y: number;
+  gathered: boolean;
+  respawnTimerSec: number;
+}
+
+export interface LiveBattleRing {
+  x: number;
+  y: number;
+  radius: number;
+  groupId: string;
+  groupName: string;
+  totalLevel: number;
+  enemyIds: Set<number>;
+  remainingEnemies: number;
+}
+
+export type OpenWorldInteractable =
+  | { kind: 'npc'; npc: WorldNpcDefinition; dist: number }
+  | { kind: 'resource'; node: LiveResourceNode; dist: number }
+  | { kind: 'group'; group: LiveMonsterGroup; dist: number };
+import {
+  BalancedHeroDefinition,
+  DragonSynergyDefinition,
+  ResolvedHeroDragonSynergy,
+} from '../types/synergy';
 
 export interface Obstacle {
   x: number;
@@ -140,10 +223,20 @@ export interface EnemyEntity {
   chargeTimer: number;
   bossAttackIndex: number;
   bossPhase?: 1 | 2 | 3;
+  bossEntranceTimer?: number;
+  stunTimer?: number;
   slowTimer: number;
   poisonTimer: number;
   poisonDps: number;
   poisonTickAccum: number;
+  burnTimer: number;
+  burnDps: number;
+  burnTickAccum: number;
+  elementalVulnTimer?: number;
+  reactionCooldownTimer?: number;
+  poisonStacks?: number;
+  attackSlowTimer?: number;
+  noxMarked?: boolean;
 }
 
 export interface ClueEntity {
@@ -201,6 +294,22 @@ export interface WorldPortalEntity {
   engaged: boolean;
   cleared: boolean;
   trialEnemyIds: Set<number>;
+}
+
+export interface CampaignStageObjectEntity {
+  id: number;
+  kind: 'cage' | 'portal' | 'artifact' | 'protect_ally' | 'secret_seal' | 'material_node';
+  x: number;
+  y: number;
+  radius: number;
+  label: string;
+  hp?: number;
+  maxHp?: number;
+  collected: boolean;
+  activated: boolean;
+  accentColor: string;
+  materialId?: string;
+  materialName?: string;
 }
 
 export interface CompanionDragonEntity {
@@ -324,8 +433,35 @@ export class DarkoriaEngine {
   public elapsedSec = 0;
   public totalDurationSec: number;
   public readonly isSurvivalMode: boolean;
+  public readonly isPvpArena: boolean;
+  public readonly isSafeZone: boolean;
+  public readonly isOpenWorld: boolean;
+  public readonly openWorldTile: WorldMapTile | null;
+  public openWorldPhase: OpenWorldCombatPhase = 'exploration';
+  public liveMonsterGroups: LiveMonsterGroup[] = [];
+  public liveResourceNodes: LiveResourceNode[] = [];
+  public liveTileNpcs: Array<{ npc: WorldNpcDefinition; x: number; y: number }> = [];
+  public activeBattleRing: LiveBattleRing | null = null;
+  public gatheringAnimTimer = 0;
+  private onOpenWorldResourceGathered?: (payload: {
+    itemId: string;
+    name: string;
+    qty: number;
+  }) => void;
+  private onOpenWorldGroupDefeated?: (payload: {
+    groupName: string;
+    totalLevel: number;
+    coins: number;
+    xp: number;
+    materials: Array<{ itemId: string; name: string; qty: number }>;
+  }) => void;
+  private onOpenWorldDefeat?: () => void;
+  private openWorldDefeatTriggered = false;
   public readonly weaponEnchantment: EquipmentEnchantment | null;
   public readonly skillCooldownMultiplier: number;
+  public readonly loadoutElementalDamagePct: number;
+  public readonly loadoutHpRegenPerSec: number;
+  private loadoutRegenBuffer = 0;
   private readonly dungeonKeysCount: number;
   public survivalWave = 1;
   public bossSpawnAtSec: number;
@@ -382,7 +518,9 @@ export class DarkoriaEngine {
   public skillCooldowns: [number, number, number, number] = [0, 0, 0, 0];
   public ultimateCharge = 45; // 0..100
   public dodgeCooldown = 0;
-  public dodgeMaxCooldown = 2.4;
+  public dodgeMaxCooldown = 3.5;
+  public dodgeCharges = 2;
+  public readonly dodgeMaxCharges = 2;
   public dodgeActiveTimer = 0;
   private dodgeVx = 0;
   private dodgeVy = 0;
@@ -410,6 +548,27 @@ export class DarkoriaEngine {
     timerSec: number;
   } | null = null;
 
+  public readonly campaignStageDef: CampaignStageDefinition | null = null;
+  public readonly campaignDifficulty: CampaignDifficulty = 'normal';
+  private readonly campaignIsFirstClear: boolean = true;
+  public campaignStageObjects: CampaignStageObjectEntity[] = [];
+  private campaignObjectiveProgress = 0;
+  private campaignObjectiveCompleted = false;
+  private campaignSideQuestProgress = 0;
+  private campaignSideQuestCompleted = false;
+  private campaignSecretDiscovered = false;
+  private campaignMaterialsEarned: Record<string, { itemId: string; name: string; quantity: number }> = {};
+  private campaignDialogueQueue: StoryDialogueLine[] = [];
+  private campaignMidDialogueTriggered = false;
+  private campaignVictoryDialogueTriggered = false;
+  private campaignStageNotice: string | null = null;
+  private campaignStageNoticeTimerSec = 0;
+  private campaignWaveIndex = 0;
+  private campaignWaveTimer = 0;
+  private campaignProtectTickTimer = 0;
+  private pendingVictoryTimer = 0;
+  private pendingVictoryType: MatchResult['victoryType'] | null = null;
+
   private nextEntityId = 1;
   private spawnTimer = 0.6;
   private passiveRegenTimer = 0;
@@ -421,6 +580,25 @@ export class DarkoriaEngine {
   private latestClueText: string | null = null;
   private latestNotice: string | null = null;
   private noticeTimerSec = 0;
+  public readonly synergyResolution: ResolvedHeroDragonSynergy;
+  public readonly heroBalanceDef: BalancedHeroDefinition;
+  public readonly dragonSynergyDef: DragonSynergyDefinition | null;
+  private rykerTempoStacks = 0;
+  private rykerTempoTimer = 0;
+  private reactionActiveLock = false;
+  private noxMoveBuffTimer = 0;
+  private sylvaGroundHealTimer = 0;
+  private sylvaGroundHealAccum = 0;
+  public playerAbsorbShieldHp = 0;
+  public readonly heroEffectivePower: number;
+  public readonly chapterNumber: number;
+  public dragonFrenzyTimer = 0;
+  private theronHitCounter = 0;
+  private theronShockwaveLock = false;
+  private readonly enemySnapOuter: EnemyEntity[] = [];
+  private readonly enemySnapInner: EnemyEntity[] = [];
+  private readonly closestEnemyScratch: EnemyEntity[] = [];
+  private readonly closestDistScratch: number[] = [];
   private onFinishCallback?: (result: MatchResult) => void;
   private onClueCollectedCallback?: (regionId: CampaignRegionId, clueIndex: number) => void;
   private onGuardianDefeatedCallback?: (regionId: CampaignRegionId) => void;
@@ -430,8 +608,53 @@ export class DarkoriaEngine {
     cluesFound: number[]
   ) => void;
 
+  private fillEnemySnapshot(target: EnemyEntity[] = this.enemySnapOuter): EnemyEntity[] {
+    target.length = 0;
+    const src = this.enemies;
+    for (let i = 0; i < src.length; i++) {
+      target.push(src[i]);
+    }
+    return target;
+  }
+
+  private fillClosestEnemies(refX: number, refY: number, limit: number): EnemyEntity[] {
+    const out = this.closestEnemyScratch;
+    const dists = this.closestDistScratch;
+    out.length = 0;
+    dists.length = 0;
+    const src = this.enemies;
+    if (src.length === 0 || limit <= 0) return out;
+    // Fast O(N * K) insertion without cloning or sorting the whole enemy array
+    for (let i = 0; i < src.length; i++) {
+      const e = src[i];
+      const dx = e.x - refX;
+      const dy = e.y - refY;
+      const dSq = dx * dx + dy * dy;
+      if (out.length < limit) {
+        let pos = out.length;
+        while (pos > 0 && dists[pos - 1] > dSq) {
+          pos--;
+        }
+        out.splice(pos, 0, e);
+        dists.splice(pos, 0, dSq);
+      } else if (dSq < dists[limit - 1]) {
+        let pos = limit - 1;
+        while (pos > 0 && dists[pos - 1] > dSq) {
+          out[pos] = out[pos - 1];
+          dists[pos] = dists[pos - 1];
+          pos--;
+        }
+        out[pos] = e;
+        dists[pos] = dSq;
+      }
+    }
+    return out;
+  }
+
   constructor(options: {
     heroId: HeroDefinition['id'];
+    heroLevel?: number;
+    equippedPowerPct?: number;
     mapId: MapDefinition['id'];
     effectiveStats: HeroStats;
     settings: GameSettings;
@@ -442,9 +665,29 @@ export class DarkoriaEngine {
     } | null;
     eggAlreadyOwned?: boolean;
     isSurvivalMode?: boolean;
+    isPvpArena?: boolean;
+    isSafeZone?: boolean;
+    isOpenWorld?: boolean;
+    openWorldTile?: WorldMapTile | null;
+    initialSpawn?: { x: number; y: number; facingAngle?: number };
+    onOpenWorldResourceGathered?: (payload: { itemId: string; name: string; qty: number }) => void;
+    onOpenWorldGroupDefeated?: (payload: {
+      groupName: string;
+      totalLevel: number;
+      coins: number;
+      xp: number;
+      materials: Array<{ itemId: string; name: string; qty: number }>;
+    }) => void;
+    onOpenWorldDefeat?: () => void;
     weaponEnchantment?: EquipmentEnchantment | null;
     skillCooldownMultiplier?: number;
+    loadoutPassives?: HeroLoadoutPassives;
     dungeonKeysCount?: number;
+    campaignStage?: {
+      stageId: string;
+      difficulty: CampaignDifficulty;
+      isFirstClear: boolean;
+    };
     onClueCollected?: (regionId: CampaignRegionId, clueIndex: number) => void;
     onGuardianDefeated?: (regionId: CampaignRegionId) => void;
     onEggCollected?: (
@@ -455,20 +698,74 @@ export class DarkoriaEngine {
     onFinish?: (result: MatchResult) => void;
   }) {
     this.hero = HERO_MAP[options.heroId];
-    this.map = MAP_LOOKUP[options.mapId];
-    this.bossDef = BOSS_MAP[this.map.bossId];
+    this.synergyResolution = resolveHeroDragonSynergy(
+      options.heroId,
+      options.activeDragon?.dragonId ?? null
+    );
+    this.heroBalanceDef = this.synergyResolution.heroBalance;
+    this.dragonSynergyDef = this.synergyResolution.dragonSynergy;
+    this.campaignStageDef =
+      options.campaignStage?.stageId && CAMPAIGN_STAGE_MAP[options.campaignStage.stageId]
+        ? CAMPAIGN_STAGE_MAP[options.campaignStage.stageId]
+        : null;
+    this.campaignDifficulty = options.campaignStage?.difficulty ?? 'normal';
+    this.campaignIsFirstClear = options.campaignStage?.isFirstClear ?? true;
+
+    const effectiveMapId = this.campaignStageDef ? this.campaignStageDef.mapId : options.mapId;
+    this.map = MAP_LOOKUP[effectiveMapId];
+    const chapterDef = this.campaignStageDef
+      ? CAMPAIGN_CHAPTER_MAP[this.campaignStageDef.chapterId]
+      : null;
+    const parsedChapter = this.campaignStageDef
+      ? parseInt(this.campaignStageDef.chapterId.replace('cap_', ''), 10)
+      : Math.round(1 + Math.max(0, this.map.rewardMultiplier - 1) * 4.2);
+    this.chapterNumber = Number.isFinite(parsedChapter) && parsedChapter >= 1 ? parsedChapter : 1;
+    this.heroEffectivePower = calculateDynamicHeroPower({
+      heroId: options.heroId,
+      heroLevel: options.heroLevel ?? 1,
+      equippedPowerPct: options.equippedPowerPct ?? 0,
+      activeDragonLevel: options.activeDragon?.level ?? 0,
+    });
+    this.bossDef =
+      this.campaignStageDef?.bossId
+        ? BOSS_MAP[this.campaignStageDef.bossId]
+        : chapterDef?.bossId
+          ? BOSS_MAP[chapterDef.bossId]
+          : BOSS_MAP[this.map.bossId];
+
     this.settings = options.settings;
-    this.isSurvivalMode = Boolean(options.isSurvivalMode);
+    this.isPvpArena = Boolean(options.isPvpArena);
+    this.openWorldTile = options.openWorldTile ?? null;
+    this.isSafeZone = Boolean(options.isSafeZone ?? this.openWorldTile?.isSafeZone);
+    this.isOpenWorld = Boolean(options.isOpenWorld || this.openWorldTile || this.isSafeZone);
+    this.onOpenWorldResourceGathered = options.onOpenWorldResourceGathered;
+    this.onOpenWorldGroupDefeated = options.onOpenWorldGroupDefeated;
+    this.onOpenWorldDefeat = options.onOpenWorldDefeat;
+    this.isSurvivalMode =
+      Boolean(options.isSurvivalMode) &&
+      !this.campaignStageDef &&
+      !this.isPvpArena &&
+      !this.isOpenWorld;
     this.weaponEnchantment = options.weaponEnchantment ?? null;
-    this.skillCooldownMultiplier = Math.max(0.5, Math.min(1, options.skillCooldownMultiplier ?? 1));
+    this.skillCooldownMultiplier = Math.max(0.45, Math.min(1, options.skillCooldownMultiplier ?? 1));
+    this.loadoutElementalDamagePct = Math.max(0, options.loadoutPassives?.elementalDamagePct ?? 0);
+    this.loadoutHpRegenPerSec = Math.max(0, options.loadoutPassives?.hpRegenPerSec ?? 0);
     this.dungeonKeysCount = Math.max(0, options.dungeonKeysCount ?? 0);
-    this.totalDurationSec = options.settings.matchDurationSec;
-    this.bossSpawnAtSec = this.isSurvivalMode
-      ? 120
-      : Math.round(this.totalDurationSec * 0.48);
-    this.miniBossSpawnAtSec = this.isSurvivalMode
-      ? 35
-      : Math.max(22, Math.round(this.totalDurationSec * 0.24));
+    this.totalDurationSec = this.campaignStageDef
+      ? this.campaignStageDef.durationSec
+      : options.settings.matchDurationSec || 600;
+    this.bossSpawnAtSec = this.campaignStageDef
+      ? this.campaignStageDef.objectiveType === 'defeat_boss'
+        ? Math.max(45, Math.round(this.totalDurationSec * 0.52))
+        : Math.round(this.totalDurationSec * 0.78)
+      : this.isSurvivalMode
+        ? 120
+        : Math.round(this.totalDurationSec * 0.48);
+    this.miniBossSpawnAtSec = this.campaignStageDef
+      ? Math.max(24, Math.round(this.totalDurationSec * 0.25))
+      : this.isSurvivalMode
+        ? 35
+        : Math.max(22, Math.round(this.totalDurationSec * 0.24));
     this.eggAlreadyOwned = Boolean(options.eggAlreadyOwned);
     this.onClueCollectedCallback = options.onClueCollected;
     this.onGuardianDefeatedCallback = options.onGuardianDefeated;
@@ -476,15 +773,27 @@ export class DarkoriaEngine {
     this.onFinishCallback = options.onFinish;
 
     const center = this.worldSize / 2;
+    const spawnX =
+      options.initialSpawn && Number.isFinite(options.initialSpawn.x)
+        ? Math.max(72, Math.min(this.worldSize - 72, options.initialSpawn.x))
+        : center;
+    const spawnY =
+      options.initialSpawn && Number.isFinite(options.initialSpawn.y)
+        ? Math.max(72, Math.min(this.worldSize - 72, options.initialSpawn.y))
+        : center;
+    const spawnFacing =
+      options.initialSpawn && Number.isFinite(options.initialSpawn.facingAngle)
+        ? options.initialSpawn.facingAngle!
+        : 0;
     const st = options.effectiveStats;
 
     this.player = {
-      x: center,
-      y: center,
+      x: spawnX,
+      y: spawnY,
       vx: 0,
       vy: 0,
       radius: 21,
-      facingAngle: 0,
+      facingAngle: spawnFacing,
       hp: st.maxHp,
       maxHp: st.maxHp,
       damage: st.damage,
@@ -515,13 +824,16 @@ export class DarkoriaEngine {
       level: 1,
     };
 
-    this.dodgeMaxCooldown =
-      this.hero.id === 'ryker' ? 1.85 : this.hero.id === 'lunara' ? 2.15 : 2.45;
+    const baseDodgeCd = 3.5;
+    const dodgeReduction = Math.min(0.45, options.loadoutPassives?.dodgeCooldownPct ?? 0);
+    this.dodgeMaxCooldown = Math.max(1.4, +(baseDodgeCd * (1 - dodgeReduction)).toFixed(2));
+    this.dodgeCharges = this.dodgeMaxCharges;
+    this.dodgeCooldown = 0;
     this.skillCooldowns = [0, 0, 0, 0];
     this.ultimateCharge = 45;
 
-    this.cameraX = center;
-    this.cameraY = center;
+    this.cameraX = spawnX;
+    this.cameraY = spawnY;
 
     if (options.activeDragon) {
       const training = normalizeDragonTraining(options.activeDragon.training);
@@ -539,8 +851,8 @@ export class DarkoriaEngine {
       this.companion = {
         dragonId: options.activeDragon.dragonId,
         level: options.activeDragon.level,
-        x: center - 72,
-        y: center - 48,
+        x: Math.max(60, Math.min(this.worldSize - 60, spawnX - 72)),
+        y: Math.max(60, Math.min(this.worldSize - 60, spawnY - 48)),
         vx: 0,
         vy: 0,
         facingAngle: 0,
@@ -558,17 +870,359 @@ export class DarkoriaEngine {
         ],
         skillMaxCooldowns: maxCds,
       };
+
+      // Apply dragon aura & favored elemental synergy passive to the hero
+      if (this.dragonSynergyDef) {
+        const auraPct = Math.max(0, this.dragonSynergyDef.passiveAura.heroBuffPct);
+        if (this.dragonSynergyDef.dragonId === 'ignar') {
+          // Brasa do Soberano: +10% dano de fogo/elemental e +10% dano crítico
+          this.loadoutElementalDamagePct = +(this.loadoutElementalDamagePct + auraPct).toFixed(3);
+          this.player.critMultiplier = +(this.player.critMultiplier + auraPct).toFixed(3);
+        } else if (this.dragonSynergyDef.dragonId === 'aetherion') {
+          // Égide do Alvorecer: +15% poder de Ultimate e dano contra Chefes
+          this.player.specialPowerMult = +(this.player.specialPowerMult * (1 + auraPct)).toFixed(3);
+        } else if (this.dragonSynergyDef.dragonId === 'noxar') {
+          // Manto Noturno: +10% chance de esquiva/recarga de dash e roubo de vida
+          this.dodgeMaxCooldown = Math.max(1.25, +(this.dodgeMaxCooldown * (1 - auraPct)).toFixed(2));
+        }
+
+        if (this.synergyResolution.isFavoredElement) {
+          const synPct = this.heroBalanceDef.synergyPassive.elementalSynergyBonusPct;
+          if (this.hero.id === 'kael') {
+            this.player.critMultiplier = +(this.player.critMultiplier + synPct).toFixed(3);
+          } else if (this.hero.id === 'ryker') {
+            this.player.attackSpeed = +(this.player.attackSpeed * (1 + synPct)).toFixed(2);
+          }
+        }
+      }
     }
 
     this.generateObstacles();
-    if (this.map.isCampaignRegion && this.map.eggId) {
-      this.setupCampaignExpedition(this.map.eggId);
-    }
-    this.setupOpenWorld();
+    if (this.isOpenWorld && this.openWorldTile) {
+      this.setupOpenWorldPhase2(this.openWorldTile);
+    } else if (!this.isPvpArena && !this.isSafeZone) {
+      if (this.campaignStageDef) {
+        this.setupNarrativeCampaignStage();
+      } else if (this.map.isCampaignRegion && this.map.eggId) {
+        this.setupCampaignExpedition(this.map.eggId);
+      }
+      this.setupOpenWorld();
 
-    for (let i = 0; i < 6; i++) {
-      this.spawnMonster(true);
+      for (let i = 0; i < 6; i++) {
+        this.spawnMonster(true);
+      }
     }
+  }
+
+  private setupOpenWorldPhase2(tile: WorldMapTile): void {
+    const ws = this.worldSize;
+    this.liveTileNpcs = tile.npcs.map((npc) => ({
+      npc,
+      x: Math.round(npc.xPct * ws),
+      y: Math.round(npc.yPct * ws),
+    }));
+
+    if (tile.isSafeZone) {
+      this.liveMonsterGroups = [];
+      this.liveResourceNodes = [];
+      return;
+    }
+
+    // Build biome resource gathering nodes
+    const nodesSource =
+      tile.resourceNodes.length > 0
+        ? tile.resourceNodes
+        : [
+            { id: `${tile.id}_res_1`, name: 'Veio Natural', kind: 'erva' as const, xPct: 0.28, yPct: 0.72 },
+            { id: `${tile.id}_res_2`, name: 'Veio Natural', kind: 'minerio' as const, xPct: 0.74, yPct: 0.28 },
+          ];
+    this.liveResourceNodes = nodesSource.map((res, idx) => {
+      const mat = getResourceMaterialForNode(res.kind);
+      return {
+        id: res.id || `${tile.id}_res_${idx}`,
+        name: res.name || mat.name,
+        kind: res.kind,
+        itemId: mat.itemId,
+        materialName: mat.name,
+        color: mat.color,
+        x: Math.max(190, Math.min(ws - 190, Math.round(res.xPct * ws))),
+        y: Math.max(190, Math.min(ws - 190, Math.round(res.yPct * ws))),
+        gathered: false,
+        respawnTimerSec: 0,
+      };
+    });
+
+    // Build 3 to 5 visible roaming monster groups (no infinite random spawning!)
+    const groupAnchors: Array<[number, number]> = [
+      [0.34, 0.34],
+      [0.68, 0.34],
+      [0.32, 0.68],
+      [0.68, 0.68],
+      [0.52, 0.5],
+    ];
+    const basePool = tile.monsterGroups.length > 0 ? tile.monsterGroups : [];
+    const targetCount = Math.max(3, Math.min(5, Math.max(3, basePool.length)));
+    const biomePrefixes: Record<string, string> = {
+      cursed_forest: 'Bando da Floresta',
+      noxar_swamp: 'Matilha do Pântano',
+      ancient_ruins: 'Guarda das Ruínas',
+      aetherion_sanctuary: 'Corte de Aetherion',
+      ignar_volcanic: 'Horda Vulcânica',
+      glacius_peaks: 'Tropa Glacial',
+      bastilha_hub: 'Patrulha',
+    };
+    const prefix = biomePrefixes[tile.biome] ?? 'Bando Sombrio';
+
+    this.liveMonsterGroups = [];
+    for (let i = 0; i < targetCount; i++) {
+      const primary = basePool[i % Math.max(1, basePool.length)];
+      const secondary = basePool[(i + 1) % Math.max(1, basePool.length)];
+      const members: LiveMonsterGroup['members'] = [];
+      if (primary) {
+        members.push({
+          monsterType: primary.monsterType,
+          count: Math.max(1, Math.min(3, primary.count || 2)),
+          level: primary.level || tile.levelRange[0],
+          isElite: primary.isElite,
+        });
+      } else {
+        members.push({ monsterType: 'shadow_wolf', count: 2, level: tile.levelRange[0] });
+      }
+      if (secondary && secondary.id !== primary?.id) {
+        members.push({
+          monsterType: secondary.monsterType,
+          count: 1,
+          level: secondary.level || tile.levelRange[1],
+          isElite: i === targetCount - 1,
+        });
+      }
+      const totalLevel = members.reduce((sum, m) => sum + m.level * m.count, 0);
+      const [ax, ay] = groupAnchors[i % groupAnchors.length];
+      const homeX = Math.round(ax * ws);
+      const homeY = Math.round(ay * ws);
+      const aggressive = i % 2 === 1 || tile.levelRange[0] >= 11;
+      this.liveMonsterGroups.push({
+        id: `${tile.id}_grp_${i + 1}`,
+        name: `${prefix} #${i + 1}`,
+        members,
+        totalLevel,
+        x: homeX,
+        y: homeY,
+        homeX,
+        homeY,
+        patrolAngle: (Math.PI * 2 * i) / targetCount,
+        patrolSpeed: 0.42 + (i % 3) * 0.14,
+        patrolRadius: 72 + (i % 2) * 28,
+        aggressive,
+        aggroRadius: aggressive ? 148 : 0,
+        touchRadius: 68,
+        state: 'patrolling',
+        respawnTimerSec: 0,
+        color: aggressive ? '#EF4444' : '#F59E0B',
+      });
+    }
+  }
+
+  public getNearestOpenWorldInteractable(): OpenWorldInteractable | null {
+    if (!this.isOpenWorld) return null;
+    const px = this.player.x;
+    const py = this.player.y;
+    let best: OpenWorldInteractable | null = null;
+
+    if (this.openWorldPhase === 'exploration') {
+      for (const entry of this.liveTileNpcs) {
+        const d = Math.hypot(entry.x - px, entry.y - py);
+        if (d <= 125 && (!best || d < best.dist)) {
+          best = { kind: 'npc', npc: entry.npc, dist: d };
+        }
+      }
+      for (const node of this.liveResourceNodes) {
+        if (node.gathered) continue;
+        const d = Math.hypot(node.x - px, node.y - py);
+        if (d <= 112 && (!best || d < best.dist)) {
+          best = { kind: 'resource', node, dist: d };
+        }
+      }
+      for (const grp of this.liveMonsterGroups) {
+        if (grp.state !== 'patrolling') continue;
+        const d = Math.hypot(grp.x - px, grp.y - py);
+        if (d <= 135 && (!best || d < best.dist)) {
+          best = { kind: 'group', group: grp, dist: d };
+        }
+      }
+    }
+    return best;
+  }
+
+  public gatherResourceNode(nodeId: string): { itemId: string; name: string; qty: number } | null {
+    const node = this.liveResourceNodes.find((n) => n.id === nodeId);
+    if (!node || node.gathered) return null;
+    node.gathered = true;
+    node.respawnTimerSec = 30;
+    this.gatheringAnimTimer = 0.55;
+    this.player.swingAnimTimer = 0.35;
+    const qty = 1 + (Math.random() < 0.35 ? 1 : 0);
+    audioEngine.playXpPickup();
+    this.spawnBurst(node.x, node.y, node.color, 12);
+    this.addFloatingText(node.x, node.y - 36, `+${qty} ${node.materialName}`, node.color, 1.05);
+    this.pushWorldNotice(`Coletado: ${qty}x ${node.materialName}`, 2.8);
+    const payload = { itemId: node.itemId, name: node.materialName, qty };
+    this.onOpenWorldResourceGathered?.(payload);
+    return payload;
+  }
+
+  public engageMonsterGroup(groupId: string): boolean {
+    if (!this.isOpenWorld || this.openWorldPhase === 'battle') return false;
+    const grp = this.liveMonsterGroups.find((g) => g.id === groupId && g.state === 'patrolling');
+    if (!grp) return false;
+
+    const ringX = Math.max(380, Math.min(this.worldSize - 380, (this.player.x + grp.x) * 0.5));
+    const ringY = Math.max(380, Math.min(this.worldSize - 380, (this.player.y + grp.y) * 0.5));
+    const radius = 360;
+
+    grp.state = 'engaged';
+    this.openWorldPhase = 'battle';
+    const enemyIds = new Set<number>();
+
+    let idx = 0;
+    const totalEnemies = grp.members.reduce((acc, m) => acc + m.count, 0);
+    for (const member of grp.members) {
+      for (let c = 0; c < member.count; c++) {
+        const angle = (Math.PI * 2 * idx) / Math.max(1, totalEnemies) + 0.4;
+        const sx = ringX + Math.cos(angle) * 180;
+        const sy = ringY + Math.sin(angle) * 180;
+        const spawned = this.spawnMonster(Boolean(member.isElite), member.monsterType, sx, sy);
+        enemyIds.add(spawned.id);
+        idx++;
+      }
+    }
+
+    this.activeBattleRing = {
+      x: ringX,
+      y: ringY,
+      radius,
+      groupId: grp.id,
+      groupName: grp.name,
+      totalLevel: grp.totalLevel,
+      enemyIds,
+      remainingEnemies: enemyIds.size,
+    };
+
+    audioEngine.playPortalActivate();
+    this.spawnRing(ringX, ringY, 40, radius, '#A855F7', 0.65, 8);
+    this.addFloatingText(ringX, ringY - 48, `BATALHA · ${grp.name.toUpperCase()}`, '#FDE047', 1.2);
+    this.pushWorldNotice(`Combate iniciado contra ${grp.name} (Nv. ${grp.totalLevel})!`, 3.6);
+    return true;
+  }
+
+  private updateOpenWorldPhase2(dt: number): void {
+    if (this.gatheringAnimTimer > 0) {
+      this.gatheringAnimTimer = Math.max(0, this.gatheringAnimTimer - dt);
+    }
+
+    // Tick resource node respawn timers
+    for (const node of this.liveResourceNodes) {
+      if (node.gathered && node.respawnTimerSec > 0) {
+        node.respawnTimerSec = Math.max(0, node.respawnTimerSec - dt);
+        if (node.respawnTimerSec === 0) {
+          node.gathered = false;
+        }
+      }
+    }
+
+    // Tick patrolling & respawning monster groups
+    for (const grp of this.liveMonsterGroups) {
+      if (grp.state === 'respawning') {
+        grp.respawnTimerSec = Math.max(0, grp.respawnTimerSec - dt);
+        if (grp.respawnTimerSec === 0) {
+          grp.state = 'patrolling';
+          grp.x = grp.homeX;
+          grp.y = grp.homeY;
+        }
+      } else if (grp.state === 'patrolling' && this.openWorldPhase === 'exploration') {
+        grp.patrolAngle += grp.patrolSpeed * dt;
+        grp.x = grp.homeX + Math.cos(grp.patrolAngle) * grp.patrolRadius;
+        grp.y = grp.homeY + Math.sin(grp.patrolAngle * 0.85) * (grp.patrolRadius * 0.72);
+
+        const dist = Math.hypot(this.player.x - grp.x, this.player.y - grp.y);
+        if (
+          this.elapsedSec >= 1.2 &&
+          (dist <= grp.touchRadius || (grp.aggressive && dist <= grp.aggroRadius))
+        ) {
+          this.engageMonsterGroup(grp.id);
+          break;
+        }
+      }
+    }
+
+    // Enforce circular runic battle perimeter and detect victory
+    if (this.openWorldPhase === 'battle' && this.activeBattleRing) {
+      const ring = this.activeBattleRing;
+      const clampInsideRing = (ent: { x: number; y: number }, margin: number) => {
+        const dx = ent.x - ring.x;
+        const dy = ent.y - ring.y;
+        const d = Math.hypot(dx, dy);
+        const maxR = Math.max(60, ring.radius - margin);
+        if (d > maxR && d > 0.001) {
+          ent.x = ring.x + (dx / d) * maxR;
+          ent.y = ring.y + (dy / d) * maxR;
+        }
+      };
+      clampInsideRing(this.player, this.player.radius + 8);
+
+      let alive = 0;
+      for (const e of this.enemies) {
+        if (ring.enemyIds.has(e.id) && e.hp > 0) {
+          alive++;
+          clampInsideRing(e, e.radius + 8);
+        }
+      }
+      ring.remainingEnemies = alive;
+
+      if (alive === 0) {
+        const defeatedGrp = this.liveMonsterGroups.find((g) => g.id === ring.groupId);
+        if (defeatedGrp) {
+          defeatedGrp.state = 'respawning';
+          defeatedGrp.respawnTimerSec = 45;
+        }
+        const coins = Math.round(80 + ring.totalLevel * 18);
+        const xp = Math.round(60 + ring.totalLevel * 14);
+        const dropMat =
+          this.openWorldTile?.biome === 'ancient_ruins' ||
+          this.openWorldTile?.biome === 'aetherion_sanctuary'
+            ? { itemId: 'mat_ancient_scale', name: 'Escama Antiga', qty: 1 }
+            : this.openWorldTile?.biome === 'ignar_volcanic' ||
+                this.openWorldTile?.biome === 'glacius_peaks'
+              ? { itemId: 'mat_dark_ore', name: 'Minério Sombrio', qty: 2 }
+              : { itemId: 'mat_arcane_herb', name: 'Erva Arcana', qty: 1 };
+
+        this.player.xp += xp;
+        this.spawnBurst(this.player.x, this.player.y, '#FBBF24', 18);
+        this.addFloatingText(this.player.x, this.player.y - 44, `VITÓRIA! +${coins}🪙 +${xp}XP`, '#FDE047', 1.2);
+        this.pushWorldNotice(`Grupo derrotado! +${coins} moedas, +${dropMat.qty}x ${dropMat.name}`, 4.5);
+        this.onOpenWorldGroupDefeated?.({
+          groupName: ring.groupName,
+          totalLevel: ring.totalLevel,
+          coins,
+          xp,
+          materials: [dropMat],
+        });
+        this.activeBattleRing = null;
+        this.openWorldPhase = 'exploration';
+      }
+    }
+  }
+
+  public getDynamicEnemyScaling(): DynamicEnemyScalingResult {
+    const progressRatio = this.isSurvivalMode
+      ? Math.min(1.5, this.elapsedSec / 240)
+      : Math.min(1.2, this.elapsedSec / Math.max(1, this.totalDurationSec));
+    return calculateDynamicEnemyScaling({
+      heroEffectivePower: this.heroEffectivePower,
+      chapterNumber: this.chapterNumber,
+      difficulty: this.campaignDifficulty,
+      progressRatio,
+    });
   }
 
   public acceptNpcQuest(): void {
@@ -620,9 +1274,186 @@ export class DarkoriaEngine {
     portal.trialEnemyIds.add(warden.id);
   }
 
-  private pushWorldNotice(text: string, duration = 4.8): void {
+  private pushWorldNotice(text: string, duration = 2.8): void {
     this.worldNotice = text;
-    this.worldNoticeTimerSec = duration;
+    this.worldNoticeTimerSec = Math.min(duration, 3.2);
+  }
+
+  public advanceCampaignDialogue(): void {
+    if (this.campaignDialogueQueue.length > 0) {
+      this.campaignDialogueQueue.shift();
+      audioEngine.playUiClick();
+    }
+  }
+
+  public skipCampaignDialogues(): void {
+    if (this.campaignDialogueQueue.length > 0) {
+      this.campaignDialogueQueue = [];
+      audioEngine.playUiClick();
+    }
+  }
+
+  private pushCampaignNotice(text: string, duration = 3.0): void {
+    this.campaignStageNotice = text;
+    this.campaignStageNoticeTimerSec = Math.min(duration, 3.5);
+  }
+
+  private addCampaignMaterial(itemId: string, name: string, qty: number): void {
+    const existing = this.campaignMaterialsEarned[itemId];
+    if (existing) {
+      existing.quantity += qty;
+    } else {
+      this.campaignMaterialsEarned[itemId] = { itemId, name, quantity: qty };
+    }
+  }
+
+  private setupNarrativeCampaignStage(): void {
+    const st = this.campaignStageDef;
+    if (!st) return;
+    const ch = CAMPAIGN_CHAPTER_MAP[st.chapterId];
+    const diffCfg = CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty];
+    const hpMult = diffCfg.enemyHpMult;
+
+    this.campaignDialogueQueue = [...st.introDialogues];
+    this.pushCampaignNotice(`${ch.title} — ${st.name}: ${st.objectiveLabel}`, 6.5);
+
+    const objType = st.objectiveType;
+    if (objType === 'rescue_npcs') {
+      const angles = [Math.PI * 0.18, Math.PI * 0.92, Math.PI * 1.56, Math.PI * 0.55];
+      for (let i = 0; i < st.objectiveTarget; i++) {
+        const pt = this.findClearWorldPoint(angles[i % angles.length], 450 + i * 90);
+        this.campaignStageObjects.push({
+          id: this.nextEntityId++,
+          kind: 'cage',
+          x: pt.x,
+          y: pt.y,
+          radius: 34,
+          label: `Prisioneiro ${i + 1}`,
+          collected: false,
+          activated: false,
+          accentColor: '#34D399',
+        });
+      }
+    } else if (objType === 'destroy_portals') {
+      const angles = [Math.PI * 0.25, Math.PI * 0.78, Math.PI * 1.35, Math.PI * 1.85];
+      for (let i = 0; i < st.objectiveTarget; i++) {
+        const pt = this.findClearWorldPoint(angles[i % angles.length], 470 + i * 75);
+        const portalHp = Math.round(280 * hpMult);
+        this.campaignStageObjects.push({
+          id: this.nextEntityId++,
+          kind: 'portal',
+          x: pt.x,
+          y: pt.y,
+          radius: 42,
+          label: `Portal Profano ${i + 1}`,
+          hp: portalHp,
+          maxHp: portalHp,
+          collected: false,
+          activated: true,
+          accentColor: '#A855F7',
+        });
+      }
+    } else if (objType === 'find_artifacts') {
+      const angles = [Math.PI * 0.15, Math.PI * 0.88, Math.PI * 1.48, Math.PI * 1.92];
+      for (let i = 0; i < st.objectiveTarget; i++) {
+        const pt = this.findClearWorldPoint(angles[i % angles.length], 480 + i * 95);
+        this.campaignStageObjects.push({
+          id: this.nextEntityId++,
+          kind: 'artifact',
+          x: pt.x,
+          y: pt.y,
+          radius: 32,
+          label: `Relíquia ${i + 1}`,
+          collected: false,
+          activated: false,
+          accentColor: '#FBBF24',
+        });
+      }
+    } else if (objType === 'explore_secret') {
+      const angles = [Math.PI * 0.2, Math.PI * 1.05, Math.PI * 1.65];
+      for (let i = 0; i < st.objectiveTarget; i++) {
+        const pt = this.findClearWorldPoint(angles[i % angles.length], 490 + i * 90);
+        this.campaignStageObjects.push({
+          id: this.nextEntityId++,
+          kind: 'secret_seal',
+          x: pt.x,
+          y: pt.y,
+          radius: 36,
+          label: `Selo Secreto ${i + 1}`,
+          collected: false,
+          activated: false,
+          accentColor: '#C084FC',
+        });
+      }
+    } else if (objType === 'protect_npc') {
+      const center = this.worldSize / 2;
+      const allyHp = Math.round(680 * hpMult);
+      this.campaignStageObjects.push({
+        id: this.nextEntityId++,
+        kind: 'protect_ally',
+        x: center + 85,
+        y: center - 45,
+        radius: 38,
+        label: st.objectiveLabel,
+        hp: allyHp,
+        maxHp: allyHp,
+        collected: false,
+        activated: true,
+        accentColor: '#34D399',
+      });
+      const protectWaveInterval = Math.max(
+        14,
+        Math.min(28, Math.round((this.totalDurationSec * 0.68) / 3))
+      );
+      this.campaignWaveIndex = 1;
+      this.campaignWaveTimer = protectWaveInterval;
+    } else if (objType === 'survive_waves') {
+      const surviveWaveInterval = Math.max(
+        14,
+        Math.min(28, Math.round((this.totalDurationSec * 0.68) / Math.max(1, st.objectiveTarget)))
+      );
+      this.campaignWaveIndex = 1;
+      this.campaignWaveTimer = surviveWaveInterval;
+    }
+
+    // Secret area landmark for side quests when objective is not already explore_secret
+    if (st.sideQuestKind === 'secret_area' && objType !== 'explore_secret') {
+      const secretPt = this.findClearWorldPoint(Math.PI * 1.72, 690);
+      this.campaignStageObjects.push({
+        id: this.nextEntityId++,
+        kind: 'secret_seal',
+        x: secretPt.x,
+        y: secretPt.y,
+        radius: 40,
+        label: st.secretAreaName,
+        collected: false,
+        activated: false,
+        accentColor: '#C084FC',
+      });
+    }
+
+    // Spawn 3 collectible crafting material nodes around the map
+    const matNodes: Array<{ itemId: string; name: string; color: string; angle: number; dist: number }> = [
+      { itemId: 'mat_dark_ore', name: 'Minério Sombrio', color: '#94A3B8', angle: Math.PI * 0.42, dist: 380 },
+      { itemId: 'mat_monster_leather', name: 'Couro de Monstro', color: '#D97706', angle: Math.PI * 1.18, dist: 440 },
+      { itemId: 'mat_magic_crystal', name: 'Cristal Mágico Bruto', color: '#38BDF8', angle: Math.PI * 1.78, dist: 520 },
+    ];
+    for (const node of matNodes) {
+      const pt = this.findClearWorldPoint(node.angle, node.dist);
+      this.campaignStageObjects.push({
+        id: this.nextEntityId++,
+        kind: 'material_node',
+        x: pt.x,
+        y: pt.y,
+        radius: 26,
+        label: node.name,
+        collected: false,
+        activated: false,
+        accentColor: node.color,
+        materialId: node.itemId,
+        materialName: node.name,
+      });
+    }
   }
 
   private findClearWorldPoint(angle: number, dist: number): { x: number; y: number } {
@@ -760,12 +1591,23 @@ export class DarkoriaEngine {
     isPortalTrial = false
   ): EnemyEntity {
     const def = MONSTER_MAP[monsterType];
-    const difficultyMult = 1 + (this.map.rewardMultiplier - 1) * 0.55;
-    const timeScale = 1 + (this.elapsedSec / this.totalDurationSec) * 0.9;
+    const dynScale = this.getDynamicEnemyScaling();
+    const campDiff = this.campaignStageDef
+      ? CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty]
+      : null;
+    const difficultyMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.55) *
+      (campDiff ? campDiff.enemyHpMult : 1) *
+      dynScale.hpMult;
+    const dmgMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.55) *
+      (campDiff ? campDiff.enemyDamageMult : 1) *
+      dynScale.damageMult;
+    const timeScale = 1 + (this.elapsedSec / Math.max(1, this.totalDurationSec)) * 0.9;
     const catMeta = ENEMY_CATEGORY_META.elite;
     const hp = Math.round(def.hp * difficultyMult * timeScale * catMeta.hpMult);
-    const dmg = Math.round(def.damage * difficultyMult * catMeta.damageMult);
-    const modifiers = rollEliteModifiers(2);
+    const dmg = Math.round(def.damage * dmgMult * catMeta.damageMult);
+    const modifiers = rollEliteModifiers(Math.min(3, dynScale.maxModifiers));
 
     const elite: EnemyEntity = {
       id: this.nextEntityId++,
@@ -797,8 +1639,8 @@ export class DarkoriaEngine {
       accentColor: '#FDE047',
       glowColor: '#FBBF24',
       behavior: def.behavior,
-      actionTimer: 1.2,
-      secondaryTimer: 0,
+      actionTimer: Math.max(0.6, +(1.2 / dynScale.aggressionMult).toFixed(2)),
+      secondaryTimer: Math.max(1.8, +(3.0 / dynScale.aggressionMult).toFixed(2)),
       chargeVx: 0,
       chargeVy: 0,
       chargeTimer: 0,
@@ -807,25 +1649,45 @@ export class DarkoriaEngine {
       poisonTimer: 0,
       poisonDps: 0,
       poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
     };
 
     this.applyModifierSpawnStats(elite);
+    this.resolveWorldAndObstacleCollision(elite);
     this.enemies.push(elite);
-    this.spawnRing(x, y, 16, 150, '#FDE047', 0.58, 5);
-    this.spawnBurst(x, y, '#FBBF24', 14);
+    this.spawnRing(elite.x, elite.y, 16, 150, '#FDE047', 0.58, 5);
+    this.spawnBurst(elite.x, elite.y, '#FBBF24', 14);
     return elite;
   }
 
   private spawnMiniBoss(forceRepeatedWave = false): void {
     if (this.miniBossSpawned && !forceRepeatedWave) return;
     this.miniBossSpawned = true;
+    const dynScale = this.getDynamicEnemyScaling();
     const mbDef = MINI_BOSS_BY_MAP[this.map.id];
-    const baseDef = MONSTER_MAP[mbDef.monsterType];
+    const baseDef = MONSTER_MAP[
+      this.campaignStageDef ? this.campaignStageDef.miniBossMonsterType : mbDef.monsterType
+    ];
+    const miniBossDisplayName = this.campaignStageDef
+      ? this.campaignStageDef.miniBossName
+      : mbDef.name;
+    const campDiff = this.campaignStageDef
+      ? CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty]
+      : null;
     const catMeta = ENEMY_CATEGORY_META.mini_chefe;
-    const difficultyMult = 1 + (this.map.rewardMultiplier - 1) * 0.6;
+    const difficultyMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.6) *
+      (campDiff ? campDiff.enemyHpMult : 1) *
+      dynScale.hpMult;
+    const dmgDiffMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.6) *
+      (campDiff ? campDiff.enemyDamageMult : 1) *
+      dynScale.damageMult;
     const survivalScale = this.isSurvivalMode
       ? 1 + (this.survivalWave - 1) * 0.36
-      : 1 + (this.elapsedSec / this.totalDurationSec) * 0.7;
+      : 1 + (this.elapsedSec / Math.max(1, this.totalDurationSec)) * 0.7;
 
     const angle = Math.random() * Math.PI * 2;
     const x = Math.max(180, Math.min(this.worldSize - 180, this.player.x + Math.cos(angle) * 400));
@@ -834,11 +1696,11 @@ export class DarkoriaEngine {
     const hp = Math.round(baseDef.hp * difficultyMult * survivalScale * catMeta.hpMult);
     const dmg = Math.round(
       baseDef.damage *
-        difficultyMult *
+        dmgDiffMult *
         (this.isSurvivalMode ? 1 + (this.survivalWave - 1) * 0.22 : 1) *
         catMeta.damageMult
     );
-    const modifiers = rollEliteModifiers(2, mbDef.preferredModifiers);
+    const modifiers = rollEliteModifiers(Math.min(3, dynScale.maxModifiers), mbDef.preferredModifiers);
 
     const miniBoss: EnemyEntity = {
       id: this.nextEntityId++,
@@ -849,11 +1711,11 @@ export class DarkoriaEngine {
       flankSign: 1,
       dodgeCooldown: 0,
       modifierPulseTimer: 2.8,
-      miniBossTitle: mbDef.title,
+      miniBossTitle: this.campaignStageDef ? `Mini-Chefe · ${this.campaignStageDef.name}` : mbDef.title,
       summonType: mbDef.summonType,
       isRareElite: true,
       monsterType: baseDef.id,
-      name: mbDef.name,
+      name: miniBossDisplayName,
       x,
       y,
       vx: 0,
@@ -871,8 +1733,8 @@ export class DarkoriaEngine {
       accentColor: mbDef.accentColor,
       glowColor: mbDef.accentColor,
       behavior: baseDef.behavior,
-      actionTimer: 2.2,
-      secondaryTimer: 5.5,
+      actionTimer: Math.max(1.2, +(2.2 / dynScale.aggressionMult).toFixed(2)),
+      secondaryTimer: Math.max(2.6, +(5.0 / dynScale.aggressionMult).toFixed(2)),
       chargeVx: 0,
       chargeVy: 0,
       chargeTimer: 0,
@@ -881,16 +1743,20 @@ export class DarkoriaEngine {
       poisonTimer: 0,
       poisonDps: 0,
       poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
     };
 
     this.applyModifierSpawnStats(miniBoss);
+    this.resolveWorldAndObstacleCollision(miniBoss);
     this.enemies.push(miniBoss);
-    this.spawnRing(x, y, 20, 210, mbDef.accentColor, 0.7, 7);
-    this.spawnBurst(x, y, mbDef.accentColor, 22);
+    this.spawnRing(miniBoss.x, miniBoss.y, 20, 210, mbDef.accentColor, 0.7, 7);
+    this.spawnBurst(miniBoss.x, miniBoss.y, mbDef.accentColor, 22);
     this.triggerShake(0.32, 8);
     audioEngine.playRareSpawn();
     this.pushWorldNotice(
-      `MINI-CHEFE DESPERTOU: ${mbDef.name} (${modifiers.map((m) => ELITE_MODIFIER_META[m].label).join(' · ')})!`,
+      `MINI-CHEFE DESPERTOU: ${miniBossDisplayName} (${modifiers.map((m) => ELITE_MODIFIER_META[m].label).join(' · ')})!`,
       5.5
     );
   }
@@ -957,12 +1823,23 @@ export class DarkoriaEngine {
             this.completeNpcQuest();
           }
         }
+        if (this.campaignStageDef && this.campaignStageDef.sideQuestKind === 'chests' && !this.campaignSideQuestCompleted) {
+          this.campaignSideQuestProgress = Math.min(
+            this.campaignStageDef.sideQuestTarget,
+            this.campaignSideQuestProgress + 1
+          );
+          if (this.campaignSideQuestProgress >= this.campaignStageDef.sideQuestTarget) {
+            this.campaignSideQuestCompleted = true;
+            this.pushCampaignNotice(`Missão Secundária concluída: ${this.campaignStageDef.sideQuestTitle}!`, 4.8);
+          }
+        }
       }
     }
 
-    // 2. Arcane Dungeon Portal Activation (unlocks after 22s of exploration)
+    // 2. Arcane Dungeon Portal Activation (scales cleanly with stage duration)
+    const portalUnlockSec = Math.min(45, Math.max(22, Math.round(this.totalDurationSec * 0.08)));
     if (this.worldPortal) {
-      if (!this.worldPortal.active && this.elapsedSec >= 22) {
+      if (!this.worldPortal.active && this.elapsedSec >= portalUnlockSec) {
         this.worldPortal.active = true;
         audioEngine.playPortalActivate();
         this.spawnRing(this.worldPortal.x, this.worldPortal.y, 20, 190, this.worldPortal.accentColor, 0.65, 6);
@@ -981,8 +1858,9 @@ export class DarkoriaEngine {
       }
     }
 
-    // 3. Dynamic World Event 1: Rare Elite Creature Spawn (~34s)
-    if (!this.rareEventTriggered && this.elapsedSec >= 34) {
+    // 3. Dynamic World Event 1: Rare Elite Creature Spawn (~22% match duration)
+    const rareTriggerSec = Math.max(34, Math.round(this.totalDurationSec * 0.22));
+    if (!this.rareEventTriggered && this.elapsedSec >= rareTriggerSec) {
       this.rareEventTriggered = true;
       const angle = Math.random() * Math.PI * 2;
       const rx = Math.max(170, Math.min(this.worldSize - 170, p.x + Math.cos(angle) * 410));
@@ -1000,8 +1878,13 @@ export class DarkoriaEngine {
       this.pushWorldNotice(`Criatura Rara avistada: ${cfg.rareEliteName}!`, 5.0);
     }
 
-    // 4. Dynamic World Event 2: Darkoria Invasion Surge (~78s)
-    if (!this.invasionEventTriggered && this.elapsedSec >= 78 && this.totalDurationSec >= 120) {
+    // 4. Dynamic World Event 2: Darkoria Invasion Surge (~42% match duration)
+    const invasionTriggerSec = Math.max(75, Math.round(this.totalDurationSec * 0.42));
+    if (
+      !this.invasionEventTriggered &&
+      this.elapsedSec >= invasionTriggerSec &&
+      this.totalDurationSec >= 120
+    ) {
       this.invasionEventTriggered = true;
       audioEngine.playPortalActivate();
       this.triggerShake(0.28, 6);
@@ -1295,6 +2178,7 @@ export class DarkoriaEngine {
     audioEngine.playUiClick();
 
     this.pendingLevelUpChoices = null;
+    this.triggerNextLevelUpIfReady();
   }
 
   public autoSelectPendingEvolution(): void {
@@ -1310,11 +2194,13 @@ export class DarkoriaEngine {
     };
     audioEngine.playUiClick();
     this.pendingLevelUpChoices = null;
+    this.triggerNextLevelUpIfReady();
   }
 
   public step(rawDt: number, input: NetworkInputCommand): void {
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
-    this.lastFps = Math.round(this.lastFps * 0.9 + (1 / Math.max(0.004, rawDt)) * 0.1);
+    const safeRawDt = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0.016;
+    const dt = Math.min(0.05, Math.max(0.001, safeRawDt));
+    this.lastFps = Math.round(this.lastFps * 0.9 + (1 / Math.max(0.004, safeRawDt)) * 0.1);
 
     if (this.isPaused || this.isFinished || this.pendingLevelUpChoices || this.pendingEggDiscovery) {
       return;
@@ -1325,6 +2211,10 @@ export class DarkoriaEngine {
     if (this.noticeTimerSec > 0) {
       this.noticeTimerSec = Math.max(0, this.noticeTimerSec - dt);
     }
+    if (this.campaignStageNoticeTimerSec > 0) {
+      this.campaignStageNoticeTimerSec = Math.max(0, this.campaignStageNoticeTimerSec - dt);
+      if (this.campaignStageNoticeTimerSec === 0) this.campaignStageNotice = null;
+    }
     if (this.autoLevelNotice) {
       this.autoLevelNotice.timerSec = Math.max(0, this.autoLevelNotice.timerSec - dt);
       if (this.autoLevelNotice.timerSec <= 0) {
@@ -1332,13 +2222,46 @@ export class DarkoriaEngine {
       }
     }
 
-    if (!this.isSurvivalMode && this.elapsedSec >= this.totalDurationSec) {
+    if (this.pendingVictoryTimer > 0) {
+      this.pendingVictoryTimer = Math.max(0, this.pendingVictoryTimer - dt);
+      this.updateVisualEffects(dt);
+      if (this.pendingVictoryTimer === 0 && this.pendingVictoryType) {
+        this.finishMatch(true, this.pendingVictoryType);
+        return;
+      }
+    }
+
+    if (
+      !this.isSurvivalMode &&
+      !this.campaignStageDef &&
+      !this.isPvpArena &&
+      !this.isOpenWorld &&
+      this.elapsedSec >= this.totalDurationSec
+    ) {
       this.finishMatch(true, 'survived');
       return;
     }
 
+    if (
+      !this.isPvpArena &&
+      this.campaignStageDef &&
+      !this.campaignObjectiveCompleted &&
+      this.elapsedSec >= this.totalDurationSec
+    ) {
+      if (
+        this.campaignStageDef.objectiveType === 'survive_waves' ||
+        this.campaignStageDef.objectiveType === 'protect_npc'
+      ) {
+        this.campaignObjectiveProgress = this.campaignStageDef.objectiveTarget;
+        this.checkNarrativeObjectiveCompletion();
+      } else {
+        this.finishMatch(false, 'defeated');
+        return;
+      }
+    }
+
     // Survival Mode: Progressive wave & mini-boss escalation every 60 seconds
-    if (this.isSurvivalMode) {
+    if (!this.isPvpArena && this.isSurvivalMode) {
       const targetWave = Math.floor(this.elapsedSec / 60) + 1;
       if (targetWave > this.survivalWave) {
         this.survivalWave = targetWave;
@@ -1364,11 +2287,17 @@ export class DarkoriaEngine {
       }
     }
 
-    if (!this.miniBossSpawned && this.elapsedSec >= this.miniBossSpawnAtSec) {
+    if (!this.isPvpArena && !this.isSafeZone && !this.miniBossSpawned && this.elapsedSec >= this.miniBossSpawnAtSec) {
       this.spawnMiniBoss(false);
     }
 
-    if (!this.bossSpawned && this.elapsedSec >= this.bossSpawnAtSec - 3) {
+    const shouldSpawnBoss =
+      !this.isPvpArena &&
+      !this.isSafeZone &&
+      !this.bossSpawned &&
+      (!this.campaignStageDef || this.campaignStageDef.objectiveType === 'defeat_boss');
+
+    if (shouldSpawnBoss && this.elapsedSec >= this.bossSpawnAtSec - 3) {
       if (this.bossWarningSec <= 0 && this.elapsedSec < this.bossSpawnAtSec) {
         this.bossWarningSec = Math.max(0.1, this.bossSpawnAtSec - this.elapsedSec);
         audioEngine.playBossWarning();
@@ -1386,21 +2315,200 @@ export class DarkoriaEngine {
       Boolean(input.commandDragon),
       input.commandDragonSkill ?? null
     );
-    this.updateExpedition(dt);
-    this.updateOpenWorld(dt);
-    this.updateSpawner(dt);
+    if (this.isOpenWorld) {
+      this.updateOpenWorldPhase2(dt);
+    } else if (!this.isPvpArena && !this.isSafeZone) {
+      if (this.campaignStageDef) {
+        this.updateNarrativeCampaign(dt);
+      } else {
+        this.updateExpedition(dt);
+      }
+      this.updateOpenWorld(dt);
+      this.updateSpawner(dt);
+    }
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateTelegraphs(dt);
     this.updatePickups(dt);
     this.updateVisualEffects(dt);
 
+    if (!Number.isFinite(this.cameraX)) this.cameraX = this.player.x;
+    if (!Number.isFinite(this.cameraY)) this.cameraY = this.player.y;
     const lerp = Math.min(1, dt * 8.5);
     this.cameraX += (this.player.x - this.cameraX) * lerp;
     this.cameraY += (this.player.y - this.cameraY) * lerp;
 
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
+    }
+  }
+
+  private damageCampaignPortalsAt(x: number, y: number, radius: number, amount: number): void {
+    if (!this.campaignStageDef) return;
+    for (const obj of this.campaignStageObjects) {
+      if (obj.kind !== 'portal' || obj.collected) continue;
+      if (Math.hypot(obj.x - x, obj.y - y) <= radius + obj.radius) {
+        obj.hp = Math.max(0, (obj.hp ?? 0) - amount);
+        this.spawnBurst(obj.x, obj.y, obj.accentColor, 5);
+        this.addFloatingText(obj.x, obj.y - obj.radius - 10, `-${amount}`, '#E879F9', 0.96);
+        if (obj.hp <= 0) {
+          obj.collected = true;
+          obj.activated = false;
+          audioEngine.playPortalActivate();
+          this.spawnRing(obj.x, obj.y, 18, 180, '#C084FC', 0.55, 6);
+          this.addFloatingText(obj.x, obj.y - 42, 'PORTAL DESTRUÍDO!', '#FDE047', 1.25);
+          this.campaignObjectiveProgress++;
+          this.checkNarrativeObjectiveCompletion();
+        }
+      }
+    }
+  }
+
+  private checkNarrativeObjectiveCompletion(): void {
+    const st = this.campaignStageDef;
+    if (!st || this.campaignObjectiveCompleted) return;
+    if (this.campaignObjectiveProgress >= st.objectiveTarget) {
+      this.campaignObjectiveCompleted = true;
+      audioEngine.playQuestComplete();
+      this.spawnRing(this.player.x, this.player.y, 24, 260, '#FDE047', 0.72, 8);
+      if (!this.campaignVictoryDialogueTriggered && st.victoryDialogues.length > 0) {
+        this.campaignVictoryDialogueTriggered = true;
+        this.campaignDialogueQueue.push(...st.victoryDialogues);
+      }
+      this.pushCampaignNotice(`Objetivo concluído: ${st.objectiveLabel}!`, 5.5);
+      if (this.pendingVictoryTimer <= 0) {
+        this.pendingVictoryTimer = 1.65;
+        this.pendingVictoryType = 'campaign_cleared';
+      }
+    }
+  }
+
+  private updateNarrativeCampaign(dt: number): void {
+    const st = this.campaignStageDef;
+    if (!st) return;
+    const p = this.player;
+
+    if (!this.campaignMidDialogueTriggered && this.elapsedSec >= this.totalDurationSec * 0.38) {
+      this.campaignMidDialogueTriggered = true;
+      if (st.midDialogues.length > 0) {
+        this.campaignDialogueQueue.push(...st.midDialogues);
+      }
+    }
+
+    for (const obj of this.campaignStageObjects) {
+      if (obj.collected) continue;
+      if (obj.kind === 'portal') continue;
+
+      if (obj.kind === 'protect_ally') {
+        this.campaignProtectTickTimer += dt;
+        if (this.campaignProtectTickTimer >= 0.75) {
+          this.campaignProtectTickTimer = 0;
+          let totalAllyDmg = 0;
+          for (const e of this.enemies) {
+            if (Math.hypot(e.x - obj.x, e.y - obj.y) <= obj.radius + e.radius + 16) {
+              totalAllyDmg += Math.max(4, Math.round(e.damage * 0.45));
+            }
+          }
+          if (totalAllyDmg > 0) {
+            obj.hp = Math.max(0, (obj.hp ?? 0) - totalAllyDmg);
+            this.addFloatingText(obj.x, obj.y - obj.radius - 10, `-${totalAllyDmg} ALIADO`, '#EF4444', 0.9);
+            if (obj.hp <= 0) {
+              this.pushCampaignNotice('O aliado foi derrotado!', 4.0);
+              this.finishMatch(false, 'defeated');
+              return;
+            }
+          }
+        }
+        continue;
+      }
+
+      if (Math.hypot(p.x - obj.x, p.y - obj.y) <= obj.radius + p.radius + 32) {
+        obj.collected = true;
+        obj.activated = true;
+        if (obj.kind === 'material_node' && obj.materialId && obj.materialName) {
+          this.addCampaignMaterial(obj.materialId, obj.materialName, 1);
+          audioEngine.playCoinPickup();
+          this.spawnBurst(obj.x, obj.y, obj.accentColor, 14);
+          this.addFloatingText(obj.x, obj.y - 32, `+1 ${obj.materialName}`, obj.accentColor, 1.08);
+          continue;
+        }
+        if (obj.kind === 'secret_seal') {
+          this.campaignSecretDiscovered = true;
+          this.coinsCollectedInMatch += 65;
+          this.gainXp(95);
+          audioEngine.playClueFound();
+          this.spawnRing(obj.x, obj.y, 16, 170, '#C084FC', 0.58, 6);
+          if (st.objectiveType === 'explore_secret') {
+            this.campaignObjectiveProgress++;
+            this.addFloatingText(obj.x, obj.y - 36, `SELO ${this.campaignObjectiveProgress}/${st.objectiveTarget}!`, '#E879F9', 1.2);
+          } else {
+            this.addFloatingText(obj.x, obj.y - 36, `ÁREA SECRETA: ${st.secretAreaName}`, '#E879F9', 1.2);
+          }
+          if (st.sideQuestKind === 'secret_area' && !this.campaignSideQuestCompleted) {
+            this.campaignSideQuestProgress = 1;
+            this.campaignSideQuestCompleted = true;
+            this.pushCampaignNotice(`Área Secreta descoberta: ${st.secretAreaName}!`, 5.0);
+          }
+          this.checkNarrativeObjectiveCompletion();
+          continue;
+        }
+
+        // 'cage' or 'artifact'
+        audioEngine.playQuestComplete();
+        this.spawnRing(obj.x, obj.y, 16, 160, obj.accentColor, 0.55, 5);
+        this.spawnBurst(obj.x, obj.y, obj.accentColor, 16);
+        this.coinsCollectedInMatch += 45;
+        this.gainXp(70);
+        this.campaignObjectiveProgress++;
+        this.addFloatingText(
+          obj.x,
+          obj.y - 36,
+          `${obj.kind === 'cage' ? 'RESGATADO' : 'RELÍQUIA'} ${this.campaignObjectiveProgress}/${st.objectiveTarget}!`,
+          obj.accentColor,
+          1.2
+        );
+        this.checkNarrativeObjectiveCompletion();
+      }
+    }
+
+    if ((st.objectiveType === 'survive_waves' || st.objectiveType === 'protect_npc') && !this.campaignObjectiveCompleted) {
+      const totalWaves = st.objectiveType === 'protect_npc' ? 3 : st.objectiveTarget;
+      const waveInterval = Math.max(
+        14,
+        Math.min(28, Math.round((this.totalDurationSec * 0.68) / Math.max(1, totalWaves)))
+      );
+      this.campaignWaveTimer -= dt;
+      if (this.campaignWaveTimer <= 0) {
+        if (st.objectiveType === 'survive_waves') {
+          this.campaignObjectiveProgress = Math.min(st.objectiveTarget, this.campaignWaveIndex);
+        }
+        if (this.campaignWaveIndex >= totalWaves) {
+          this.campaignObjectiveProgress = st.objectiveTarget;
+          this.checkNarrativeObjectiveCompletion();
+        } else {
+          this.campaignWaveIndex++;
+          this.campaignWaveTimer = waveInterval;
+          const allyObj =
+            st.objectiveType === 'protect_npc'
+              ? this.campaignStageObjects.find((o) => o.kind === 'protect_ally' && !o.collected)
+              : undefined;
+          const anchorX = allyObj ? allyObj.x : p.x;
+          const anchorY = allyObj ? allyObj.y : p.y;
+          this.spawnRing(anchorX, anchorY, 20, 220, '#F59E0B', 0.6, 6);
+          this.pushCampaignNotice(`Onda ${this.campaignWaveIndex}/${totalWaves} se aproxima!`, 4.2);
+          for (let i = 0; i < 3; i++) {
+            if (allyObj) {
+              const ang = Math.random() * Math.PI * 2;
+              const dist = 360 + Math.random() * 140;
+              const sx = Math.max(90, Math.min(this.worldSize - 90, allyObj.x + Math.cos(ang) * dist));
+              const sy = Math.max(90, Math.min(this.worldSize - 90, allyObj.y + Math.sin(ang) * dist));
+              this.spawnMonster(false, undefined, sx, sy);
+            } else {
+              this.spawnMonster(false);
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1541,13 +2649,17 @@ export class DarkoriaEngine {
       poisonTimer: 0,
       poisonDps: 0,
       poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
     };
 
     this.applyModifierSpawnStats(guardian);
+    this.resolveWorldAndObstacleCollision(guardian);
     this.enemies.push(guardian);
 
     this.bossPhaseBannerTimerSec = 2.6;
-    this.spawnRing(sx, sy, 20, 210, def.primaryColor, 0.68, 7);
+    this.spawnRing(guardian.x, guardian.y, 20, 210, def.primaryColor, 0.68, 7);
     this.triggerShake(0.35, 9);
     audioEngine.playBossWarning();
   }
@@ -1580,8 +2692,10 @@ export class DarkoriaEngine {
 
     if (comp.attackAnimTimer > 0) comp.attackAnimTimer = Math.max(0, comp.attackAnimTimer - dt);
     if (comp.skillAnimTimer > 0) comp.skillAnimTimer = Math.max(0, comp.skillAnimTimer - dt);
+    const frenzyRateMult = this.dragonFrenzyTimer > 0 ? 2.0 : 1.0;
+    const combatDt = dt * frenzyRateMult;
     const speedFactor = Math.max(1, stats.flightSpeed / 290);
-    comp.wingPhase += dt * (1.35 * speedFactor);
+    comp.wingPhase += dt * (1.35 * speedFactor * (this.dragonFrenzyTimer > 0 ? 1.45 : 1));
 
     // Smooth aerial orbital hover following the hero (faster follow with Velocidade training)
     const orbitAngle = this.elapsedSec * (1.1 + speedFactor * 0.14) + Math.PI * 0.72;
@@ -1602,16 +2716,22 @@ export class DarkoriaEngine {
       comp.facingAngle = Math.atan2(p.vy, p.vx);
     }
 
-    // 1. Companion Dragon Auto-Attack
-    comp.attackTimer -= dt;
+    const synMults = this.dragonSynergyDef?.multipliers;
+    const dDmgMult = synMults?.damageMultiplier ?? 1;
+    const dAspdMult = Math.max(0.5, synMults?.attackSpeedMultiplier ?? 1);
+    const dStatusMult = synMults?.statusPotencyMultiplier ?? 1;
+    const ccPower = this.heroBalanceDef.balance.crowdControlPower;
+
+    // 1. Companion Dragon Auto-Attack (2x faster when Theron Convocação Suprema Frenzy is active)
+    comp.attackTimer -= combatDt;
     if (comp.attackTimer <= 0 && nearest) {
-      comp.attackTimer = stats.attackCooldown;
+      comp.attackTimer = stats.attackCooldown / dAspdMult;
       comp.attackAnimTimer = 0.28;
       const a = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
       const baseCrit =
         comp.dragonId === 'noxar' && comp.level >= 3 ? 0.34 : isElder ? 0.26 : 0.14;
       const isCrit = Math.random() < Math.min(0.85, baseCrit + stats.critChanceBonus);
-      const dmg = Math.round(stats.attackDamage * (isCrit ? 1.65 : 1));
+      const dmg = Math.round(stats.attackDamage * dDmgMult * (isCrit ? 1.65 : 1));
       this.spawnProjectile({
         fromPlayer: true,
         x: comp.x + Math.cos(a) * 18,
@@ -1634,9 +2754,9 @@ export class DarkoriaEngine {
       });
     }
 
-    // 2. Tick all 3 Companion Skill Cooldowns independently
+    // 2. Tick all 3 Companion Skill Cooldowns independently (2x rate under Frenzy)
     for (let i = 0; i < 3; i++) {
-      comp.skillCooldowns[i] = Math.max(-1.0, comp.skillCooldowns[i] - dt);
+      comp.skillCooldowns[i] = Math.max(-1.0, comp.skillCooldowns[i] - combatDt);
     }
 
     const isSlotUnlocked = (idx: number) => comp.level >= skillDefs[idx].unlockLevel;
@@ -1683,9 +2803,9 @@ export class DarkoriaEngine {
         audioEngine.playDragonSkill();
       }
 
-      const bondMult = manualCast ? 1.35 : 1.0;
+      const bondMult = (manualCast ? 1.35 : 1.0) * dDmgMult;
       const areaMult = stats.elementalAreaMultiplier * (isLegendary ? 1.15 : isElder ? 1.08 : 1);
-      const protMult = stats.protectionMultiplier;
+      const protMult = stats.protectionMultiplier * dStatusMult;
       const calloutPrefix = manualCast ? 'VÍNCULO · ' : '';
 
       if (manualCast) {
@@ -1703,7 +2823,7 @@ export class DarkoriaEngine {
           this.spawnRing(tx, ty, 18, radius, '#F97316', 0.42, 6);
           this.spawnBurst(tx, ty, '#EF4444', isElder ? 24 : 18);
           this.addFloatingText(comp.x, comp.y - 26, `${calloutPrefix}SOPRO VULCÂNICO!`, '#FB923C', 1.05);
-          for (const e of [...this.enemies]) {
+          for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - tx, e.y - ty) <= radius + e.radius) {
               const dmg = Math.round(stats.attackDamage * 2.05 * bondMult);
               this.damageEnemy(e, dmg, manualCast || isElder, 0, 0);
@@ -1715,13 +2835,13 @@ export class DarkoriaEngine {
           this.spawnRing(p.x, p.y, 20, radius, '#F97316', 0.48, 7);
           this.spawnBurst(p.x, p.y, '#FACC15', 22);
           this.addFloatingText(p.x, p.y - 34, `${calloutPrefix}ANEL DE MAGMA!`, '#F97316', 1.1);
-          const burnDps = Math.round(stats.elementalPower * 0.9 * bondMult);
-          for (const e of [...this.enemies]) {
+          const burnDps = Math.round(stats.elementalPower * 0.9 * bondMult * dStatusMult);
+          for (const e of this.fillEnemySnapshot()) {
             const dist = Math.hypot(e.x - p.x, e.y - p.y);
             if (dist <= radius + e.radius) {
               const ang = Math.atan2(e.y - p.y, e.x - p.x);
-              e.poisonTimer = Math.max(e.poisonTimer, 3.6 * stats.elementalAreaMultiplier);
-              e.poisonDps = Math.max(e.poisonDps, burnDps);
+              e.burnTimer = Math.max(e.burnTimer, 3.6 * stats.elementalAreaMultiplier * dStatusMult);
+              e.burnDps = Math.max(e.burnDps, burnDps);
               this.damageEnemy(
                 e,
                 Math.round(stats.attackDamage * 2.25 * bondMult),
@@ -1735,12 +2855,7 @@ export class DarkoriaEngine {
           // Skill 3 Ultimate: Cataclismo de Ignar (3 volcanic meteor impacts)
           this.addFloatingText(comp.x, comp.y - 30, `${calloutPrefix}CATACLISMO DE IGNAR!`, '#FACC15', 1.2);
           this.triggerShake(0.32, 9);
-          const meteorTargets = [...this.enemies]
-            .sort(
-              (a, b) =>
-                Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)
-            )
-            .slice(0, 3);
+          const meteorTargets = this.fillClosestEnemies(p.x, p.y, 3);
           const impactPoints =
             meteorTargets.length > 0
               ? meteorTargets.map((t) => ({ x: t.x, y: t.y }))
@@ -1753,7 +2868,7 @@ export class DarkoriaEngine {
           for (const pt of impactPoints) {
             this.spawnRing(pt.x, pt.y, 22, mRad, '#FACC15', 0.55, 8);
             this.spawnBurst(pt.x, pt.y, '#EF4444', 28);
-            for (const e of [...this.enemies]) {
+            for (const e of this.fillEnemySnapshot()) {
               if (Math.hypot(e.x - pt.x, e.y - pt.y) <= mRad + e.radius) {
                 const dmg = Math.round((stats.attackDamage * 2.75 + stats.elementalPower * 1.2) * bondMult);
                 this.damageEnemy(e, dmg, true, 0, 0);
@@ -1768,18 +2883,19 @@ export class DarkoriaEngine {
           this.spawnRing(p.x, p.y, 18, radius, '#38BDF8', 0.48, 6);
           this.spawnBurst(comp.x, comp.y, '#E0F2FE', 18);
           this.addFloatingText(comp.x, comp.y - 26, `${calloutPrefix}ZERO GLACIAL!`, '#7DD3FC', 1.05);
-          for (const e of [...this.enemies]) {
+          for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-              e.slowTimer = Math.max(e.slowTimer, 3.1 * stats.elementalAreaMultiplier * (manualCast ? 1.25 : 1));
+              e.slowTimer = Math.max(
+                e.slowTimer,
+                Math.min(6.5, 3.1 * stats.elementalAreaMultiplier * dStatusMult * ccPower * (manualCast ? 1.25 : 1))
+              );
               this.damageEnemy(e, Math.round(stats.attackDamage * 1.55 * bondMult), manualCast, 0, 0);
             }
           }
         } else if (castSlotIdx === 1) {
           // Skill 2: Lanças de Geada (5 homing piercing frost lances)
           this.addFloatingText(comp.x, comp.y - 28, `${calloutPrefix}LANÇAS DE GEADA!`, '#7DD3FC', 1.1);
-          const targets = [...this.enemies]
-            .sort((a, b) => Math.hypot(a.x - comp.x, a.y - comp.y) - Math.hypot(b.x - comp.x, b.y - comp.y))
-            .slice(0, 5);
+          const targets = this.fillClosestEnemies(comp.x, comp.y, 5);
           for (let i = 0; i < 5; i++) {
             const target = targets[i % Math.max(1, targets.length)];
             const ang = target
@@ -1813,9 +2929,12 @@ export class DarkoriaEngine {
           this.spawnRing(p.x, p.y, 24, radius, '#E0F2FE', 0.62, 8);
           this.spawnBurst(p.x, p.y, '#38BDF8', 30);
           this.addFloatingText(p.x, p.y - 36, `${calloutPrefix}INVERNO ETERNO!`, '#E0F2FE', 1.2);
-          for (const e of [...this.enemies]) {
+          for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-              e.slowTimer = Math.max(e.slowTimer, 5.2 * stats.elementalAreaMultiplier);
+              e.slowTimer = Math.max(
+                e.slowTimer,
+                Math.min(6.8, 5.2 * stats.elementalAreaMultiplier * dStatusMult * ccPower)
+              );
               const dmg = Math.round((stats.attackDamage * 2.3 + stats.elementalPower * 1.35) * bondMult);
               this.damageEnemy(e, dmg, true, 0, 0);
             }
@@ -1830,9 +2949,7 @@ export class DarkoriaEngine {
           );
           this.spawnRing(p.x, p.y, 14, Math.round(165 * areaMult), '#9333EA', 0.42, 5);
           this.addFloatingText(p.x, p.y - 36, `${calloutPrefix}VÉU SOMBRIO!`, '#C084FC', 1.05);
-          const targets = [...this.enemies]
-            .sort((a, b) => Math.hypot(a.x - comp.x, a.y - comp.y) - Math.hypot(b.x - comp.x, b.y - comp.y))
-            .slice(0, isElder ? 5 : 3);
+          const targets = this.fillClosestEnemies(comp.x, comp.y, isElder ? 5 : 3);
           for (const target of targets) {
             const a = Math.atan2(target.y - comp.y, target.x - comp.x);
             this.spawnProjectile({
@@ -1891,12 +3008,13 @@ export class DarkoriaEngine {
           this.spawnRing(tx, ty, 24, radius, '#E879F9', 0.6, 8);
           this.spawnBurst(tx, ty, '#9333EA', 30);
           this.addFloatingText(tx, ty - 28, `${calloutPrefix}ABISMO DE NOXAR!`, '#E879F9', 1.2);
-          for (const e of [...this.enemies]) {
+          for (const e of this.fillEnemySnapshot()) {
             const dist = Math.hypot(e.x - tx, e.y - ty);
             if (dist <= radius + e.radius) {
               // Pull enemies toward rift center
               e.x += (tx - e.x) * 0.35;
               e.y += (ty - e.y) * 0.35;
+              this.resolveWorldAndObstacleCollision(e);
               const dmg = Math.round((stats.attackDamage * 2.85 + stats.elementalPower * 1.25) * bondMult);
               this.damageEnemy(e, dmg, true, 0, 0);
             }
@@ -1911,11 +3029,12 @@ export class DarkoriaEngine {
           const radius = Math.round(235 * areaMult);
           this.spawnRing(p.x, p.y, 16, radius, '#10B981', 0.5, 5);
           this.addFloatingText(p.x, p.y - 34, `${calloutPrefix}+${healAmt} HP · SEIVA!`, '#4ADE80', 1.05);
-          const poisonDps = Math.round(stats.elementalPower * 0.85 * bondMult);
-          for (const e of [...this.enemies]) {
+          const poisonDps = Math.round(stats.elementalPower * 0.85 * bondMult * dStatusMult);
+          for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-              e.poisonTimer = Math.max(e.poisonTimer, 4.4 * stats.elementalAreaMultiplier);
+              e.poisonTimer = Math.max(e.poisonTimer, 4.4 * stats.elementalAreaMultiplier * dStatusMult);
               e.poisonDps = Math.max(e.poisonDps, poisonDps);
+              e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 1);
               this.damageEnemy(e, Math.round(stats.attackDamage * 0.95 * bondMult), false, 0, 0);
             }
           }
@@ -1925,12 +3044,16 @@ export class DarkoriaEngine {
           this.spawnRing(p.x, p.y, 18, radius, '#34D399', 0.55, 6);
           this.spawnBurst(p.x, p.y, '#10B981', 22);
           this.addFloatingText(p.x, p.y - 34, `${calloutPrefix}RAÍZES APRISIONADORAS!`, '#34D399', 1.1);
-          const poisonDps = Math.round(stats.elementalPower * 1.15 * bondMult);
-          for (const e of [...this.enemies]) {
+          const poisonDps = Math.round(stats.elementalPower * 1.15 * bondMult * dStatusMult);
+          for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-              e.slowTimer = Math.max(e.slowTimer, 4.0 * stats.elementalAreaMultiplier);
-              e.poisonTimer = Math.max(e.poisonTimer, 5.0 * stats.elementalAreaMultiplier);
+              e.slowTimer = Math.max(
+                e.slowTimer,
+                Math.min(6.5, 4.0 * stats.elementalAreaMultiplier * dStatusMult * ccPower)
+              );
+              e.poisonTimer = Math.max(e.poisonTimer, 5.0 * stats.elementalAreaMultiplier * dStatusMult);
               e.poisonDps = Math.max(e.poisonDps, poisonDps);
+              e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 2);
               this.damageEnemy(e, Math.round(stats.attackDamage * 1.6 * bondMult), manualCast, 0, 0);
             }
           }
@@ -1970,9 +3093,7 @@ export class DarkoriaEngine {
           );
           this.spawnRing(p.x, p.y, 16, Math.round(190 * areaMult), '#F59E0B', 0.48, 6);
           this.addFloatingText(p.x, p.y - 36, `${calloutPrefix}ÉGIDE DA AURORA!`, '#FDE68A', 1.05);
-          const targets = [...this.enemies]
-            .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
-            .slice(0, isElder ? 6 : 4);
+          const targets = this.fillClosestEnemies(p.x, p.y, isElder ? 6 : 4);
           for (const t of targets) {
             const bossBonus = t.kind === 'boss' ? 1.35 : 1.0;
             const dmg = Math.round(stats.attackDamage * 1.95 * bossBonus * bondMult);
@@ -1982,14 +3103,12 @@ export class DarkoriaEngine {
         } else if (castSlotIdx === 1) {
           // Skill 2: Raios Solares (5 celestial light pillars on closest enemies)
           this.addFloatingText(comp.x, comp.y - 28, `${calloutPrefix}RAIOS SOLARES!`, '#FDE047', 1.1);
-          const targets = [...this.enemies]
-            .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
-            .slice(0, 5);
+          const targets = this.fillClosestEnemies(p.x, p.y, 5);
           const pillarRad = Math.round(105 * areaMult);
           for (const t of targets) {
             this.spawnRing(t.x, t.y, 12, pillarRad, '#FDE047', 0.42, 6);
             this.spawnBurst(t.x, t.y, '#FEF08A', 14);
-            for (const e of [...this.enemies]) {
+            for (const e of this.fillEnemySnapshot()) {
               if (Math.hypot(e.x - t.x, e.y - t.y) <= pillarRad + e.radius) {
                 const dmg = Math.round((stats.attackDamage * 2.1 + stats.elementalPower * 0.9) * bondMult);
                 this.damageEnemy(e, dmg, true, 0, 0);
@@ -2005,7 +3124,7 @@ export class DarkoriaEngine {
           this.spawnRing(p.x, p.y, 26, radius, '#FEF08A', 0.65, 9);
           this.spawnBurst(p.x, p.y, '#F59E0B', 32);
           this.addFloatingText(p.x, p.y - 38, `${calloutPrefix}JULGAMENTO CELESTIAL!`, '#FEF08A', 1.2);
-          for (const e of [...this.enemies]) {
+          for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
               const bossBonus = e.kind === 'boss' ? 1.4 : 1.0;
               const dmg = Math.round((stats.attackDamage * 2.8 + stats.elementalPower * 1.4) * bossBonus * bondMult);
@@ -2019,7 +3138,7 @@ export class DarkoriaEngine {
       if (isElder) {
         const novaRad = Math.round((isLegendary ? 290 : 255) * stats.elementalAreaMultiplier);
         this.spawnRing(p.x, p.y, 20, novaRad, def.glowColor, 0.52, 5);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           if (Math.hypot(e.x - p.x, e.y - p.y) <= novaRad + e.radius) {
             this.damageEnemy(
               e,
@@ -2064,17 +3183,36 @@ export class DarkoriaEngine {
 
   private updatePlayer(dt: number, input: NetworkInputCommand): void {
     const p = this.player;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      p.x = this.worldSize * 0.5;
+      p.y = this.worldSize * 0.5;
+    }
+    if (!Number.isFinite(p.facingAngle)) {
+      p.facingAngle = 0;
+    }
 
-    let mx = input.moveX;
-    let my = input.moveY;
+    let mx = Number.isFinite(input.moveX) ? input.moveX : 0;
+    let my = Number.isFinite(input.moveY) ? input.moveY : 0;
     const len = Math.hypot(mx, my);
     if (len > 1) {
       mx /= len;
       my /= len;
     }
 
-    // Cooldowns, loot banner & player elemental debuffs
-    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    // Cooldowns (2-charge Dodge recharge + Dragon Frenzy), loot banner & player debuffs
+    if (this.dodgeCharges < this.dodgeMaxCharges) {
+      this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+      if (this.dodgeCooldown <= 0) {
+        this.dodgeCharges = Math.min(this.dodgeMaxCharges, this.dodgeCharges + 1);
+        this.dodgeCooldown =
+          this.dodgeCharges < this.dodgeMaxCharges ? this.dodgeMaxCooldown : 0;
+      }
+    } else {
+      this.dodgeCooldown = 0;
+    }
+    if (this.dragonFrenzyTimer > 0) {
+      this.dragonFrenzyTimer = Math.max(0, this.dragonFrenzyTimer - dt);
+    }
     if (this.bossPhaseBannerTimerSec > 0) {
       this.bossPhaseBannerTimerSec = Math.max(0, this.bossPhaseBannerTimerSec - dt);
     }
@@ -2116,11 +3254,20 @@ export class DarkoriaEngine {
         this.skillCooldowns[i] = Math.max(0, this.skillCooldowns[i] - dt);
       }
     }
+    // Passive HP regeneration from equipped Amulet / Helm / Relics
+    if (this.loadoutHpRegenPerSec > 0 && !this.isFinished && p.hp > 0 && p.hp < p.maxHp) {
+      this.loadoutRegenBuffer += this.loadoutHpRegenPerSec * dt;
+      if (this.loadoutRegenBuffer >= 1) {
+        const healAmt = Math.floor(this.loadoutRegenBuffer);
+        this.loadoutRegenBuffer -= healAmt;
+        p.hp = Math.min(p.maxHp, p.hp + healAmt);
+      }
+    }
     // Passive ultimate charge trickle (+2.4%/s)
     if (this.ultimateCharge < 100) {
       this.ultimateCharge = Math.min(100, this.ultimateCharge + dt * 2.4);
     }
-    // Combo decay timer
+    // Combo decay timer & Ryker Cadência Letal timer
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer === 0) {
@@ -2128,20 +3275,29 @@ export class DarkoriaEngine {
         this.basicComboStep = 1;
       }
     }
+    if (this.rykerTempoTimer > 0) {
+      this.rykerTempoTimer = Math.max(0, this.rykerTempoTimer - dt);
+      if (this.rykerTempoTimer === 0) {
+        this.rykerTempoStacks = 0;
+      }
+    }
 
-    // Tactical Dodge / Dash with i-frames
-    if (input.dodge && this.dodgeCooldown <= 0 && this.dodgeActiveTimer <= 0) {
+    // Tactical 2-Charge Dodge / Dash with 0.35s i-frames
+    if (input.dodge && this.dodgeCharges > 0 && this.dodgeActiveTimer <= 0) {
       const dashAngle = len > 0.12 ? Math.atan2(my, mx) : p.facingAngle;
       const dashSpeed = p.moveSpeed * 3.05;
       this.dodgeVx = Math.cos(dashAngle) * dashSpeed;
       this.dodgeVy = Math.sin(dashAngle) * dashSpeed;
       this.dodgeActiveTimer = 0.22;
-      this.dodgeCooldown = this.dodgeMaxCooldown;
-      p.iFrames = Math.max(p.iFrames, 0.34);
+      this.dodgeCharges = Math.max(0, this.dodgeCharges - 1);
+      if (this.dodgeCooldown <= 0) {
+        this.dodgeCooldown = this.dodgeMaxCooldown;
+      }
+      p.iFrames = Math.max(p.iFrames, 0.35);
       p.facingAngle = dashAngle;
       audioEngine.playDodge();
-      this.spawnBurst(p.x, p.y, this.hero.accentColor, 10);
-      this.spawnRing(p.x, p.y, 12, 64, this.hero.secondaryColor, 0.24, 3);
+      this.spawnBurst(p.x, p.y, this.hero.accentColor, 14);
+      this.spawnRing(p.x, p.y, 12, 76, this.hero.secondaryColor, 0.26, 4);
 
       // Detect Perfect Dodge (dodging inside or right next to an active telegraph or enemy attack)
       const nearDanger =
@@ -2151,7 +3307,28 @@ export class DarkoriaEngine {
         this.ultimateCharge = Math.min(100, this.ultimateCharge + 10);
         this.addFloatingText(p.x, p.y - 36, 'ESQUIVA PERFEITA!', '#38BDF8', 1.08);
       } else {
-        this.addFloatingText(p.x, p.y - 32, 'ESQUIVA', '#E2E8F0', 0.88);
+        this.addFloatingText(
+          p.x,
+          p.y - 32,
+          `ESQUIVA (${this.dodgeCharges}/${this.dodgeMaxCharges})`,
+          '#E2E8F0',
+          0.88
+        );
+      }
+    }
+
+    if (this.noxMoveBuffTimer > 0) {
+      this.noxMoveBuffTimer = Math.max(0, this.noxMoveBuffTimer - dt);
+    }
+    if (this.sylvaGroundHealTimer > 0) {
+      this.sylvaGroundHealTimer = Math.max(0, this.sylvaGroundHealTimer - dt);
+      this.sylvaGroundHealAccum += dt;
+      if (this.sylvaGroundHealAccum >= 1.0 && p.hp > 0 && !this.isFinished) {
+        this.sylvaGroundHealAccum -= 1.0;
+        const healAmt = Math.max(3, Math.round(p.maxHp * 0.025 * this.getHealPotencyMultiplier()));
+        p.hp = Math.min(p.maxHp, p.hp + healAmt);
+        this.spawnRing(p.x, p.y, 14, 72, '#10B981', 0.3, 3);
+        this.addFloatingText(p.x, p.y - 30, `+${healAmt} SEIVA`, '#4ADE80', 0.9);
       }
     }
 
@@ -2159,26 +3336,25 @@ export class DarkoriaEngine {
       this.dodgeActiveTimer = Math.max(0, this.dodgeActiveTimer - dt);
       p.vx = this.dodgeVx;
       p.vy = this.dodgeVy;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (Math.random() < 0.65) {
+      this.moveEntitySwept(p, p.x + p.vx * dt, p.y + p.vy * dt);
+      if (Math.random() < 0.85) {
         this.particles.push({
-          x: p.x,
-          y: p.y,
-          vx: -p.vx * 0.12,
-          vy: -p.vy * 0.12,
-          size: 5.5,
+          x: p.x + (Math.random() - 0.5) * 10,
+          y: p.y + (Math.random() - 0.5) * 10,
+          vx: -p.vx * 0.14,
+          vy: -p.vy * 0.14,
+          size: 6,
           color: this.hero.accentColor,
-          life: 0.2,
-          maxLife: 0.2,
+          life: 0.24,
+          maxLife: 0.24,
         });
       }
     } else {
       const slowFactor = this.playerSlowTimer > 0 ? 0.56 : 1.0;
-      p.vx = mx * p.moveSpeed * slowFactor;
-      p.vy = my * p.moveSpeed * slowFactor;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      const noxSpeedMult = this.noxMoveBuffTimer > 0 ? 1.12 : 1.0;
+      p.vx = mx * p.moveSpeed * slowFactor * noxSpeedMult;
+      p.vy = my * p.moveSpeed * slowFactor * noxSpeedMult;
+      this.moveEntitySwept(p, p.x + p.vx * dt, p.y + p.vy * dt);
     }
 
     if (len > 0.08 && this.dodgeActiveTimer <= 0) {
@@ -2268,6 +3444,9 @@ export class DarkoriaEngine {
       poisonTimer: 0,
       poisonDps: 0,
       poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
     };
     this.performAutoAttack(dummyTarget);
   }
@@ -2290,12 +3469,18 @@ export class DarkoriaEngine {
       audioEngine.playAttack(archetype);
     }
 
-    const comboMult = this.getComboMultiplier() * (isFinisher ? 1.38 : 1.0);
+    const distToTarget = Math.hypot(target.x - p.x, target.y - p.y);
+    const distRatio = Math.max(0, Math.min(1, distToTarget / Math.max(120, p.range)));
+    const distanceCritBonus = this.heroBalanceDef.balance.rangeDistanceCritBonus * distRatio;
+    const rykerTempoMult = this.hero.id === 'ryker' ? 1 + this.rykerTempoStacks * 0.05 : 1;
+
+    const comboMult = this.getComboMultiplier() * (isFinisher ? 1.38 : 1.0) * rykerTempoMult;
     const rollDamage = (mult = 1) => {
       const stealthCritBonus = p.stealthTimer > 0 ? 0.35 : 0;
       const finisherCritBonus = isFinisher ? 0.14 : 0;
       const isCrit =
-        Math.random() < Math.min(0.98, p.critChance + stealthCritBonus + finisherCritBonus);
+        Math.random() <
+        Math.min(0.98, p.critChance + stealthCritBonus + finisherCritBonus + distanceCritBonus);
       const dmg = Math.round(p.damage * mult * comboMult * (isCrit ? p.critMultiplier : 1));
       return { dmg, isCrit };
     };
@@ -2328,7 +3513,13 @@ export class DarkoriaEngine {
         );
       }
 
-      for (const enemy of [...this.enemies]) {
+      this.damageCampaignPortalsAt(
+        p.x + Math.cos(angle) * 44,
+        p.y + Math.sin(angle) * 44,
+        hitRadius,
+        rollDamage(1).dmg
+      );
+      for (const enemy of this.fillEnemySnapshot()) {
         const dx = enemy.x - p.x;
         const dy = enemy.y - p.y;
         const dist = Math.hypot(dx, dy);
@@ -2392,6 +3583,13 @@ export class DarkoriaEngine {
       const a = angle + offset;
       const { dmg, isCrit } = rollDamage(archetype === 'fast_daggers' ? 0.72 : 1);
 
+      const lunaraBonusPierce =
+        archetype === 'ranged_arrow' && this.synergyResolution.isFavoredElement ? 1 : 0;
+      const morvanSplashMult =
+        archetype === 'magic_orb' && this.synergyResolution.isFavoredElement
+          ? 1 + this.heroBalanceDef.synergyPassive.elementalSynergyBonusPct
+          : 1;
+
       this.spawnProjectile({
         fromPlayer: true,
         x: p.x + Math.cos(a) * 22,
@@ -2404,8 +3602,8 @@ export class DarkoriaEngine {
         color: this.hero.accentColor,
         glowColor: this.hero.secondaryColor,
         life: (p.range + 120) / speed,
-        pierce: archetype === 'ranged_arrow' ? 1 : 0,
-        splashRadius: archetype === 'magic_orb' ? 68 : 0,
+        pierce: archetype === 'ranged_arrow' ? 1 + lunaraBonusPierce : 0,
+        splashRadius: archetype === 'magic_orb' ? Math.round(68 * morvanSplashMult) : 0,
         homing: archetype === 'magic_orb',
         style:
           archetype === 'ranged_arrow'
@@ -2442,7 +3640,11 @@ export class DarkoriaEngine {
     audioEngine.playHeroSignature(this.hero.id, slot);
     this.triggerShake(slot === 4 ? 0.35 : 0.18, slot === 4 ? 10 : 5);
 
-    const power = p.specialPowerMult * this.getComboMultiplier();
+    const power =
+      p.specialPowerMult *
+      this.getComboMultiplier() *
+      (1 + this.loadoutElementalDamagePct * 0.28);
+    this.damageCampaignPortalsAt(p.x, p.y, 220, Math.round(p.damage * 2.1 * power));
     const nearest = this.findNearestEnemy(p.x, p.y, 520);
     const aimAngle = nearest ? Math.atan2(nearest.y - p.y, nearest.x - p.x) : p.facingAngle;
     p.facingAngle = aimAngle;
@@ -2456,15 +3658,31 @@ export class DarkoriaEngine {
       slot === 4 ? 1.24 : 1.02
     );
 
+    // Aetherion Reaction ("Julgamento Solar"): activating Ultimate grants 20% maxHp shield + 150% solar beam AoE
+    if (slot === 4 && this.dragonSynergyDef?.reaction.id === 'aether_ward_burst') {
+      const beamShield = Math.max(12, Math.round(p.maxHp * 0.2));
+      this.playerAbsorbShieldHp = Math.max(this.playerAbsorbShieldHp, beamShield);
+      p.shieldTimer = Math.max(p.shieldTimer, 4.0);
+      const bx = nearest ? nearest.x : p.x + Math.cos(aimAngle) * 140;
+      const by = nearest ? nearest.y : p.y + Math.sin(aimAngle) * 140;
+      this.spawnRing(bx, by, 20, 150, '#FDE047', 0.45, 7);
+      this.spawnBurst(bx, by, '#FEF08A', 22);
+      this.addFloatingText(p.x, p.y - 54, `JULGAMENTO SOLAR! +${beamShield} ESCUDO`, '#FEF08A', 1.15);
+      const beamDmg = Math.max(10, Math.round(p.damage * 1.5 * power));
+      for (const e of this.fillEnemySnapshot()) {
+        if (Math.hypot(e.x - bx, e.y - by) <= 150 + e.radius) {
+          this.damageEnemy(e, beamDmg, true, 0, 0, false);
+        }
+      }
+    }
+
     const heroId = this.hero.id;
 
     // --- KAEL (Guerreiro — Lâmina da Vigília) ---
     if (heroId === 'kael') {
       if (slot === 1) {
         // Corte Rúnico: forward lunge + piercing golden wave
-        p.x += Math.cos(aimAngle) * 75;
-        p.y += Math.sin(aimAngle) * 75;
-        this.resolveWorldAndObstacleCollision(p);
+        this.moveEntitySwept(p, p.x + Math.cos(aimAngle) * 75, p.y + Math.sin(aimAngle) * 75);
         this.slashes.push({
           x: p.x,
           y: p.y,
@@ -2475,12 +3693,12 @@ export class DarkoriaEngine {
           life: 0.28,
           maxLife: 0.28,
         });
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           const d = Math.hypot(e.x - p.x, e.y - p.y);
           if (d <= 178 + e.radius) {
             const a = Math.atan2(e.y - p.y, e.x - p.x);
             if (Math.abs(this.normalizeAngle(a - aimAngle)) <= 1.15 || d < 52) {
-              this.damageEnemy(e, Math.round(p.damage * 2.1 * power), true, Math.cos(a) * 180, Math.sin(a) * 180);
+              this.damageEnemy(e, Math.round(p.damage * 2.1 * power), true, Math.cos(a) * 180, Math.sin(a) * 180, true);
             }
           }
         }
@@ -2506,12 +3724,15 @@ export class DarkoriaEngine {
         p.shieldTimer = Math.max(p.shieldTimer, 4.0);
         this.spawnRing(p.x, p.y, 18, 185, '#EF4444', 0.36, 6);
         this.spawnBurst(p.x, p.y, '#F59E0B', 16);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           const d = Math.hypot(e.x - p.x, e.y - p.y);
           if (d <= 188 + e.radius) {
             const a = Math.atan2(e.y - p.y, e.x - p.x);
-            e.slowTimer = Math.max(e.slowTimer, 2.2);
-            this.damageEnemy(e, Math.round(p.damage * 1.65 * power), false, Math.cos(a) * 280, Math.sin(a) * 280);
+            e.slowTimer = Math.max(
+              e.slowTimer,
+              Math.min(6.0, 2.2 * this.heroBalanceDef.balance.crowdControlPower)
+            );
+            this.damageEnemy(e, Math.round(p.damage * 1.65 * power), false, Math.cos(a) * 280, Math.sin(a) * 280, true);
           }
         }
       } else if (slot === 3) {
@@ -2528,11 +3749,11 @@ export class DarkoriaEngine {
           maxLife: 0.36,
         });
         this.spawnRing(p.x, p.y, 24, 204, '#DC2626', 0.38, 6);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           const d = Math.hypot(e.x - p.x, e.y - p.y);
           if (d <= 204 + e.radius) {
             const a = Math.atan2(e.y - p.y, e.x - p.x);
-            this.damageEnemy(e, Math.round(p.damage * 2.75 * power), true, Math.cos(a) * 260, Math.sin(a) * 260);
+            this.damageEnemy(e, Math.round(p.damage * 2.75 * power), true, Math.cos(a) * 260, Math.sin(a) * 260, true);
           }
         }
       } else {
@@ -2545,11 +3766,11 @@ export class DarkoriaEngine {
         this.spawnRing(p.x, p.y, 35, 220, '#DC2626', 0.42, 6);
         this.spawnBurst(p.x, p.y, '#FDE047', 28);
         this.addFloatingText(p.x, p.y - 56, `+${heal} HP`, '#4ADE80', 1.05);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           const d = Math.hypot(e.x - p.x, e.y - p.y);
           if (d <= 295 + e.radius) {
             const a = Math.atan2(e.y - p.y, e.x - p.x);
-            this.damageEnemy(e, Math.round(p.damage * 4.2 * power), true, Math.cos(a) * 340, Math.sin(a) * 340);
+            this.damageEnemy(e, Math.round(p.damage * 4.2 * power), true, Math.cos(a) * 340, Math.sin(a) * 340, true);
           }
         }
       }
@@ -2584,9 +3805,7 @@ export class DarkoriaEngine {
         // Salto do Crepúsculo: Acrobatic backflip with i-frames + 5 fan arrows
         p.iFrames = Math.max(p.iFrames, 0.5);
         this.spawnBurst(p.x, p.y, '#818CF8', 12);
-        p.x -= Math.cos(aimAngle) * 115;
-        p.y -= Math.sin(aimAngle) * 115;
-        this.resolveWorldAndObstacleCollision(p);
+        this.moveEntitySwept(p, p.x - Math.cos(aimAngle) * 115, p.y - Math.sin(aimAngle) * 115);
         this.spawnRing(p.x, p.y, 12, 95, '#38BDF8', 0.3, 4);
         for (let i = -2; i <= 2; i++) {
           const a = aimAngle + i * 0.15;
@@ -2638,10 +3857,13 @@ export class DarkoriaEngine {
         this.spawnRing(cx, cy, 24, 260, '#38BDF8', 0.6, 7);
         this.spawnRing(cx, cy, 18, 190, '#A855F7', 0.48, 6);
         this.spawnBurst(cx, cy, '#38BDF8', 28);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           if (Math.hypot(e.x - cx, e.y - cy) <= 265 + e.radius) {
-            e.slowTimer = Math.max(e.slowTimer, 3.2);
-            this.damageEnemy(e, Math.round(p.damage * 4.0 * power), true, 0, 0);
+            e.slowTimer = Math.max(
+              e.slowTimer,
+              Math.min(6.0, 3.2 * this.heroBalanceDef.balance.crowdControlPower)
+            );
+            this.damageEnemy(e, Math.round(p.damage * 4.0 * power), true, 0, 0, true);
           }
         }
         for (let i = 0; i < 12; i++) {
@@ -2670,6 +3892,10 @@ export class DarkoriaEngine {
 
     // --- MORVAN (Mago — Oráculo das Sombras) ---
     if (heroId === 'morvan') {
+      const aoeScale = this.synergyResolution.isFavoredElement
+        ? 1 + this.heroBalanceDef.synergyPassive.elementalSynergyBonusPct
+        : 1;
+      const ccPower = this.heroBalanceDef.balance.crowdControlPower;
       if (slot === 1) {
         // Orbe das Sombras: 3 charged homing splash orbs
         for (let i = -1; i <= 1; i++) {
@@ -2687,26 +3913,27 @@ export class DarkoriaEngine {
             glowColor: '#9333EA',
             life: 1.25,
             pierce: 1,
-            splashRadius: 85,
+            splashRadius: Math.round(85 * aoeScale),
             homing: true,
             style: 'orb',
           });
         }
       } else if (slot === 2) {
         // Explosão Arcana: Circular violet shockwave + knockback + slow
-        this.spawnRing(p.x, p.y, 18, 225, '#A855F7', 0.42, 6);
+        const blastRadius = Math.round(225 * aoeScale);
+        this.spawnRing(p.x, p.y, 18, blastRadius, '#A855F7', 0.42, 6);
         this.spawnBurst(p.x, p.y, '#C084FC', 20);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           const d = Math.hypot(e.x - p.x, e.y - p.y);
-          if (d <= 228 + e.radius) {
+          if (d <= blastRadius + 3 + e.radius) {
             const a = Math.atan2(e.y - p.y, e.x - p.x);
-            e.slowTimer = Math.max(e.slowTimer, 2.8);
-            this.damageEnemy(e, Math.round(p.damage * 2.2 * power), false, Math.cos(a) * 240, Math.sin(a) * 240);
+            e.slowTimer = Math.max(e.slowTimer, Math.min(6.0, 2.8 * ccPower));
+            this.damageEnemy(e, Math.round(p.damage * 2.2 * power), false, Math.cos(a) * 240, Math.sin(a) * 240, true);
           }
         }
       } else if (slot === 3) {
         // Tempestade Sombria: 6 spiraling homing orbs
-        this.spawnRing(p.x, p.y, 18, 160, '#9333EA', 0.4, 5);
+        this.spawnRing(p.x, p.y, 18, Math.round(160 * aoeScale), '#9333EA', 0.4, 5);
         for (let i = 0; i < 6; i++) {
           const a = (Math.PI * 2 * i) / 6 + aimAngle;
           this.spawnProjectile({
@@ -2722,26 +3949,28 @@ export class DarkoriaEngine {
             glowColor: '#E879F9',
             life: 1.45,
             pierce: 1,
-            splashRadius: 78,
+            splashRadius: Math.round(78 * aoeScale),
             homing: true,
             style: 'orb',
           });
         }
       } else {
         // SUPREMA — Apocalipse do Oráculo: Gravity pull + massive void detonation
+        const ultRadius = Math.round(305 * aoeScale);
         this.spawnRing(p.x, p.y, 280, 35, '#9333EA', 0.45, 7);
-        this.spawnRing(p.x, p.y, 24, 305, '#E879F9', 0.56, 7);
+        this.spawnRing(p.x, p.y, 24, ultRadius, '#E879F9', 0.56, 7);
         this.spawnBurst(p.x, p.y, '#C084FC', 30);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           const dx = p.x - e.x;
           const dy = p.y - e.y;
           const dist = Math.hypot(dx, dy);
-          if (dist <= 305 + e.radius) {
+          if (dist <= ultRadius + e.radius) {
             if (e.kind === 'monster' && dist > 60) {
               e.x += (dx / dist) * 85;
               e.y += (dy / dist) * 85;
+              this.resolveWorldAndObstacleCollision(e);
             }
-            this.damageEnemy(e, Math.round(p.damage * 4.35 * power), true, 0, 0);
+            this.damageEnemy(e, Math.round(p.damage * 4.35 * power), true, 0, 0, true);
           }
         }
       }
@@ -2754,9 +3983,7 @@ export class DarkoriaEngine {
         // Corte Carmesim: Rapid forward dash + double X-slash
         p.iFrames = Math.max(p.iFrames, 0.35);
         this.spawnBurst(p.x, p.y, '#EF4444', 10);
-        p.x += Math.cos(aimAngle) * 125;
-        p.y += Math.sin(aimAngle) * 125;
-        this.resolveWorldAndObstacleCollision(p);
+        this.moveEntitySwept(p, p.x + Math.cos(aimAngle) * 125, p.y + Math.sin(aimAngle) * 125);
         this.slashes.push({
           x: p.x,
           y: p.y,
@@ -2777,9 +4004,9 @@ export class DarkoriaEngine {
           life: 0.26,
           maxLife: 0.26,
         });
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           if (Math.hypot(e.x - p.x, e.y - p.y) <= 172 + e.radius) {
-            this.damageEnemy(e, Math.round(p.damage * 2.4 * power), true, 0, 0);
+            this.damageEnemy(e, Math.round(p.damage * 2.4 * power), true, 0, 0, true);
           }
         }
       } else if (slot === 2) {
@@ -2819,14 +4046,18 @@ export class DarkoriaEngine {
         const destX = nearest ? nearest.x : p.x + Math.cos(aimAngle) * 185;
         const destY = nearest ? nearest.y : p.y + Math.sin(aimAngle) * 185;
         this.spawnBurst(p.x, p.y, '#EF4444', 16);
-        p.x = destX;
-        p.y = destY;
-        this.resolveWorldAndObstacleCollision(p);
+        if (nearest) {
+          p.x = destX;
+          p.y = destY;
+          this.resolveWorldAndObstacleCollision(p);
+        } else {
+          this.moveEntitySwept(p, destX, destY);
+        }
         this.spawnRing(p.x, p.y, 20, 265, '#EF4444', 0.48, 7);
         this.spawnRing(p.x, p.y, 28, 210, '#9333EA', 0.4, 5);
-        for (const e of [...this.enemies]) {
+        for (const e of this.fillEnemySnapshot()) {
           if (Math.hypot(e.x - p.x, e.y - p.y) <= 265 + e.radius) {
-            this.damageEnemy(e, Math.round(p.damage * 4.4 * power), true, 0, 0);
+            this.damageEnemy(e, Math.round(p.damage * 4.4 * power), true, 0, 0, true);
           }
         }
         for (let i = 0; i < 12; i++) {
@@ -2869,10 +4100,20 @@ export class DarkoriaEngine {
         life: 0.28,
         maxLife: 0.28,
       });
-      for (const e of [...this.enemies]) {
+      for (const e of this.fillEnemySnapshot()) {
         if (Math.hypot(e.x - sx, e.y - sy) <= 160 + e.radius) {
-          e.slowTimer = Math.max(e.slowTimer, 2.5);
-          this.damageEnemy(e, Math.round(p.damage * 2.25 * power), true, Math.cos(aimAngle) * 200, Math.sin(aimAngle) * 200);
+          e.slowTimer = Math.max(
+            e.slowTimer,
+            Math.min(6.0, 2.5 * this.heroBalanceDef.balance.crowdControlPower)
+          );
+          this.damageEnemy(
+            e,
+            Math.round(p.damage * 2.25 * power),
+            true,
+            Math.cos(aimAngle) * 200,
+            Math.sin(aimAngle) * 200,
+            true
+          );
         }
       }
     } else if (slot === 2) {
@@ -2882,11 +4123,11 @@ export class DarkoriaEngine {
       p.shieldTimer = Math.max(p.shieldTimer, 2.5);
       this.spawnRing(p.x, p.y, 16, 185, '#4ADE80', 0.42, 6);
       this.addFloatingText(p.x, p.y - 54, `+${healAmount} HP`, '#4ADE80', 1.1);
-      for (const e of [...this.enemies]) {
+      for (const e of this.fillEnemySnapshot()) {
         const d = Math.hypot(e.x - p.x, e.y - p.y);
         if (d <= 185 + e.radius) {
           const a = Math.atan2(e.y - p.y, e.x - p.x);
-          this.damageEnemy(e, Math.round(p.damage * 1.6 * power), false, Math.cos(a) * 260, Math.sin(a) * 260);
+          this.damageEnemy(e, Math.round(p.damage * 1.6 * power), false, Math.cos(a) * 260, Math.sin(a) * 260, true);
         }
       }
     } else if (slot === 3) {
@@ -2912,19 +4153,25 @@ export class DarkoriaEngine {
         });
       }
     } else {
-      // SUPREMA — Égide Sagrada
+      // SUPREMA — Égide Sagrada & Convocação Suprema (Frenesi 2x no Dragão por 6s)
       const healAmount = Math.round(p.maxHp * 0.35 * Math.min(1.4, power));
       p.hp = Math.min(p.maxHp, p.hp + healAmount);
       p.invulnerableTimer = Math.max(p.invulnerableTimer, 3.0);
       p.shieldTimer = Math.max(p.shieldTimer, 3.5);
       this.spawnRing(p.x, p.y, 20, 285, '#F59E0B', 0.54, 8);
-      this.spawnRing(p.x, p.y, 30, 220, '#FEF08A', 0.42, 6);
+      this.spawnRing(p.x, p.y, 30, 220, '#A855F7', 0.44, 6);
       this.addFloatingText(p.x, p.y - 58, `+${healAmount} HP`, '#4ADE80', 1.15);
-      for (const e of [...this.enemies]) {
+      if (this.companion) {
+        this.dragonFrenzyTimer = Math.max(this.dragonFrenzyTimer, 6.0);
+        this.spawnRing(this.companion.x, this.companion.y, 16, 155, '#A855F7', 0.55, 6);
+        this.spawnBurst(this.companion.x, this.companion.y, '#FBBF24', 20);
+        this.addFloatingText(p.x, p.y - 78, 'CONVOCAÇÃO SUPREMA · FRENESI 2X!', '#FDE047', 1.18);
+      }
+      for (const e of this.fillEnemySnapshot()) {
         const d = Math.hypot(e.x - p.x, e.y - p.y);
         if (d <= 285 + e.radius) {
           const a = Math.atan2(e.y - p.y, e.x - p.x);
-          this.damageEnemy(e, Math.round(p.damage * 3.85 * power), true, Math.cos(a) * 340, Math.sin(a) * 340);
+          this.damageEnemy(e, Math.round(p.damage * 3.85 * power), true, Math.cos(a) * 340, Math.sin(a) * 340, true);
         }
       }
     }
@@ -2968,7 +4215,18 @@ export class DarkoriaEngine {
     forcedX?: number,
     forcedY?: number
   ): EnemyEntity {
-    const difficultyMult = 1 + (this.map.rewardMultiplier - 1) * 0.55;
+    const dynScale = this.getDynamicEnemyScaling();
+    const campDiff = this.campaignStageDef
+      ? CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty]
+      : null;
+    const difficultyMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.55) *
+      (campDiff ? campDiff.enemyHpMult : 1) *
+      dynScale.hpMult;
+    const dmgDiffMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.55) *
+      (campDiff ? campDiff.enemyDamageMult : 1) *
+      dynScale.damageMult;
     const timeScale = this.isSurvivalMode
       ? 1 + (this.survivalWave - 1) * 0.35 + ((this.elapsedSec % 60) / 60) * 0.22
       : 1 + (this.elapsedSec / this.totalDurationSec) * 0.95;
@@ -2978,7 +4236,9 @@ export class DarkoriaEngine {
       const scaledElapsed = this.isSurvivalMode
         ? Math.min(140, this.elapsedSec * 0.85)
         : (this.elapsedSec / this.totalDurationSec) * 110;
-      const biomeIds = BIOME_MONSTER_POOLS[this.map.id];
+      const biomeIds = this.campaignStageDef
+        ? this.campaignStageDef.enemyPool
+        : BIOME_MONSTER_POOLS[this.map.id];
       const biomeEligible = biomeIds
         ? biomeIds
             .map((id) => MONSTER_MAP[id])
@@ -2997,18 +4257,27 @@ export class DarkoriaEngine {
     let x = forcedX ?? 0;
     let y = forcedY ?? 0;
     if (forcedX === undefined || forcedY === undefined) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = nearStart ? 320 + Math.random() * 140 : 460 + Math.random() * 210;
-      x = Math.max(80, Math.min(this.worldSize - 80, this.player.x + Math.cos(angle) * dist));
-      y = Math.max(80, Math.min(this.worldSize - 80, this.player.y + Math.sin(angle) * dist));
+      const minClearDist = nearStart ? 240 : 320;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = nearStart ? 320 + Math.random() * 140 : 460 + Math.random() * 210;
+        const cx = Math.max(80, Math.min(this.worldSize - 80, this.player.x + Math.cos(angle) * dist));
+        const cy = Math.max(80, Math.min(this.worldSize - 80, this.player.y + Math.sin(angle) * dist));
+        x = cx;
+        y = cy;
+        if (Math.hypot(cx - this.player.x, cy - this.player.y) >= minClearDist) {
+          break;
+        }
+      }
     }
 
-    // Natural Elite promotion after 14% match elapsed (~14% chance, scales up in Survival)
+    // Natural Elite promotion after 14% match elapsed (escalates dynamically with hero power & difficulty)
     const activeElites = this.enemies.filter((e) => e.enemyCategory === 'elite').length;
     const maxActiveElites = this.isSurvivalMode ? Math.min(7, 3 + this.survivalWave) : 4;
-    const eliteChance = this.isSurvivalMode
+    const baseEliteChance = this.isSurvivalMode
       ? Math.min(0.32, 0.14 + (this.survivalWave - 1) * 0.03)
       : 0.14;
+    const eliteChance = Math.min(0.42, baseEliteChance + dynScale.eliteChanceBonus);
     const shouldPromoteElite =
       !nearStart &&
       !forcedType &&
@@ -3018,12 +4287,15 @@ export class DarkoriaEngine {
 
     const category: EnemyCategory = shouldPromoteElite ? 'elite' : 'comum';
     const catMeta = ENEMY_CATEGORY_META[category];
-    const modifiers = shouldPromoteElite
-      ? rollEliteModifiers(Math.random() < 0.4 ? 2 : 1)
-      : [];
+    const modCount = shouldPromoteElite
+      ? Math.random() < 0.42
+        ? Math.min(3, dynScale.maxModifiers)
+        : 1
+      : 0;
+    const modifiers = shouldPromoteElite ? rollEliteModifiers(modCount) : [];
 
     const hp = Math.round(def.hp * difficultyMult * timeScale * catMeta.hpMult);
-    const dmg = Math.round(def.damage * difficultyMult * (0.9 + timeScale * 0.25) * catMeta.damageMult);
+    const dmg = Math.round(def.damage * dmgDiffMult * (0.9 + timeScale * 0.25) * catMeta.damageMult);
 
     const entity: EnemyEntity = {
       id: this.nextEntityId++,
@@ -3053,8 +4325,10 @@ export class DarkoriaEngine {
       accentColor: shouldPromoteElite ? '#38BDF8' : def.accentColor,
       glowColor: shouldPromoteElite ? '#38BDF8' : undefined,
       behavior: def.behavior,
-      actionTimer: 1.4 + Math.random() * 1.4,
-      secondaryTimer: 0,
+      actionTimer: Math.max(0.55, +((1.4 + Math.random() * 1.4) / dynScale.aggressionMult).toFixed(2)),
+      secondaryTimer: shouldPromoteElite
+        ? Math.max(1.8, +((2.8 + Math.random() * 1.4) / dynScale.aggressionMult).toFixed(2))
+        : 0,
       chargeVx: 0,
       chargeVy: 0,
       chargeTimer: 0,
@@ -3063,8 +4337,12 @@ export class DarkoriaEngine {
       poisonTimer: 0,
       poisonDps: 0,
       poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
     };
     this.applyModifierSpawnStats(entity);
+    this.resolveWorldAndObstacleCollision(entity);
     this.enemies.push(entity);
     return entity;
   }
@@ -3072,11 +4350,24 @@ export class DarkoriaEngine {
   private spawnBoss(forceRepeatedWave = false): void {
     if (this.bossSpawned && !forceRepeatedWave) return;
     this.bossSpawned = true;
+    const dynScale = this.getDynamicEnemyScaling();
     const b = this.bossDef;
     const category = BOSS_CATEGORY_BY_ID[b.id] ?? 'chefe_lendario';
     const catMeta = ENEMY_CATEGORY_META[category];
+    const campDiff = this.campaignStageDef
+      ? CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty]
+      : null;
     const survivalBossMult = this.isSurvivalMode ? 1 + (this.survivalWave - 1) * 0.3 : 1;
-    const difficultyMult = (1 + (this.map.rewardMultiplier - 1) * 0.65) * survivalBossMult;
+    const difficultyMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.65) *
+      survivalBossMult *
+      (campDiff ? campDiff.enemyHpMult : 1) *
+      dynScale.hpMult;
+    const dmgDiffMult =
+      (1 + (this.map.rewardMultiplier - 1) * 0.65) *
+      survivalBossMult *
+      (campDiff ? campDiff.enemyDamageMult : 1) *
+      dynScale.damageMult;
     const angle = Math.random() * Math.PI * 2;
     const x = Math.max(
       180,
@@ -3086,19 +4377,29 @@ export class DarkoriaEngine {
       180,
       Math.min(this.worldSize - 180, this.player.y + Math.sin(angle) * 420)
     );
-    const hp = Math.round(b.hp * difficultyMult * catMeta.hpMult);
+    const isNightmareBoss = Boolean(
+      this.campaignStageDef && this.campaignDifficulty === 'pesadelo'
+    );
+    const nightmareHpBoost = isNightmareBoss ? 1.45 : 1;
+    const nightmareDmgBoost = isNightmareBoss ? 1.25 : 1;
+    const nightmareSpeedBoost = isNightmareBoss ? 1.15 : 1;
+
+    const hp = Math.round(b.hp * difficultyMult * catMeta.hpMult * nightmareHpBoost);
 
     const thematicMod: EliteModifierId =
-      b.id === 'drakor' || b.id === 'pyrox'
+      b.id === 'drakor' || b.id === 'pyrox' || b.id === 'infernal_guardian'
         ? 'flamejante'
-        : b.id === 'kryon' || b.id === 'vorax'
+        : b.id === 'kryon' || b.id === 'vorax' || b.id === 'giant_king'
           ? 'congelante'
-          : b.id === 'malgrath' || b.id === 'umbrax'
+          : b.id === 'malgrath' || b.id === 'umbrax' || b.id === 'soul_lord' || b.id === 'azrak'
             ? 'sombrio'
-            : b.id === 'thornax'
+            : b.id === 'thornax' || b.id === 'ancient_colossus' || b.id === 'goblin_king'
               ? 'venenoso'
               : 'blindado';
-    const modifiers = rollEliteModifiers(category === 'chefe_lendario' ? 2 : 1, [thematicMod]);
+    const modifiers = rollEliteModifiers(
+      isNightmareBoss ? 3 : category === 'chefe_lendario' ? 2 : 1,
+      [thematicMod]
+    );
 
     const bossEntity: EnemyEntity = {
       id: this.nextEntityId++,
@@ -3118,8 +4419,8 @@ export class DarkoriaEngine {
       radius: Math.round(b.radius * catMeta.radiusMult),
       hp,
       maxHp: hp,
-      damage: Math.round(b.damage * difficultyMult * catMeta.damageMult),
-      speed: b.speed,
+      damage: Math.round(b.damage * dmgDiffMult * catMeta.damageMult * nightmareDmgBoost),
+      speed: Math.round(b.speed * nightmareSpeedBoost),
       xpValue: Math.round(b.xpValue * catMeta.xpMult),
       facingAngle: Math.atan2(this.player.y - y, this.player.x - x),
       walkPhase: 0,
@@ -3128,34 +4429,53 @@ export class DarkoriaEngine {
       accentColor: b.accentColor,
       glowColor: b.glowColor,
       behavior: 'boss',
-      actionTimer: 2.2,
+      actionTimer: Math.max(1.1, +((isNightmareBoss ? 1.7 : 2.2) / dynScale.aggressionMult).toFixed(2)),
       secondaryTimer: 0,
       chargeVx: 0,
       chargeVy: 0,
       chargeTimer: 0,
       bossAttackIndex: 0,
       bossPhase: 1,
+      bossEntranceTimer: this.campaignStageDef ? 1.6 : 0,
       slowTimer: 0,
       poisonTimer: 0,
       poisonDps: 0,
       poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
     };
 
+    this.resolveWorldAndObstacleCollision(bossEntity);
     this.enemies.push(bossEntity);
     this.bossPhaseBannerTimerSec = 2.8;
-    this.spawnRing(x, y, 25, 220, b.glowColor, 0.7, 7);
+    this.spawnRing(bossEntity.x, bossEntity.y, 25, 240, b.glowColor, 0.75, 8);
+    if (bossEntity.bossEntranceTimer && bossEntity.bossEntranceTimer > 0) {
+      this.addFloatingText(
+        bossEntity.x,
+        bossEntity.y - bossEntity.radius - 26,
+        isNightmareBoss ? `${b.name.toUpperCase()} · PESADELO!` : `${b.name.toUpperCase()} DESPERTOU!`,
+        isNightmareBoss ? '#FB7185' : b.glowColor,
+        1.35
+      );
+    }
     this.triggerShake(0.45, 10);
     audioEngine.playBossWarning();
   }
 
   private updateEnemies(dt: number): void {
     const p = this.player;
+    const protectAlly =
+      this.campaignStageDef?.objectiveType === 'protect_npc' && !this.campaignObjectiveCompleted
+        ? this.campaignStageObjects.find((o) => o.kind === 'protect_ally' && !o.collected)
+        : undefined;
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e) continue;
       if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.stunTimer && e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
 
       // Poison DoT from Sylvara companion dragon
       if (e.poisonTimer > 0) {
@@ -3169,11 +4489,55 @@ export class DarkoriaEngine {
         }
       }
 
+      // Fire Burn DoT from Ignar companion dragon
+      if (e.burnTimer > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        e.burnTickAccum += dt;
+        if (e.burnTickAccum >= 0.6) {
+          e.burnTickAccum = 0;
+          const tickDmg = Math.max(4, Math.round(e.burnDps * 0.6));
+          this.damageEnemy(e, tickDmg, false, 0, 0);
+          if (e.hp <= 0) continue;
+        }
+      }
+
       if (e.dodgeCooldown && e.dodgeCooldown > 0) {
         e.dodgeCooldown = Math.max(0, e.dodgeCooldown - dt);
       }
       if (e.vanishTimer && e.vanishTimer > 0) {
         e.vanishTimer = Math.max(0, e.vanishTimer - dt);
+      }
+      if (e.elementalVulnTimer && e.elementalVulnTimer > 0) {
+        e.elementalVulnTimer = Math.max(0, e.elementalVulnTimer - dt);
+      }
+      if (e.reactionCooldownTimer && e.reactionCooldownTimer > 0) {
+        e.reactionCooldownTimer = Math.max(0, e.reactionCooldownTimer - dt);
+      }
+      if (e.attackSlowTimer && e.attackSlowTimer > 0) {
+        e.attackSlowTimer = Math.max(0, e.attackSlowTimer - dt);
+      }
+
+      // Stunned enemies (e.g. Theron Esmagamento Rúnico) are frozen: no movement, AI, or contact damage
+      if (e.stunTimer && e.stunTimer > 0) {
+        for (let j = i - 1; j >= 0; j--) {
+          const o = this.enemies[j];
+          const sdx = e.x - o.x;
+          const sdy = e.y - o.y;
+          const sdist = Math.hypot(sdx, sdy) || 0.01;
+          const minDist = (e.radius + o.radius) * 0.86;
+          if (sdist < minDist) {
+            const push = (minDist - sdist) * 0.5;
+            const nx = sdx / sdist;
+            const ny = sdy / sdist;
+            e.x += nx * push;
+            e.y += ny * push;
+            o.x -= nx * push;
+            o.y -= ny * push;
+            this.resolveWorldAndObstacleCollision(o);
+          }
+        }
+        this.resolveWorldAndObstacleCollision(e);
+        continue;
       }
 
       // Flamejante Modifier periodic fire nova aura
@@ -3199,33 +4563,50 @@ export class DarkoriaEngine {
           if (dHero > 120 && dHero < 380) {
             this.spawnBurst(e.x, e.y, '#A855F7', 10);
             const behindAng = p.facingAngle + Math.PI + (Math.random() - 0.5) * 0.7;
-            e.x = Math.max(90, Math.min(this.worldSize - 90, p.x + Math.cos(behindAng) * 86));
-            e.y = Math.max(90, Math.min(this.worldSize - 90, p.y + Math.sin(behindAng) * 86));
+            this.moveEntitySwept(e, p.x + Math.cos(behindAng) * 86, p.y + Math.sin(behindAng) * 86);
             this.spawnRing(e.x, e.y, 12, 68, '#A855F7', 0.3, 4);
           }
         }
       }
 
-      const dx = p.x - e.x;
-      const dy = p.y - e.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const dirX = dx / dist;
-      const dirY = dy / dist;
-      e.facingAngle = Math.atan2(dy, dx);
+      const dxHero = p.x - e.x;
+      const dyHero = p.y - e.y;
+      const distHero = Math.hypot(dxHero, dyHero) || 1;
+      let targetDx = dxHero;
+      let targetDy = dyHero;
+      let dist = distHero;
+      if (protectAlly && e.kind !== 'boss' && !e.isEggGuardian) {
+        const dxAlly = protectAlly.x - e.x;
+        const dyAlly = protectAlly.y - e.y;
+        const distAlly = Math.hypot(dxAlly, dyAlly) || 1;
+        if (distAlly < distHero * 1.35) {
+          targetDx = dxAlly;
+          targetDy = dyAlly;
+          dist = distAlly;
+        }
+      }
+      const dirX = targetDx / dist;
+      const dirY = targetDy / dist;
+      e.facingAngle = Math.atan2(targetDy, targetDx);
       const slowMult = e.slowTimer > 0 ? 0.45 : 1.0;
+      const attackSlowMult = e.attackSlowTimer && e.attackSlowTimer > 0 ? 0.75 : 1.0;
       const stealthMult = p.stealthTimer > 0 && e.kind !== 'boss' && !e.isEggGuardian ? 0.35 : 1.0;
-      const effDt = dt * slowMult * stealthMult;
+      const effDt = dt * slowMult * stealthMult * attackSlowMult;
       e.walkPhase += effDt * 7;
 
+      if (e.bossEntranceTimer && e.bossEntranceTimer > 0) {
+        e.bossEntranceTimer = Math.max(0, e.bossEntranceTimer - dt);
+        e.walkPhase += dt * 4;
+        continue;
+      }
+
       if (e.kind === 'boss') {
-        this.updateBossAI(e, dt * slowMult, dist, dirX, dirY);
+        this.updateBossAI(e, dt * slowMult * attackSlowMult, dist, dirX, dirY);
       } else if (e.isEggGuardian && e.eggGuardianId) {
-        this.updateEggGuardianAI(e, dt * slowMult, dist, dirX, dirY);
+        this.updateEggGuardianAI(e, dt * slowMult * attackSlowMult, dist, dirX, dirY);
       } else {
         this.updateMonsterAI(e, effDt, dist, dirX, dirY);
       }
-
-      this.resolveWorldAndObstacleCollision(e);
 
       for (let j = i - 1; j >= 0; j--) {
         const o = this.enemies[j];
@@ -3241,8 +4622,11 @@ export class DarkoriaEngine {
           e.y += ny * push;
           o.x -= nx * push;
           o.y -= ny * push;
+          this.resolveWorldAndObstacleCollision(o);
         }
       }
+
+      this.resolveWorldAndObstacleCollision(e);
 
       const touchDist = Math.hypot(p.x - e.x, p.y - e.y);
       if (touchDist < p.radius + e.radius - 2 && !(e.vanishTimer && e.vanishTimer > 0)) {
@@ -3264,9 +4648,38 @@ export class DarkoriaEngine {
 
     if (e.chargeTimer > 0) {
       e.chargeTimer -= dt;
-      e.x += e.chargeVx * dt;
-      e.y += e.chargeVy * dt;
+      this.moveEntitySwept(e, e.x + e.chargeVx * dt, e.y + e.chargeVy * dt);
       return;
+    }
+
+    // Elite periodic crimson telegraph heavy strike
+    if (e.enemyCategory === 'elite' && !e.isEggGuardian) {
+      e.secondaryTimer -= dt * frenzyCdMult;
+      if (e.secondaryTimer <= 0 && dist < 245) {
+        e.secondaryTimer = 3.8 + Math.random() * 1.2;
+        this.telegraphs.push({
+          id: this.nextEntityId++,
+          kind: 'circle',
+          x: this.player.x,
+          y: this.player.y,
+          radius: 78,
+          angle: 0,
+          coneArc: Math.PI * 2,
+          elapsed: 0,
+          duration: 0.95,
+          damage: Math.round(e.damage * 1.35),
+          color: '#EF4444',
+          bossId: this.bossDef.id,
+          detonated: false,
+          onHitDebuff: e.modifiers?.includes('congelante')
+            ? 'slow'
+            : e.modifiers?.includes('flamejante')
+              ? 'burn'
+              : e.modifiers?.includes('venenoso')
+                ? 'poison'
+                : undefined,
+        });
+      }
     }
 
     // Mini-Boss dedicated telegraphed slam & minion summoning
@@ -3288,7 +4701,7 @@ export class DarkoriaEngine {
             elapsed: 0,
             duration: 1.05,
             damage: Math.round(e.damage * 1.45),
-            color: e.accentColor,
+            color: '#EF4444',
             bossId: this.bossDef.id,
             detonated: false,
             onHitDebuff: e.modifiers?.includes('congelante')
@@ -3420,8 +4833,7 @@ export class DarkoriaEngine {
       if (e.actionTimer <= 0 && dist > 135 && dist < 360) {
         e.actionTimer = 3.4;
         this.spawnBurst(e.x, e.y, '#A855F7', 8);
-        e.x += (dirX * 105) + (perpX * 42);
-        e.y += (dirY * 105) + (perpY * 42);
+        this.moveEntitySwept(e, e.x + dirX * 105 + perpX * 42, e.y + dirY * 105 + perpY * 42);
         this.spawnBurst(e.x, e.y, '#C084FC', 8);
         return;
       }
@@ -3517,8 +4929,7 @@ export class DarkoriaEngine {
 
     if (g.chargeTimer > 0) {
       g.chargeTimer -= dt;
-      g.x += g.chargeVx * dt;
-      g.y += g.chargeVy * dt;
+      this.moveEntitySwept(g, g.x + g.chargeVx * dt, g.y + g.chargeVy * dt);
       return;
     }
 
@@ -3825,13 +5236,15 @@ export class DarkoriaEngine {
     }
 
     const phase: 1 | 2 | 3 = boss.bossPhase ?? 1;
-    const phaseSpeedMult = phase === 3 ? 1.32 : phase === 2 ? 1.18 : 1.0;
-    const phaseCdMult = phase === 3 ? 0.72 : phase === 2 ? 0.84 : 1.0;
+    const isNightmareBoss = Boolean(
+      this.campaignStageDef && this.campaignDifficulty === 'pesadelo'
+    );
+    const phaseSpeedMult = (phase === 3 ? 1.32 : phase === 2 ? 1.18 : 1.0) * (isNightmareBoss ? 1.08 : 1.0);
+    const phaseCdMult = (phase === 3 ? 0.72 : phase === 2 ? 0.84 : 1.0) * (isNightmareBoss ? 0.84 : 1.0);
 
     if (boss.chargeTimer > 0) {
       boss.chargeTimer -= dt;
-      boss.x += boss.chargeVx * dt;
-      boss.y += boss.chargeVy * dt;
+      this.moveEntitySwept(boss, boss.x + boss.chargeVx * dt, boss.y + boss.chargeVy * dt);
       if (Math.random() < 0.4) {
         this.particles.push({
           x: boss.x,
@@ -3875,7 +5288,360 @@ export class DarkoriaEngine {
         });
       }
 
-      if (boss.bossId === 'drakor' || boss.bossId === 'pyrox' || boss.bossId === 'solaris') {
+      if (boss.bossId === 'goblin_king') {
+        if (pattern === 0) {
+          boss.actionTimer = 3.0;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'BOMBAS DO TESOURO!', '#A3E635', 1.15);
+          for (let h = 0; h < (phase >= 2 ? 3 : 2); h++) {
+            const a = (Math.PI * 2 * h) / 3 + Math.random();
+            this.telegraphs.push({
+              id: this.nextEntityId++,
+              kind: 'circle',
+              x: this.player.x + Math.cos(a) * (h === 0 ? 0 : 105),
+              y: this.player.y + Math.sin(a) * (h === 0 ? 0 : 105),
+              radius: 95,
+              angle: 0,
+              coneArc: Math.PI * 2,
+              elapsed: 0,
+              duration: 1.0,
+              damage: Math.round(boss.damage * 1.35),
+              color: '#84CC16',
+              bossId: 'goblin_king',
+              detonated: false,
+            });
+          }
+        } else if (pattern === 1) {
+          boss.actionTimer = 3.8;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'CHAMAR GUARDA REAL!', '#FBBF24', 1.15);
+          if (this.enemies.length < 34) {
+            for (let s = 0; s < 3; s++) {
+              const a = (Math.PI * 2 * s) / 3;
+              this.spawnMonster(false, s === 0 ? 'orc' : 'goblin', boss.x + Math.cos(a) * 75, boss.y + Math.sin(a) * 75);
+            }
+          }
+        } else {
+          boss.actionTimer = 2.6;
+          boss.chargeTimer = 0.5;
+          boss.chargeVx = dirX * boss.speed * 3.15;
+          boss.chargeVy = dirY * boss.speed * 3.15;
+        }
+      } else if (boss.bossId === 'infernal_guardian') {
+        if (pattern === 0) {
+          boss.actionTimer = 3.0;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'ERUPÇÃO INFERNAL!', '#FB923C', 1.15);
+          this.telegraphs.push({
+            id: this.nextEntityId++,
+            kind: 'cone',
+            x: boss.x,
+            y: boss.y,
+            radius: 270,
+            angle: boss.facingAngle,
+            coneArc: 1.1,
+            elapsed: 0,
+            duration: 1.0,
+            damage: Math.round(boss.damage * 1.45),
+            color: '#F97316',
+            bossId: 'infernal_guardian',
+            detonated: false,
+            onHitDebuff: 'burn',
+          });
+        } else if (pattern === 1) {
+          boss.actionTimer = 2.8;
+          const bolts = phase >= 2 ? 12 : 9;
+          for (let k = 0; k < bolts; k++) {
+            const a = (Math.PI * 2 * k) / bolts + boss.facingAngle;
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: boss.x + Math.cos(a) * boss.radius,
+              y: boss.y + Math.sin(a) * boss.radius,
+              vx: Math.cos(a) * 295,
+              vy: Math.sin(a) * 295,
+              radius: 10,
+              damage: boss.damage,
+              isCrit: false,
+              color: '#F97316',
+              glowColor: '#DC2626',
+              life: 2.2,
+              pierce: 0,
+              splashRadius: 0,
+              homing: false,
+              style: 'boss_fire',
+            });
+          }
+        } else {
+          boss.actionTimer = 3.2;
+          this.telegraphs.push({
+            id: this.nextEntityId++,
+            kind: 'circle',
+            x: this.player.x,
+            y: this.player.y,
+            radius: 132,
+            angle: 0,
+            coneArc: Math.PI * 2,
+            elapsed: 0,
+            duration: 1.0,
+            damage: Math.round(boss.damage * 1.42),
+            color: '#EF4444',
+            bossId: 'infernal_guardian',
+            detonated: false,
+            onHitDebuff: 'burn',
+          });
+        }
+      } else if (boss.bossId === 'giant_king') {
+        if (pattern === 0) {
+          boss.actionTimer = 3.1;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'TERREMOTO GLACIAL!', '#7DD3FC', 1.15);
+          this.telegraphs.push({
+            id: this.nextEntityId++,
+            kind: 'circle',
+            x: boss.x,
+            y: boss.y,
+            radius: 195,
+            angle: 0,
+            coneArc: Math.PI * 2,
+            elapsed: 0,
+            duration: 1.02,
+            damage: Math.round(boss.damage * 1.48),
+            color: '#38BDF8',
+            bossId: 'giant_king',
+            detonated: false,
+            onHitDebuff: 'slow',
+          });
+        } else if (pattern === 1) {
+          boss.actionTimer = 2.6;
+          boss.chargeTimer = 0.56;
+          boss.chargeVx = dirX * boss.speed * 3.1;
+          boss.chargeVy = dirY * boss.speed * 3.1;
+        } else {
+          boss.actionTimer = 2.8;
+          for (let k = -2; k <= 2; k++) {
+            const a = boss.facingAngle + k * 0.24;
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: boss.x + Math.cos(a) * boss.radius,
+              y: boss.y + Math.sin(a) * boss.radius,
+              vx: Math.cos(a) * 280,
+              vy: Math.sin(a) * 280,
+              radius: 11,
+              damage: boss.damage,
+              isCrit: false,
+              color: '#7DD3FC',
+              glowColor: '#0284C7',
+              life: 2.2,
+              pierce: 0,
+              splashRadius: 0,
+              homing: false,
+              style: 'void_orb',
+            });
+          }
+        }
+      } else if (boss.bossId === 'soul_lord') {
+        if (pattern === 0) {
+          boss.actionTimer = 3.0;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'COLHEITA DE ALMAS!', '#C084FC', 1.15);
+          for (let h = 0; h < 2; h++) {
+            const a = Math.random() * Math.PI * 2;
+            this.telegraphs.push({
+              id: this.nextEntityId++,
+              kind: 'circle',
+              x: this.player.x + Math.cos(a) * (h === 0 ? 0 : 110),
+              y: this.player.y + Math.sin(a) * (h === 0 ? 0 : 110),
+              radius: 116,
+              angle: 0,
+              coneArc: Math.PI * 2,
+              elapsed: 0,
+              duration: 1.0,
+              damage: Math.round(boss.damage * 1.4),
+              color: '#A855F7',
+              bossId: 'soul_lord',
+              detonated: false,
+              onHitDebuff: 'slow',
+            });
+          }
+        } else if (pattern === 1) {
+          boss.actionTimer = 3.8;
+          if (this.enemies.length < 34) {
+            for (let s = 0; s < 3; s++) {
+              const a = (Math.PI * 2 * s) / 3;
+              this.spawnMonster(false, 'shadow_creature', boss.x + Math.cos(a) * 78, boss.y + Math.sin(a) * 78);
+            }
+          }
+        } else {
+          boss.actionTimer = 2.6;
+          const bolts = 10;
+          for (let k = 0; k < bolts; k++) {
+            const a = (Math.PI * 2 * k) / bolts + this.elapsedSec;
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: boss.x + Math.cos(a) * boss.radius,
+              y: boss.y + Math.sin(a) * boss.radius,
+              vx: Math.cos(a) * 285,
+              vy: Math.sin(a) * 285,
+              radius: 10,
+              damage: boss.damage,
+              isCrit: false,
+              color: '#C084FC',
+              glowColor: '#6D28D9',
+              life: 2.2,
+              pierce: 0,
+              splashRadius: 0,
+              homing: false,
+              style: 'void_orb',
+            });
+          }
+        }
+      } else if (boss.bossId === 'ancient_colossus') {
+        if (pattern === 0) {
+          boss.actionTimer = 3.1;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'RAÍZES DO COLOSSO!', '#34D399', 1.15);
+          this.telegraphs.push({
+            id: this.nextEntityId++,
+            kind: 'circle',
+            x: this.player.x,
+            y: this.player.y,
+            radius: 135,
+            angle: 0,
+            coneArc: Math.PI * 2,
+            elapsed: 0,
+            duration: 1.0,
+            damage: Math.round(boss.damage * 1.4),
+            color: '#10B981',
+            bossId: 'ancient_colossus',
+            detonated: false,
+            onHitDebuff: 'root',
+          });
+        } else if (pattern === 1) {
+          boss.actionTimer = 4.0;
+          const healAmt = Math.round(boss.maxHp * 0.05);
+          boss.hp = Math.min(boss.maxHp, boss.hp + healAmt);
+          this.spawnRing(boss.x, boss.y, 18, 175, '#4ADE80', 0.55, 6);
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, `+${healAmt} SEIVA`, '#4ADE80', 1.1);
+        } else {
+          boss.actionTimer = 2.9;
+          this.telegraphs.push({
+            id: this.nextEntityId++,
+            kind: 'circle',
+            x: boss.x,
+            y: boss.y,
+            radius: 190,
+            angle: 0,
+            coneArc: Math.PI * 2,
+            elapsed: 0,
+            duration: 1.05,
+            damage: Math.round(boss.damage * 1.45),
+            color: '#34D399',
+            bossId: 'ancient_colossus',
+            detonated: false,
+          });
+        }
+      } else if (boss.bossId === 'fallen_angel') {
+        if (pattern === 0) {
+          boss.actionTimer = 2.9;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 16, 'JULGAMENTO CAÍDO!', '#FDE047', 1.16);
+          this.telegraphs.push({
+            id: this.nextEntityId++,
+            kind: 'cone',
+            x: boss.x,
+            y: boss.y,
+            radius: 295,
+            angle: boss.facingAngle,
+            coneArc: 1.0,
+            elapsed: 0,
+            duration: 0.96,
+            damage: Math.round(boss.damage * 1.45),
+            color: '#FDE047',
+            bossId: 'fallen_angel',
+            detonated: false,
+          });
+        } else if (pattern === 1) {
+          boss.actionTimer = 3.8;
+          const shieldAmt = Math.round(boss.maxHp * 0.16);
+          boss.shieldHp = Math.max(boss.shieldHp ?? 0, shieldAmt);
+          boss.shieldMaxHp = Math.max(boss.shieldMaxHp ?? shieldAmt, shieldAmt);
+          this.spawnRing(boss.x, boss.y, 20, 150, '#FEF08A', 0.5, 6);
+        } else {
+          boss.actionTimer = 2.7;
+          const bolts = 12;
+          for (let k = 0; k < bolts; k++) {
+            const a = (Math.PI * 2 * k) / bolts + boss.facingAngle;
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: boss.x + Math.cos(a) * boss.radius,
+              y: boss.y + Math.sin(a) * boss.radius,
+              vx: Math.cos(a) * 310,
+              vy: Math.sin(a) * 310,
+              radius: 9,
+              damage: boss.damage,
+              isCrit: false,
+              color: '#FDE68A',
+              glowColor: '#F59E0B',
+              life: 2.2,
+              pierce: 0,
+              splashRadius: 0,
+              homing: false,
+              style: 'boss_fire',
+            });
+          }
+        }
+      } else if (boss.bossId === 'azrak') {
+        if (pattern === 0) {
+          boss.actionTimer = 2.8;
+          this.addFloatingText(boss.x, boss.y - boss.radius - 20, 'COLAPSO DO ABISMO!', '#F43F5E', 1.25);
+          for (let h = 0; h < (phase === 3 ? 4 : 3); h++) {
+            const a = (Math.PI * 2 * h) / 3 + this.elapsedSec * 0.5;
+            this.telegraphs.push({
+              id: this.nextEntityId++,
+              kind: 'circle',
+              x: this.player.x + Math.cos(a) * (h === 0 ? 0 : 128),
+              y: this.player.y + Math.sin(a) * (h === 0 ? 0 : 128),
+              radius: 120,
+              angle: 0,
+              coneArc: Math.PI * 2,
+              elapsed: 0,
+              duration: 0.98,
+              damage: Math.round(boss.damage * 1.48),
+              color: '#F43F5E',
+              bossId: 'azrak',
+              detonated: false,
+              onHitDebuff: phase >= 2 ? 'burn' : 'slow',
+            });
+          }
+        } else if (pattern === 1) {
+          boss.actionTimer = 3.5;
+          if (this.enemies.length < 34) {
+            for (let s = 0; s < 3; s++) {
+              const a = (Math.PI * 2 * s) / 3;
+              this.spawnMonster(false, s === 0 ? 'demon' : 'shadow_creature', boss.x + Math.cos(a) * 85, boss.y + Math.sin(a) * 85);
+            }
+          }
+          const bolts = phase === 3 ? 14 : 10;
+          for (let k = 0; k < bolts; k++) {
+            const a = (Math.PI * 2 * k) / bolts + boss.facingAngle;
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: boss.x + Math.cos(a) * boss.radius,
+              y: boss.y + Math.sin(a) * boss.radius,
+              vx: Math.cos(a) * 320,
+              vy: Math.sin(a) * 320,
+              radius: 10,
+              damage: boss.damage,
+              isCrit: false,
+              color: '#F43F5E',
+              glowColor: '#9333EA',
+              life: 2.3,
+              pierce: 0,
+              splashRadius: 0,
+              homing: false,
+              style: 'void_orb',
+            });
+          }
+        } else {
+          boss.actionTimer = 2.5;
+          boss.chargeTimer = 0.55;
+          boss.chargeVx = dirX * boss.speed * 3.3;
+          boss.chargeVy = dirY * boss.speed * 3.3;
+        }
+      } else if (boss.bossId === 'drakor' || boss.bossId === 'pyrox' || boss.bossId === 'solaris') {
         const bId = boss.bossId;
         const boltColor = bId === 'solaris' ? '#FDE68A' : '#F97316';
         const glowColor = bId === 'solaris' ? '#F59E0B' : '#DC2626';
@@ -4055,7 +5821,7 @@ export class DarkoriaEngine {
         } else if (t.kind === 'cone') {
           const angle = Math.atan2(dy, dx);
           const diff = Math.abs(this.normalizeAngle(angle - t.angle));
-          if (dist <= t.radius + p.radius * 0.5 && diff <= t.coneArc * 0.55) {
+          if (dist <= t.radius + p.radius * 0.45 && diff <= t.coneArc * 0.51) {
             hit = true;
           }
         }
@@ -4111,6 +5877,8 @@ export class DarkoriaEngine {
         }
       }
 
+      const prevX = proj.x;
+      const prevY = proj.y;
       proj.x += proj.vx * dt;
       proj.y += proj.vy * dt;
 
@@ -4122,7 +5890,8 @@ export class DarkoriaEngine {
 
       if (!blocked) {
         for (const obs of this.obstacles) {
-          if (Math.hypot(proj.x - obs.x, proj.y - obs.y) < obs.radius + proj.radius * 0.6) {
+          const hitObsR = obs.radius + proj.radius * 0.6;
+          if (this.distPointToSegmentSq(obs.x, obs.y, prevX, prevY, proj.x, proj.y) < hitObsR * hitObsR) {
             blocked = true;
             this.spawnBurst(proj.x, proj.y, proj.color, 5);
             break;
@@ -4136,10 +5905,29 @@ export class DarkoriaEngine {
 
       if (proj.fromPlayer) {
         let destroyed = false;
-        for (const enemy of [...this.enemies]) {
+        if (this.campaignStageDef) {
+          for (const obj of this.campaignStageObjects) {
+            if (obj.kind !== 'portal' || obj.collected) continue;
+            const portalKey = -obj.id;
+            if (proj.hitEnemyIds.has(portalKey)) continue;
+            const hitPortalR = obj.radius + proj.radius;
+            if (this.distPointToSegmentSq(obj.x, obj.y, prevX, prevY, proj.x, proj.y) <= hitPortalR * hitPortalR) {
+              proj.hitEnemyIds.add(portalKey);
+              this.damageCampaignPortalsAt(obj.x, obj.y, obj.radius + 4, proj.damage);
+              if (proj.pierce > 0) {
+                proj.pierce--;
+              } else {
+                destroyed = true;
+                break;
+              }
+            }
+          }
+        }
+        for (const enemy of this.fillEnemySnapshot(this.enemySnapOuter)) {
+          if (destroyed) break;
           if (proj.hitEnemyIds.has(enemy.id)) continue;
-          const dist = Math.hypot(enemy.x - proj.x, enemy.y - proj.y);
-          if (dist <= enemy.radius + proj.radius) {
+          const hitEnemyR = enemy.radius + proj.radius;
+          if (this.distPointToSegmentSq(enemy.x, enemy.y, prevX, prevY, proj.x, proj.y) <= hitEnemyR * hitEnemyR) {
             proj.hitEnemyIds.add(enemy.id);
             const kbAngle = Math.atan2(proj.vy, proj.vx);
             this.damageEnemy(
@@ -4153,7 +5941,7 @@ export class DarkoriaEngine {
 
             if (proj.splashRadius > 0) {
               this.spawnRing(proj.x, proj.y, 12, proj.splashRadius, proj.color, 0.25, 3);
-              for (const other of [...this.enemies]) {
+              for (const other of this.fillEnemySnapshot(this.enemySnapInner)) {
                 if (other.id === enemy.id) continue;
                 if (Math.hypot(other.x - proj.x, other.y - proj.y) <= proj.splashRadius) {
                   this.damageEnemy(other, Math.round(proj.damage * 0.6), false, 0, 0);
@@ -4173,13 +5961,102 @@ export class DarkoriaEngine {
           this.projectiles.splice(i, 1);
         }
       } else {
-        const dist = Math.hypot(p.x - proj.x, p.y - proj.y);
-        if (dist <= p.radius + proj.radius) {
+        const hitPlayerR = p.radius + proj.radius;
+        if (this.distPointToSegmentSq(p.x, p.y, prevX, prevY, proj.x, proj.y) <= hitPlayerR * hitPlayerR) {
           this.damagePlayer(proj.damage);
           this.spawnBurst(proj.x, proj.y, proj.color, 6);
           this.projectiles.splice(i, 1);
         }
       }
+    }
+  }
+
+  private getHealPotencyMultiplier(): number {
+    return this.dragonSynergyDef?.dragonId === 'sylvara'
+      ? 1 + this.dragonSynergyDef.passiveAura.heroBuffPct
+      : 1;
+  }
+
+  private triggerNoxSiphon(): void {
+    const p = this.player;
+    const healAmt = Math.max(
+      3,
+      Math.round(p.maxHp * 0.04 * this.getHealPotencyMultiplier())
+    );
+    p.hp = Math.min(p.maxHp, p.hp + healAmt);
+    this.noxMoveBuffTimer = 3.0;
+    this.addFloatingText(p.x, p.y - 26, `+${healAmt} SIFÃO · +12% VEL`, '#D8B4FE', 0.94);
+  }
+
+  private triggerElementalReaction(
+    enemy: EnemyEntity,
+    baseHitDamage: number,
+    isCrit: boolean
+  ): void {
+    const dSyn = this.dragonSynergyDef;
+    if (!dSyn || this.reactionActiveLock || (enemy.reactionCooldownTimer ?? 0) > 0) return;
+
+    const p = this.player;
+    const rx = dSyn.reaction;
+    const vulnMult = enemy.elementalVulnTimer && enemy.elementalVulnTimer > 0 ? 1.1 : 1;
+    const bonusMult = rx.bonusMultiplier * vulnMult;
+
+    let triggered = false;
+    this.reactionActiveLock = true;
+    try {
+      if (rx.id === 'ignis_detonation' && isCrit && enemy.burnTimer > 0) {
+        triggered = true;
+        enemy.reactionCooldownTimer = 2.6;
+        // 140% do dano base como dano de fogo em área (110px)
+        const boomDmg = Math.max(6, Math.round(p.damage * bonusMult));
+        this.spawnRing(enemy.x, enemy.y, 12, 110, '#F97316', 0.34, 5);
+        this.spawnBurst(enemy.x, enemy.y, '#FACC15', 14);
+        this.addFloatingText(enemy.x, enemy.y - enemy.radius - 22, 'DETONAÇÃO ÍGNEA!', '#FB923C', 1.0);
+        for (const other of this.fillEnemySnapshot(this.enemySnapInner)) {
+          if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 110 + other.radius) {
+            this.damageEnemy(other, boomDmg, false, 0, 0, false);
+          }
+        }
+      } else if (rx.id === 'glacies_shatter' && enemy.slowTimer > 0 && (isCrit || baseHitDamage >= p.damage * 1.4)) {
+        triggered = true;
+        enemy.reactionCooldownTimer = 2.4;
+        // Consome o gelo para causar +35% de dano bônus e reduzir velocidade de ataque do alvo em 25%
+        enemy.slowTimer = 0;
+        enemy.attackSlowTimer = 3.5;
+        const shatterDmg = Math.max(5, Math.round(baseHitDamage * (rx.bonusMultiplier - 1) * vulnMult));
+        this.spawnRing(enemy.x, enemy.y, 10, 96, '#38BDF8', 0.3, 4);
+        this.spawnBurst(enemy.x, enemy.y, '#E0F2FE', 12);
+        this.addFloatingText(enemy.x, enemy.y - enemy.radius - 22, 'ESTILHAÇO GÉLIDO!', '#7DD3FC', 1.0);
+        this.damageEnemy(enemy, shatterDmg, true, 0, 0, false);
+      } else if (rx.id === 'nox_drain' && (isCrit || p.stealthTimer > 0 || enemy.noxMarked)) {
+        triggered = true;
+        enemy.reactionCooldownTimer = 2.5;
+        enemy.noxMarked = true;
+        this.spawnBurst(enemy.x, enemy.y, '#A855F7', 10);
+        this.triggerNoxSiphon();
+      } else if (
+        rx.id === 'sylva_venom_bloom' &&
+        (enemy.poisonStacks ?? 0) >= 3 &&
+        (enemy.modifiers?.includes('blindado') ||
+          enemy.enemyCategory !== 'comum' ||
+          enemy.kind === 'boss' ||
+          (enemy.shieldHp ?? 0) > 0)
+      ) {
+        triggered = true;
+        enemy.reactionCooldownTimer = 2.8;
+        enemy.poisonStacks = 0;
+        // Detona acúmulos ignorando 50% da armadura e gera cura contínua no solo por 4s
+        const bloomDmg = Math.max(8, Math.round(p.damage * bonusMult));
+        this.sylvaGroundHealTimer = 4.0;
+        this.sylvaGroundHealAccum = 0.75;
+        this.spawnRing(enemy.x, enemy.y, 14, 115, '#10B981', 0.4, 5);
+        this.addFloatingText(enemy.x, enemy.y - enemy.radius - 22, 'ESPOROS CORROSIVOS!', '#4ADE80', 1.0);
+        const armorPenFactor = enemy.modifiers?.includes('blindado') ? 1.18 : 1.0;
+        this.damageEnemy(enemy, Math.round(bloomDmg * armorPenFactor), true, 0, 0, false);
+      }
+      if (triggered && enemy.hp <= 0) return;
+    } finally {
+      this.reactionActiveLock = false;
     }
   }
 
@@ -4191,11 +6068,12 @@ export class DarkoriaEngine {
     knockY: number,
     isHeroDirectHit = false
   ): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
     const idx = this.enemies.findIndex((item) => item.id === enemy.id);
     if (idx === -1) return;
 
-    // Noxar Guardian vanished state is untargetable
-    if (enemy.vanishTimer && enemy.vanishTimer > 0) return;
+    // Noxar Guardian vanished state & Boss cinematic entrance are untargetable
+    if ((enemy.vanishTimer && enemy.vanishTimer > 0) || (enemy.bossEntranceTimer && enemy.bossEntranceTimer > 0)) return;
 
     // Sombrio Modifier tactical shadow-step dodge
     if (
@@ -4207,41 +6085,101 @@ export class DarkoriaEngine {
       const sideAngle = enemy.facingAngle + (Math.random() < 0.5 ? Math.PI * 0.5 : -Math.PI * 0.5);
       enemy.x = Math.max(80, Math.min(this.worldSize - 80, enemy.x + Math.cos(sideAngle) * 58));
       enemy.y = Math.max(80, Math.min(this.worldSize - 80, enemy.y + Math.sin(sideAngle) * 58));
+      this.resolveWorldAndObstacleCollision(enemy);
       this.spawnBurst(enemy.x, enemy.y, '#A855F7', 8);
       this.addFloatingText(enemy.x, enemy.y - enemy.radius - 10, 'ESQUIVOU!', '#C084FC', 0.92);
       return;
     }
 
-    // Blindado Modifier armor reduction (32%)
+    const bal = this.heroBalanceDef.balance;
     let finalAmount = amount;
+
+    // Hero tactical role: Boss / Guardian / Mini-boss multiplier + Dragon boss bonus
+    if (
+      isHeroDirectHit &&
+      (enemy.kind === 'boss' || enemy.isEggGuardian || enemy.enemyCategory === 'mini_chefe')
+    ) {
+      const dragonBossPct = this.dragonSynergyDef?.multipliers.bossDamageBonusPct ?? 0;
+      finalAmount = Math.max(
+        1,
+        Math.round(finalAmount * bal.bossDamageMultiplier * (1 + dragonBossPct))
+      );
+    }
+
+    // Morvan Ressonância Arcana: elemental vulnerability +10% for 4s
+    if (enemy.elementalVulnTimer && enemy.elementalVulnTimer > 0 && (!isHeroDirectHit || this.weaponEnchantment)) {
+      finalAmount = Math.max(1, Math.round(finalAmount * 1.1));
+    }
+    if (isHeroDirectHit && this.hero.id === 'morvan') {
+      enemy.elementalVulnTimer = 4.0;
+    }
+
+    // Ryker & Hero Crit Mechanics: 2-charge Dash cooldown reduction + Ryker Cadência Letal stacks
+    if (isCrit && isHeroDirectHit) {
+      if (bal.dashCooldownReductionSec > 0 && this.dodgeCharges < this.dodgeMaxCharges) {
+        this.dodgeCooldown = Math.max(0, +(this.dodgeCooldown - bal.dashCooldownReductionSec).toFixed(3));
+        if (this.dodgeCooldown <= 0) {
+          this.dodgeCharges = Math.min(this.dodgeMaxCharges, this.dodgeCharges + 1);
+          this.dodgeCooldown =
+            this.dodgeCharges < this.dodgeMaxCharges ? this.dodgeMaxCooldown : 0;
+        }
+      }
+      if (this.hero.id === 'ryker') {
+        this.rykerTempoStacks = Math.min(4, this.rykerTempoStacks + 1);
+        this.rykerTempoTimer = 5.0;
+      }
+    }
+
+    // Blindado Modifier armor reduction (32%), mitigated by hero shieldBreakMultiplier
     if (enemy.modifiers?.includes('blindado')) {
-      finalAmount = Math.max(1, Math.round(finalAmount * (1 - (ELITE_MODIFIER_META.blindado.armorBonus ?? 0.32))));
+      const baseArmor = ELITE_MODIFIER_META.blindado.armorBonus ?? 0.32;
+      const effectiveBreak = isHeroDirectHit ? Math.max(0.85, bal.shieldBreakMultiplier) : 1;
+      const effectiveArmor = Math.max(0.05, Math.min(0.45, baseArmor / effectiveBreak));
+      finalAmount = Math.max(1, Math.round(finalAmount * (1 - effectiveArmor)));
+      if (isHeroDirectHit && bal.shieldBreakMultiplier >= 1.5) {
+        enemy.slowTimer = Math.max(enemy.slowTimer, Math.min(4.5, 1.15 * bal.crowdControlPower));
+      }
     }
 
     // Elemental Weapon Enchantment proc on direct hero weapon attacks
     if (isHeroDirectHit && this.weaponEnchantment) {
       const ench = this.weaponEnchantment;
       const elemMult = ench.element === 'fogo' ? 0.65 : ench.element === 'natureza' || ench.element === 'vampirico' ? 0.42 : 0.52;
-      const elemBonus = Math.max(2, Math.round(finalAmount * ench.bonusPct * elemMult));
+      const elemBonus = Math.max(
+        2,
+        Math.round(finalAmount * ench.bonusPct * elemMult * (1 + this.loadoutElementalDamagePct))
+      );
       finalAmount += elemBonus;
       const elemColor = ENCHANTMENT_COLORS[ench.element] ?? '#FBBF24';
       this.spawnBurst(enemy.x, enemy.y, elemColor, 4);
       if (ench.element === 'gelo') {
-        enemy.slowTimer = Math.max(enemy.slowTimer, 1.8);
+        enemy.slowTimer = Math.max(enemy.slowTimer, Math.min(6.0, 1.8 * bal.crowdControlPower));
       } else if (ench.element === 'natureza' || ench.element === 'vampirico') {
         const leach = Math.max(1, Math.min(5, Math.round(elemBonus * 0.35)));
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + leach);
       }
     }
 
-    // Aetherion Guardian / Magic Shield absorption
+    // Aetherion Guardian / Magic Shield absorption with shieldBreakMultiplier
     if (enemy.shieldHp && enemy.shieldHp > 0) {
-      const absorbed = Math.min(enemy.shieldHp, finalAmount);
+      const shieldMult = isHeroDirectHit ? Math.max(0.75, bal.shieldBreakMultiplier) : 1;
+      const shieldDamage = Math.max(1, Math.round(finalAmount * shieldMult));
+      const absorbed = Math.min(enemy.shieldHp, shieldDamage);
       enemy.shieldHp -= absorbed;
-      finalAmount -= absorbed;
+      const overflowRatio = Math.max(0, (shieldDamage - absorbed) / Math.max(1, shieldDamage));
+      finalAmount = Math.round(finalAmount * overflowRatio);
       this.spawnRing(enemy.x, enemy.y, enemy.radius * 0.9, enemy.radius * 1.4, '#FDE047', 0.2, 3);
       if (enemy.shieldHp <= 0) {
         this.addFloatingText(enemy.x, enemy.y - enemy.radius - 18, 'ESCUDO QUEBRADO!', '#FEF08A', 1.15);
+        if (isHeroDirectHit && bal.shieldBreakMultiplier >= 1.35) {
+          enemy.slowTimer = Math.max(enemy.slowTimer, Math.min(5.0, 1.6 * bal.crowdControlPower));
+          if (this.hero.id === 'theron' && this.synergyResolution.isFavoredElement) {
+            const healAmt = Math.max(6, Math.round(this.player.maxHp * 0.06));
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
+            this.spawnRing(this.player.x, this.player.y, 18, 165, '#4ADE80', 0.4, 5);
+            this.addFloatingText(this.player.x, this.player.y - 34, `+${healAmt} QUEBRA-SELO!`, '#4ADE80', 1.05);
+          }
+        }
       }
       if (finalAmount <= 0) {
         enemy.hitFlashTimer = 0.08;
@@ -4268,6 +6206,9 @@ export class DarkoriaEngine {
         : 1;
     enemy.x += knockX * 0.16 * kbMult;
     enemy.y += knockY * 0.16 * kbMult;
+    if (knockX !== 0 || knockY !== 0) {
+      this.resolveWorldAndObstacleCollision(enemy);
+    }
 
     audioEngine.playHit(isCrit);
     if (this.settings.showDamageNumbers) {
@@ -4282,9 +6223,59 @@ export class DarkoriaEngine {
 
     this.spawnBurst(enemy.x, enemy.y, enemy.accentColor, isCrit ? 7 : 4);
 
+    // Theron (Épico) Passive — Esmagamento Rúnico: every 3rd direct hit stuns 1.15s + AoE shockwave
+    if (isHeroDirectHit && this.hero.id === 'theron' && !this.theronShockwaveLock) {
+      this.theronHitCounter++;
+      if (this.theronHitCounter >= 3) {
+        this.theronHitCounter = 0;
+        if (enemy.hp > 0) {
+          enemy.stunTimer = Math.max(enemy.stunTimer ?? 0, 1.15);
+        }
+        this.spawnRing(enemy.x, enemy.y, 16, 130, '#A855F7', 0.42, 6);
+        this.spawnRing(enemy.x, enemy.y, 12, 95, '#FBBF24', 0.34, 4);
+        this.spawnBurst(enemy.x, enemy.y, '#FDE047', 14);
+        this.addFloatingText(
+          enemy.x,
+          enemy.y - enemy.radius - 26,
+          'ESMAGAMENTO RÚNICO!',
+          '#FDE047',
+          1.08
+        );
+        const shockDmg = Math.max(8, Math.round(this.player.damage * 1.25));
+        this.theronShockwaveLock = true;
+        try {
+          for (const other of this.fillEnemySnapshot(this.enemySnapInner)) {
+            if (other.id === enemy.id) continue;
+            if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 130 + other.radius) {
+              other.stunTimer = Math.max(other.stunTimer ?? 0, 1.15);
+              this.damageEnemy(other, shockDmg, true, 0, 0, false);
+            }
+          }
+        } finally {
+          this.theronShockwaveLock = false;
+        }
+      }
+    }
+
     if (enemy.hp <= 0) {
       this.ultimateCharge = Math.min(100, this.ultimateCharge + (enemy.kind === 'boss' ? 35 : 5));
+      if (
+        this.dragonSynergyDef?.reaction.id === 'nox_drain' &&
+        (enemy.noxMarked || isHeroDirectHit)
+      ) {
+        this.triggerNoxSiphon();
+      }
       this.handleEnemyKilled(enemy, idx);
+      return;
+    }
+
+    if (isHeroDirectHit) {
+      if (this.dragonSynergyDef?.dragonId === 'sylvara' && enemy.poisonTimer > 0) {
+        enemy.poisonStacks = Math.min(5, (enemy.poisonStacks ?? 0) + 1);
+      } else if (this.dragonSynergyDef?.dragonId === 'noxar') {
+        enemy.noxMarked = true;
+      }
+      this.triggerElementalReaction(enemy, finalAmount, isCrit);
     }
   }
 
@@ -4297,6 +6288,7 @@ export class DarkoriaEngine {
       sourceName: enemy.name,
       rewardMultiplier: this.map.rewardMultiplier,
       eggId: enemy.eggGuardianId ?? this.map.eggId,
+      difficulty: this.campaignStageDef ? this.campaignDifficulty : undefined,
     });
     if (drops.length === 0) return;
 
@@ -4323,10 +6315,10 @@ export class DarkoriaEngine {
     this.spawnBurst(enemy.x, enemy.y, color, 20);
     this.addFloatingText(
       enemy.x,
-      enemy.y - 46,
-      `★ SAQUE ${bestDrop.rarity.toUpperCase()}: ${bestDrop.name}`,
+      enemy.y - 42,
+      `★ ${bestDrop.name}`,
       color,
-      1.18
+      0.92
     );
 
     if (rarityOrder[bestDrop.rarity] >= 3 || bestDrop.kind === 'equipment') {
@@ -4334,7 +6326,7 @@ export class DarkoriaEngine {
         name: bestDrop.name,
         rarity: bestDrop.rarity,
         sourceName: enemy.name,
-        timerSec: 4.5,
+        timerSec: 2.6,
       };
     }
   }
@@ -4349,6 +6341,16 @@ export class DarkoriaEngine {
     }
 
     this.kills++;
+    if (this.campaignStageDef && this.campaignStageDef.sideQuestKind === 'kills' && !this.campaignSideQuestCompleted) {
+      this.campaignSideQuestProgress = Math.min(
+        this.campaignStageDef.sideQuestTarget,
+        this.campaignSideQuestProgress + 1
+      );
+      if (this.campaignSideQuestProgress >= this.campaignStageDef.sideQuestTarget) {
+        this.campaignSideQuestCompleted = true;
+        this.pushCampaignNotice(`Missão Secundária concluída: ${this.campaignStageDef.sideQuestTitle}!`, 4.8);
+      }
+    }
     if (enemy.enemyCategory === 'elite') {
       this.elitesDefeated++;
     } else if (enemy.enemyCategory === 'mini_chefe') {
@@ -4358,7 +6360,7 @@ export class DarkoriaEngine {
       this.gainXp(Math.round(210 * this.map.rewardMultiplier));
       this.ultimateCharge = Math.min(100, this.ultimateCharge + 28);
       audioEngine.playQuestComplete();
-      this.pushWorldNotice(`MINI-CHEFE ABATIDO: ${enemy.name}! +${mbCoins} Ouro e Saque Épico!`, 5.2);
+      this.pushWorldNotice(`Mini-chefe ${enemy.name} abatido (+${mbCoins} Ouro)`, 2.8);
     }
 
     this.spawnBurst(enemy.x, enemy.y, enemy.primaryColor, enemy.kind === 'boss' ? 32 : 12);
@@ -4387,6 +6389,17 @@ export class DarkoriaEngine {
       this.spawnRing(enemy.x, enemy.y, 20, 260, '#F59E0B', 0.6, 8);
       this.triggerShake(0.5, 12);
       this.coinsCollectedInMatch += 120;
+      if (this.campaignStageDef) {
+        if (this.campaignStageDef.objectiveType === 'defeat_boss') {
+          this.campaignObjectiveProgress = 1;
+          this.checkNarrativeObjectiveCompletion();
+          if (this.pendingVictoryTimer <= 0) {
+            this.pendingVictoryTimer = 1.25;
+            this.pendingVictoryType = 'campaign_cleared';
+          }
+          return;
+        }
+      }
       if (this.secretSanctum && this.secretSanctum.unlocked && !this.secretSanctum.guardianDefeated && this.dragonEggPickup && this.map.isCampaignRegion) {
         this.secretSanctum.guardianDefeated = true;
         this.dragonEggPickup.manifested = true;
@@ -4500,9 +6513,36 @@ export class DarkoriaEngine {
     const p = this.player;
     if (p.iFrames > 0 || p.invulnerableTimer > 0 || this.isFinished) return;
 
+    // Noxar Passive Aura ("Manto Noturno"): +10% evasion chance
+    if (this.dragonSynergyDef?.dragonId === 'noxar' && Math.random() < 0.1) {
+      this.spawnBurst(p.x, p.y, '#A855F7', 6);
+      this.addFloatingText(p.x, p.y - 30, 'MANTO NOTURNO!', '#C084FC', 0.9);
+      return;
+    }
+
     const shieldReduction = p.shieldTimer > 0 ? 0.4 : 0;
-    const totalReduction = Math.min(0.82, p.armor + shieldReduction);
-    const finalDmg = Math.max(1, Math.round(rawDamage * (1 - totalReduction)));
+    // Glacius Passive Aura ("Geada Protetora"): -12% damage from nearby enemies
+    const nearbyFrostReduction =
+      this.dragonSynergyDef?.dragonId === 'glacius' &&
+      attacker &&
+      Math.hypot(attacker.x - p.x, attacker.y - p.y) <= 220 + attacker.radius
+        ? this.dragonSynergyDef.passiveAura.heroBuffPct
+        : 0;
+    const totalReduction = Math.min(0.84, p.armor + shieldReduction + nearbyFrostReduction);
+    let finalDmg = Math.max(1, Math.round(rawDamage * (1 - totalReduction)));
+
+    // Aetherion Shield absorption ("Julgamento Solar" 20% maxHp shield)
+    if (this.playerAbsorbShieldHp > 0) {
+      const absorbed = Math.min(this.playerAbsorbShieldHp, finalDmg);
+      this.playerAbsorbShieldHp -= absorbed;
+      finalDmg -= absorbed;
+      if (finalDmg <= 0) {
+        p.hitFlashTimer = 0.08;
+        p.iFrames = 0.25;
+        this.addFloatingText(p.x, p.y - 30, `ABSORVIDO (${absorbed})`, '#FEF08A', 0.9);
+        return;
+      }
+    }
 
     p.hp = Math.max(0, p.hp - finalDmg);
     p.hitFlashTimer = 0.2;
@@ -4535,6 +6575,19 @@ export class DarkoriaEngine {
     }
 
     if (p.hp <= 0) {
+      if (this.isPvpArena) {
+        return;
+      }
+      if (this.isOpenWorld) {
+        if (!this.openWorldDefeatTriggered) {
+          this.openWorldDefeatTriggered = true;
+          this.activeBattleRing = null;
+          this.openWorldPhase = 'exploration';
+          p.hp = p.maxHp;
+          this.onOpenWorldDefeat?.();
+        }
+        return;
+      }
       if (this.isSurvivalMode) {
         const survivedFirstWave = this.elapsedSec >= 60;
         this.finishMatch(
@@ -4586,10 +6639,42 @@ export class DarkoriaEngine {
   }
 
   private gainXp(amount: number): void {
-    const p = this.player;
-    p.xp += amount;
+    this.player.xp += amount;
+    this.triggerNextLevelUpIfReady();
+  }
 
-    if (p.xp >= p.xpToNext) {
+  private triggerNextLevelUpIfReady(): void {
+    const p = this.player;
+    if (this.settings.autoLevelUp) {
+      let guard = 0;
+      while (p.xp >= p.xpToNext && guard < 10) {
+        guard++;
+        p.xp -= p.xpToNext;
+        p.level += 1;
+        p.xpToNext = this.getXpToNextLevel(p.level);
+        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12));
+
+        audioEngine.playLevelUp();
+        this.spawnRing(p.x, p.y, 16, 140, '#F59E0B', 0.5, 6);
+
+        const choices = this.rollEvolutionChoices();
+        if (choices.length > 0) {
+          const best = this.pickBestAutoEvolution(choices);
+          this.applyEvolution(best);
+          this.autoLevelNotice = {
+            level: p.level,
+            evolutionName: best.name,
+            summary: this.formatEvolutionSummary(best),
+            accentColor: best.accentColor,
+            timerSec: 3.8,
+          };
+        }
+        this.pendingLevelUpChoices = null;
+      }
+      return;
+    }
+
+    if (!this.pendingLevelUpChoices && p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = this.getXpToNextLevel(p.level);
@@ -4597,22 +6682,7 @@ export class DarkoriaEngine {
 
       audioEngine.playLevelUp();
       this.spawnRing(p.x, p.y, 16, 140, '#F59E0B', 0.5, 6);
-
-      const choices = this.rollEvolutionChoices();
-      if (this.settings.autoLevelUp && choices.length > 0) {
-        const best = this.pickBestAutoEvolution(choices);
-        this.applyEvolution(best);
-        this.autoLevelNotice = {
-          level: p.level,
-          evolutionName: best.name,
-          summary: this.formatEvolutionSummary(best),
-          accentColor: best.accentColor,
-          timerSec: 3.8,
-        };
-        this.pendingLevelUpChoices = null;
-      } else {
-        this.pendingLevelUpChoices = choices;
-      }
+      this.pendingLevelUpChoices = this.rollEvolutionChoices();
     }
   }
 
@@ -4671,30 +6741,32 @@ export class DarkoriaEngine {
     }
 
     const mult = this.map.rewardMultiplier;
-    const baseCoins =
-      this.coinsCollectedInMatch +
-      this.kills * 3 +
-      this.player.level * 12 +
-      (victory ? 120 : 35) +
-      (this.bossDefeated ? 180 : 0);
-    const coins = Math.round(baseCoins * mult);
+    let coins = Math.round(
+      (this.coinsCollectedInMatch +
+        this.kills * 3 +
+        this.player.level * 12 +
+        (victory ? 120 : 35) +
+        (this.bossDefeated ? 180 : 0)) *
+        mult
+    );
 
-    const crystals = Math.round(
+    let crystals = Math.round(
       ((victory ? 10 : 2) +
         (this.bossDefeated ? 14 : 0) +
         Math.floor(this.kills / 18)) *
         mult
     );
 
-    const accountXp = Math.round(
+    let accountXp = Math.round(
       (55 + this.kills * 4 + this.player.level * 16 + (this.bossDefeated ? 140 : 0)) * mult
     );
-    const heroXp = Math.round(accountXp * 0.85);
+    let heroXp = Math.round(accountXp * 0.85);
     const cluesCollectedCount = this.clues.filter((c) => c.collected).length;
-    const elementalEssence = Math.round(
+    let elementalEssence = Math.round(
       (12 + this.kills * 0.8 + cluesCollectedCount * 10 + (this.bossDefeated ? 35 : 0) + (victory ? 18 : 6)) *
         mult
     );
+    let ancestralFragments = 0;
     const dragonXp = this.companion
       ? Math.round((45 + this.kills * 3 + (this.bossDefeated ? 95 : 0) + (victory ? 40 : 12)) * mult)
       : 0;
@@ -4706,8 +6778,71 @@ export class DarkoriaEngine {
         cluesCollectedCount * 6
     );
 
+    let campaignSummary: CampaignMatchSummary | undefined;
+    if (this.campaignStageDef) {
+      const st = this.campaignStageDef;
+      const ch = CAMPAIGN_CHAPTER_MAP[st.chapterId];
+      const diffCfg = CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty];
+      const rewardMult = diffCfg.rewardMult;
+      const sideBonus = this.campaignSideQuestCompleted ? 1.18 : 1.0;
+
+      if (victory && this.campaignObjectiveCompleted) {
+        const tier = this.campaignIsFirstClear ? st.firstClearRewards : st.replayRewards;
+        coins = Math.round((tier.coins + this.coinsCollectedInMatch * 0.5) * rewardMult * sideBonus);
+        crystals = Math.round(tier.crystals * rewardMult);
+        accountXp = Math.round(tier.accountXp * rewardMult * sideBonus);
+        heroXp = Math.round(tier.heroXp * rewardMult * sideBonus);
+        elementalEssence = Math.round(tier.elementalEssence * rewardMult);
+        ancestralFragments = Math.max(0, Math.round(tier.ancestralFragments * rewardMult));
+        for (const m of tier.materials) {
+          this.addCampaignMaterial(m.itemId, m.name, m.qty);
+        }
+      }
+
+      let nightmareRankingBonus = 0;
+      let nightmareEquipmentRewarded = false;
+      if (victory && this.campaignObjectiveCompleted && this.campaignDifficulty === 'pesadelo') {
+        nightmareRankingBonus =
+          450 + (this.bossDefeated ? 450 : 0) + (st.id === 'cap7_s4' ? 600 : 0);
+        const hasEndgameGear = this.lootDrops.some(
+          (d) => d.kind === 'equipment' && (d.rarity === 'mitico' || d.rarity === 'ancestral')
+        );
+        if (!hasEndgameGear) {
+          this.lootDrops.push(
+            rollNightmareStageEquipment(`${st.name} (Pesadelo)`, st.id === 'cap7_s4')
+          );
+        }
+        nightmareEquipmentRewarded = true;
+      }
+
+      campaignSummary = {
+        stageId: st.id,
+        chapterId: st.chapterId,
+        stageName: st.name,
+        chapterTitle: ch.title,
+        difficulty: this.campaignDifficulty,
+        objectiveType: st.objectiveType,
+        objectiveCompleted: Boolean(victory && this.campaignObjectiveCompleted),
+        sideQuestCompleted: this.campaignSideQuestCompleted,
+        secretAreaDiscovered: this.campaignSecretDiscovered,
+        chestsOpened: this.chests.filter((c) => c.opened).length,
+        materialsCollected: Object.values(this.campaignMaterialsEarned),
+        isFirstClear: this.campaignIsFirstClear,
+        unlockedDragonEggId:
+          victory && this.campaignObjectiveCompleted && this.campaignIsFirstClear
+            ? st.firstClearRewards.dragonEggId ?? null
+            : null,
+        unlockedNightmare: Boolean(
+          victory && this.campaignObjectiveCompleted && st.id === 'cap7_s4'
+        ),
+        serverVerified: false,
+        nightmareRankingBonus: nightmareRankingBonus > 0 ? nightmareRankingBonus : undefined,
+        nightmareEquipmentRewarded,
+      };
+    }
+
     const expeditionSummary =
-      this.map.isCampaignRegion && this.map.eggId
+      !this.campaignStageDef && this.map.isCampaignRegion && this.map.eggId
         ? {
             regionId: this.map.id as CampaignRegionId,
             eggId: this.map.eggId,
@@ -4743,11 +6878,13 @@ export class DarkoriaEngine {
         accountXp,
         heroXp,
         elementalEssence,
+        ancestralFragments: ancestralFragments > 0 ? ancestralFragments : undefined,
         dragonXp,
         incubationGain,
       },
       lootDrops: [...this.lootDrops],
       expeditionSummary,
+      campaignSummary,
     };
 
     if (this.onFinishCallback) {
@@ -4775,28 +6912,88 @@ export class DarkoriaEngine {
     return best;
   }
 
+  private distPointToSegmentSq(
+    px: number,
+    py: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number
+  ): number {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq <= 0.0001) {
+      const dx = px - ax;
+      const dy = py - ay;
+      return dx * dx + dy * dy;
+    }
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+    const cx = ax + abx * t;
+    const cy = ay + aby * t;
+    const dx = px - cx;
+    const dy = py - cy;
+    return dx * dx + dy * dy;
+  }
+
+  private moveEntitySwept(
+    entity: { x: number; y: number; radius: number },
+    targetX: number,
+    targetY: number
+  ): void {
+    if (!Number.isFinite(entity.x) || !Number.isFinite(entity.y)) {
+      this.resolveWorldAndObstacleCollision(entity);
+      return;
+    }
+    if (!Number.isFinite(targetX) || !Number.isFinite(targetY)) {
+      return;
+    }
+    const dx = targetX - entity.x;
+    const dy = targetY - entity.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.001) return;
+    const stepMax = Math.max(8, entity.radius * 0.7);
+    const steps = Math.min(24, Math.max(1, Math.ceil(dist / stepMax)));
+    const sx = dx / steps;
+    const sy = dy / steps;
+    for (let s = 0; s < steps; s++) {
+      entity.x += sx;
+      entity.y += sy;
+      this.resolveWorldAndObstacleCollision(entity);
+    }
+  }
+
   private resolveWorldAndObstacleCollision(entity: {
     x: number;
     y: number;
     radius: number;
   }): void {
-    const pad = entity.radius + 24;
+    const center = this.worldSize * 0.5;
+    if (!Number.isFinite(entity.x)) entity.x = center;
+    if (!Number.isFinite(entity.y)) entity.y = center;
+    const pad = (Number.isFinite(entity.radius) ? entity.radius : 20) + 24;
+    for (let pass = 0; pass < 2; pass++) {
+      if (entity.x < pad) entity.x = pad;
+      if (entity.y < pad) entity.y = pad;
+      if (entity.x > this.worldSize - pad) entity.x = this.worldSize - pad;
+      if (entity.y > this.worldSize - pad) entity.y = this.worldSize - pad;
+
+      for (const obs of this.obstacles) {
+        const dx = entity.x - obs.x;
+        const dy = entity.y - obs.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        const minDist = entity.radius + obs.radius;
+        if (dist < minDist) {
+          const push = minDist - dist;
+          entity.x += (dx / dist) * push;
+          entity.y += (dy / dist) * push;
+        }
+      }
+    }
     if (entity.x < pad) entity.x = pad;
     if (entity.y < pad) entity.y = pad;
     if (entity.x > this.worldSize - pad) entity.x = this.worldSize - pad;
     if (entity.y > this.worldSize - pad) entity.y = this.worldSize - pad;
-
-    for (const obs of this.obstacles) {
-      const dx = entity.x - obs.x;
-      const dy = entity.y - obs.y;
-      const dist = Math.hypot(dx, dy) || 0.01;
-      const minDist = entity.radius + obs.radius;
-      if (dist < minDist) {
-        const push = minDist - dist;
-        entity.x += (dx / dist) * push;
-        entity.y += (dy / dist) * push;
-      }
-    }
   }
 
   private spawnRing(
@@ -4949,6 +7146,7 @@ export class DarkoriaEngine {
             synergyName: syn.name,
             isSupremeAffinity: syn.isSupremeAffinity,
             commandReady: skills.some((s) => s.ready),
+            frenzySec: this.dragonFrenzyTimer,
             skills,
           };
         })()
@@ -4960,14 +7158,19 @@ export class DarkoriaEngine {
     const activeMiniBoss = this.enemies.find((e) => e.enemyCategory === 'mini_chefe') ?? null;
 
     const bossPhase: 1 | 2 | 3 = featuredBoss?.bossPhase ?? 1;
+    const bespokePhaseName =
+      !featuredBoss?.isEggGuardian && this.bossDef.phaseNames
+        ? this.bossDef.phaseNames[bossPhase - 1]
+        : undefined;
     const bossPhaseName =
-      bossPhase === 3
+      bespokePhaseName ??
+      (bossPhase === 3
         ? 'FASE III · COLAPSO FINAL'
         : bossPhase === 2
           ? 'FASE II · FÚRIA ARCANA'
           : featuredBoss?.isEggGuardian
             ? 'FASE I · GUARDIÃO DO OVO'
-            : 'FASE I · DESPERTAR';
+            : 'FASE I · DESPERTAR');
 
     const cdScale =
       Math.max(
@@ -5006,6 +7209,9 @@ export class DarkoriaEngine {
         cooldown: this.dodgeCooldown,
         maxCooldown: this.dodgeMaxCooldown,
         active: this.dodgeActiveTimer > 0,
+        charges: this.dodgeCharges,
+        maxCharges: this.dodgeMaxCharges,
+        chargeCooldown: this.dodgeCooldown,
       },
       combo: {
         count: this.comboCount,
@@ -5046,6 +7252,9 @@ export class DarkoriaEngine {
               featuredBoss.isEggGuardian && featuredBoss.eggGuardianId
                 ? EGG_GUARDIAN_MECHANICS[featuredBoss.eggGuardianId].mechanicNote
                 : undefined,
+            isEntrancePlaying: Boolean(
+              featuredBoss.bossEntranceTimer && featuredBoss.bossEntranceTimer > 0
+            ),
           }
         : null,
       miniBossActive: activeMiniBoss
@@ -5073,6 +7282,51 @@ export class DarkoriaEngine {
       autoLevelNotice: this.autoLevelNotice ? { ...this.autoLevelNotice } : null,
       fps: this.lastFps,
       expedition,
+      campaignStage: this.campaignStageDef
+        ? (() => {
+            const st = this.campaignStageDef;
+            const ch = CAMPAIGN_CHAPTER_MAP[st.chapterId];
+            const allyObj = this.campaignStageObjects.find((o) => o.kind === 'protect_ally');
+            return {
+              stageId: st.id,
+              chapterId: st.chapterId,
+              chapterTitle: ch.title,
+              stageName: st.name,
+              difficulty: this.campaignDifficulty,
+              objectiveType: st.objectiveType,
+              objectiveLabel: st.objectiveLabel,
+              objectiveProgress: this.campaignObjectiveProgress,
+              objectiveTarget: st.objectiveTarget,
+              objectiveCompleted: this.campaignObjectiveCompleted,
+              sideQuestTitle: st.sideQuestTitle,
+              sideQuestProgress: this.campaignSideQuestProgress,
+              sideQuestTarget: st.sideQuestTarget,
+              sideQuestCompleted: this.campaignSideQuestCompleted,
+              secretAreaName: st.secretAreaName,
+              secretAreaDiscovered: this.campaignSecretDiscovered,
+              protectNpcHp: allyObj?.hp,
+              protectNpcMaxHp: allyObj?.maxHp,
+              waveCurrent:
+                st.objectiveType === 'survive_waves' || st.objectiveType === 'protect_npc'
+                  ? Math.max(1, this.campaignWaveIndex)
+                  : undefined,
+              waveTotal:
+                st.objectiveType === 'survive_waves'
+                  ? st.objectiveTarget
+                  : st.objectiveType === 'protect_npc'
+                    ? 3
+                    : undefined,
+              materialsCollected: Object.values(this.campaignMaterialsEarned).reduce(
+                (acc, m) => acc + m.quantity,
+                0
+              ),
+              activeDialogue: this.campaignDialogueQueue[0] ?? null,
+              dialogueQueueCount: this.campaignDialogueQueue.length,
+              stageNotice: this.campaignStageNotice,
+              stageNoticeTimerSec: this.campaignStageNoticeTimerSec,
+            };
+          })()
+        : null,
       companion: companionHud,
       openWorld: {
         chestsOpened: this.chests.filter((c) => c.opened).length,

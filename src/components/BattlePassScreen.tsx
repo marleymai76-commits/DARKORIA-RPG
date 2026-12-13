@@ -9,21 +9,26 @@ import {
   Gem,
   Gift,
   Lock,
+  Shield,
   ShieldCheck,
   Sparkles,
   Swords,
 } from 'lucide-react';
 import {
+  BATTLE_PASS_BONUS_XP_PER_LEVEL,
   BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
   BATTLE_PASS_DRAGON_MILESTONES,
+  BATTLE_PASS_HERO_MILESTONES,
   BATTLE_PASS_MAX_LEVEL,
   BATTLE_PASS_PREMIUM_COST_CRYSTALS,
   BATTLE_PASS_PREMIUM_XP_BONUS,
   BATTLE_PASS_SEASON_TITLE,
   BATTLE_PASS_TIERS,
   BattlePassReward,
-  getBattlePassXpForLevel,
+  EndgameDragonChestReward,
+  getBattlePassCurrentXpRequirement,
   getClaimableBattlePassCount,
+  getPendingBonusChestsCount,
   getSeasonCountdownText,
   normalizeBattlePassState,
 } from '../data/battlePass';
@@ -33,10 +38,16 @@ import { PlayerProfile } from '../types/game';
 
 interface BattlePassScreenProps {
   profile: PlayerProfile;
-  onActivatePremium: () => { ok: boolean; message: string };
-  onBuyLevel: () => { ok: boolean; message: string };
-  onClaimReward: (level: number, track: 'free' | 'premium') => { ok: boolean; message: string };
-  onClaimAll: () => { ok: boolean; message: string };
+  onActivatePremium: () => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onBuyLevel: () => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onClaimReward: (
+    level: number,
+    track: 'free' | 'premium'
+  ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onClaimBonusChest?: () =>
+    | Promise<{ ok: boolean; message: string; reward?: EndgameDragonChestReward }>
+    | { ok: boolean; message: string; reward?: EndgameDragonChestReward };
+  onClaimAll: () => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onGoToDragons: () => void;
   onBack: () => void;
 }
@@ -46,15 +57,22 @@ export function BattlePassScreen({
   onActivatePremium,
   onBuyLevel,
   onClaimReward,
+  onClaimBonusChest,
   onClaimAll,
   onGoToDragons,
   onBack,
 }: BattlePassScreenProps) {
   const bp = useMemo(() => normalizeBattlePassState(profile.battlePass), [profile.battlePass]);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [latestChestReward, setLatestChestReward] = useState<EndgameDragonChestReward | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const xpReq = getBattlePassXpForLevel(bp.level);
-  const xpPct = bp.level >= BATTLE_PASS_MAX_LEVEL ? 100 : Math.min(100, Math.round((bp.xp / xpReq) * 100));
+  const isBonusMode = bp.level >= BATTLE_PASS_MAX_LEVEL;
+  const bonusLevel = bp.bonusLevel ?? 0;
+  const claimedBonusLevels = bp.claimedBonusLevels ?? 0;
+  const pendingBonusChests = getPendingBonusChestsCount(bp);
+  const xpReq = getBattlePassCurrentXpRequirement(bp);
+  const xpPct = Math.min(100, Math.round((bp.xp / Math.max(1, xpReq)) * 100));
   const claimableCount = getClaimableBattlePassCount(bp);
   const seasonCountdown = getSeasonCountdownText();
 
@@ -77,6 +95,7 @@ export function BattlePassScreen({
     const canClaim = unlockedByLevel && unlockedByTrack && !isClaimed;
     const rarity = RARITY_META[reward.rarity];
     const isDragon = reward.kind === 'dragon_unlock';
+    const isHero = reward.kind === 'hero_unlock' || Boolean(reward.unlockHeroId);
 
     return (
       <div
@@ -100,13 +119,21 @@ export function BattlePassScreen({
               {track === 'premium' ? 'Passe Dracônico' : 'Trilha Gratuita'}
             </span>
             <span className={`font-bold uppercase ${rarity.textClass}`}>
-              {isDragon ? 'Dragão Lendário' : rarity.label}
+              {isDragon && reward.unlockHeroId
+                ? 'Dragão + Herói Épico'
+                : isDragon
+                  ? 'Dragão Lendário'
+                  : isHero
+                    ? 'Desbloqueio de Herói'
+                    : rarity.label}
             </span>
           </div>
 
           <div className="flex items-start gap-2">
             {isDragon ? (
               <Flame className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            ) : isHero ? (
+              <Shield className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
             ) : reward.kind === 'equipment' || reward.kind === 'chest' ? (
               <Swords className="w-4 h-4 text-purple-300 shrink-0 mt-0.5" />
             ) : (
@@ -138,11 +165,18 @@ export function BattlePassScreen({
           ) : canClaim ? (
             <button
               type="button"
-              onClick={() => {
-                audioEngine.playChestOpen();
-                handleFeedback(onClaimReward(level, track));
+              disabled={busy}
+              onClick={async () => {
+                if (busy) return;
+                setBusy(true);
+                try {
+                  audioEngine.playChestOpen();
+                  handleFeedback(await onClaimReward(level, track));
+                } finally {
+                  setBusy(false);
+                }
               }}
-              className="w-full min-h-[34px] rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] text-xs font-extrabold tracking-wide cursor-pointer"
+              className="w-full min-h-[34px] rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 disabled:opacity-45 text-[#0B0812] text-xs font-extrabold tracking-wide cursor-pointer disabled:cursor-not-allowed"
             >
               Resgatar
             </button>
@@ -216,11 +250,18 @@ export function BattlePassScreen({
             {claimableCount > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  audioEngine.playChestOpen();
-                  handleFeedback(onClaimAll());
+                disabled={busy}
+                onClick={async () => {
+                  if (busy) return;
+                  setBusy(true);
+                  try {
+                    audioEngine.playChestOpen();
+                    handleFeedback(await onClaimAll());
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
-                className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 hover:brightness-110 text-[#07120E] font-display font-extrabold tracking-wide flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 hover:brightness-110 disabled:opacity-45 text-[#07120E] font-display font-extrabold tracking-wide flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Resgatar Tudo ({claimableCount})</span>
@@ -262,13 +303,18 @@ export function BattlePassScreen({
                   <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
                     Progresso da Temporada
                   </span>
-                  <div className="flex items-baseline gap-2.5 mt-0.5">
+                  <div className="flex flex-wrap items-baseline gap-2.5 mt-0.5">
                     <span className="font-display text-2xl sm:text-3xl font-black text-amber-200 font-mono-num">
                       Nível {bp.level}
                     </span>
                     <span className="text-xs text-slate-400 font-mono-num">
                       / {BATTLE_PASS_MAX_LEVEL}
                     </span>
+                    {isBonusMode && (
+                      <span className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500/25 to-orange-500/25 border border-amber-400/60 text-amber-200 text-xs font-display font-extrabold">
+                        + Nível Bónus {bonusLevel}
+                      </span>
+                    )}
                     {bp.isPremium && (
                       <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-bold">
                         +{Math.round(BATTLE_PASS_PREMIUM_XP_BONUS * 100)}% XP Dracônico
@@ -278,8 +324,8 @@ export function BattlePassScreen({
                 </div>
 
                 <div className="text-right font-mono-num text-xs text-slate-300">
-                  {bp.level >= BATTLE_PASS_MAX_LEVEL
-                    ? 'Nível Máximo Alcançado'
+                  {isBonusMode
+                    ? `${bp.xp} / ${BATTLE_PASS_BONUS_XP_PER_LEVEL} XP (Próximo Baú Dracônico)`
                     : `${bp.xp} / ${xpReq} XP`}
                 </div>
               </div>
@@ -292,7 +338,9 @@ export function BattlePassScreen({
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                Ganhe XP do Passe automaticamente ao concluir partidas de Darkoria Hunt, Modo Sobrevivência, Expedições e ao resgatar Missões Diárias (+65 XP) e Semanais (+140 XP).
+                {isBonusMode
+                  ? 'Níveis Bónus Infinitos ativos! Cada barra de XP completa após o Nível 30 gera 1 Baú Dracônico de Endgame (Ouro, Essências Elementais, Pedras de Encantamento e chance de Fragmentos Ancestrais).'
+                  : 'Ganhe XP do Passe automaticamente ao concluir partidas de Darkoria Hunt, Modo Sobrevivência, Expedições e ao resgatar Missões Diárias (+65 XP) e Semanais (+140 XP).'}
               </p>
             </div>
 
@@ -312,10 +360,16 @@ export function BattlePassScreen({
               ) : (
                 <button
                   type="button"
-                  disabled={profile.crystals < BATTLE_PASS_PREMIUM_COST_CRYSTALS}
-                  onClick={() => {
-                    audioEngine.playChestOpen();
-                    handleFeedback(onActivatePremium());
+                  disabled={busy || profile.crystals < BATTLE_PASS_PREMIUM_COST_CRYSTALS}
+                  onClick={async () => {
+                    if (busy) return;
+                    setBusy(true);
+                    try {
+                      audioEngine.playChestOpen();
+                      handleFeedback(await onActivatePremium());
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
                   className="w-full min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display font-black text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                 >
@@ -329,12 +383,19 @@ export function BattlePassScreen({
               <button
                 type="button"
                 disabled={
+                  busy ||
                   bp.level >= BATTLE_PASS_MAX_LEVEL ||
                   profile.crystals < BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS
                 }
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  handleFeedback(onBuyLevel());
+                onClick={async () => {
+                  if (busy) return;
+                  setBusy(true);
+                  try {
+                    audioEngine.playUiClick();
+                    handleFeedback(await onBuyLevel());
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
                 className="w-full min-h-[42px] px-4 rounded-xl bg-[#19132C] hover:bg-[#231B3D] disabled:opacity-45 border border-sky-400/35 text-sky-200 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
@@ -346,6 +407,173 @@ export function BattlePassScreen({
                 </span>
               </button>
             </div>
+          </div>
+        </section>
+
+        {/* Infinite Endgame Bonus Levels & Dragon Chest Section */}
+        <section
+          className={`rounded-2xl border p-5 space-y-4 ${
+            isBonusMode
+              ? 'border-amber-400/55 bg-gradient-to-r from-[#1F122B] via-[#271525] to-[#2B1910] shadow-[0_0_26px_rgba(245,158,11,0.16)]'
+              : 'border-purple-500/25 bg-[#120D1F]'
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  {isBonusMode
+                    ? `Nível 30 + Nível Bónus ${bonusLevel} · Endgame Infinito`
+                    : 'Níveis Bónus Infinitos (Desbloqueia no Nível 30/30)'}
+                </span>
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-extrabold text-amber-100">
+                Baú Dracônico de Endgame
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+                Cada {BATTLE_PASS_BONUS_XP_PER_LEVEL} XP ganhos após o Nível 30 concedem 1 Baú
+                Dracônico repetível contendo{' '}
+                <strong className="text-amber-200">Ouro (650–1.100)</strong>,{' '}
+                <strong className="text-purple-200">Essências Elementais (55–95)</strong>,{' '}
+                <strong className="text-sky-200">Pedras de Encantamento (2–4)</strong> e{' '}
+                <strong className="text-emerald-200">50% de chance de Fragmentos Ancestrais (2–5)</strong>.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+              <div className="rounded-xl bg-black/40 border border-amber-500/25 px-3.5 py-2 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Baús Prontos / Abertos
+                </div>
+                <div className="font-mono-num text-base font-extrabold text-amber-200">
+                  {pendingBonusChests} pronto(s){' '}
+                  <span className="text-xs font-normal text-slate-400">
+                    ({claimedBonusLevels} abertos)
+                  </span>
+                </div>
+              </div>
+
+              {onClaimBonusChest && (
+                <button
+                  type="button"
+                  disabled={busy || !isBonusMode || pendingBonusChests <= 0}
+                  onClick={async () => {
+                    if (busy) return;
+                    setBusy(true);
+                    try {
+                      audioEngine.playChestOpen();
+                      const res = await onClaimBonusChest();
+                      handleFeedback(res);
+                      if (res.ok && res.reward) {
+                        setLatestChestReward(res.reward);
+                      }
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="min-h-[46px] px-5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span>
+                    {pendingBonusChests > 0
+                      ? `Abrir Baú Dracônico (${pendingBonusChests})`
+                      : isBonusMode
+                        ? 'Encha a Barra de XP'
+                        : 'Alcance o Nível 30'}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {latestChestReward && (
+            <div className="rounded-xl border border-emerald-400/45 bg-emerald-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-bold text-emerald-200">
+                Baú Dracônico #{latestChestReward.bonusLevelIndex} Aberto:
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono-num font-bold">
+                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
+                  +{latestChestReward.coins} Ouro
+                </span>
+                <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-200">
+                  +{latestChestReward.elementalEssence} Essências
+                </span>
+                <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200">
+                  +{latestChestReward.enchantStones} Pedra(s) Rúnica(s)
+                </span>
+                {latestChestReward.ancestralFragments > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-teal-500/20 text-teal-200">
+                    +{latestChestReward.ancestralFragments} Fragmentos Ancestrais
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 5 Hero Unlock Milestones Summary */}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm sm:text-base font-bold text-amber-200 flex items-center gap-2">
+              <Shield className="w-4 h-4 text-amber-400" />
+              <span>Marcos de Heróis — Desbloqueio dos 5 Heróis</span>
+            </h2>
+            <span className="text-xs text-slate-400">
+              Theron (Épico) desbloqueia exclusivamente no Nv. 30 Premium ou por 1.500 Cristais
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {BATTLE_PASS_HERO_MILESTONES.map((hm) => {
+              const owned = profile.unlockedHeroes.includes(hm.heroId);
+              const isEpic = hm.heroId === 'theron';
+              return (
+                <div
+                  key={hm.heroId}
+                  className={isEpic ? 'rounded-xl p-[1.5px] darkoria-hero-epic-frame' : ''}
+                >
+                  <div
+                    className={`h-full rounded-[11px] p-3 space-y-1.5 ${
+                      isEpic
+                        ? 'bg-[#19102B]'
+                        : 'bg-[#120E20] border'
+                    }`}
+                    style={!isEpic ? { borderColor: `${hm.accentColor}4D` } : undefined}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px]">
+                      <span
+                        className="font-bold uppercase tracking-wider truncate"
+                        style={{ color: hm.accentColor }}
+                      >
+                        {hm.rarityLabel}
+                      </span>
+                      <span
+                        className={`font-bold shrink-0 ${
+                          owned ? 'text-emerald-300' : 'text-slate-400'
+                        }`}
+                      >
+                        {owned ? 'Liberado' : 'Bloqueado'}
+                      </span>
+                    </div>
+                    <div className="font-display text-sm font-extrabold text-white">
+                      {hm.heroName}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      {hm.track === 'free' ? (
+                        <span>
+                          Trilha Gratuita: <strong className="text-sky-300">Nv. {hm.level}</strong>
+                        </span>
+                      ) : (
+                        <span>
+                          Passe Premium: <strong className="text-amber-300">Nv. {hm.level}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 

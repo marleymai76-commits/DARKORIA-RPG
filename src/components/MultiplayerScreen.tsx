@@ -23,6 +23,10 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import {
+  CAMPAIGN_DIFFICULTY_MAP,
+  CAMPAIGN_STAGE_MAP,
+} from '../data/campaign';
 import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { MAPS } from '../data/maps';
@@ -47,7 +51,7 @@ import {
   updateGuildDescription,
 } from '../services/firebase';
 import { multiplayerService, RealtimeSnapshot } from '../services/multiplayer';
-import { MapId, PlayerProfile } from '../types/game';
+import { CampaignDifficulty, MapId, PlayerProfile } from '../types/game';
 import {
   ActiveMultiplayerMatch,
   GuildDoc,
@@ -63,6 +67,8 @@ interface MultiplayerScreenProps {
   firebaseUser: User | null;
   activeGuildId: string;
   activeGuildTag: string;
+  pendingCampaignCoop?: { stageId: string; difficulty: CampaignDifficulty } | null;
+  onClearPendingCampaignCoop?: () => void;
   onGuildChanged: (guildId: string, guildTag: string) => void;
   onApplyCloudProfile: (cloudData: Partial<PlayerProfile>) => void;
   onLaunchMultiplayerMatch: (match: ActiveMultiplayerMatch) => void;
@@ -94,6 +100,8 @@ export function MultiplayerScreen({
   firebaseUser,
   activeGuildId,
   activeGuildTag,
+  pendingCampaignCoop = null,
+  onClearPendingCampaignCoop,
   onGuildChanged,
   onApplyCloudProfile,
   onLaunchMultiplayerMatch,
@@ -106,6 +114,12 @@ export function MultiplayerScreen({
   const [newRoomMode, setNewRoomMode] = useState<MultiplayerMode>('coop_dungeon');
   const [newRoomMap, setNewRoomMap] = useState<MapId>('eldoria_ruins');
   const [newRoomName, setNewRoomName] = useState('');
+  const [coopCampaignStageId, setCoopCampaignStageId] = useState<string | null>(
+    pendingCampaignCoop?.stageId ?? null
+  );
+  const [coopCampaignDifficulty, setCoopCampaignDifficulty] = useState<CampaignDifficulty>(
+    pendingCampaignCoop?.difficulty ?? 'normal'
+  );
 
   // Chat state
   const [globalChatInput, setGlobalChatInput] = useState('');
@@ -173,6 +187,8 @@ export function MultiplayerScreen({
         mode: room.mode,
         mapId: room.mapId,
         isHost: room.hostClientId === myCid,
+        campaignStageId: room.campaignStageId ?? null,
+        campaignDifficulty: room.campaignDifficulty ?? null,
       });
     });
 
@@ -194,6 +210,18 @@ export function MultiplayerScreen({
       ? profile.campaign.dragons[profile.campaign.activeDragonId]?.level ?? 1
       : 0,
   ]);
+
+  useEffect(() => {
+    if (pendingCampaignCoop && pendingCampaignCoop.stageId in CAMPAIGN_STAGE_MAP) {
+      const stageDef = CAMPAIGN_STAGE_MAP[pendingCampaignCoop.stageId];
+      setTab('rooms');
+      setNewRoomMode('coop_dungeon');
+      setNewRoomMap(stageDef.mapId);
+      setCoopCampaignStageId(stageDef.id);
+      setCoopCampaignDifficulty(pendingCampaignCoop.difficulty);
+      setNewRoomName(`Co-op: ${stageDef.name}`.slice(0, 36));
+    }
+  }, [pendingCampaignCoop]);
 
   useEffect(() => {
     if (tab === 'chat') {
@@ -337,8 +365,15 @@ export function MultiplayerScreen({
 
   const handleCreateRoom = () => {
     audioEngine.playUiClick();
-    multiplayerService.createRoom(newRoomMode, newRoomMap, newRoomName.trim() || undefined);
+    multiplayerService.createRoom(
+      newRoomMode,
+      newRoomMap,
+      newRoomName.trim() || undefined,
+      newRoomMode === 'coop_dungeon' ? coopCampaignStageId : null,
+      newRoomMode === 'coop_dungeon' && coopCampaignStageId ? coopCampaignDifficulty : null
+    );
     setNewRoomName('');
+    onClearPendingCampaignCoop?.();
   };
 
   const handleQuickJoinWorldBossRaid = () => {
@@ -449,7 +484,7 @@ export function MultiplayerScreen({
   return (
     <div className="min-h-dvh w-full bg-[#06050A] text-slate-100 flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-amber-500/25 bg-[#0B0814]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-amber-500/25 bg-[#0B0814]">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -600,6 +635,19 @@ export function MultiplayerScreen({
                       <h2 className="font-display text-xl font-bold text-amber-100 mt-0.5">
                         {currentRoom.name}
                       </h2>
+                      {currentRoom.campaignStageId &&
+                        CAMPAIGN_STAGE_MAP[currentRoom.campaignStageId] && (
+                          <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-[11px] font-semibold text-amber-200">
+                            <span>
+                              Campanha Co-op · {CAMPAIGN_STAGE_MAP[currentRoom.campaignStageId].name}
+                            </span>
+                            {currentRoom.campaignDifficulty && (
+                              <span className="text-sky-300">
+                                ({CAMPAIGN_DIFFICULTY_MAP[currentRoom.campaignDifficulty]?.label ?? 'Normal'})
+                              </span>
+                            )}
+                          </div>
+                        )}
                       <p className="text-xs text-slate-400 mt-0.5">
                         Mapa: {MAPS.find((m) => m.id === currentRoom.mapId)?.name ?? currentRoom.mapId} ·{' '}
                         {currentRoom.members.length}/{currentRoom.maxPlayers} jogadores ·{' '}
@@ -788,6 +836,32 @@ export function MultiplayerScreen({
                     ))}
                   </div>
 
+                  {/* Campaign Stage Co-op Banner (when launched from CampaignScreen) */}
+                  {newRoomMode === 'coop_dungeon' &&
+                    coopCampaignStageId &&
+                    CAMPAIGN_STAGE_MAP[coopCampaignStageId] && (
+                      <div className="rounded-xl border border-amber-400/50 bg-amber-500/10 p-3 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-amber-200 truncate">
+                            Missão de Campanha (Co-op 4P): {CAMPAIGN_STAGE_MAP[coopCampaignStageId].name}
+                          </div>
+                          <div className="text-[11px] text-slate-300">
+                            Dificuldade: {CAMPAIGN_DIFFICULTY_MAP[coopCampaignDifficulty]?.label ?? 'Normal'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoopCampaignStageId(null);
+                            onClearPendingCampaignCoop?.();
+                          }}
+                          className="text-[11px] text-slate-300 hover:text-white underline cursor-pointer shrink-0"
+                        >
+                          Limpar
+                        </button>
+                      </div>
+                    )}
+
                   {/* Map Selector */}
                   {newRoomMode !== 'world_boss' && (
                     <div className="space-y-1.5">
@@ -796,7 +870,10 @@ export function MultiplayerScreen({
                       </label>
                       <select
                         value={newRoomMap}
-                        onChange={(e) => setNewRoomMap(e.target.value as MapId)}
+                        onChange={(e) => {
+                          setNewRoomMap(e.target.value as MapId);
+                          setCoopCampaignStageId(null);
+                        }}
                         className="w-full rounded-xl bg-[#0A0814] border border-white/15 px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
                       >
                         {MAPS.map((m) => (
@@ -877,6 +954,9 @@ export function MultiplayerScreen({
                             <div className="text-xs text-slate-400">
                               Líder: {room.hostName} · {mapName} · {room.members.length}/
                               {room.maxPlayers} jogadores
+                              {room.campaignStageId && CAMPAIGN_STAGE_MAP[room.campaignStageId]
+                                ? ` · Campanha: ${CAMPAIGN_STAGE_MAP[room.campaignStageId].name}`
+                                : ''}
                             </div>
                           </div>
 
@@ -1352,8 +1432,15 @@ export function MultiplayerScreen({
                   )}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Classificação persistente por Poder de Combate, Chefes Abatidos e Dragões Despertos
+                  Classificação persistente por Poder de Combate, Chefes Abatidos, Dragões Despertos e Modo Pesadelo
                 </p>
+                {(profile.stats.nightmareRankingPoints ?? 0) > 0 && (
+                  <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-rose-950/60 border border-rose-400/45 text-[11px] font-bold text-rose-200">
+                    <span>
+                      Seu Bónus Pesadelo: +{(profile.stats.nightmareRankingPoints ?? 0).toLocaleString('pt-BR')} pts ({profile.stats.nightmareClears ?? 0} vitórias)
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {firebaseUser && (

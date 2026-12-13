@@ -125,16 +125,20 @@ export function renderDarkoriaFrame(
   // 11. Atmospheric Floating Spores / Embers / Arcane Motes
   drawAmbientMotes(ctx, visuals, engine.elapsedSec);
 
-  // 12. Crisp Floating Combat Numbers
-  for (const ft of engine.floatingTexts) {
+  // 12. Crisp Floating Combat Numbers (compact)
+  const visibleFloating =
+    engine.floatingTexts.length > 26
+      ? engine.floatingTexts.slice(-26)
+      : engine.floatingTexts;
+  for (const ft of visibleFloating) {
     const t = ft.life / ft.maxLife;
-    const alpha = Math.min(1, t * 1.5);
-    const popScale = t > 0.82 ? 1 + (t - 0.82) * 1.4 : 1;
+    const alpha = Math.min(0.92, t * 1.4);
+    const popScale = t > 0.82 ? 1 + (t - 0.82) * 1.15 : 1;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = `700 ${Math.round(15 * ft.scale * popScale)}px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${Math.round(11 * Math.min(1.18, ft.scale) * popScale)}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 2.4;
     ctx.strokeStyle = '#07050C';
     ctx.strokeText(ft.text, ft.x, ft.y);
     ctx.fillStyle = ft.color;

@@ -1,11 +1,11 @@
-import {
+import type {
   CampaignRegionId,
   DragonEvolutionStage,
   DragonId,
   DragonSkillSlot,
   DragonTrainingAttribute,
   EggStatus,
-} from '../types/game';
+} from '../types/game.ts';
 
 /**
  * Colyseus-ready multiplayer protocol & authoritative dragon/egg contract.

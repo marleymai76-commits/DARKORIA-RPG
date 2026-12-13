@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Cpu, Music, RotateCcw, Sliders, Volume2, VolumeX, X } from 'lucide-react';
+import { Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
+import { MATCH_DURATION_OPTIONS } from '../data/maps';
 import { audioEngine } from '../services/audio';
 import { GameSettings } from '../types/game';
 
@@ -48,7 +49,7 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[75] bg-black/88 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="animate-darkoria-modal-in w-full max-w-xl my-auto rounded-2xl bg-[#131020] border border-purple-500/35 p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">
@@ -398,6 +399,41 @@ export function SettingsModal({
               >
                 Fixo
               </button>
+            </div>
+          </div>
+
+          {/* Match Duration (Hunt) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <div className="font-medium text-slate-200 flex items-center gap-1.5">
+                <Timer className="w-4 h-4 text-amber-400" />
+                <span>Duração da Partida (Caçada)</span>
+              </div>
+              <div className="text-xs text-slate-400">
+                Padrão de 10 min (600s); fases da Campanha usam sempre 10 min
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0B0914] border border-purple-500/25 shrink-0">
+              {MATCH_DURATION_OPTIONS.map((opt) => {
+                const selected = settings.matchDurationSec === opt.seconds;
+                return (
+                  <button
+                    key={opt.seconds}
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onUpdateSettings({ matchDurationSec: opt.seconds });
+                    }}
+                    className={`px-2 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      selected
+                        ? 'bg-amber-500 text-[#0B0812]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {Math.round(opt.seconds / 60)} min
+                  </button>
+                );
+              })}
             </div>
           </div>
 

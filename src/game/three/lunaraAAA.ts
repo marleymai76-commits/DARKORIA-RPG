@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import { PlayerEntity } from '../engine';
 import { HeroShowcaseAction } from './kaelAAA';
 import { computeBloomEmissiveIntensity } from './materials';
+import {
+  attachHeroEquipmentVisuals,
+  buildDetailedHumanEyesAndEars,
+  buildSculptedHandGroup,
+  createAnatomicalLimbGeo,
+  createAnatomicalPelvisGeo,
+  createAnatomicalTorsoGeo,
+  createAnatomySkinMaps,
+  createHairStrandMaps,
+  createSculptedHumanHeadGeo,
+  createTaperedHairLockGeo,
+  HeroVisualLoadout,
+} from './realisticAnatomy3d';
 
 export interface LunaraPbrTextures {
   midnightArmorColor: THREE.CanvasTexture;
@@ -31,6 +44,7 @@ export interface LunaraAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
 }
@@ -50,7 +64,7 @@ export function createLunaraPbrTextures(
   const res = isMobileEco ? 256 : 512;
   const maxAniso = Math.min(isMobileEco ? 2 : 8, Math.max(1, anisotropy));
 
-  // 1. Dark-Blue & Silver Engraved Fantasy Armor PBR Color Map
+  // 1. Twilight Purple & Silver Engraved Elven Armor PBR Color Map
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = res;
   colorCanvas.height = res;
@@ -58,20 +72,20 @@ export function createLunaraPbrTextures(
   const randA = makeSeededRand(51923);
 
   const grad = cCtx.createLinearGradient(0, 0, 0, res);
-  grad.addColorStop(0, '#224477');
-  grad.addColorStop(0.5, '#152c52');
-  grad.addColorStop(1, '#0c1b36');
+  grad.addColorStop(0, '#4a2185');
+  grad.addColorStop(0.5, '#2d1157');
+  grad.addColorStop(1, '#180832');
   cCtx.fillStyle = grad;
   cCtx.fillRect(0, 0, res, res);
 
-  // Subtle brushed twilight steel sheen
+  // Subtle brushed twilight metallic sheen
   for (let i = 0; i < 360; i++) {
     const y = randA() * res;
     const alpha = 0.03 + randA() * 0.045;
     cCtx.strokeStyle =
       randA() > 0.48
-        ? `rgba(165, 210, 255, ${alpha})`
-        : `rgba(8, 16, 36, ${alpha * 1.4})`;
+        ? `rgba(216, 180, 254, ${alpha})`
+        : `rgba(14, 6, 30, ${alpha * 1.4})`;
     cCtx.lineWidth = 1;
     cCtx.beginPath();
     cCtx.moveTo(0, y);
@@ -205,10 +219,10 @@ export function createLunaraPbrTextures(
   }
 
   // Silver-cyan twilight embroidery edges
-  clCtx.strokeStyle = '#cbd5e1';
-  clCtx.lineWidth = 8;
+  clCtx.strokeStyle = '#94a3b8';
+  clCtx.lineWidth = 7;
   clCtx.strokeRect(12, 12, 232, 488);
-  clCtx.strokeStyle = '#38bdf8';
+  clCtx.strokeStyle = '#0284c7';
   clCtx.lineWidth = 2.5;
   clCtx.strokeRect(24, 24, 208, 464);
 
@@ -236,10 +250,11 @@ export function createLunaraPbrTextures(
   sparkCanvas.width = 64;
   sparkCanvas.height = 64;
   const spCtx = sparkCanvas.getContext('2d')!;
-  const spGrad = spCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  spGrad.addColorStop(0, 'rgba(255,255,255,1)');
-  spGrad.addColorStop(0.32, 'rgba(186,230,253,0.92)');
-  spGrad.addColorStop(0.68, 'rgba(56,189,248,0.45)');
+  spCtx.clearRect(0, 0, 64, 64);
+  const spGrad = spCtx.createRadialGradient(32, 32, 1, 32, 32, 25);
+  spGrad.addColorStop(0, 'rgba(224,242,254,0.95)');
+  spGrad.addColorStop(0.32, 'rgba(125,211,252,0.85)');
+  spGrad.addColorStop(0.68, 'rgba(56,189,248,0.34)');
   spGrad.addColorStop(1, 'rgba(59,130,246,0)');
   spCtx.fillStyle = spGrad;
   spCtx.fillRect(0, 0, 64, 64);
@@ -293,73 +308,229 @@ export function createLunaraPbrTextures(
 }
 
 /**
- * Builds an articulated swallowtail segment for Lunara's flowing purple twilight cape.
+ * Builds a draped, pleated 3D cloth cape or tabard segment with natural vertical folds and wrap curvature.
  */
-function createTwilightCapeSegmentGeo(
+function createDrapedTwilightCapeGeo(
   topHalfW: number,
   botHalfW: number,
   height: number,
-  forkedHem: boolean
-): THREE.ExtrudeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-topHalfW, 0);
-  s.lineTo(topHalfW, 0);
-  s.lineTo(botHalfW, -height);
-  if (forkedHem) {
-    // Graceful pointed twilight swallowtail silhouette
-    s.lineTo(botHalfW * 0.62, -height * 1.18);
-    s.lineTo(botHalfW * 0.18, -height * 0.86);
-    s.lineTo(0, -height * 1.24);
-    s.lineTo(-botHalfW * 0.18, -height * 0.86);
-    s.lineTo(-botHalfW * 0.62, -height * 1.18);
-    s.lineTo(-botHalfW, -height);
-  } else {
-    s.lineTo(-botHalfW, -height);
-  }
-  s.closePath();
+  foldAmp: number,
+  forkedHem: boolean,
+  segX: number,
+  segY: number
+): THREE.BufferGeometry {
+  const cols = segX + 1;
+  const rows = segY + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
 
-  return new THREE.ExtrudeGeometry(s, {
-    depth: 0.024,
-    bevelEnabled: true,
-    bevelSegments: 1,
-    steps: 1,
-    bevelSize: 0.008,
-    bevelThickness: 0.008,
-  });
+  for (let iy = 0; iy <= segY; iy++) {
+    const v = iy / segY;
+    const halfW = THREE.MathUtils.lerp(topHalfW, botHalfW, v);
+    for (let ix = 0; ix <= segX; ix++) {
+      const u = ix / segX;
+      const su = u * 2 - 1;
+      const idx = iy * cols + ix;
+
+      const x = su * halfW;
+      let y = -v * height;
+      if (forkedHem && v > 0.7) {
+        const edgeFactor = (v - 0.7) / 0.3;
+        const swallowtail =
+          Math.cos(su * Math.PI * 1.5) * 0.045 +
+          (1 - Math.abs(su)) * 0.04;
+        y -= Math.max(0, swallowtail + 0.025) * edgeFactor;
+      }
+
+      const wrapZ = (1 - su * su) * -0.045 * (1 - v * 0.4);
+      const foldZ = Math.sin(su * Math.PI * 2.5) * foldAmp * (0.25 + v * 0.75);
+      const swayZ = -v * 0.035;
+      const z = wrapZ + foldZ + swayZ;
+
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = 1 - v;
+    }
+  }
+
+  for (let iy = 0; iy < segY; iy++) {
+    for (let ix = 0; ix < segX; ix++) {
+      const a = iy * cols + ix;
+      const b = a + 1;
+      const c = (iy + 1) * cols + ix;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
- * Builds Lunara's sculpted crescent elven shoulder pauldron wing.
+ * Builds sculpted pointed elven ears peeking out under Lunara's hood.
  */
-function createElvenPauldronGeo(): THREE.ExtrudeGeometry {
+function createElvenEarGeo(): THREE.ExtrudeGeometry {
   const s = new THREE.Shape();
-  s.moveTo(-0.18, -0.08);
-  s.quadraticCurveTo(-0.18, 0.14, 0.02, 0.18);
-  s.quadraticCurveTo(0.22, 0.22, 0.34, 0.1);
-  s.quadraticCurveTo(0.18, -0.04, 0.12, -0.14);
-  s.quadraticCurveTo(-0.04, -0.14, -0.18, -0.08);
+  s.moveTo(0, -0.022);
+  s.quadraticCurveTo(0.055, -0.012, 0.115, 0.036);
+  s.quadraticCurveTo(0.064, 0.036, 0.016, 0.026);
+  s.quadraticCurveTo(-0.008, 0.012, 0, -0.022);
+  s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 0.2,
+    depth: 0.012,
     bevelEnabled: true,
     bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.03,
-    bevelThickness: 0.03,
+    bevelSize: 0.004,
+    bevelThickness: 0.004,
+    curveSegments: 8,
   });
   geo.center();
   return geo;
 }
 
+function createSculptedLunaraPlateGeo(
+  topW: number,
+  botW: number,
+  height: number,
+  depth: number
+): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-topW * 0.5, height * 0.5);
+  s.quadraticCurveTo(0, height * 0.58, topW * 0.5, height * 0.5);
+  s.quadraticCurveTo(topW * 0.52, 0, botW * 0.5, -height * 0.45);
+  s.quadraticCurveTo(0, -height * 0.58, -botW * 0.5, -height * 0.45);
+  s.quadraticCurveTo(-topW * 0.52, 0, -topW * 0.5, height * 0.5);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: Math.min(0.014, depth * 0.45),
+    bevelThickness: Math.min(0.014, depth * 0.45),
+    curveSegments: 10,
+  });
+  geo.center();
+  return geo;
+}
+
+function createRangerBootGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.062, -0.036);
+  s.lineTo(0.062, -0.036);
+  s.quadraticCurveTo(0.074, 0.085, 0.062, 0.19);
+  s.quadraticCurveTo(0.038, 0.25, 0, 0.27);
+  s.quadraticCurveTo(-0.038, 0.25, -0.062, 0.19);
+  s.quadraticCurveTo(-0.074, 0.085, -0.062, -0.036);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.074,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.016,
+    bevelThickness: 0.016,
+    curveSegments: 10,
+  });
+  geo.center();
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+function createArrowFinGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.lineTo(0.042, 0.026);
+  s.lineTo(0.009, 0.14);
+  s.lineTo(0, 0.12);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.007,
+    bevelEnabled: false,
+  });
+  geo.center();
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+/**
+ * Seamless sculpted draped twilight ranger cowl with organic pleats & swept rear tail.
+ */
+function createSculptedRangerHoodGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segU = isMobileEco ? 16 : 24;
+  const segV = isMobileEco ? 10 : 14;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV;
+    const baseY =
+      v < 0.72
+        ? THREE.MathUtils.lerp(-0.025, 0.2, v / 0.72)
+        : THREE.MathUtils.lerp(0.2, 0.13, (v - 0.72) / 0.28);
+    const sweepBackZ = v < 0.42 ? 0 : -Math.pow((v - 0.42) / 0.58, 1.45) * 0.21;
+    const baseR =
+      v < 0.25
+        ? THREE.MathUtils.lerp(0.14, 0.158, v / 0.25)
+        : THREE.MathUtils.lerp(0.158, 0.01, Math.pow((v - 0.25) / 0.75, 1.2));
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const su = u * 2 - 1;
+      const maxSpan = THREE.MathUtils.lerp(Math.PI * 0.74, Math.PI * 0.96, Math.min(1, v * 1.4));
+      const angle = su * maxSpan;
+      const pleat = Math.sin(su * Math.PI * 4) * 0.009 * (1 - v * 0.55);
+      const r = baseR + pleat;
+      const x = Math.sin(angle) * r;
+      const z = -Math.cos(angle) * r * 1.06 + sweepBackZ;
+      const y = baseY;
+
+      const idx = iv * cols + iu;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
  * Builds Lunara — Arqueira Caçadora do Crepúsculo AAA 3D Hero Rig:
- * - Agile, balanced feminine dark-fantasy archer anatomy
- * - Midnight-blue & silver metallic PBR fantasy armor with lunar crest core
- * - Exclusive twilight ranger hood + silver moon-crest circlet + glowing sapphire eyes
- * - Back leather/silver quiver with arcane-tipped arrows
- * - 3-segment physical flowing purple magic cape
- * - Legendary recurve arcane longbow with pulsing blue energy veins, animated drawing
+ * - Slender, agile 1:7.8 elven archer proportions (matching collectible figure illustration)
+ * - Midnight-blue & silver metallic PBR fantasy armor with leather cross-strap harness
+ * - Fitted twilight ranger hood + dark hair locks + silver moon-crest circlet + glowing sapphire eyes
+ * - Layered domed curved elven pauldrons & pleated flowing purple twilight cloak
+ * - Back leather/silver quiver with glowing cyan arcane-tipped arrows
+ * - Proportional recurve arcane longbow with pulsing blue energy veins, animated drawing
  *   bowstring, glowing magic arrow nock, charge rune ring, and streaking fired energy arrows!
- * - Full animations: Idle, Walk, Run, Attack, Skill (Flecha Mágica), Victory (+ Damage/Combat)
+ * - Full animations: Idle, Walk, Run, Attack, Defend, Skill (Flecha Mágica), Victory (+ Damage/Combat)
  */
 export function buildLunaraAAAHeroRig(
   pbr: LunaraPbrTextures,
@@ -407,6 +578,11 @@ export function buildLunaraAAAHeroRig(
     return m;
   };
 
+  const segS = isMobileEco ? 12 : 16;
+  const segR = isMobileEco ? 10 : 14;
+  const segT = isMobileEco ? 16 : 24;
+  const segL = isMobileEco ? 14 : 20;
+
   // --- PBR Materials ---
   const blueArmorMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -414,155 +590,302 @@ export function buildLunaraAAAHeroRig(
       map: pbr.midnightArmorColor,
       roughnessMap: pbr.midnightArmorRoughness,
       bumpMap: pbr.midnightArmorBump,
-      bumpScale: 0.032,
-      roughness: 0.3,
-      metalness: 0.82,
+      bumpScale: 0.036,
+      roughness: 0.28,
+      metalness: 0.84,
     }),
     true
   );
 
   const navyLeatherMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x101c34,
+      color: 0x1d1130,
+      bumpMap: pbr.midnightArmorBump,
+      bumpScale: 0.024,
       roughness: 0.72,
-      metalness: 0.25,
-    }),
-    true
-  );
-
-  const silverTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xdbe6f2,
-      roughness: 0.2,
-      metalness: 0.94,
-      bumpMap: pbr.silverFiligreeBump,
-      bumpScale: 0.02,
-    }),
-    true
-  );
-
-  const purpleCapeMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pbr.purpleCloakColor,
-      roughness: 0.76,
-      metalness: 0.14,
-      side: THREE.DoubleSide,
-    }),
-    true
-  );
-
-  const hoodPurpleMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x451a78,
-      roughness: 0.78,
-      metalness: 0.12,
-      side: THREE.DoubleSide,
-    }),
-    true
-  );
-
-  const skinMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe6c8b4,
-      roughness: 0.64,
-      metalness: 0.04,
-    }),
-    true
-  );
-
-  const hairMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x1e1b3a,
-      roughness: 0.52,
       metalness: 0.18,
     }),
     true
   );
 
-  const cyanGlowCol = new THREE.Color(0x38bdf8);
-  const cyanGlowMat = trackMat(
+  const strapLeatherMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe0f2fe,
-      emissive: cyanGlowCol,
-      emissiveIntensity: computeBloomEmissiveIntensity(cyanGlowCol, 1.85, 2.3, 4.8),
-      roughness: 0.12,
-      metalness: 0.15,
-    })
+      color: 0x3b2638,
+      bumpMap: pbr.midnightArmorBump,
+      bumpScale: 0.02,
+      roughness: 0.78,
+      metalness: 0.1,
+    }),
+    true
   );
 
-  const violetGlowCol = new THREE.Color(0xc084fc);
-  const violetGlowMat = trackMat(
+  const silverTrimMat = trackMat(
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0xb8c7da,
+          roughness: 0.26,
+          metalness: 0.9,
+          bumpMap: pbr.silverFiligreeBump,
+          bumpScale: 0.024,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xb8c7da,
+          roughness: 0.24,
+          metalness: 0.92,
+          anisotropy: 0.72,
+          anisotropyRotation: 0.25,
+          bumpMap: pbr.silverFiligreeBump,
+          bumpScale: 0.024,
+          clearcoat: 0.12,
+          clearcoatRoughness: 0.28,
+        }),
+    true
+  );
+
+  const purpleCapeMat = trackMat(
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: pbr.purpleCloakColor,
+          roughness: 0.78,
+          metalness: 0.06,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: pbr.purpleCloakColor,
+          roughness: 0.78,
+          metalness: 0.06,
+          sheen: 0.74,
+          sheenRoughness: 0.52,
+          sheenColor: new THREE.Color(0xc084fc),
+          side: THREE.DoubleSide,
+        }),
+    true
+  );
+
+  const hoodPurpleMat = trackMat(
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x4b1d84,
+          roughness: 0.78,
+          metalness: 0.06,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x4b1d84,
+          roughness: 0.78,
+          metalness: 0.06,
+          sheen: 0.68,
+          sheenRoughness: 0.56,
+          sheenColor: new THREE.Color(0xa855f7),
+          side: THREE.DoubleSide,
+        }),
+    true
+  );
+
+  const skinMaps = createAnatomySkinMaps('elven', isMobileEco ? 2 : 4, isMobileEco);
+  const skinMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf3e8ff,
-      emissive: violetGlowCol,
-      emissiveIntensity: computeBloomEmissiveIntensity(violetGlowCol, 1.65, 2.0, 4.2),
+      color: 0xffffff,
+      map: skinMaps.colorMap,
+      bumpMap: skinMaps.bumpMap,
+      bumpScale: 0.012,
+      roughnessMap: skinMaps.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.03,
+    }),
+    true
+  );
+
+  const hairMaps = createHairStrandMaps(0x1f1b3d, isMobileEco);
+  const hairMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hairMaps.colorMap,
+      bumpMap: hairMaps.bumpMap,
+      bumpScale: 0.016,
+      roughnessMap: hairMaps.roughnessMap,
+      roughness: 0.52,
+      metalness: 0.14,
+    }),
+    true
+  );
+
+  const cyanGlowCol = new THREE.Color(0x0284c7);
+  const cyanGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: cyanGlowCol,
+      emissiveIntensity: computeBloomEmissiveIntensity(cyanGlowCol, 0.85, 0.95, 1.45),
       roughness: 0.14,
       metalness: 0.15,
     })
   );
 
-  // --- Shared Local Geometries ---
-  const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const sphereGeo = trackGeo(new THREE.SphereGeometry(0.5, 16, 12));
-  const cylGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, 12));
-  const coneGeo = trackGeo(new THREE.ConeGeometry(0.5, 1, 10));
-  const octaGeo = trackGeo(new THREE.OctahedronGeometry(0.5, 0));
-  const torusGeo = trackGeo(new THREE.TorusGeometry(0.5, 0.075, 10, 28));
-  const limbCapGeo = trackGeo(new THREE.CapsuleGeometry(0.095, 0.35, 6, 12));
-
-  // Lithe Athletic Archer Cuirass (sculpted waist-to-shoulder taper)
-  const archerCuirassGeo = trackGeo(
-    new THREE.LatheGeometry(
-      [
-        new THREE.Vector2(0.0, 0.0),
-        new THREE.Vector2(0.22, 0.02),
-        new THREE.Vector2(0.2, 0.18), // Slim tapered waist
-        new THREE.Vector2(0.27, 0.42),
-        new THREE.Vector2(0.32, 0.6), // Sculpted chest contour
-        new THREE.Vector2(0.27, 0.74),
-        new THREE.Vector2(0.16, 0.8),
-      ],
-      18
-    )
+  const violetGlowCol = new THREE.Color(0x9333ea);
+  const violetGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd8b4fe,
+      emissive: violetGlowCol,
+      emissiveIntensity: computeBloomEmissiveIntensity(violetGlowCol, 0.82, 0.95, 1.4),
+      roughness: 0.16,
+      metalness: 0.15,
+    })
   );
 
-  // Sleek Ranger Greave / Bracer Cuff
+  // --- Shared Local Sculpted Geometries (Realistic 1:7.8 Proportions, Zero Blocks) ---
+  const sphereGeo = trackGeo(new THREE.SphereGeometry(0.5, segS, segR));
+  const cylGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, segR));
+  const coneGeo = trackGeo(new THREE.ConeGeometry(0.5, 1, isMobileEco ? 8 : 12));
+  const octaGeo = trackGeo(new THREE.OctahedronGeometry(0.5, 0));
+  const torusGeo = trackGeo(new THREE.TorusGeometry(0.5, 0.042, isMobileEco ? 7 : 10, segT));
+
+  const thighCapGeo = trackGeo(
+    createAnatomicalLimbGeo('thigh', {
+      length: 0.39,
+      radiusTop: 0.068,
+      radiusMid: 0.06,
+      radiusBot: 0.044,
+      muscleTone: 0.92,
+      isMobileEco,
+    })
+  );
+  const shinCapGeo = trackGeo(
+    createAnatomicalLimbGeo('shin', {
+      length: 0.38,
+      radiusTop: 0.052,
+      radiusMid: 0.054,
+      radiusBot: 0.034,
+      muscleTone: 0.96,
+      isMobileEco,
+    })
+  );
+  const upperArmCapGeo = trackGeo(
+    createAnatomicalLimbGeo('upper_arm', {
+      length: 0.27,
+      radiusTop: 0.048,
+      radiusMid: 0.044,
+      radiusBot: 0.036,
+      muscleTone: 0.85,
+      isMobileEco,
+    })
+  );
+  const forearmCapGeo = trackGeo(
+    createAnatomicalLimbGeo('forearm', {
+      length: 0.25,
+      radiusTop: 0.042,
+      radiusMid: 0.038,
+      radiusBot: 0.028,
+      muscleTone: 0.85,
+      isMobileEco,
+    })
+  );
+
+  const thighPlateGeo = trackGeo(createSculptedLunaraPlateGeo(0.115, 0.095, 0.18, 0.034));
+  const chestPlateGeo = trackGeo(createSculptedLunaraPlateGeo(0.145, 0.12, 0.145, 0.038));
+  const hipWingGeo = trackGeo(createSculptedLunaraPlateGeo(0.15, 0.11, 0.24, 0.03));
+  const wristGuardGeo = trackGeo(createSculptedLunaraPlateGeo(0.085, 0.072, 0.19, 0.02));
+  const rangerBootGeo = trackGeo(createRangerBootGeo());
+  const elvenEarGeo = trackGeo(createElvenEarGeo());
+  const arrowFinGeo = trackGeo(createArrowFinGeo());
+
+  // Slender Athletic Feminine Elven Archer Cuirass (sculpted bust, slim waist, clavicle & dorsal contour)
+  const archerCuirassGeo = trackGeo(
+    createAnatomicalTorsoGeo({
+      height: 0.59,
+      waistRadius: 0.132,
+      chestRadius: 0.196,
+      depthRatio: 0.98,
+      isFemale: true,
+      muscularity: 0.86,
+      isMobileEco,
+    })
+  );
+
+  // Tapered Feminine Pelvis Core
+  const pelvisGeo = trackGeo(
+    createAnatomicalPelvisGeo({
+      width: 0.148,
+      height: 0.165,
+      depthRatio: 0.88,
+      isFemale: true,
+      isMobileEco,
+    })
+  );
+
+  // Sleek Contoured Ranger Shin Boot & Forearm Bracer Cuff
   const greaveGeo = trackGeo(
     new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.088, 0.0),
-        new THREE.Vector2(0.115, 0.17),
-        new THREE.Vector2(0.135, 0.36),
-        new THREE.Vector2(0.105, 0.39),
+        new THREE.Vector2(0.056, 0.0),
+        new THREE.Vector2(0.076, 0.14),
+        new THREE.Vector2(0.084, 0.31),
+        new THREE.Vector2(0.068, 0.35),
       ],
-      12
+      segR
     )
   );
 
-  // Exclusive Draped Twilight Archer Hood
-  const rangerHoodGeo = trackGeo(
+  const bracerGeo = trackGeo(
     new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.32, -0.22),
-        new THREE.Vector2(0.29, 0.02),
-        new THREE.Vector2(0.26, 0.19),
-        new THREE.Vector2(0.16, 0.32),
-        new THREE.Vector2(0.02, 0.41),
+        new THREE.Vector2(0.044, 0.0),
+        new THREE.Vector2(0.06, 0.11),
+        new THREE.Vector2(0.066, 0.21),
+        new THREE.Vector2(0.052, 0.24),
       ],
-      16
+      segR
     )
   );
 
-  const pauldronGeo = trackGeo(createElvenPauldronGeo());
+  // Curved Domed Shoulder Pauldron Cap
+  const pauldronDomeGeo = trackGeo(
+    new THREE.SphereGeometry(0.115, segS, segR, 0, Math.PI * 2, 0, Math.PI * 0.58)
+  );
+
+  // Seamless Draped Elven Ranger Hood (human head scale, zero separate cones)
+  const rangerHoodGeo = trackGeo(createSculptedRangerHoodGeo(isMobileEco));
+  const lunaraClavFiligreeGeo = trackGeo(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.014, 0.39, 0.155),
+        new THREE.Vector3(0.082, 0.47, 0.135),
+        new THREE.Vector3(0.145, 0.535, 0.08),
+      ]),
+      isMobileEco ? 8 : 12,
+      0.01,
+      6,
+      false
+    )
+  );
+
+  // Sculpted Tapered Elven Hair Locks Framing Face Under Hood
+  const hairLockGeo = trackGeo(
+    createTaperedHairLockGeo(
+      [
+        new THREE.Vector3(0, 0.11, 0.026),
+        new THREE.Vector3(0.042, 0.04, 0.072),
+        new THREE.Vector3(0.052, -0.048, 0.064),
+        new THREE.Vector3(0.038, -0.145, 0.032),
+      ],
+      0.026,
+      0.015,
+      isMobileEco ? 8 : 12
+    )
+  );
+  const hairCrownShellGeo = trackGeo(
+    new THREE.SphereGeometry(0.104, segS, segR, 0, Math.PI * 2, 0, Math.PI * 0.6)
+  );
 
   // --- Ground Contact Shadow & Combat Aura Ring ---
   const contactShadow = new THREE.Mesh(shadowPlaneGeo, shadowMat);
+  contactShadow.name = 'heroContactShadow';
   contactShadow.position.y = 0.015;
-  contactShadow.scale.set(0.92, 1, 0.92);
+  contactShadow.scale.set(0.86, 1, 0.86);
   root.add(contactShadow);
 
-  const auraGeo = trackGeo(new THREE.RingGeometry(0.68, 0.82, 36));
+  const auraGeo = trackGeo(new THREE.RingGeometry(0.58, 0.72, isMobileEco ? 24 : 36));
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -578,279 +901,374 @@ export function buildLunaraAAAHeroRig(
   auraRing.position.y = 0.038;
   root.add(auraRing);
 
-  // --- 1. ATHLETIC ARMORED LEGS, KNEE GUARDS & SLEEK RANGER BOOTS ---
-  const buildLeg = (side: -1 | 1): THREE.Group => {
-    const leg = new THREE.Group();
-    leg.position.set(side * 0.16, 0.72, 0);
+  // --- Articulated Pelvis & Torso Hierarchy (0.89m hip height for realistic 1:7.8 silhouette) ---
+  const pelvisGroup = new THREE.Group();
+  pelvisGroup.position.set(0, 0.89, 0);
+  bodyPivot.add(pelvisGroup);
+  addMesh(pelvisGroup, pelvisGeo, navyLeatherMat, 1.0, 1.0, 0.8, 0, 0, 0);
 
-    // Fitted midnight-blue thigh leggings + silver strap + thigh plate
-    addMesh(leg, limbCapGeo, navyLeatherMat, 0.98, 1.08, 1.02, 0, -0.22, 0);
-    addMesh(leg, boxGeo, blueArmorMat, 0.15, 0.24, 0.18, side * 0.03, -0.16, 0.03);
-    const thighStrap = addMesh(leg, torusGeo, silverTrimMat, 0.22, 0.22, 0.22, 0, -0.18, 0);
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.05, 0);
+  pelvisGroup.add(torsoPivot);
+
+  // --- 1. ATHLETIC ELVEN LEGS (Hip + Knee Pivot), KNEE GUARDS & KNEE-HIGH BOOTS ---
+  const buildLeg = (side: -1 | 1): { hip: THREE.Group; knee: THREE.Group } => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.125, -0.02, 0);
+
+    addMesh(hip, thighCapGeo, navyLeatherMat, 0.98, 1.0, 1.02, 0, -0.19, 0);
+    const tp = addMesh(hip, thighPlateGeo, blueArmorMat, 1, 1, 1, side * 0.015, -0.17, 0.064);
+    tp.rotation.y = side * 0.15;
+    const thighStrap = addMesh(hip, torusGeo, strapLeatherMat, 0.16, 0.16, 0.18, 0, -0.22, 0);
     thighStrap.rotation.x = Math.PI / 2;
 
-    // Pointed silver-trimmed elven knee guard
-    const knee = addMesh(leg, octaGeo, silverTrimMat, 0.17, 0.21, 0.17, 0, -0.32, 0.095);
-    knee.rotation.x = 0.18;
-    addMesh(leg, octaGeo, cyanGlowMat, 0.065, 0.095, 0.065, 0, -0.32, 0.165);
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.39, 0);
+    hip.add(knee);
 
-    // Sleek armored dark-blue shin greave with silver crest ridge
-    addMesh(leg, greaveGeo, blueArmorMat, 0.98, 1.12, 1.02, 0, -0.68, 0.01);
-    addMesh(leg, boxGeo, silverTrimMat, 0.035, 0.34, 0.05, 0, -0.5, 0.13);
-    const bootTopRim = addMesh(leg, torusGeo, silverTrimMat, 0.23, 0.23, 0.24, 0, -0.37, 0);
+    // Sculpted silver-trimmed elven knee guard
+    const kneeGuard = addMesh(knee, sphereGeo, silverTrimMat, 0.115, 0.135, 0.095, 0, 0.01, 0.056);
+    kneeGuard.rotation.x = 0.15;
+    addMesh(knee, octaGeo, cyanGlowMat, 0.036, 0.058, 0.036, 0, 0.01, 0.104);
+
+    // Sleek knee-high armored twilight boot & contoured silver shin crest
+    addMesh(knee, shinCapGeo, navyLeatherMat, 0.98, 1.0, 1.0, 0, -0.21, 0);
+    addMesh(knee, greaveGeo, blueArmorMat, 0.98, 1.06, 1.02, 0, -0.41, 0.004);
+    addMesh(knee, thighPlateGeo, silverTrimMat, 0.28, 1.05, 0.45, 0, -0.21, 0.078);
+    const bootTopRim = addMesh(knee, torusGeo, silverTrimMat, 0.17, 0.17, 0.2, 0, -0.11, 0.008);
     bootTopRim.rotation.x = Math.PI / 2;
 
-    // Agile armored archer boot with sculpted silver toe cap
-    addMesh(leg, boxGeo, blueArmorMat, 0.18, 0.13, 0.36, 0, -0.66, 0.07);
-    addMesh(leg, sphereGeo, silverTrimMat, 0.18, 0.12, 0.2, 0, -0.66, 0.21);
-    addMesh(leg, boxGeo, navyLeatherMat, 0.16, 0.11, 0.12, 0, -0.66, -0.09);
+    // Agile sculpted ranger boot seated cleanly on y = 0
+    addMesh(knee, rangerBootGeo, blueArmorMat, 1, 1, 1, 0, -0.425, 0.062);
+    const bootCap = addMesh(knee, chestPlateGeo, silverTrimMat, 0.56, 0.34, 0.52, 0, -0.408, 0.138);
+    bootCap.rotation.x = -Math.PI * 0.36;
 
-    return leg;
+    return { hip, knee };
   };
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
-  bodyPivot.add(leftLeg, rightLeg);
+  const leftLegRig = buildLeg(-1);
+  const rightLegRig = buildLeg(1);
+  const leftLeg = leftLegRig.hip;
+  const rightLeg = rightLegRig.hip;
+  pelvisGroup.add(leftLeg, rightLeg);
 
-  // --- 2. DARK-BLUE & SILVER FANTASY CUIRASS + TWILIGHT SPLIT TABARD ---
-  addMesh(bodyPivot, archerCuirassGeo, blueArmorMat, 1.04, 1.02, 0.86, 0, 0.68, 0);
+  // --- 2. SLENDER TWILIGHT & SILVER CUIRASS, CROSS-STRAP HARNESS & SPLIT TABARD ---
+  addMesh(torsoPivot, archerCuirassGeo, blueArmorMat, 1.02, 1.0, 0.78, 0, -0.03, 0);
 
-  // Sculpted silver filigree breastplate ribs & collar V-trim
+  // Diagonal leather quiver chest cross-strap
+  const crossStrap = addMesh(torsoPivot, torusGeo, strapLeatherMat, 0.36, 0.42, 0.2, 0, 0.28, 0.01);
+  crossStrap.rotation.set(Math.PI / 2 + 0.18, 0, 0.62);
+  addMesh(torsoPivot, octaGeo, silverTrimMat, 0.045, 0.045, 0.04, 0.06, 0.32, 0.155);
+
   for (const side of [-1, 1] as const) {
-    const chestPlate = addMesh(bodyPivot, boxGeo, blueArmorMat, 0.23, 0.22, 0.14, side * 0.13, 1.16, 0.2);
-    chestPlate.rotation.set(-0.16, -side * 0.22, side * 0.1);
-    const silverV = addMesh(bodyPivot, boxGeo, silverTrimMat, 0.28, 0.032, 0.05, side * 0.14, 1.32, 0.21);
-    silverV.rotation.set(0, -side * 0.24, -side * 0.28);
+    const chestPlate = addMesh(torsoPivot, chestPlateGeo, blueArmorMat, 1, 1, 1, side * 0.082, 0.34, 0.135);
+    chestPlate.rotation.set(-0.15, side * 0.2, side * 0.08);
+    addMesh(torsoPivot, lunaraClavFiligreeGeo, silverTrimMat, side, 1, 1, 0, 0, 0);
   }
 
   // Luminous Lunar Sapphire Chest Core framed in Silver
-  const chestRing = addMesh(bodyPivot, torusGeo, silverTrimMat, 0.22, 0.22, 0.24, 0, 1.16, 0.26);
+  const chestRing = addMesh(torsoPivot, torusGeo, silverTrimMat, 0.12, 0.12, 0.18, 0, 0.33, 0.175);
   chestRing.rotation.z = Math.PI / 4;
-  const chestGem = addMesh(bodyPivot, octaGeo, cyanGlowMat, 0.11, 0.16, 0.09, 0, 1.16, 0.28);
+  const chestGem = addMesh(torsoPivot, octaGeo, cyanGlowMat, 0.056, 0.09, 0.048, 0, 0.33, 0.188);
 
   // Silver-Trimmed Utility Belt + Twilight Gem Buckle
-  const belt = addMesh(bodyPivot, torusGeo, navyLeatherMat, 0.56, 0.48, 0.65, 0, 0.74, 0);
+  const belt = addMesh(pelvisGroup, torusGeo, strapLeatherMat, 0.33, 0.27, 0.44, 0, 0.03, 0);
   belt.rotation.x = Math.PI / 2;
-  const beltSilver = addMesh(bodyPivot, torusGeo, silverTrimMat, 0.58, 0.5, 0.24, 0, 0.74, 0);
+  const beltSilver = addMesh(pelvisGroup, torusGeo, silverTrimMat, 0.34, 0.28, 0.18, 0, 0.05, 0);
   beltSilver.rotation.x = Math.PI / 2;
-  addMesh(bodyPivot, octaGeo, silverTrimMat, 0.16, 0.16, 0.09, 0, 0.74, 0.25);
-  addMesh(bodyPivot, octaGeo, cyanGlowMat, 0.09, 0.12, 0.08, 0, 0.74, 0.29);
+  addMesh(pelvisGroup, octaGeo, silverTrimMat, 0.095, 0.095, 0.052, 0, 0.03, 0.145);
+  addMesh(pelvisGroup, octaGeo, cyanGlowMat, 0.048, 0.072, 0.045, 0, 0.03, 0.168);
 
-  // Flowing Split Purple-and-Silver Ranger Skirt / Hip Tassets
-  const tabardGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.56, 2, 4));
-  const frontTabard = addMesh(bodyPivot, tabardGeo, purpleCapeMat, 1, 1, 1, 0, 0.44, 0.24);
-  frontTabard.rotation.x = -0.1;
+  // Pleated Flowing Split Ranger Tabard / Sculpted Hip Wings
+  const tabardGeo = trackGeo(createDrapedTwilightCapeGeo(0.095, 0.12, 0.42, 0.012, true, isMobileEco ? 6 : 8, 4));
+  const frontTabard = addMesh(pelvisGroup, tabardGeo, purpleCapeMat, 1, 1, 1, 0, -0.02, 0.145);
+  frontTabard.rotation.x = -0.08;
 
   for (const side of [-1, 1] as const) {
     const hipWing = new THREE.Group();
-    hipWing.position.set(side * 0.27, 0.68, 0.01);
+    hipWing.position.set(side * 0.175, -0.02, 0.01);
     hipWing.rotation.z = side * 0.18;
-    addMesh(hipWing, boxGeo, blueArmorMat, 0.055, 0.3, 0.26, 0, -0.14, 0);
-    addMesh(hipWing, boxGeo, silverTrimMat, 0.068, 0.032, 0.28, 0, -0.28, 0);
-    bodyPivot.add(hipWing);
+    const hw = addMesh(hipWing, hipWingGeo, blueArmorMat, 1, 1, 1, 0, -0.11, 0);
+    hw.rotation.y = side * Math.PI * 0.5;
+    const hwTrim = addMesh(hipWing, torusGeo, silverTrimMat, 0.135, 0.08, 0.12, 0, -0.22, 0);
+    hwTrim.rotation.set(Math.PI * 0.5, side * Math.PI * 0.5, 0);
+    pelvisGroup.add(hipWing);
   }
 
-  // --- 3. ASYMMETRIC ORNATE ARCHER PAULDRONS (Larger Shielding Bow Shoulder) ---
-  const shoulderX = 0.42;
+  // --- 3. CURVED LAYERED ELVEN PAULDRONS (Asymmetric Bow Shoulder, Zero Slabs) ---
+  const shoulderX = 0.235;
   for (const side of [-1, 1] as const) {
     const isBowSide = side === -1;
-    const pScale = isBowSide ? 1.05 : 0.78;
+    const pScale = isBowSide ? 1.0 : 0.82;
     const pGroup = new THREE.Group();
-    pGroup.position.set(side * shoulderX, 1.33, 0);
-    pGroup.rotation.z = -side * 0.22;
+    pGroup.position.set(side * shoulderX, 0.475, 0);
+    pGroup.rotation.z = -side * 0.24;
 
-    addMesh(pGroup, pauldronGeo, blueArmorMat, side * pScale, pScale, pScale * 1.15, side * 0.05, 0.05, 0);
-    addMesh(pGroup, pauldronGeo, silverTrimMat, side * pScale * 1.06, pScale * 1.06, 0.34, side * 0.05, 0.06, 0.1);
+    const topCap = addMesh(pGroup, pauldronDomeGeo, blueArmorMat, pScale * 1.05, pScale * 0.88, pScale * 1.05, side * 0.01, 0.015, 0);
+    topCap.rotation.z = -side * 0.34;
+    const silverRim = addMesh(pGroup, torusGeo, silverTrimMat, 0.23 * pScale, 0.24 * pScale, 0.18, side * 0.015, -0.005, 0);
+    silverRim.rotation.set(Math.PI / 2, 0, -side * 0.34);
+
+    const lowCap = addMesh(pGroup, pauldronDomeGeo, navyLeatherMat, pScale * 0.9, pScale * 0.66, pScale * 0.95, side * 0.036, -0.045, 0);
+    lowCap.rotation.z = -side * 0.54;
+
     if (isBowSide) {
-      // Swept silver crescent blade fin & glowing cyan gem on bow-facing pauldron
-      const crescentFin = addMesh(pGroup, coneGeo, silverTrimMat, 0.075, 0.3, 0.075, -0.22, 0.22, 0);
-      crescentFin.rotation.z = 0.58;
-      addMesh(pGroup, octaGeo, cyanGlowMat, 0.075, 0.11, 0.075, -0.04, 0.06, 0.16);
+      const crescentFin = addMesh(pGroup, coneGeo, silverTrimMat, 0.045, 0.18, 0.045, -0.08, 0.13, 0);
+      crescentFin.rotation.z = 0.48;
+      addMesh(pGroup, octaGeo, cyanGlowMat, 0.042, 0.065, 0.042, -0.03, 0.02, 0.105);
     }
-    bodyPivot.add(pGroup);
+    torsoPivot.add(pGroup);
   }
 
   // --- 4. BACK QUIVER WITH GLOWING ARCANE ARROWS ---
   const quiverGroup = new THREE.Group();
-  quiverGroup.position.set(0.18, 1.12, -0.27);
-  quiverGroup.rotation.z = 0.38;
+  quiverGroup.position.set(0.14, 0.34, -0.19);
+  quiverGroup.rotation.z = 0.36;
   quiverGroup.rotation.x = 0.08;
-  addMesh(quiverGroup, cylGeo, navyLeatherMat, 0.19, 0.66, 0.19, 0, 0, 0);
-  const qBandTop = addMesh(quiverGroup, torusGeo, silverTrimMat, 0.21, 0.21, 0.32, 0, 0.28, 0);
+  addMesh(quiverGroup, cylGeo, strapLeatherMat, 0.135, 0.52, 0.135, 0, 0, 0);
+  const qBandTop = addMesh(quiverGroup, torusGeo, silverTrimMat, 0.15, 0.15, 0.24, 0, 0.21, 0);
   qBandTop.rotation.x = Math.PI / 2;
-  const qBandBot = addMesh(quiverGroup, torusGeo, silverTrimMat, 0.2, 0.2, 0.28, 0, -0.22, 0);
+  const qBandBot = addMesh(quiverGroup, torusGeo, silverTrimMat, 0.145, 0.145, 0.22, 0, -0.18, 0);
   qBandBot.rotation.x = Math.PI / 2;
 
   const arrowOffsets = [
-    [-0.04, -0.02],
-    [0.04, -0.02],
-    [0, 0.04],
-    [-0.03, 0.03],
-    [0.03, 0.03],
+    [-0.028, -0.016],
+    [0.028, -0.016],
+    [0, 0.028],
+    [-0.02, 0.02],
+    [0.02, 0.02],
   ];
   for (const [ax, az] of arrowOffsets) {
-    addMesh(quiverGroup, cylGeo, silverTrimMat, 0.022, 0.32, 0.022, ax, 0.42, az);
-    addMesh(quiverGroup, coneGeo, cyanGlowMat, 0.05, 0.09, 0.05, ax, 0.56, az);
+    addMesh(quiverGroup, cylGeo, silverTrimMat, 0.016, 0.24, 0.016, ax, 0.33, az);
+    addMesh(quiverGroup, coneGeo, cyanGlowMat, 0.036, 0.072, 0.036, ax, 0.44, az);
   }
-  bodyPivot.add(quiverGroup);
+  torsoPivot.add(quiverGroup);
 
-  // --- 5. EXCLUSIVE TWILIGHT ARCHER HOOD + SILVER CRESCENT CIRCLET ---
+  // --- 5. HUMAN-SCALE ELVEN HEAD, SWEPT HAIR LOCKS & FITTED TWILIGHT HOOD ---
   const head = new THREE.Group();
-  head.position.set(0, 1.62, 0.02);
+  head.position.set(0, 0.64, 0.015);
 
-  // Sculpted face & dark-indigo swept hair framing the cheeks
-  addMesh(head, sphereGeo, skinMat, 0.35, 0.4, 0.36, 0, 0, 0.01);
-  addMesh(head, sphereGeo, hairMat, 0.38, 0.4, 0.38, 0, 0.03, -0.04);
-
-  // Exclusive Draped Purple Twilight Hood with Silver Embroidered Rim
-  const hood = addMesh(head, rangerHoodGeo, hoodPurpleMat, 0.96, 1.02, 1.12, 0, 0.06, -0.05);
-  hood.rotation.x = -0.1;
-  // Pointed rear hood tail
-  const hoodTail = addMesh(head, coneGeo, hoodPurpleMat, 0.22, 0.42, 0.22, 0, 0.16, -0.28);
-  hoodTail.rotation.x = -1.1;
-
-  // Silver Moon-Crest Diadem / Ranger Brow Guard
-  const browRim = addMesh(head, torusGeo, silverTrimMat, 0.42, 0.42, 0.28, 0, 0.12, 0.03);
-  browRim.rotation.x = Math.PI / 2 - 0.15;
-  addMesh(head, octaGeo, cyanGlowMat, 0.065, 0.11, 0.06, 0, 0.15, 0.22);
-
-  // Piercing Glowing Sapphire-Cyan Archer Eyes
+  // Sculpted feminine elven face, detailed eyes/lashes, elven ears & dark hair locks framing cheeks
+  const sculptedHeadGeo = trackGeo(
+    createSculptedHumanHeadGeo({
+      width: 0.1,
+      height: 0.122,
+      depth: 0.106,
+      jawWidth: 0.76,
+      cheekHollow: 0.22,
+      browProminence: 0.85,
+      noseProminence: 0.95,
+      isMobileEco,
+    })
+  );
+  addMesh(head, sculptedHeadGeo, skinMat, 1, 1, 1, 0, 0.052, 0.01);
+  buildDetailedHumanEyesAndEars(head, {
+    eyeOffsetX: 0.036,
+    eyeOffsetY: 0.064,
+    eyeOffsetZ: 0.104,
+    eyeScale: 0.96,
+    irisColor: 0x38bdf8,
+    irisEmissive: 0x38bdf8,
+    irisEmissiveIntensity: 0.85,
+    browColor: 0x1a1732,
+    skinMat,
+    trackGeo,
+    trackMat,
+    eyebrowArchTilt: -0.1,
+    includeEyelashes: true,
+    elvenEars: true,
+  });
+  const scalp = addMesh(head, hairCrownShellGeo, hairMat, 0.98, 1.04, 1.06, 0, 0.068, -0.01);
+  scalp.rotation.x = -0.32;
   for (const side of [-1, 1] as const) {
-    addMesh(head, sphereGeo, cyanGlowMat, 0.065, 0.038, 0.045, side * 0.075, 0.035, 0.185);
+    const lock = addMesh(head, hairLockGeo, hairMat, side, 1, 1, side * 0.052, 0.0, 0.015);
+    lock.rotation.y = side * 0.16;
+    const lockInner = addMesh(head, hairLockGeo, hairMat, side * 0.72, 0.86, 0.85, side * 0.038, 0.018, 0.024);
+    lockInner.rotation.set(0.08, side * 0.24, 0);
   }
 
-  // Lower twilight half-mask / scarf around chin & neck
-  const scarf = addMesh(head, torusGeo, hoodPurpleMat, 0.42, 0.42, 0.72, 0, -0.13, 0.01);
-  scarf.rotation.x = Math.PI / 2;
+  // Seamless Draped Purple Twilight Hood
+  addMesh(head, rangerHoodGeo, hoodPurpleMat, 1.0, 1.0, 1.0, 0, 0.0, 0.0);
 
-  bodyPivot.add(head);
+  // Delicate Silver Moon-Crest Diadem & Brow Gem
+  const browRim = addMesh(head, torusGeo, silverTrimMat, 0.28, 0.3, 0.2, 0, 0.125, 0.0);
+  browRim.rotation.x = Math.PI / 2 - 0.12;
+  addMesh(head, octaGeo, cyanGlowMat, 0.042, 0.068, 0.038, 0, 0.135, 0.145);
 
-  // --- 6. 3-SEGMENT PHYSICAL FLOWING PURPLE MAGIC CAPE ---
+  // Lower twilight collar / sculpted anatomical neck bridge
+  const neckBridgeGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.075, 0.0),
+        new THREE.Vector2(0.056, 0.05),
+        new THREE.Vector2(0.054, 0.1),
+        new THREE.Vector2(0.064, 0.13),
+      ],
+      segR
+    )
+  );
+  addMesh(torsoPivot, neckBridgeGeo, skinMat, 1, 1, 0.95, 0, 0.56, 0.01);
+  const cowlCollarGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.155, -0.038),
+        new THREE.Vector2(0.132, -0.005),
+        new THREE.Vector2(0.098, 0.025),
+        new THREE.Vector2(0.105, 0.046),
+      ],
+      segT
+    )
+  );
+  const cowlCollar = addMesh(torsoPivot, cowlCollarGeo, hoodPurpleMat, 1.04, 1.0, 0.94, 0, 0.555, 0.0);
+  cowlCollar.rotation.x = 0.08;
+
+  torsoPivot.add(head);
+
+  // --- 6. SEAMLESS DRAPED FLOWING PURPLE TWILIGHT CAPE (Vertex-Wave Animated) ---
   const cape = new THREE.Group();
-  cape.position.set(0, 1.4, -0.2);
+  cape.position.set(0, 0.49, -0.155);
 
   for (const side of [-1, 1] as const) {
-    addMesh(cape, octaGeo, silverTrimMat, 0.12, 0.12, 0.1, side * 0.24, -0.01, 0.06);
-    addMesh(cape, sphereGeo, cyanGlowMat, 0.05, 0.05, 0.05, side * 0.24, -0.01, 0.11);
+    addMesh(cape, octaGeo, silverTrimMat, 0.075, 0.075, 0.065, side * 0.17, -0.01, 0.04);
+    addMesh(cape, sphereGeo, cyanGlowMat, 0.032, 0.032, 0.032, side * 0.17, -0.01, 0.072);
   }
 
-  const capeUpperGeo = trackGeo(createTwilightCapeSegmentGeo(0.28, 0.38, 0.44, false));
-  const capeMidGeo = trackGeo(createTwilightCapeSegmentGeo(0.38, 0.48, 0.46, false));
-  const capeLowerGeo = trackGeo(createTwilightCapeSegmentGeo(0.48, 0.56, 0.52, true));
+  const capeSheetGeo = trackGeo(
+    createDrapedTwilightCapeGeo(
+      0.18,
+      0.39,
+      1.18,
+      0.036,
+      true,
+      isMobileEco ? 10 : 14,
+      isMobileEco ? 10 : 14
+    )
+  );
+  const capePosAttr = capeSheetGeo.getAttribute('position') as THREE.BufferAttribute;
+  const capeUvAttr = capeSheetGeo.getAttribute('uv') as THREE.BufferAttribute;
+  const capeRestPos = Float32Array.from(capePosAttr.array as Float32Array);
 
   const capeSeg1 = new THREE.Group();
   capeSeg1.rotation.x = 0.14;
-  addMesh(capeSeg1, capeUpperGeo, purpleCapeMat, 1, 1, 1, 0, 0, -0.02);
-  addMesh(capeSeg1, boxGeo, silverTrimMat, 0.56, 0.036, 0.045, 0, -0.01, -0.01);
-
-  const capeSeg2 = new THREE.Group();
-  capeSeg2.position.set(0, -0.43, 0);
-  addMesh(capeSeg2, capeMidGeo, purpleCapeMat, 1, 1, 1, 0, 0, 0);
-  capeSeg1.add(capeSeg2);
-
-  const capeSeg3 = new THREE.Group();
-  capeSeg3.position.set(0, -0.45, 0);
-  addMesh(capeSeg3, capeLowerGeo, purpleCapeMat, 1, 1, 1, 0, 0, 0);
-  capeSeg2.add(capeSeg3);
+  addMesh(capeSeg1, capeSheetGeo, purpleCapeMat, 1, 1, 1, 0, 0, -0.01);
+  const capeTrimArc = addMesh(capeSeg1, torusGeo, silverTrimMat, 0.36, 0.16, 0.18, 0, -0.008, 0);
+  capeTrimArc.rotation.x = Math.PI / 2;
 
   cape.add(capeSeg1);
-  bodyPivot.add(cape);
+  torsoPivot.add(cape);
 
-  // --- 7. ARTICULATED ARCHER ARMS, BRACERS & GLOVES ---
-  const buildArm = (side: -1 | 1): THREE.Group => {
+  // --- 7. ARTICULATED ARCHER ARMS (0.26m + 0.27m), BRACERS & SCULPTED GLOVES ---
+  const buildArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
     const arm = new THREE.Group();
-    arm.position.set(side * (shoulderX + 0.03), 1.27, 0);
+    arm.position.set(side * (shoulderX + 0.02), 0.455, 0);
 
-    addMesh(arm, limbCapGeo, navyLeatherMat, 0.86, 0.92, 0.86, 0, -0.19, 0);
-    addMesh(arm, octaGeo, silverTrimMat, 0.14, 0.14, 0.14, side * 0.03, -0.32, -0.03);
-    // Detailed metallic archer bracer (extra reinforced wrist guard on left bow hand)
-    addMesh(arm, greaveGeo, blueArmorMat, 0.86, 0.94, 0.86, 0, -0.58, 0);
-    const cuff = addMesh(arm, torusGeo, silverTrimMat, 0.21, 0.21, 0.24, 0, -0.54, 0);
+    addMesh(arm, upperArmCapGeo, navyLeatherMat, 0.94, 1.0, 0.94, 0, -0.14, 0);
+
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -0.26, 0);
+    arm.add(forearm);
+
+    addMesh(forearm, sphereGeo, silverTrimMat, 0.095, 0.095, 0.095, side * 0.015, 0, -0.02);
+    addMesh(forearm, forearmCapGeo, navyLeatherMat, 0.94, 1.0, 0.94, 0, -0.13, 0);
+    addMesh(forearm, bracerGeo, blueArmorMat, 1.0, 1.0, 1.0, 0, -0.24, 0);
+    const cuff = addMesh(forearm, torusGeo, silverTrimMat, 0.13, 0.13, 0.18, 0, -0.21, 0);
     cuff.rotation.x = Math.PI / 2;
     if (side === -1) {
-      addMesh(arm, boxGeo, silverTrimMat, 0.04, 0.26, 0.12, 0.08, -0.45, 0.04);
+      const wg = addMesh(forearm, wristGuardGeo, silverTrimMat, 1, 1, 1, 0.056, -0.12, 0.025);
+      wg.rotation.y = Math.PI * 0.5;
     }
-    // Fitted archer glove with silver knuckle strip
-    addMesh(arm, boxGeo, navyLeatherMat, 0.14, 0.15, 0.16, 0, -0.62, 0.02);
-    addMesh(arm, boxGeo, silverTrimMat, 0.15, 0.035, 0.1, 0, -0.61, 0.09);
+    const glove = buildSculptedHandGroup({
+      palmMat: navyLeatherMat,
+      fingerMat: skinMat,
+      knuckleMat: silverTrimMat,
+      scale: 0.92,
+      side,
+      gripCurl: side === -1 ? 0.85 : 0.65,
+      trackGeo,
+    });
+    glove.position.set(0, -0.26, 0.015);
+    glove.rotation.x = 0.28;
+    forearm.add(glove);
 
-    return arm;
+    return { arm, forearm };
   };
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
-  bodyPivot.add(leftArm, rightArm);
+  const leftArmRig = buildArm(-1);
+  const rightArmRig = buildArm(1);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
+  const leftForearm = leftArmRig.forearm;
+  const rightForearm = rightArmRig.forearm;
+  torsoPivot.add(leftArm, rightArm);
 
-  // Keep weaponPivot on rightArm for HeroRig3D interface compatibility (used for draw/skill aura)
+  // Keep weaponPivot on rightForearm for HeroRig3D interface compatibility
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.6, 0.08);
-  rightArm.add(weaponPivot);
+  weaponPivot.position.set(0, -0.25, 0.06);
+  rightForearm.add(weaponPivot);
 
-  // --- 8. LEGENDARY ARCANE LONGBOW (Mounted on Left Hand) ---
+  // --- 8. PROPORTIONAL LEGENDARY ARCANE RECURVE LONGBOW (~1.30m span) ---
   const bowGroup = new THREE.Group();
-  bowGroup.position.set(0, -0.58, 0.14);
-  leftArm.add(bowGroup);
+  bowGroup.position.set(0, -0.24, 0.1);
+  leftForearm.add(bowGroup);
 
-  // Swept Recurve Legendary Bow Curve
   const bowCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.84, -0.22),
-    new THREE.Vector3(0, -0.54, 0.18),
-    new THREE.Vector3(0, -0.2, 0.08),
-    new THREE.Vector3(0, 0, 0.14),
-    new THREE.Vector3(0, 0.2, 0.08),
-    new THREE.Vector3(0, 0.54, 0.18),
-    new THREE.Vector3(0, 0.84, -0.22),
+    new THREE.Vector3(0, -0.65, -0.17),
+    new THREE.Vector3(0, -0.42, 0.14),
+    new THREE.Vector3(0, -0.16, 0.06),
+    new THREE.Vector3(0, 0, 0.11),
+    new THREE.Vector3(0, 0.16, 0.06),
+    new THREE.Vector3(0, 0.42, 0.14),
+    new THREE.Vector3(0, 0.65, -0.17),
   ]);
-  const bowLimbGeo = trackGeo(new THREE.TubeGeometry(bowCurve, 28, 0.042, 8, false));
+  const bowTubeSeg = isMobileEco ? 18 : 28;
+  const bowRadSeg = isMobileEco ? 6 : 8;
+  const bowLimbGeo = trackGeo(new THREE.TubeGeometry(bowCurve, bowTubeSeg, 0.03, bowRadSeg, false));
   addMesh(bowGroup, bowLimbGeo, blueArmorMat);
 
-  // Pulsing Blue Arcane Energy Vein running along the outer bow curve
-  const bowEnergyGeo = trackGeo(new THREE.TubeGeometry(bowCurve, 28, 0.022, 6, false));
-  const bowEnergyMesh = addMesh(bowGroup, bowEnergyGeo, cyanGlowMat, 1, 1, 1, 0, 0, 0.032);
+  const bowEnergyGeo = trackGeo(new THREE.TubeGeometry(bowCurve, bowTubeSeg, 0.016, 6, false));
+  const bowEnergyMesh = addMesh(bowGroup, bowEnergyGeo, cyanGlowMat, 1, 1, 1, 0, 0, 0.022);
 
-  // Ornate Silver Riser Guard + Glowing Sapphire Bow Core
-  addMesh(bowGroup, boxGeo, silverTrimMat, 0.09, 0.34, 0.14, 0, 0, 0.13);
-  const bowCoreGem = addMesh(bowGroup, octaGeo, cyanGlowMat, 0.11, 0.18, 0.11, 0, 0, 0.21);
+  addMesh(bowGroup, cylGeo, silverTrimMat, 0.062, 0.25, 0.08, 0, 0, 0.1);
+  const bowCoreGem = addMesh(bowGroup, octaGeo, cyanGlowMat, 0.08, 0.13, 0.08, 0, 0, 0.16);
 
-  // Sculpted Silver Crescent Wing Tips at Top & Bottom of Bow
   for (const ySign of [-1, 1] as const) {
-    const tipBlade = addMesh(bowGroup, coneGeo, silverTrimMat, 0.08, 0.3, 0.14, 0, ySign * 0.9, -0.26);
+    const tipBlade = addMesh(bowGroup, coneGeo, silverTrimMat, 0.056, 0.22, 0.1, 0, ySign * 0.7, -0.2);
     tipBlade.rotation.x = ySign * -0.52;
-    addMesh(bowGroup, octaGeo, cyanGlowMat, 0.065, 0.065, 0.065, 0, ySign * 0.78, -0.14);
+    addMesh(bowGroup, octaGeo, cyanGlowMat, 0.048, 0.048, 0.048, 0, ySign * 0.6, -0.11);
   }
 
-  // Animated 2-Segment Luminous Bowstring (pulls back cleanly when drawing!)
+  // Animated 2-Segment Luminous Bowstring
   const stringTopMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xbae6fd,
+      color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
     })
   );
-  const stringSegGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 1, 6));
+  const stringSegGeo = trackGeo(new THREE.CylinderGeometry(0.0085, 0.0085, 1, 6));
   const stringTopMesh = new THREE.Mesh(stringSegGeo, stringTopMat);
   const stringBotMesh = new THREE.Mesh(stringSegGeo, stringTopMat);
   bowGroup.add(stringTopMesh, stringBotMesh);
 
-  // Nocked Glowing Energy Arrow (visible & charging during idle/attack/skill!)
+  // Nocked Glowing Energy Arrow
   const nockedArrowGroup = new THREE.Group();
-  const arrowShaft = addMesh(nockedArrowGroup, cylGeo, cyanGlowMat, 0.026, 1.04, 0.026, 0, 0, 0.42);
+  const arrowShaft = addMesh(nockedArrowGroup, cylGeo, cyanGlowMat, 0.02, 0.86, 0.02, 0, 0, 0.34);
   arrowShaft.rotation.x = Math.PI / 2;
-  const arrowHead = addMesh(nockedArrowGroup, coneGeo, cyanGlowMat, 0.095, 0.24, 0.095, 0, 0, 0.98);
+  const arrowHead = addMesh(nockedArrowGroup, coneGeo, cyanGlowMat, 0.072, 0.19, 0.072, 0, 0, 0.8);
   arrowHead.rotation.x = Math.PI / 2;
-  // Energy fletching fins
-  for (const rotZ of [0, Math.PI / 2]) {
-    const fin = addMesh(nockedArrowGroup, boxGeo, violetGlowMat, 0.09, 0.018, 0.16, 0, 0, -0.02);
+  for (const rotZ of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+    const fin = addMesh(nockedArrowGroup, arrowFinGeo, violetGlowMat, 1, 1, 1, 0, 0, -0.02);
     fin.rotation.z = rotZ;
   }
   bowGroup.add(nockedArrowGroup);
 
-  // Expanding Arcane Charge & Muzzle Ring right in front of the Bow Riser
-  const chargeRingGeo = trackGeo(new THREE.PlaneGeometry(0.95, 0.95));
+  // Expanding Arcane Charge & Muzzle Ring (starts hidden until attack/skill!)
+  const chargeRingGeo = trackGeo(new THREE.PlaneGeometry(0.76, 0.76));
   const chargeRingMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: pbr.arcaneRingTexture,
       color: 0x38bdf8,
       transparent: true,
+      alphaTest: 0.02,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -858,10 +1276,11 @@ export function buildLunaraAAAHeroRig(
     })
   );
   const chargeRingMesh = new THREE.Mesh(chargeRingGeo, chargeRingMat);
-  chargeRingMesh.position.set(0, 0, 0.44);
+  chargeRingMesh.position.set(0, 0, 0.36);
+  chargeRingMesh.visible = false;
   bowGroup.add(chargeRingMesh);
 
-  // Fired Magic Arrow Volley (up to 3 luminous streaking arrows for Attack & Skill)
+  // Fired Magic Arrow Volley
   const firedArrows: {
     group: THREE.Group;
     mat: THREE.MeshBasicMaterial;
@@ -879,12 +1298,12 @@ export function buildLunaraAAAHeroRig(
       })
     );
     const fShaft = new THREE.Mesh(cylGeo, fMat);
-    fShaft.scale.set(0.032, 1.25, 0.032);
+    fShaft.scale.set(0.024, 1.0, 0.024);
     fShaft.rotation.x = Math.PI / 2;
     const fTip = new THREE.Mesh(coneGeo, fMat);
-    fTip.scale.set(0.11, 0.26, 0.11);
+    fTip.scale.set(0.085, 0.21, 0.085);
     fTip.rotation.x = Math.PI / 2;
-    fTip.position.z = 0.68;
+    fTip.position.z = 0.56;
     fg.add(fShaft, fTip);
     fg.visible = false;
     bowGroup.add(fg);
@@ -895,7 +1314,7 @@ export function buildLunaraAAAHeroRig(
     });
   }
 
-  // Luminous Particles Swirling along the Bow & Arrowhead (zero per-frame alloc)
+  // Luminous Particles Swirling along the Bow
   const BOW_MOTES = isMobileEco ? 10 : 18;
   const bMotePos = new Float32Array(BOW_MOTES * 3);
   const bMotePhase = new Float32Array(BOW_MOTES);
@@ -907,11 +1326,12 @@ export function buildLunaraAAAHeroRig(
   bMoteGeo.setAttribute('position', bMoteAttr);
   const bMoteMat = trackMat(
     new THREE.PointsMaterial({
-      size: 0.115,
+      size: 0.08,
       map: pbr.arcaneSparkSprite,
       color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.88,
+      alphaTest: 0.03,
+      opacity: 0.8,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -920,46 +1340,49 @@ export function buildLunaraAAAHeroRig(
   const bowMotes = new THREE.Points(bMoteGeo, bMoteMat);
   bowGroup.add(bowMotes);
 
-  // --- 9. PROTECTIVE ARCANE SHIELD DOME (Combat Compatibility) ---
+  // --- 9. PROTECTIVE ARCANE SHIELD DOME (Smooth Aura + Orbital Rings) ---
   const shieldDome = new THREE.Group();
   shieldDome.position.y = 1.02;
   shieldDome.visible = false;
-  const domeGeo = trackGeo(new THREE.IcosahedronGeometry(1.22, 1));
-  const domeWireMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.34,
-      wireframe: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
+  const domeGeo = trackGeo(new THREE.SphereGeometry(0.96, isMobileEco ? 16 : 24, isMobileEco ? 12 : 18));
   const domeShellMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.1,
+      opacity: 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
   );
-  shieldDome.add(new THREE.Mesh(domeGeo, domeWireMat), new THREE.Mesh(domeGeo, domeShellMat));
+  const domeRingGeo = trackGeo(new THREE.TorusGeometry(0.96, 0.015, 8, isMobileEco ? 24 : 36));
+  const domeRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const domeRingA = new THREE.Mesh(domeRingGeo, domeRingMat);
+  domeRingA.rotation.x = Math.PI * 0.35;
+  const domeRingB = new THREE.Mesh(domeRingGeo, domeRingMat);
+  domeRingB.rotation.y = Math.PI * 0.42;
+  shieldDome.add(new THREE.Mesh(domeGeo, domeShellMat), domeRingA, domeRingB);
   root.add(shieldDome);
 
   // Reusable scratch vectors for zero-GC dynamic bowstring alignment
-  const _topTip = new THREE.Vector3(0, 0.84, -0.22);
-  const _botTip = new THREE.Vector3(0, -0.84, -0.22);
+  const _topTip = new THREE.Vector3(0, 0.65, -0.17);
+  const _botTip = new THREE.Vector3(0, -0.65, -0.17);
   const _nockPt = new THREE.Vector3();
   const _midPt = new THREE.Vector3();
   const _segDir = new THREE.Vector3();
   const _upVec = new THREE.Vector3(0, 1, 0);
 
   const updateBowstring = (pullAmount: number) => {
-    _nockPt.set(0, 0, -0.22 - pullAmount * 0.56);
+    _nockPt.set(0, 0, -0.17 - pullAmount * 0.44);
 
-    // Top half of string
     _midPt.addVectors(_topTip, _nockPt).multiplyScalar(0.5);
     _segDir.subVectors(_nockPt, _topTip);
     const lenTop = _segDir.length();
@@ -967,7 +1390,6 @@ export function buildLunaraAAAHeroRig(
     stringTopMesh.scale.set(1, lenTop, 1);
     stringTopMesh.quaternion.setFromUnitVectors(_upVec, _segDir.normalize());
 
-    // Bottom half of string
     _midPt.addVectors(_botTip, _nockPt).multiplyScalar(0.5);
     _segDir.subVectors(_nockPt, _botTip);
     const lenBot = _segDir.length();
@@ -976,7 +1398,11 @@ export function buildLunaraAAAHeroRig(
     stringBotMesh.quaternion.setFromUnitVectors(_upVec, _segDir.normalize());
   };
 
-  // --- Animation State ---
+  // --- Initial Ranger Idle Pose & Animation State ---
+  leftArm.rotation.set(-0.42, -0.26, -0.36);
+  leftForearm.rotation.x = -0.36;
+  torsoPivot.rotation.y = 0.12;
+
   let showcaseAction: HeroShowcaseAction = 'idle';
   let actionElapsed = 0;
   let animSpeedRatio = 0;
@@ -1026,7 +1452,6 @@ export function buildLunaraAAAHeroRig(
         rig.specialSpinTimer = Math.max(0, rig.specialSpinTimer - dt);
       }
 
-      // Hit feedback detection
       const heroHitNow =
         (prevHeroHp > 0 && player.hp < prevHeroHp) ||
         player.hitFlashTimer > prevHitFlashTimer + 0.002;
@@ -1043,16 +1468,20 @@ export function buildLunaraAAAHeroRig(
       heroRecoilZ = THREE.MathUtils.damp(heroRecoilZ, 0, 14, dt);
       heroRecoilPitch = THREE.MathUtils.damp(heroRecoilPitch, 0, 14, dt);
 
-      // Articulated Death Fall (Combat)
       if (player.hp <= 0) {
         rig.deathProgress = Math.min(1, rig.deathProgress + dt * 2.2);
         const ease = 1 - Math.pow(1 - rig.deathProgress, 2);
         bodyPivot.rotation.set(-ease * Math.PI * 0.48, ease * 0.25, ease * 0.18);
         bodyPivot.position.set(0, -ease * 0.44, 0);
+        torsoPivot.rotation.set(0, 0, 0);
         leftArm.rotation.set(-ease * 0.85, 0, -ease * 0.9);
         rightArm.rotation.set(-ease * 0.7, 0, ease * 0.95);
+        leftForearm.rotation.x = -ease * 0.2;
+        rightForearm.rotation.x = -ease * 0.2;
         leftLeg.rotation.x = ease * 0.35;
         rightLeg.rotation.x = -ease * 0.25;
+        leftLegRig.knee.rotation.x = ease * 0.25;
+        rightLegRig.knee.rotation.x = ease * 0.35;
         head.rotation.x = -ease * 0.45;
         auraRing.visible = false;
         shieldDome.visible = false;
@@ -1062,7 +1491,6 @@ export function buildLunaraAAAHeroRig(
       auraRing.visible = true;
       root.rotation.y = targetYaw;
 
-      // Determine Movement Speed (Combat OR Showcase Walk / Run)
       const combatSpeed = Math.hypot(player.vx, player.vy);
       const isShowcaseWalk = showcaseAction === 'walk' && combatSpeed < 8;
       const isShowcaseRun = (showcaseAction === 'run' || showcaseAction === 'move') && combatSpeed < 8;
@@ -1086,38 +1514,42 @@ export function buildLunaraAAAHeroRig(
       const breath = Math.sin(elapsedSec * 2.45);
       const stride = Math.sin(phase) * (isShowcaseWalk ? 0.52 : 0.82) * animSpeedRatio;
 
-      // Graceful Default Idle / Walk / Run Joint Poses
       let targetLeftLegX = stride;
       let targetRightLegX = -stride;
+      let targetLeftKneeX = (0.06 + Math.max(0, -Math.sin(phase)) * 0.65) * moveWeight + 0.05 * idleWeight;
+      let targetRightKneeX = (0.06 + Math.max(0, Math.sin(phase)) * 0.65) * moveWeight + 0.05 * idleWeight;
       let targetLeftLegZ = -0.04 * idleWeight;
       let targetRightLegZ = 0.04 * idleWeight;
 
-      let targetLeftArmX = -0.32 - stride * 0.48 + breath * 0.04 * idleWeight;
-      let targetLeftArmY = 0.18 * idleWeight;
-      let targetLeftArmZ = -0.14 * idleWeight;
-      let targetRightArmX = stride * 0.56 - breath * 0.045 * idleWeight;
+      let targetLeftArmX = -0.42 - stride * 0.42 + breath * 0.04 * idleWeight;
+      let targetLeftArmY = -0.26 * idleWeight;
+      let targetLeftArmZ = -0.36 * idleWeight;
+      let targetLeftForeX = -0.36 * idleWeight - Math.max(0, -stride) * 0.35;
+
+      let targetRightArmX = stride * 0.48 - breath * 0.045 * idleWeight;
       let targetRightArmY = -0.08 * idleWeight;
       let targetRightArmZ = 0.12 * idleWeight;
+      let targetRightForeX = -0.24 * idleWeight - Math.max(0, stride) * 0.35;
 
       let targetTorsoPitch =
-        (isShowcaseRun ? 0.24 : 0.12) * animSpeedRatio +
+        (isShowcaseRun ? 0.22 : 0.1) * animSpeedRatio +
         breath * 0.022 * idleWeight +
         heroRecoilPitch;
       let targetTorsoTwist = Math.sin(phase) * 0.14 * animSpeedRatio + 0.12 * idleWeight;
       let targetTorsoRoll = Math.cos(phase) * 0.045 * animSpeedRatio;
       let targetBodyY =
-        Math.abs(Math.sin(phase)) * (isShowcaseRun ? 0.15 : 0.08) * animSpeedRatio +
-        (0.015 + breath * 0.025) * idleWeight;
+        Math.abs(Math.sin(phase)) * (isShowcaseRun ? 0.12 : 0.06) * animSpeedRatio +
+        (0.012 + breath * 0.018) * idleWeight;
 
       let bowPull = 0;
       let arrowVisible = true;
       let chargeRingOpacity = 0;
       let chargeRingScale = 0.6;
       let energyBoost = 0;
-      let fireProgress = -1; // 0..1 while arrows streak out
+      let fireProgress = -1;
       let fireVolleyCount = 1;
+      let defendShieldActive = false;
 
-      // 1. ATTACK (Draw Bow & Shoot Glowing Magic Arrow)
       const isShowcaseAttack = showcaseAction === 'attack' && player.swingAnimTimer <= 0;
       if (player.swingAnimTimer > 0 || isShowcaseAttack) {
         const cycleDur = isShowcaseAttack ? 1.35 : 0.22;
@@ -1126,16 +1558,17 @@ export function buildLunaraAAAHeroRig(
           : 1 - player.swingAnimTimer / 0.22;
 
         if (isShowcaseAttack) {
-          // Draw phase (0..0.55) -> Crisp Release & Arrow Flight (0.55..0.95) -> Recover
           if (p < 0.55) {
             const draw = Math.sin((p / 0.55) * (Math.PI / 2));
             bowPull = draw * 0.92;
             targetTorsoTwist = 0.52 * draw;
-            targetLeftArmX = -1.48;
+            targetLeftArmX = -1.38;
             targetLeftArmY = -0.45 * draw;
-            targetRightArmX = -1.38 + draw * 0.36;
+            targetLeftForeX = -0.14;
+            targetRightArmX = -1.16 + draw * 0.26;
             targetRightArmY = -0.58 * draw;
             targetRightArmZ = 0.28 * draw;
+            targetRightForeX = -0.35 - draw * 0.45;
             chargeRingOpacity = draw * 0.72;
             chargeRingScale = 0.45 + draw * 0.45;
             energyBoost = draw * 0.9;
@@ -1144,10 +1577,12 @@ export function buildLunaraAAAHeroRig(
             bowPull = Math.max(0, 1 - rel * 6) * 0.3;
             arrowVisible = rel > 0.55;
             targetTorsoTwist = 0.52 * (1 - rel * 0.35);
-            targetLeftArmX = -1.48 - Math.max(0, 0.12 - rel * 0.4);
+            targetLeftArmX = -1.38 - Math.max(0, 0.12 - rel * 0.4);
             targetLeftArmY = -0.45;
-            targetRightArmX = -1.05 + rel * 0.35;
+            targetLeftForeX = -0.14;
+            targetRightArmX = -0.95 + rel * 0.32;
             targetRightArmY = -0.25;
+            targetRightForeX = -0.52 + rel * 0.25;
             fireProgress = Math.min(1, rel * 1.45);
             fireVolleyCount = 1;
             chargeRingOpacity = Math.max(0, (1 - rel * 2.4) * 0.9);
@@ -1155,12 +1590,13 @@ export function buildLunaraAAAHeroRig(
             energyBoost = Math.max(0, 1 - rel * 1.6);
           }
         } else {
-          // Crisp combat shot
           const draw = Math.sin(p * Math.PI);
           bowPull = draw * 0.85;
-          targetLeftArmX = -1.48;
-          targetRightArmX = -1.32 + draw * 0.65;
+          targetLeftArmX = -1.38;
+          targetLeftForeX = -0.12;
+          targetRightArmX = -1.12 + draw * 0.52;
           targetRightArmY = -0.35 * draw;
+          targetRightForeX = -0.42 - draw * 0.32;
           targetTorsoTwist = 0.44 - draw * 0.14;
           targetTorsoPitch += 0.06;
           chargeRingOpacity = draw * 0.6;
@@ -1171,8 +1607,30 @@ export function buildLunaraAAAHeroRig(
             fireVolleyCount = 1;
           }
         }
+      } else if (showcaseAction === 'defend') {
+        const dPulse = Math.sin(elapsedSec * 3.8);
+        defendShieldActive = true;
+        targetBodyY = -0.04;
+        targetLeftLegX = -0.22;
+        targetRightLegX = 0.22;
+        targetLeftKneeX = 0.32;
+        targetRightKneeX = 0.26;
+        targetLeftLegZ = -0.07;
+        targetRightLegZ = 0.07;
+        targetTorsoPitch = 0.12;
+        targetTorsoTwist = 0.42;
+        targetLeftArmX = -0.95;
+        targetLeftArmY = -0.62;
+        targetLeftArmZ = 0.34;
+        targetLeftForeX = -0.45;
+        targetRightArmX = -0.58;
+        targetRightArmY = 0.46;
+        targetRightArmZ = -0.18;
+        targetRightForeX = -0.52;
+        chargeRingOpacity = 0.58 + dPulse * 0.18;
+        chargeRingScale = 0.95 + dPulse * 0.06;
+        energyBoost = 0.85 + dPulse * 0.2;
       } else if (showcaseAction === 'skill' || rig.specialSpinTimer > 0) {
-        // 2. SKILL (Chuva Arcana / Empowered Triple Magic Arrow Burst)
         const cycleDur = 1.65;
         const p =
           rig.specialSpinTimer > 0
@@ -1182,14 +1640,16 @@ export function buildLunaraAAAHeroRig(
         if (p < 0.58) {
           const ch = Math.pow(p / 0.58, 0.85);
           bowPull = ch * 1.05;
-          targetBodyY = 0.08 + Math.sin(ch * Math.PI * 0.5) * 0.16; // Slight arcane hover lift
+          targetBodyY = 0.08 + Math.sin(ch * Math.PI * 0.5) * 0.14;
           targetTorsoPitch = -0.14 * ch;
           targetTorsoTwist = 0.56 * ch;
-          targetLeftArmX = -1.68;
+          targetLeftArmX = -1.52;
           targetLeftArmY = -0.46 * ch;
-          targetRightArmX = -1.52 + ch * 0.4;
+          targetLeftForeX = -0.18;
+          targetRightArmX = -1.24 + ch * 0.32;
           targetRightArmY = -0.62 * ch;
           targetRightArmZ = 0.34 * ch;
+          targetRightForeX = -0.42 - ch * 0.4;
           chargeRingOpacity = 0.35 + ch * 0.65;
           chargeRingScale = 0.65 + ch * 0.8;
           energyBoost = 0.5 + ch * 1.1;
@@ -1197,12 +1657,14 @@ export function buildLunaraAAAHeroRig(
           const rel = (p - 0.58) / 0.42;
           bowPull = Math.max(0, 1 - rel * 7) * 0.35;
           arrowVisible = rel > 0.62;
-          targetBodyY = 0.24 * (1 - rel);
+          targetBodyY = 0.22 * (1 - rel);
           targetTorsoPitch = -0.14 * (1 - rel);
           targetTorsoTwist = 0.56 * (1 - rel * 0.4);
-          targetLeftArmX = -1.68 - Math.max(0, 0.18 - rel * 0.5);
+          targetLeftArmX = -1.52 - Math.max(0, 0.18 - rel * 0.5);
           targetLeftArmY = -0.46;
-          targetRightArmX = -1.1 + rel * 0.45;
+          targetLeftForeX = -0.18;
+          targetRightArmX = -0.94 + rel * 0.4;
+          targetRightForeX = -0.58 + rel * 0.3;
           fireProgress = Math.min(1, rel * 1.45);
           fireVolleyCount = 3;
           chargeRingOpacity = Math.max(0, (1 - rel * 2.0) * 1.0);
@@ -1210,23 +1672,24 @@ export function buildLunaraAAAHeroRig(
           energyBoost = Math.max(0.2, 1.5 - rel * 1.4);
         }
       } else if (showcaseAction === 'victory') {
-        // 3. VICTORY (Heroic Twilight Huntress Triumph Pose)
         const vPulse = Math.sin(elapsedSec * 3.0);
-        targetBodyY = 0.04 + vPulse * 0.025;
-        targetLeftLegX = -0.14;
-        targetRightLegX = 0.14;
-        targetLeftLegZ = -0.09;
-        targetRightLegZ = 0.09;
+        targetBodyY = 0.03 + vPulse * 0.02;
+        targetLeftLegX = -0.12;
+        targetRightLegX = 0.12;
+        targetLeftKneeX = 0.1;
+        targetRightKneeX = 0.12;
+        targetLeftLegZ = -0.07;
+        targetRightLegZ = 0.07;
         targetTorsoPitch = -0.08;
         targetTorsoTwist = -0.16;
-        // Raise Legendary Arcane Longbow triumphantly overhead
-        targetLeftArmX = -2.48 + vPulse * 0.06;
+        targetLeftArmX = -2.32 + vPulse * 0.06;
         targetLeftArmY = -0.22;
         targetLeftArmZ = -0.35;
-        // Right hand poised at hip / radiant gesture
-        targetRightArmX = -0.42;
+        targetLeftForeX = -0.18;
+        targetRightArmX = -0.32;
         targetRightArmY = 0.28;
         targetRightArmZ = 0.42;
+        targetRightForeX = -0.45;
         chargeRingOpacity = 0.55 + vPulse * 0.2;
         chargeRingScale = 0.85 + vPulse * 0.1;
         energyBoost = 1.1;
@@ -1239,67 +1702,78 @@ export function buildLunaraAAAHeroRig(
         targetTorsoRoll = 0.16 * stagger;
         targetRightArmZ = 0.16 + 0.4 * stagger;
         targetLeftArmZ = -0.14 - 0.35 * stagger;
+        targetLeftKneeX = 0.22 * stagger;
+        targetRightKneeX = 0.22 * stagger;
       }
 
-      // Breathing & Hit Squash
       const hitSquash = heroFlashCountdown > 0 ? 0.06 : 0;
-      const breathScaleY = 1 + breath * 0.018 * idleWeight - hitSquash;
-      const breathScaleXZ = 1 - breath * 0.009 * idleWeight + hitSquash * 0.8;
+      const breathScaleY = 1 + breath * 0.016 * idleWeight - hitSquash;
+      const breathScaleXZ = 1 - breath * 0.008 * idleWeight + hitSquash * 0.8;
       bodyPivot.scale.set(breathScaleXZ, breathScaleY, breathScaleXZ);
 
-      // Smooth Framerate-Independent Damping
       const jointLambda = player.swingAnimTimer > 0 || isShowcaseAttack || showcaseAction === 'skill' ? 22 : 14;
       leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, targetLeftLegX, 16, dt);
       rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, targetRightLegX, 16, dt);
+      leftLegRig.knee.rotation.x = THREE.MathUtils.damp(leftLegRig.knee.rotation.x, targetLeftKneeX, 16, dt);
+      rightLegRig.knee.rotation.x = THREE.MathUtils.damp(rightLegRig.knee.rotation.x, targetRightKneeX, 16, dt);
       leftLeg.rotation.z = THREE.MathUtils.damp(leftLeg.rotation.z, targetLeftLegZ, 14, dt);
       rightLeg.rotation.z = THREE.MathUtils.damp(rightLeg.rotation.z, targetRightLegZ, 14, dt);
 
       leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, targetLeftArmX, jointLambda, dt);
       leftArm.rotation.y = THREE.MathUtils.damp(leftArm.rotation.y, targetLeftArmY, jointLambda, dt);
       leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, targetLeftArmZ, 14, dt);
+      leftForearm.rotation.x = THREE.MathUtils.damp(leftForearm.rotation.x, targetLeftForeX, jointLambda, dt);
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, targetRightArmX, jointLambda, dt);
       rightArm.rotation.y = THREE.MathUtils.damp(rightArm.rotation.y, targetRightArmY, jointLambda, dt);
       rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, targetRightArmZ, 14, dt);
+      rightForearm.rotation.x = THREE.MathUtils.damp(rightForearm.rotation.x, targetRightForeX, jointLambda, dt);
 
       bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, targetBodyY, 16, dt);
       bodyPivot.position.z = heroRecoilZ;
-      bodyPivot.rotation.x = THREE.MathUtils.damp(bodyPivot.rotation.x, targetTorsoPitch, 16, dt);
-      bodyPivot.rotation.y = THREE.MathUtils.damp(bodyPivot.rotation.y, targetTorsoTwist, 16, dt);
-      bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, targetTorsoRoll, 15, dt);
+      bodyPivot.rotation.set(0, 0, 0);
+      torsoPivot.rotation.x = THREE.MathUtils.damp(torsoPivot.rotation.x, targetTorsoPitch, 16, dt);
+      torsoPivot.rotation.y = THREE.MathUtils.damp(torsoPivot.rotation.y, targetTorsoTwist, 16, dt);
+      torsoPivot.rotation.z = THREE.MathUtils.damp(torsoPivot.rotation.z, targetTorsoRoll, 15, dt);
 
-      // Head Gaze Stabilization (locks onto target when aiming bow!)
       const targetHeadY =
-        -bodyPivot.rotation.y * 0.78 +
+        -torsoPivot.rotation.y * 0.78 +
         (showcaseAction === 'idle' ? Math.sin(elapsedSec * 1.3) * 0.09 : 0);
       const targetHeadX =
         showcaseAction === 'victory'
           ? -0.18
-          : -bodyPivot.rotation.x * 0.35 + breath * 0.025 * idleWeight;
+          : -torsoPivot.rotation.x * 0.35 + breath * 0.025 * idleWeight;
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, targetHeadY, 14, dt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, targetHeadX, 14, dt);
 
-      // Physical 3-Segment Flowing Purple Magic Cape Wave
       const windAmp =
-        (isShowcaseRun ? 0.56 : 0.25 + animSpeedRatio * 0.28) * moveWeight +
-        (showcaseAction === 'victory' || showcaseAction === 'skill' ? 0.24 : 0.1) * idleWeight;
+        (isShowcaseRun ? 0.54 : 0.24 + animSpeedRatio * 0.26) * moveWeight +
+        (showcaseAction === 'victory' || showcaseAction === 'skill' ? 0.22 : 0.09) * idleWeight;
       const windSpeed = isShowcaseRun ? 8.2 : moveWeight > 0.2 ? 5.2 : 2.5;
       const w1 = Math.sin(elapsedSec * windSpeed);
-      const w2 = Math.sin(elapsedSec * windSpeed - 0.85);
-      const w3 = Math.sin(elapsedSec * windSpeed - 1.7);
 
-      capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.14 + windAmp + w1 * 0.08, 10, dt);
-      capeSeg1.rotation.z = THREE.MathUtils.damp(capeSeg1.rotation.z, Math.cos(elapsedSec * 1.7) * 0.04, 10, dt);
-      capeSeg2.rotation.x = THREE.MathUtils.damp(capeSeg2.rotation.x, 0.08 + windAmp * 0.6 + w2 * 0.13, 10, dt);
-      capeSeg2.rotation.z = THREE.MathUtils.damp(capeSeg2.rotation.z, Math.sin(elapsedSec * 2.0 - 0.6) * 0.055, 10, dt);
-      capeSeg3.rotation.x = THREE.MathUtils.damp(capeSeg3.rotation.x, 0.06 + windAmp * 0.45 + w3 * 0.17, 10, dt);
-      capeSeg3.rotation.z = THREE.MathUtils.damp(capeSeg3.rotation.z, Math.cos(elapsedSec * 2.3 - 1.2) * 0.065, 10, dt);
+      capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.14 + windAmp * 0.7 + w1 * 0.06, 10, dt);
+      capeSeg1.rotation.z = THREE.MathUtils.damp(capeSeg1.rotation.z, Math.cos(elapsedSec * 1.7) * 0.035, 10, dt);
 
-      frontTabard.rotation.x = -0.1 + Math.max(0, stride * 0.36) + Math.sin(elapsedSec * 2.3) * 0.025;
+      const cArr = capePosAttr.array as Float32Array;
+      for (let i = 0; i < capePosAttr.count; i++) {
+        const v = 1 - capeUvAttr.getY(i);
+        const u = capeUvAttr.getX(i) * 2 - 1;
+        const idx = i * 3;
+        const flutter = Math.sin(elapsedSec * windSpeed - v * 3.8 + u * 0.9) * (0.038 + windAmp * 0.14) * v * v;
+        cArr[idx] = capeRestPos[idx] + Math.sin(elapsedSec * (windSpeed * 0.6) - v * 2.4) * 0.022 * v;
+        cArr[idx + 1] = capeRestPos[idx + 1];
+        cArr[idx + 2] = capeRestPos[idx + 2] + flutter;
+      }
+      capePosAttr.needsUpdate = true;
+      if (!isMobileEco) {
+        capeSheetGeo.computeVertexNormals();
+      }
 
-      // Bowstring Pull + Nocked Magic Arrow + Charge Ring + Streaking Fired Arrows
+      frontTabard.rotation.x = -0.08 + Math.max(0, stride * 0.34) + Math.sin(elapsedSec * 2.3) * 0.02;
+
       updateBowstring(bowPull);
       nockedArrowGroup.visible = arrowVisible;
-      nockedArrowGroup.position.set(0, 0, -0.22 - bowPull * 0.56);
+      nockedArrowGroup.position.set(0, 0, -0.17 - bowPull * 0.44);
 
       chargeRingMesh.visible = chargeRingOpacity > 0.02;
       if (chargeRingMesh.visible) {
@@ -1308,7 +1782,6 @@ export function buildLunaraAAAHeroRig(
         chargeRingMesh.rotation.z = elapsedSec * 3.8;
       }
 
-      // Animate Fired Energy Arrows streaking out of the bow
       for (let i = 0; i < firedArrows.length; i++) {
         const fa = firedArrows[i];
         const activeArrow =
@@ -1317,36 +1790,35 @@ export function buildLunaraAAAHeroRig(
           (fireVolleyCount === 3 || i === 1);
         fa.group.visible = activeArrow;
         if (activeArrow) {
-          const dist = 0.5 + fireProgress * 2.6;
+          const dist = 0.4 + fireProgress * 2.2;
           fa.group.position.set(Math.sin(fa.offsetAngle) * dist * 0.55, 0, dist);
           fa.group.rotation.y = fa.offsetAngle;
           fa.mat.opacity = (1 - fireProgress) * 0.95;
         }
       }
 
-      // Luminous Bow Energy Pulse & Orbiting Sapphire Sparks
-      const pulse = 0.85 + Math.sin(elapsedSec * 3.2) * 0.18 + energyBoost * 0.55;
+      const pulse = 0.85 + Math.sin(elapsedSec * 3.2) * 0.16 + energyBoost * 0.3;
       cyanGlowMat.emissiveIntensity =
-        computeBloomEmissiveIntensity(cyanGlowCol, 1.85, 2.3, 4.8) * pulse;
+        computeBloomEmissiveIntensity(cyanGlowCol, 0.85, 0.95, 1.45) * pulse;
       bowCoreGem.rotation.y = elapsedSec * 2.6;
       bowEnergyMesh.scale.setScalar(1 + Math.sin(elapsedSec * 4.5) * 0.015);
-      chestGem.scale.setScalar(1 + Math.sin(elapsedSec * 2.8) * 0.04);
+      const gemPulse = 1 + Math.sin(elapsedSec * 2.8) * 0.04;
+      chestGem.scale.set(0.056 * gemPulse, 0.09 * gemPulse, 0.048 * gemPulse);
 
       const mArr = bMoteAttr.array as Float32Array;
       for (let i = 0; i < BOW_MOTES; i++) {
         const idx = i * 3;
         const t = ((elapsedSec * (0.55 + energyBoost * 0.45) + i / BOW_MOTES) % 1);
-        const y = -0.82 + t * 1.64;
+        const y = -0.64 + t * 1.28;
         const a = bMotePhase[i] + elapsedSec * (2.4 + energyBoost * 1.8);
-        const r = 0.08 + Math.sin(t * Math.PI) * (0.1 + energyBoost * 0.08);
+        const r = 0.065 + Math.sin(t * Math.PI) * (0.08 + energyBoost * 0.06);
         mArr[idx] = Math.cos(a) * r;
         mArr[idx + 1] = y;
-        mArr[idx + 2] = 0.12 + Math.sin(a) * r;
+        mArr[idx + 2] = 0.1 + Math.sin(a) * r;
       }
       bMoteAttr.needsUpdate = true;
 
-      // Shield Dome (Combat)
-      const shieldOn = player.shieldTimer > 0 || player.invulnerableTimer > 0;
+      const shieldOn = defendShieldActive || player.shieldTimer > 0 || player.invulnerableTimer > 0;
       shieldDome.visible = shieldOn;
       if (shieldOn) {
         shieldDome.rotation.y = elapsedSec * 1.9;
@@ -1355,7 +1827,6 @@ export function buildLunaraAAAHeroRig(
       }
       auraRing.rotation.z = elapsedSec * 0.65;
 
-      // Crisp 80ms Emissive Hit Flash
       const flashActive = heroFlashCountdown > 0;
       const flashHex = heroFlashCountdown > 0.04 ? 0xffffff : 0xef4444;
       const flashInt = heroFlashCountdown > 0.04 ? 1.85 : 1.45;
@@ -1371,10 +1842,34 @@ export function buildLunaraAAAHeroRig(
       }
     },
     dispose: () => {
+      skinMaps.dispose();
+      hairMaps.dispose();
       ownedGeos.forEach((g) => g.dispose());
       ownedMats.forEach((m) => m.dispose());
+      ownedGeos.length = 0;
+      ownedMats.length = 0;
+      hitFlashMeshes.length = 0;
     },
   };
+
+  rig.applyLoadout = attachHeroEquipmentVisuals({
+    head,
+    torsoPivot,
+    leftForearm,
+    weaponPivot,
+    armorMats: [blueArmorMat],
+    trimMats: [silverTrimMat],
+    weaponGlowMats: [cyanGlowMat],
+    baseTrimHex: 0xdbe6f2,
+    baseWeaponGlowHex: 0x38bdf8,
+    helmStyle: 'ranger_circlet',
+    helmScale: 0.95,
+    helmOffsetY: 0.045,
+    hasNativeShield: true,
+    trackGeo,
+    trackMat,
+    castShadows,
+  });
 
   return rig;
 }

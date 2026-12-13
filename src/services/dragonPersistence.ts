@@ -5,6 +5,8 @@ import {
   DragonSkillSlot,
   DragonTrainingAttribute,
 } from '../types/game';
+import { getAuthHeaders, invalidateServerSession } from './clientAuth';
+import type { ServerWalletBalances } from './economyApi';
 
 export type IncubationAdvanceSource =
   | 'fragments'
@@ -48,22 +50,26 @@ export interface DragonSyncStateResponse {
 
 export interface DragonIncubationSyncResult {
   synced: boolean;
+  offline?: boolean;
   status: DragonPersistenceStatus;
   storageEngine: string;
   eggId: DragonId;
   incubationProgress?: number;
+  incubationRequired?: number;
   isIncubating?: boolean;
   signature?: string;
   error?: string;
+  serverBalances?: ServerWalletBalances;
+}
+
+function makeDragonIdempotencyKey(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 /**
- * Firebase-free Dragon Collection & Incubation persistence client.
- * Communicates with the Colyseus-ready Node/Express API (/api/dragons/*)
- * structured for PostgreSQL (src/db/dragons_schema.sql).
- *
- * Explicitly reports 'server_synced' vs 'local_offline' so localStorage
- * is NEVER disguised as online persistence.
+ * Authoritative Dragon Collection & Incubation persistence client.
+ * Communicates with the Express/Colyseus API (/api/dragons/*)
+ * and distinguishes server-side 4xx business rejections from 'local_offline' network failures.
  */
 class DragonPersistenceService {
   private lastKnownStatus: DragonPersistenceStatus = 'local_offline';
@@ -79,13 +85,42 @@ class DragonPersistenceService {
     };
   }
 
+  private async postJson<T extends Record<string, unknown>>(
+    path: string,
+    playerId: string,
+    body: Record<string, unknown>
+  ): Promise<{ ok: boolean; statusCode: number; data: T; networkError: boolean }> {
+    const execute = async (retryOnUnauthorized: boolean): Promise<Response> => {
+      const authHeaders = await getAuthHeaders(playerId);
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 401 && retryOnUnauthorized) {
+        invalidateServerSession(playerId);
+        return execute(false);
+      }
+      return res;
+    };
+
+    try {
+      const res = await execute(true);
+      const data = (await res.json().catch(() => ({}))) as T;
+      return { ok: res.ok, statusCode: res.status, data, networkError: res.status >= 500 };
+    } catch {
+      return { ok: false, statusCode: 0, data: {} as T, networkError: true };
+    }
+  }
+
   public async fetchServerState(playerId: string): Promise<DragonSyncStateResponse> {
     try {
+      const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch(
         `/api/dragons/state/${encodeURIComponent(playerId)}`,
         {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', ...authHeaders },
         }
       );
       if (!res.ok) {
@@ -117,7 +152,7 @@ class DragonPersistenceService {
         };
       }
     } catch {
-      // Network unreachable — honestly fall back to local_offline
+      // Network unreachable — fall back to local_offline
     }
     this.lastKnownStatus = 'local_offline';
     this.lastKnownEngine = 'local_browser_storage';
@@ -134,55 +169,57 @@ class DragonPersistenceService {
     eggId: DragonId,
     currentProgress: number
   ): Promise<DragonIncubationSyncResult> {
-    try {
-      const res = await fetch('/api/dragons/incubate/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          playerId,
-          eggId,
-          currentProgress,
-        }),
-      });
-      if (!res.ok) {
-        this.lastKnownStatus = 'local_offline';
-        return {
-          synced: false,
-          status: 'local_offline',
-          storageEngine: 'local_browser_storage',
-          eggId,
-          error: `http_${res.status}`,
-        };
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        storageEngine?: string;
-        incubationProgress?: number;
-        isIncubating?: boolean;
-        signature?: string;
-      };
-      if (data.ok) {
-        this.lastKnownStatus = 'server_synced';
-        this.lastKnownEngine = data.storageEngine ?? 'colyseus_api';
-        return {
-          synced: true,
-          status: 'server_synced',
-          storageEngine: this.lastKnownEngine,
-          eggId,
-          incubationProgress: data.incubationProgress,
-          isIncubating: data.isIncubating,
-          signature: data.signature,
-        };
-      }
-    } catch {
-      // Offline fallback
-    }
-    this.lastKnownStatus = 'local_offline';
-    return {
-      synced: false,
-      status: 'local_offline',
-      storageEngine: 'local_browser_storage',
+    const resp = await this.postJson<{
+      ok?: boolean;
+      storageEngine?: string;
+      incubationProgress?: number;
+      incubationRequired?: number;
+      isIncubating?: boolean;
+      signature?: string;
+      error?: string;
+    }>('/api/dragons/incubate/start', playerId, {
+      playerId,
       eggId,
+      currentProgress,
+    });
+
+    if (resp.networkError) {
+      this.lastKnownStatus = 'local_offline';
+      this.lastKnownEngine = 'local_browser_storage';
+      return {
+        synced: false,
+        offline: true,
+        status: 'local_offline',
+        storageEngine: 'local_browser_storage',
+        eggId,
+        error: 'offline_fallback',
+      };
+    }
+
+    this.lastKnownStatus = 'server_synced';
+    this.lastKnownEngine = resp.data.storageEngine ?? 'colyseus_api';
+
+    if (!resp.ok || !resp.data.ok) {
+      return {
+        synced: false,
+        offline: false,
+        status: 'server_synced',
+        storageEngine: this.lastKnownEngine,
+        eggId,
+        error: resp.data.error ?? `http_${resp.statusCode}`,
+      };
+    }
+
+    return {
+      synced: true,
+      offline: false,
+      status: 'server_synced',
+      storageEngine: this.lastKnownEngine,
+      eggId,
+      incubationProgress: resp.data.incubationProgress,
+      incubationRequired: resp.data.incubationRequired,
+      isIncubating: resp.data.isIncubating,
+      signature: resp.data.signature,
     };
   }
 
@@ -193,52 +230,64 @@ class DragonPersistenceService {
     delta: number;
     currentProgress: number;
     missionId?: string;
+    idempotencyKey?: string;
   }): Promise<DragonIncubationSyncResult> {
-    try {
-      const res = await fetch('/api/dragons/incubate/advance', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        this.lastKnownStatus = 'local_offline';
-        return {
-          synced: false,
-          status: 'local_offline',
-          storageEngine: 'local_browser_storage',
-          eggId: payload.eggId,
-          error: `http_${res.status}`,
-        };
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        storageEngine?: string;
-        incubationProgress?: number;
-        isIncubating?: boolean;
-        signature?: string;
+    const body = {
+      ...payload,
+      idempotencyKey: payload.idempotencyKey ?? makeDragonIdempotencyKey(`inc_${payload.source}`),
+    };
+    const resp = await this.postJson<{
+      ok?: boolean;
+      storageEngine?: string;
+      incubationProgress?: number;
+      incubationRequired?: number;
+      isIncubating?: boolean;
+      signature?: string;
+      error?: string;
+      serverBalances?: ServerWalletBalances;
+    }>('/api/dragons/incubate/advance', payload.playerId, body);
+
+    if (resp.networkError) {
+      this.lastKnownStatus = 'local_offline';
+      this.lastKnownEngine = 'local_browser_storage';
+      return {
+        synced: false,
+        offline: true,
+        status: 'local_offline',
+        storageEngine: 'local_browser_storage',
+        eggId: payload.eggId,
+        error: 'offline_fallback',
       };
-      if (data.ok) {
-        this.lastKnownStatus = 'server_synced';
-        this.lastKnownEngine = data.storageEngine ?? 'colyseus_api';
-        return {
-          synced: true,
-          status: 'server_synced',
-          storageEngine: this.lastKnownEngine,
-          eggId: payload.eggId,
-          incubationProgress: data.incubationProgress,
-          isIncubating: data.isIncubating,
-          signature: data.signature,
-        };
-      }
-    } catch {
-      // Offline fallback
     }
-    this.lastKnownStatus = 'local_offline';
+
+    this.lastKnownStatus = 'server_synced';
+    this.lastKnownEngine = resp.data.storageEngine ?? 'colyseus_api';
+
+    if (!resp.ok || !resp.data.ok) {
+      return {
+        synced: false,
+        offline: false,
+        status: 'server_synced',
+        storageEngine: this.lastKnownEngine,
+        eggId: payload.eggId,
+        incubationProgress: resp.data.incubationProgress,
+        incubationRequired: resp.data.incubationRequired,
+        error: resp.data.error ?? `http_${resp.statusCode}`,
+        serverBalances: resp.data.serverBalances,
+      };
+    }
+
     return {
-      synced: false,
-      status: 'local_offline',
-      storageEngine: 'local_browser_storage',
+      synced: true,
+      offline: false,
+      status: 'server_synced',
+      storageEngine: this.lastKnownEngine,
       eggId: payload.eggId,
+      incubationProgress: resp.data.incubationProgress,
+      incubationRequired: resp.data.incubationRequired,
+      isIncubating: resp.data.isIncubating,
+      signature: resp.data.signature,
+      serverBalances: resp.data.serverBalances,
     };
   }
 
@@ -246,49 +295,53 @@ class DragonPersistenceService {
     playerId: string,
     eggId: DragonId
   ): Promise<DragonIncubationSyncResult & { hatchedAt?: number }> {
-    try {
-      const res = await fetch('/api/dragons/hatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId, eggId }),
-      });
-      if (!res.ok) {
-        this.lastKnownStatus = 'local_offline';
-        return {
-          synced: false,
-          status: 'local_offline',
-          storageEngine: 'local_browser_storage',
-          eggId,
-          error: `http_${res.status}`,
-        };
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        storageEngine?: string;
-        hatchedAt?: number;
-        signature?: string;
+    const resp = await this.postJson<{
+      ok?: boolean;
+      storageEngine?: string;
+      incubationProgress?: number;
+      incubationRequired?: number;
+      hatchedAt?: number;
+      signature?: string;
+      error?: string;
+    }>('/api/dragons/hatch', playerId, { playerId, eggId });
+
+    if (resp.networkError) {
+      this.lastKnownStatus = 'local_offline';
+      this.lastKnownEngine = 'local_browser_storage';
+      return {
+        synced: false,
+        offline: true,
+        status: 'local_offline',
+        storageEngine: 'local_browser_storage',
+        eggId,
+        error: 'offline_fallback',
       };
-      if (data.ok) {
-        this.lastKnownStatus = 'server_synced';
-        this.lastKnownEngine = data.storageEngine ?? 'colyseus_api';
-        return {
-          synced: true,
-          status: 'server_synced',
-          storageEngine: this.lastKnownEngine,
-          eggId,
-          hatchedAt: data.hatchedAt,
-          signature: data.signature,
-        };
-      }
-    } catch {
-      // Offline fallback
     }
-    this.lastKnownStatus = 'local_offline';
+
+    this.lastKnownStatus = 'server_synced';
+    this.lastKnownEngine = resp.data.storageEngine ?? 'colyseus_api';
+
+    if (!resp.ok || !resp.data.ok) {
+      return {
+        synced: false,
+        offline: false,
+        status: 'server_synced',
+        storageEngine: this.lastKnownEngine,
+        eggId,
+        incubationProgress: resp.data.incubationProgress,
+        incubationRequired: resp.data.incubationRequired,
+        error: resp.data.error ?? `http_${resp.statusCode}`,
+      };
+    }
+
     return {
-      synced: false,
-      status: 'local_offline',
-      storageEngine: 'local_browser_storage',
+      synced: true,
+      offline: false,
+      status: 'server_synced',
+      storageEngine: this.lastKnownEngine,
       eggId,
+      hatchedAt: resp.data.hatchedAt,
+      signature: resp.data.signature,
     };
   }
 
@@ -296,43 +349,73 @@ class DragonPersistenceService {
     playerId: string,
     dragonId: DragonId,
     level: number,
-    xp: number
+    xp: number,
+    options?: { consumeEssence?: boolean; idempotencyKey?: string }
   ): Promise<{
     synced: boolean;
+    offline?: boolean;
     status: DragonPersistenceStatus;
+    oldLevel?: number;
     level?: number;
-    evolutionStage?: string;
+    xp?: number;
+    evolutionStage?: DragonEvolutionStage;
     signature?: string;
+    error?: string;
+    serverBalances?: ServerWalletBalances;
   }> {
-    try {
-      const res = await fetch('/api/dragons/evolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId, dragonId, level, xp }),
-      });
-      if (!res.ok) {
-        return { synced: false, status: 'local_offline' };
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        level?: number;
-        evolutionStage?: string;
-        signature?: string;
+    const consumeEssence = Boolean(options?.consumeEssence);
+    const resp = await this.postJson<{
+      ok?: boolean;
+      oldLevel?: number;
+      level?: number;
+      xp?: number;
+      evolutionStage?: DragonEvolutionStage;
+      signature?: string;
+      error?: string;
+      serverBalances?: ServerWalletBalances;
+    }>('/api/dragons/evolve', playerId, {
+      playerId,
+      dragonId,
+      level,
+      xp,
+      consumeEssence,
+      idempotencyKey: consumeEssence
+        ? options?.idempotencyKey ?? makeDragonIdempotencyKey('evo')
+        : undefined,
+    });
+
+    if (resp.networkError) {
+      this.lastKnownStatus = 'local_offline';
+      return {
+        synced: false,
+        offline: true,
+        status: 'local_offline',
+        error: 'offline_fallback',
       };
-      if (data.ok) {
-        this.lastKnownStatus = 'server_synced';
-        return {
-          synced: true,
-          status: 'server_synced',
-          level: data.level,
-          evolutionStage: data.evolutionStage,
-          signature: data.signature,
-        };
-      }
-    } catch {
-      // Offline fallback
     }
-    return { synced: false, status: 'local_offline' };
+
+    this.lastKnownStatus = 'server_synced';
+    if (!resp.ok || !resp.data.ok) {
+      return {
+        synced: false,
+        offline: false,
+        status: 'server_synced',
+        error: resp.data.error ?? `http_${resp.statusCode}`,
+        serverBalances: resp.data.serverBalances,
+      };
+    }
+
+    return {
+      synced: true,
+      offline: false,
+      status: 'server_synced',
+      oldLevel: resp.data.oldLevel,
+      level: resp.data.level,
+      xp: resp.data.xp,
+      evolutionStage: resp.data.evolutionStage,
+      signature: resp.data.signature,
+      serverBalances: resp.data.serverBalances,
+    };
   }
 
   public async syncDragonTraining(payload: {
@@ -342,45 +425,77 @@ class DragonPersistenceService {
     rank: number;
     level: number;
     xp: number;
+    consumeResources?: boolean;
+    idempotencyKey?: string;
   }): Promise<{
     synced: boolean;
+    offline?: boolean;
     status: DragonPersistenceStatus;
     attribute?: DragonTrainingAttribute;
     rank?: number;
-    evolutionStage?: string;
+    training?: Record<DragonTrainingAttribute, number>;
+    oldLevel?: number;
+    level?: number;
+    xp?: number;
+    evolutionStage?: DragonEvolutionStage;
     signature?: string;
+    error?: string;
+    serverBalances?: ServerWalletBalances;
   }> {
-    try {
-      const res = await fetch('/api/dragons/train', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        return { synced: false, status: 'local_offline' };
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        attribute?: DragonTrainingAttribute;
-        rank?: number;
-        evolutionStage?: string;
-        signature?: string;
+    const consumeResources = payload.consumeResources ?? true;
+    const resp = await this.postJson<{
+      ok?: boolean;
+      attribute?: DragonTrainingAttribute;
+      rank?: number;
+      training?: Record<DragonTrainingAttribute, number>;
+      oldLevel?: number;
+      level?: number;
+      xp?: number;
+      evolutionStage?: DragonEvolutionStage;
+      signature?: string;
+      error?: string;
+      serverBalances?: ServerWalletBalances;
+    }>('/api/dragons/train', payload.playerId, {
+      ...payload,
+      consumeResources,
+      idempotencyKey: payload.idempotencyKey ?? makeDragonIdempotencyKey('train'),
+    });
+
+    if (resp.networkError) {
+      this.lastKnownStatus = 'local_offline';
+      return {
+        synced: false,
+        offline: true,
+        status: 'local_offline',
+        error: 'offline_fallback',
       };
-      if (data.ok) {
-        this.lastKnownStatus = 'server_synced';
-        return {
-          synced: true,
-          status: 'server_synced',
-          attribute: data.attribute,
-          rank: data.rank,
-          evolutionStage: data.evolutionStage,
-          signature: data.signature,
-        };
-      }
-    } catch {
-      // Offline fallback
     }
-    return { synced: false, status: 'local_offline' };
+
+    this.lastKnownStatus = 'server_synced';
+    if (!resp.ok || !resp.data.ok) {
+      return {
+        synced: false,
+        offline: false,
+        status: 'server_synced',
+        error: resp.data.error ?? `http_${resp.statusCode}`,
+        serverBalances: resp.data.serverBalances,
+      };
+    }
+
+    return {
+      synced: true,
+      offline: false,
+      status: 'server_synced',
+      attribute: resp.data.attribute,
+      rank: resp.data.rank,
+      training: resp.data.training,
+      oldLevel: resp.data.oldLevel,
+      level: resp.data.level,
+      xp: resp.data.xp,
+      evolutionStage: resp.data.evolutionStage,
+      signature: resp.data.signature,
+      serverBalances: resp.data.serverBalances,
+    };
   }
 
   public async validateDragonSkill(payload: {
@@ -398,12 +513,13 @@ class DragonPersistenceService {
     signature?: string;
   }> {
     try {
+      const authHeaders = await getAuthHeaders(payload.playerId);
       const res = await fetch('/api/dragons/validate-skill', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         allowed?: boolean;
         authoritativeLevel?: number;

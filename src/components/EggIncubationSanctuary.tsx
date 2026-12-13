@@ -31,10 +31,13 @@ import { EggPedestalCanvas } from './EggPedestalCanvas';
 
 export interface EggIncubationSanctuaryProps {
   profile: PlayerProfile;
-  onStartIncubation: (eggId: DragonId) => void;
-  onInfuseIncubation: (eggId: DragonId, mode: 'fragments' | 'essence' | 'coins') => void;
-  onClaimIncubationMission: (eggId: DragonId, missionId: string) => void;
-  onHatchEgg: (eggId: DragonId) => void;
+  onStartIncubation: (eggId: DragonId) => Promise<boolean | void> | void;
+  onInfuseIncubation: (
+    eggId: DragonId,
+    mode: 'fragments' | 'essence' | 'coins'
+  ) => Promise<boolean | void> | void;
+  onClaimIncubationMission: (eggId: DragonId, missionId: string) => Promise<boolean | void> | void;
+  onHatchEgg: (eggId: DragonId) => Promise<boolean | void> | void;
   onEquipDragon?: (dragonId: DragonId) => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -80,6 +83,7 @@ export function EggIncubationSanctuary({
   const [replayDiscoveryId, setReplayDiscoveryId] = useState<DragonId | null>(null);
   const [hatchingDragonId, setHatchingDragonId] = useState<DragonId | null>(null);
   const [isBirthReplay, setIsBirthReplay] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
   const [persistenceState, setPersistenceState] = useState<{
     status: DragonPersistenceStatus;
     storageEngine: string;
@@ -101,13 +105,19 @@ export function EggIncubationSanctuary({
 
   const selectedDef = DRAGON_EGG_MAP[selectedId];
   const selectedEgg = profile.campaign.eggs[selectedId];
-  const progressPct = Math.min(
-    100,
-    Math.round((selectedEgg.incubationProgress / Math.max(1, selectedEgg.incubationRequired)) * 100)
-  );
-  const crackStage = getCrackStageInfo(progressPct, selectedEgg.status);
+  const selectedDragon = profile.campaign.dragons[selectedId];
+  const isSelectedHatched =
+    selectedEgg.status === 'hatched' || Boolean(selectedDragon?.unlocked);
+  const effectiveSelectedStatus = isSelectedHatched ? 'hatched' : selectedEgg.status;
+  const progressPct = isSelectedHatched
+    ? 100
+    : Math.min(
+        100,
+        Math.round((selectedEgg.incubationProgress / Math.max(1, selectedEgg.incubationRequired)) * 100)
+      );
+  const crackStage = getCrackStageInfo(progressPct, effectiveSelectedStatus);
   const canHatch =
-    selectedEgg.status === 'found' &&
+    effectiveSelectedStatus === 'found' &&
     selectedEgg.incubationProgress >= selectedEgg.incubationRequired;
 
   const foundCount = DRAGON_EGGS.filter(
@@ -137,59 +147,94 @@ export function EggIncubationSanctuary({
     }
   };
 
-  const handleInfuseWithFeedback = (mode: 'fragments' | 'essence' | 'coins') => {
-    const prevPct = progressPct;
-    const gain = mode === 'fragments' ? 30 : mode === 'essence' ? 25 : 20;
-    const nextPct = Math.min(
-      100,
-      Math.round(
-        ((selectedEgg.incubationProgress + gain) / Math.max(1, selectedEgg.incubationRequired)) *
-          100
-      )
-    );
-    const crossedCrackStage =
-      (prevPct < 22 && nextPct >= 22) ||
-      (prevPct < 45 && nextPct >= 45) ||
-      (prevPct < 72 && nextPct >= 72) ||
-      (prevPct < 100 && nextPct >= 100);
+  const handleInfuseWithFeedback = async (mode: 'fragments' | 'essence' | 'coins') => {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const ok = await onInfuseIncubation(selectedId, mode);
+      setPersistenceState(dragonPersistenceService.getLastStatus());
+      if (ok === false) {
+        setHeartbeatHint('Sem conexão com o servidor para canalizar energia no pedestal.');
+        return;
+      }
 
-    if (crossedCrackStage) {
-      audioEngine.playEggCrackStage();
-    } else {
-      audioEngine.playIncubatePulse();
+      const prevPct = progressPct;
+      const gain = mode === 'fragments' ? 30 : mode === 'essence' ? 25 : 20;
+      const nextPct = Math.min(
+        100,
+        Math.round(
+          ((selectedEgg.incubationProgress + gain) / Math.max(1, selectedEgg.incubationRequired)) *
+            100
+        )
+      );
+      const crossedCrackStage =
+        (prevPct < 22 && nextPct >= 22) ||
+        (prevPct < 45 && nextPct >= 45) ||
+        (prevPct < 72 && nextPct >= 72) ||
+        (prevPct < 100 && nextPct >= 100);
+
+      if (crossedCrackStage) {
+        audioEngine.playEggCrackStage();
+      } else {
+        audioEngine.playIncubatePulse();
+      }
+      setPulseNonce((n) => n + 1);
+    } finally {
+      setBusyAction(false);
     }
-    setPulseNonce((n) => n + 1);
-    onInfuseIncubation(selectedId, mode);
   };
 
-  const handleClaimMissionWithFeedback = (missionId: string, energyReward: number) => {
-    const prevPct = progressPct;
-    const nextPct = Math.min(
-      100,
-      Math.round(
-        ((selectedEgg.incubationProgress + energyReward) /
-          Math.max(1, selectedEgg.incubationRequired)) *
-          100
-      )
-    );
-    if (
-      (prevPct < 22 && nextPct >= 22) ||
-      (prevPct < 45 && nextPct >= 45) ||
-      (prevPct < 72 && nextPct >= 72) ||
-      (prevPct < 100 && nextPct >= 100)
-    ) {
-      audioEngine.playEggCrackStage();
-    } else {
-      audioEngine.playIncubatePulse();
+  const handleClaimMissionWithFeedback = async (missionId: string, energyReward: number) => {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const ok = await onClaimIncubationMission(selectedId, missionId);
+      setPersistenceState(dragonPersistenceService.getLastStatus());
+      if (ok === false) {
+        setHeartbeatHint('Não foi possível validar a missão de incubação no servidor.');
+        return;
+      }
+
+      const prevPct = progressPct;
+      const nextPct = Math.min(
+        100,
+        Math.round(
+          ((selectedEgg.incubationProgress + energyReward) /
+            Math.max(1, selectedEgg.incubationRequired)) *
+            100
+        )
+      );
+      if (
+        (prevPct < 22 && nextPct >= 22) ||
+        (prevPct < 45 && nextPct >= 45) ||
+        (prevPct < 72 && nextPct >= 72) ||
+        (prevPct < 100 && nextPct >= 100)
+      ) {
+        audioEngine.playEggCrackStage();
+      } else {
+        audioEngine.playIncubatePulse();
+      }
+      setPulseNonce((n) => n + 1);
+    } finally {
+      setBusyAction(false);
     }
-    setPulseNonce((n) => n + 1);
-    onClaimIncubationMission(selectedId, missionId);
   };
 
-  const handleBeginHatchRitual = (eggId: DragonId) => {
-    onHatchEgg(eggId);
-    setIsBirthReplay(false);
-    setHatchingDragonId(eggId);
+  const handleBeginHatchRitual = async (eggId: DragonId) => {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const ok = await onHatchEgg(eggId);
+      setPersistenceState(dragonPersistenceService.getLastStatus());
+      if (ok === false) {
+        setHeartbeatHint('Conecte-se ao servidor para concluir o ritual de nascimento do dragão.');
+        return;
+      }
+      setIsBirthReplay(false);
+      setHatchingDragonId(eggId);
+    } finally {
+      setBusyAction(false);
+    }
   };
 
   const missions = selectedEgg.incubationMissions ?? [];
@@ -254,14 +299,22 @@ export function EggIncubationSanctuary({
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         {DRAGON_EGGS.map((def) => {
           const egg = profile.campaign.eggs[def.id];
+          const dragon = profile.campaign.dragons[def.id];
+          const isEggHatched = egg.status === 'hatched' || Boolean(dragon?.unlocked);
+          const effectiveStatus = isEggHatched ? 'hatched' : egg.status;
           const isSelected = def.id === selectedId;
-          const pct = Math.min(
-            100,
-            Math.round((egg.incubationProgress / Math.max(1, egg.incubationRequired)) * 100)
-          );
-          const readyMissionCount = (egg.incubationMissions ?? []).filter(
-            (m) => !m.claimed && m.progress >= m.target
-          ).length;
+          const pct = isEggHatched
+            ? 100
+            : Math.min(
+                100,
+                Math.round((egg.incubationProgress / Math.max(1, egg.incubationRequired)) * 100)
+              );
+          const readyMissionCount =
+            !isEggHatched && effectiveStatus === 'found'
+              ? (egg.incubationMissions ?? []).filter(
+                  (m) => !m.claimed && m.progress >= m.target
+                ).length
+              : 0;
 
           return (
             <button
@@ -275,7 +328,7 @@ export function EggIncubationSanctuary({
               style={{
                 borderColor: isSelected
                   ? def.glowColor
-                  : egg.status !== 'not_found'
+                  : effectiveStatus !== 'not_found'
                     ? `${def.primaryColor}70`
                     : 'rgba(148,163,184,0.2)',
                 boxShadow: isSelected ? `0 0 22px ${def.primaryColor}45` : undefined,
@@ -284,16 +337,16 @@ export function EggIncubationSanctuary({
                 isSelected ? 'bg-[#1A142D]' : 'bg-[#110D1C] hover:bg-[#171226]'
               }`}
             >
-              {readyMissionCount > 0 && egg.status === 'found' && (
+              {readyMissionCount > 0 && effectiveStatus === 'found' && (
                 <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
               )}
               <div className="flex items-center justify-between gap-1 text-[10px]">
                 <span className="font-bold uppercase tracking-wider" style={{ color: def.glowColor }}>
                   {def.elementLabel}
                 </span>
-                {egg.status === 'hatched' ? (
+                {effectiveStatus === 'hatched' ? (
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                ) : egg.status === 'found' ? (
+                ) : effectiveStatus === 'found' ? (
                   <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -305,9 +358,9 @@ export function EggIncubationSanctuary({
               </div>
 
               <div className="text-[11px] mt-0.5 truncate">
-                {egg.status === 'hatched' ? (
+                {effectiveStatus === 'hatched' ? (
                   <span className="text-emerald-300 font-semibold">Nascido</span>
-                ) : egg.status === 'found' ? (
+                ) : effectiveStatus === 'found' ? (
                   <span className="text-amber-300 font-semibold">
                     {egg.isIncubating ? `Incubando ${pct}%` : `No Pedestal (${pct}%)`}
                   </span>
@@ -318,7 +371,7 @@ export function EggIncubationSanctuary({
                 )}
               </div>
 
-              {egg.status === 'found' && (
+              {effectiveStatus === 'found' && (
                 <div className="mt-2 h-1.5 w-full rounded-full bg-black/70 overflow-hidden">
                   <div
                     className="darkoria-shimmer-bar h-full transition-[width] duration-300"
@@ -339,16 +392,20 @@ export function EggIncubationSanctuary({
         {/* Left: Interactive Elemental Pedestal Canvas + Lore */}
         <section className="lg:col-span-6 rounded-2xl border border-amber-500/30 bg-[#110D1C] overflow-hidden">
           <div className="relative h-64 sm:h-72 w-full border-b border-white/10">
-            <EggPedestalCanvas
-              dragonId={selectedId}
-              progressPct={progressPct}
-              isIncubating={selectedEgg.isIncubating}
-              locked={selectedEgg.status === 'not_found'}
-              hatched={selectedEgg.status === 'hatched'}
-              pulseNonce={pulseNonce}
-              className="w-full h-full"
-              onInteract={handlePedestalHeartbeat}
-            />
+            {!replayDiscoveryId && !hatchingDragonId ? (
+              <EggPedestalCanvas
+                dragonId={selectedId}
+                progressPct={progressPct}
+                isIncubating={effectiveSelectedStatus === 'found' && selectedEgg.isIncubating}
+                locked={effectiveSelectedStatus === 'not_found'}
+                hatched={effectiveSelectedStatus === 'hatched'}
+                pulseNonce={pulseNonce}
+                className="w-full h-full"
+                onInteract={handlePedestalHeartbeat}
+              />
+            ) : (
+              <div className="w-full h-full bg-[#080610]" aria-hidden="true" />
+            )}
 
             <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
               <span
@@ -360,7 +417,7 @@ export function EggIncubationSanctuary({
               >
                 {crackStage.label}
               </span>
-              {selectedEgg.isIncubating && selectedEgg.status === 'found' && (
+              {selectedEgg.isIncubating && effectiveSelectedStatus === 'found' && (
                 <span className="px-2 py-1 rounded-lg bg-emerald-950/85 border border-emerald-400/45 text-[10px] font-bold text-emerald-200">
                   PEDESTAL ATIVO
                 </span>
@@ -441,7 +498,7 @@ export function EggIncubationSanctuary({
 
         {/* Right: Incubation Energy, Gameplay Catalysts & Incubation Missions */}
         <section className="lg:col-span-6 rounded-2xl border border-amber-500/30 bg-[#110D1C] p-4 sm:p-5 space-y-4">
-          {selectedEgg.status === 'not_found' && (
+          {effectiveSelectedStatus === 'not_found' && (
             <div className="space-y-4">
               <div className="rounded-xl bg-[#0B0813] border border-purple-500/25 p-4 space-y-2.5">
                 <div className="font-display text-sm font-bold text-amber-200">
@@ -494,7 +551,7 @@ export function EggIncubationSanctuary({
             </div>
           )}
 
-          {selectedEgg.status === 'found' && (
+          {effectiveSelectedStatus === 'found' && (
             <div className="space-y-4">
               {/* Elemental Energy Progress Bar */}
               <div className="rounded-xl bg-[#0B0813] border border-amber-500/30 p-4 space-y-3">
@@ -524,8 +581,9 @@ export function EggIncubationSanctuary({
                 {canHatch ? (
                   <button
                     type="button"
-                    onClick={() => handleBeginHatchRitual(selectedDef.id)}
-                    className="w-full min-h-[50px] rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-sm tracking-wider shadow-[0_0_26px_rgba(251,191,36,0.45)] flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={busyAction}
+                    onClick={() => void handleBeginHatchRitual(selectedDef.id)}
+                    className="w-full min-h-[50px] rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display font-extrabold text-sm tracking-wider shadow-[0_0_26px_rgba(251,191,36,0.45)] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Sparkles className="w-5 h-5" />
                     <span>CHOCAR OVO E DESPERTAR {selectedDef.dragonName}</span>
@@ -535,12 +593,26 @@ export function EggIncubationSanctuary({
                     {!selectedEgg.isIncubating ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          audioEngine.playIncubatePulse();
-                          setPulseNonce((n) => n + 1);
-                          onStartIncubation(selectedDef.id);
+                        disabled={busyAction}
+                        onClick={async () => {
+                          if (busyAction) return;
+                          setBusyAction(true);
+                          try {
+                            const ok = await onStartIncubation(selectedDef.id);
+                            setPersistenceState(dragonPersistenceService.getLastStatus());
+                            if (ok === false) {
+                              setHeartbeatHint(
+                                'Não foi possível ativar o pedestal no servidor agora.'
+                              );
+                              return;
+                            }
+                            audioEngine.playIncubatePulse();
+                            setPulseNonce((n) => n + 1);
+                          } finally {
+                            setBusyAction(false);
+                          }
                         }}
-                        className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display font-bold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Flame className="w-4 h-4" />
                         <span>ATIVAR PEDESTAL DE INCUBAÇÃO</span>
@@ -555,8 +627,8 @@ export function EggIncubationSanctuary({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
-                        disabled={ancestralFragments < 1}
-                        onClick={() => handleInfuseWithFeedback('fragments')}
+                        disabled={busyAction || ancestralFragments < 1}
+                        onClick={() => void handleInfuseWithFeedback('fragments')}
                         className="min-h-[44px] px-2.5 rounded-xl bg-[#221736] hover:bg-[#2F204A] disabled:opacity-40 border border-amber-400/45 text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Gem className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -565,8 +637,8 @@ export function EggIncubationSanctuary({
 
                       <button
                         type="button"
-                        disabled={profile.campaign.elementalEssence < 15}
-                        onClick={() => handleInfuseWithFeedback('essence')}
+                        disabled={busyAction || profile.campaign.elementalEssence < 15}
+                        onClick={() => void handleInfuseWithFeedback('essence')}
                         className="min-h-[44px] px-2.5 rounded-xl bg-[#1D1533] hover:bg-[#291E48] disabled:opacity-40 border border-purple-500/40 text-[11px] font-semibold text-purple-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Zap className="w-3.5 h-3.5 text-purple-400 shrink-0" />
@@ -575,8 +647,8 @@ export function EggIncubationSanctuary({
 
                       <button
                         type="button"
-                        disabled={profile.coins < 120}
-                        onClick={() => handleInfuseWithFeedback('coins')}
+                        disabled={busyAction || profile.coins < 120}
+                        onClick={() => void handleInfuseWithFeedback('coins')}
                         className="min-h-[44px] px-2.5 rounded-xl bg-[#1F1926] hover:bg-[#2C2436] disabled:opacity-40 border border-amber-500/30 text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -630,8 +702,9 @@ export function EggIncubationSanctuary({
                           ) : completed ? (
                             <button
                               type="button"
-                              onClick={() => handleClaimMissionWithFeedback(m.id, m.energyReward)}
-                              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 text-[#0B0812] font-display font-extrabold text-[11px] shrink-0 cursor-pointer hover:brightness-110"
+                              disabled={busyAction}
+                              onClick={() => void handleClaimMissionWithFeedback(m.id, m.energyReward)}
+                              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 disabled:opacity-45 text-[#0B0812] font-display font-extrabold text-[11px] shrink-0 cursor-pointer disabled:cursor-not-allowed hover:brightness-110"
                             >
                               +{m.energyReward} Energia
                             </button>
@@ -666,7 +739,7 @@ export function EggIncubationSanctuary({
             </div>
           )}
 
-          {selectedEgg.status === 'hatched' && (
+          {effectiveSelectedStatus === 'hatched' && (
             <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/35 p-4 space-y-3">
               <div className="flex items-center gap-2 text-emerald-300 text-xs font-bold">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />

@@ -139,7 +139,7 @@ export function SplashScreen({
                     alt={displayName}
                     referrerPolicy="no-referrer"
                     onError={() => setPhotoFailed(true)}
-                    className="w-20 h-20 rounded-2xl object-cover border-2 border-amber-400/75 shadow-[0_0_24px_rgba(245,158,11,0.3)]"
+                    className="w-20 h-20 rounded-2xl object-cover object-top border-2 border-amber-400/75 shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_24px_rgba(245,158,11,0.28)]"
                   />
                 ) : (
                   <HeroAvatar

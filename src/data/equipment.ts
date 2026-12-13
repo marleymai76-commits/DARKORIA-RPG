@@ -1,4 +1,4 @@
-import {
+import type {
   DailyMission,
   EnchantmentElement,
   EquipmentItem,
@@ -7,7 +7,7 @@ import {
   EquipmentSubType,
   HeroId,
   ItemRarity,
-} from '../types/game';
+} from '../types/game.ts';
 
 export const ENCHANTMENT_COLORS: Record<EnchantmentElement, string> = {
   fogo: '#FB923C',
@@ -130,6 +130,68 @@ export const RARITY_META: Record<ItemRarity, RarityMetadata> = {
   },
 };
 
+export const EQUIPMENT_SLOT_ORDER: readonly EquipmentSlot[] = [
+  'weapon',
+  'armor',
+  'helm',
+  'boots',
+  'amulet',
+  'relic',
+] as const;
+
+export interface EquipmentSlotMeta {
+  slot: EquipmentSlot;
+  label: string;
+  shortLabel: string;
+  roleDesc: string;
+  emptyHint: string;
+}
+
+export const EQUIPMENT_SLOT_META: Record<EquipmentSlot, EquipmentSlotMeta> = {
+  weapon: {
+    slot: 'weapon',
+    label: 'Arma Principal',
+    shortLabel: 'Arma',
+    roleDesc: 'Ataque / Dano Crítico',
+    emptyHint: 'Nenhuma arma equipada',
+  },
+  armor: {
+    slot: 'armor',
+    label: 'Armadura / Peitoral',
+    shortLabel: 'Armadura',
+    roleDesc: 'Defesa / Vida Máxima',
+    emptyHint: 'Nenhuma armadura equipada',
+  },
+  helm: {
+    slot: 'helm',
+    label: 'Elmo / Capacete',
+    shortLabel: 'Elmo',
+    roleDesc: 'Resistência / Redução de Dano',
+    emptyHint: 'Nenhum elmo equipado',
+  },
+  boots: {
+    slot: 'boots',
+    label: 'Botas / Grevas',
+    shortLabel: 'Botas',
+    roleDesc: 'Vel. Ataque / Esquiva / Mobilidade',
+    emptyHint: 'Nenhuma bota equipada',
+  },
+  amulet: {
+    slot: 'amulet',
+    label: 'Amuleto / Colar',
+    shortLabel: 'Amuleto',
+    roleDesc: 'Poder Elemental / Regen / Recarga',
+    emptyHint: 'Nenhum amuleto equipado',
+  },
+  relic: {
+    slot: 'relic',
+    label: 'Relíquia / Anel',
+    shortLabel: 'Relíquia',
+    roleDesc: 'Bônus Especial / Passiva',
+    emptyHint: 'Nenhuma relíquia equipada',
+  },
+};
+
 export const SUBTYPE_LABELS: Record<EquipmentSubType, string> = {
   sword: 'Espada',
   legendary_sword: 'Espada Lendária',
@@ -137,12 +199,14 @@ export const SUBTYPE_LABELS: Record<EquipmentSubType, string> = {
   staff: 'Cajado Mágico',
   dagger: 'Adagas',
   two_handed: 'Arma de Duas Mãos',
-  helmet: 'Capacete',
+  helmet: 'Capacete / Elmo',
   chestplate: 'Peitoral',
-  greaves: 'Calças',
+  greaves: 'Grevas / Calças',
   boots: 'Botas',
   gloves: 'Luvas',
   shield: 'Escudo',
+  amulet: 'Amuleto / Colar',
+  ring: 'Anel',
   relic: 'Relíquia',
 };
 
@@ -388,6 +452,161 @@ export const EQUIPMENT_CATALOG: EquipmentTemplate[] = [
     description: 'Armadura suprema da era dos Cinco Dragões. Concede resiliência quase divina.',
     bonuses: { maxHpPct: 0.56, armorPct: 0.22, damagePct: 0.14, moveSpeedPct: 0.08 },
   },
+  {
+    templateId: 'rel_celestial_dragon_heart',
+    name: 'Coração Celestial dos Dragões',
+    slot: 'relic',
+    subType: 'relic',
+    rarity: 'mitico',
+    description: 'Relíquia mítica forjada com a centelha unida dos cinco dragões ancestrais.',
+    bonuses: { damagePct: 0.28, maxHpPct: 0.25, attackSpeedPct: 0.15, critChancePct: 0.1 },
+  },
+  {
+    templateId: 'rel_azrak_eternal_crown',
+    name: 'Coroa Eterna de Azrak',
+    slot: 'relic',
+    subType: 'relic',
+    rarity: 'ancestral',
+    description: 'Troféu ancestral do Modo Pesadelo. Amplifica drasticamente poder ofensivo e defesa.',
+    bonuses: {
+      damagePct: 0.36,
+      maxHpPct: 0.32,
+      attackSpeedPct: 0.18,
+      critChancePct: 0.14,
+      armorPct: 0.1,
+      elementalDamagePct: 0.16,
+    },
+  },
+
+  // --- Dedicated Helms (Slot 3: Elmo / Capacete — Resistência & Redução de Dano) ---
+  {
+    templateId: 'hlm_iron_vigil_helm',
+    name: 'Elmo da Vigília de Ferro',
+    slot: 'helm',
+    subType: 'helmet',
+    rarity: 'comum',
+    description: 'Capacete de aço temperado que reduz o impacto dos primeiros confrontos.',
+    bonuses: { maxHpPct: 0.08, armorPct: 0.04 },
+  },
+  {
+    templateId: 'hlm_obsidian_crown',
+    name: 'Elmo Rúnico de Obsidiana',
+    slot: 'helm',
+    subType: 'helmet',
+    rarity: 'raro',
+    description: 'Placas gravadas com sigilos protetores contra magia sombria e fogo.',
+    bonuses: { maxHpPct: 0.14, armorPct: 0.08, elementalDamagePct: 0.05 },
+  },
+  {
+    templateId: 'hlm_drakeguard_visor',
+    name: 'Visor do Guardião Dracônico',
+    slot: 'helm',
+    subType: 'helmet',
+    rarity: 'epico',
+    description: 'Forjado com chifres de serpe para resistir a investidas letais de chefes.',
+    bonuses: { maxHpPct: 0.2, armorPct: 0.11, elementalDamagePct: 0.08 },
+  },
+  {
+    templateId: 'hlm_celestial_circlet',
+    name: 'Diadema da Convergência',
+    slot: 'helm',
+    subType: 'helmet',
+    rarity: 'lendario',
+    description: 'Elmo sagrado que equilibra armadura, regeneração e resistência elemental.',
+    bonuses: { maxHpPct: 0.26, armorPct: 0.14, hpRegenPerSec: 2, elementalDamagePct: 0.1 },
+  },
+
+  // --- Dedicated Boots (Slot 4: Botas / Grevas — Vel. Ataque / Esquiva / Mobilidade) ---
+  {
+    templateId: 'bts_scout_striders',
+    name: 'Botas do Batedor Veloz',
+    slot: 'boots',
+    subType: 'boots',
+    rarity: 'comum',
+    description: 'Couro leve costurado para deslocamento ágil entre hordas.',
+    bonuses: { moveSpeedPct: 0.08, dodgeCooldownPct: 0.06 },
+  },
+  {
+    templateId: 'bts_gale_greaves',
+    name: 'Grevas da Ventania Arcana',
+    slot: 'boots',
+    subType: 'boots',
+    rarity: 'raro',
+    description: 'Impulsiona cada esquiva e acelera a cadência de ataques em combate.',
+    bonuses: { moveSpeedPct: 0.13, attackSpeedPct: 0.08, dodgeCooldownPct: 0.12 },
+  },
+  {
+    templateId: 'bts_phantom_treads',
+    name: 'Botas do Passo Fantasma',
+    slot: 'boots',
+    subType: 'boots',
+    rarity: 'epico',
+    description: 'Passos silenciosos imbuídos de sombras para recarregar esquivas rapidamente.',
+    bonuses: { moveSpeedPct: 0.16, attackSpeedPct: 0.12, critChancePct: 0.05, dodgeCooldownPct: 0.18 },
+  },
+  {
+    templateId: 'bts_tempest_sabatons',
+    name: 'Sabatons da Tempestade',
+    slot: 'boots',
+    subType: 'greaves',
+    rarity: 'lendario',
+    description: 'Armadura leve de velocidade divina forjada para caçadores de elite.',
+    bonuses: {
+      moveSpeedPct: 0.2,
+      attackSpeedPct: 0.15,
+      dodgeCooldownPct: 0.24,
+      armorPct: 0.06,
+    },
+  },
+
+  // --- Dedicated Amulets (Slot 5: Amuleto / Colar — Poder Elemental / Regen / Recarga) ---
+  {
+    templateId: 'aml_ember_pendant',
+    name: 'Pingente de Brasa Antiga',
+    slot: 'amulet',
+    subType: 'amulet',
+    rarity: 'comum',
+    description: 'Talismã aquecido por cinzas que acelera a recuperação e o vigor.',
+    bonuses: { elementalDamagePct: 0.08, hpRegenPerSec: 1.2 },
+  },
+  {
+    templateId: 'aml_frostheart_necklace',
+    name: 'Colar Coração Glacial',
+    slot: 'amulet',
+    subType: 'amulet',
+    rarity: 'raro',
+    description: 'Cristal congelado que reduz o tempo de recarga das habilidades e fortalece elementos.',
+    bonuses: { elementalDamagePct: 0.14, cooldownReductionPct: 0.08, hpRegenPerSec: 2 },
+  },
+  {
+    templateId: 'aml_chronos_medallion',
+    name: 'Medalhão do Fluxo Arcano',
+    slot: 'amulet',
+    subType: 'amulet',
+    rarity: 'epico',
+    description: 'Acelera intensamente a recarga de skills e regenera ferimentos continuamente.',
+    bonuses: {
+      elementalDamagePct: 0.2,
+      cooldownReductionPct: 0.13,
+      hpRegenPerSec: 3.2,
+      damagePct: 0.08,
+    },
+  },
+  {
+    templateId: 'aml_five_dragons_talisman',
+    name: 'Colar dos Cinco Dragões',
+    slot: 'amulet',
+    subType: 'amulet',
+    rarity: 'lendario',
+    description: 'Amuleto supremo canalizando Fogo, Gelo, Sombras, Natureza e Luz.',
+    bonuses: {
+      elementalDamagePct: 0.28,
+      cooldownReductionPct: 0.18,
+      hpRegenPerSec: 4.5,
+      damagePct: 0.12,
+      maxHpPct: 0.12,
+    },
+  },
 ];
 
 export const EQUIPMENT_TEMPLATE_MAP: Record<string, EquipmentTemplate> =
@@ -399,10 +618,59 @@ export const EQUIPMENT_TEMPLATE_MAP: Record<string, EquipmentTemplate> =
     {} as Record<string, EquipmentTemplate>
   );
 
+export function getCompatibleSlotsForItem(item: {
+  slot: EquipmentSlot;
+  subType?: EquipmentSubType;
+  templateId?: string;
+}): EquipmentSlot[] {
+  if (item.slot === 'weapon') return ['weapon'];
+  if (item.slot === 'helm' || item.subType === 'helmet') return ['helm', 'armor'];
+  if (item.slot === 'boots' || item.subType === 'boots' || item.subType === 'greaves') {
+    return ['boots', 'armor'];
+  }
+  if (item.slot === 'amulet' || item.subType === 'amulet' || item.templateId === 'rel_malgrath_eye') {
+    return ['amulet', 'relic'];
+  }
+  if (item.slot === 'relic' || item.subType === 'relic' || item.subType === 'ring') {
+    return ['relic', 'amulet'];
+  }
+  if (item.slot === 'armor') {
+    if (item.subType === 'gloves') return ['armor', 'boots'];
+    if (item.subType === 'shield') return ['armor', 'helm'];
+    return ['armor'];
+  }
+  return [item.slot];
+}
+
+export function isItemCompatibleWithSlot(
+  item: { slot: EquipmentSlot; subType?: EquipmentSubType; templateId?: string },
+  targetSlot: EquipmentSlot
+): boolean {
+  return getCompatibleSlotsForItem(item).includes(targetSlot);
+}
+
+export function resolveDefaultTargetSlot(
+  item: { slot: EquipmentSlot; subType?: EquipmentSubType; templateId?: string },
+  equipped?: Partial<Record<EquipmentSlot, string | null>>
+): EquipmentSlot {
+  const compatible = getCompatibleSlotsForItem(item);
+  if (equipped) {
+    const emptyCompatible = compatible.find((slot) => !equipped[slot]);
+    if (emptyCompatible) return emptyCompatible;
+  }
+  return compatible[0] ?? item.slot;
+}
+
+export const MAX_EQUIPMENT_LEVEL = 30;
+
 export function instantiateEquipment(
   template: EquipmentTemplate,
   level = 1
 ): EquipmentItem {
+  const safeLevel = Math.max(
+    1,
+    Math.min(MAX_EQUIPMENT_LEVEL, Math.floor(Number(level) || 1))
+  );
   return {
     instanceId: `item_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     templateId: template.templateId,
@@ -410,7 +678,7 @@ export function instantiateEquipment(
     slot: template.slot,
     subType: template.subType,
     rarity: template.rarity,
-    level,
+    level: safeLevel,
     description: template.description,
     bonuses: { ...template.bonuses },
     isQuestUnique: template.isQuestUnique,
@@ -429,6 +697,14 @@ export function getEquipmentEffectiveBonuses(item: EquipmentItem): EquipmentStat
   if (item.bonuses.critChancePct)
     result.critChancePct = +(item.bonuses.critChancePct * scale).toFixed(3);
   if (item.bonuses.armorPct) result.armorPct = +(item.bonuses.armorPct * scale).toFixed(3);
+  if (item.bonuses.elementalDamagePct)
+    result.elementalDamagePct = +(item.bonuses.elementalDamagePct * scale).toFixed(3);
+  if (item.bonuses.cooldownReductionPct)
+    result.cooldownReductionPct = +(item.bonuses.cooldownReductionPct * scale).toFixed(3);
+  if (item.bonuses.hpRegenPerSec)
+    result.hpRegenPerSec = +(item.bonuses.hpRegenPerSec * scale).toFixed(2);
+  if (item.bonuses.dodgeCooldownPct)
+    result.dodgeCooldownPct = +(item.bonuses.dodgeCooldownPct * scale).toFixed(3);
 
   // Apply blacksmith elemental enchantment bonuses directly to combat stats
   if (item.enchantment && item.enchantment.bonusPct > 0) {
@@ -458,9 +734,83 @@ export function getEquipmentEffectiveBonuses(item: EquipmentItem): EquipmentStat
   return result;
 }
 
+export function formatEquipmentBonuses(item: EquipmentItem): string[] {
+  const b = getEquipmentEffectiveBonuses(item);
+  const lines: string[] = [];
+  if (b.damagePct) lines.push(`+${Math.round(b.damagePct * 100)}% Dano`);
+  if (b.maxHpPct) lines.push(`+${Math.round(b.maxHpPct * 100)}% Vida`);
+  if (b.attackSpeedPct) lines.push(`+${Math.round(b.attackSpeedPct * 100)}% Vel. Ataque`);
+  if (b.moveSpeedPct) lines.push(`+${Math.round(b.moveSpeedPct * 100)}% Movimento`);
+  if (b.critChancePct) lines.push(`+${Math.round(b.critChancePct * 100)}% Crítico`);
+  if (b.armorPct) lines.push(`+${Math.round(b.armorPct * 100)}% Armadura`);
+  if (b.elementalDamagePct)
+    lines.push(`+${Math.round(b.elementalDamagePct * 100)}% Poder Elemental`);
+  if (b.cooldownReductionPct)
+    lines.push(`-${Math.round(b.cooldownReductionPct * 100)}% Recarga`);
+  if (b.hpRegenPerSec) lines.push(`+${b.hpRegenPerSec.toFixed(1)}/s Regen. Vida`);
+  if (b.dodgeCooldownPct)
+    lines.push(`-${Math.round(b.dodgeCooldownPct * 100)}% CD Esquiva`);
+  return lines;
+}
+
+export interface EquipmentStatDeltaEntry {
+  key: keyof EquipmentStatsBonus;
+  label: string;
+  diff: number;
+  text: string;
+  direction: 'up' | 'down';
+}
+
+const STAT_DELTA_DEFS: Array<{
+  key: keyof EquipmentStatsBonus;
+  label: string;
+  format: (v: number) => string;
+}> = [
+  { key: 'damagePct', label: 'Dano', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'maxHpPct', label: 'Vida', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'armorPct', label: 'Armadura', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'attackSpeedPct', label: 'Vel. Atq', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'moveSpeedPct', label: 'Mov.', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'critChancePct', label: 'Crítico', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'elementalDamagePct', label: 'Elem.', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'cooldownReductionPct', label: 'Recarga', format: (v) => `${Math.round(v * 100)}%` },
+  { key: 'hpRegenPerSec', label: 'Regen', format: (v) => `${v.toFixed(1)}/s` },
+  { key: 'dodgeCooldownPct', label: 'Esquiva', format: (v) => `${Math.round(v * 100)}%` },
+];
+
+export function computeEquipmentStatDelta(
+  candidate: EquipmentItem,
+  currentEquipped: EquipmentItem | null
+): EquipmentStatDeltaEntry[] {
+  const candB = getEquipmentEffectiveBonuses(candidate);
+  const curB = currentEquipped ? getEquipmentEffectiveBonuses(currentEquipped) : {};
+  const entries: EquipmentStatDeltaEntry[] = [];
+
+  for (const def of STAT_DELTA_DEFS) {
+    const a = candB[def.key] ?? 0;
+    const b = curB[def.key] ?? 0;
+    const diff = +(a - b).toFixed(3);
+    if (Math.abs(diff) < 0.004) continue;
+    const absText = def.format(Math.abs(diff));
+    const sign = diff > 0 ? '+' : '-';
+    entries.push({
+      key: def.key,
+      label: def.label,
+      diff,
+      text: `${def.label} ${sign}${absText}`,
+      direction: diff > 0 ? 'up' : 'down',
+    });
+  }
+  return entries;
+}
+
 export function getEquipmentUpgradeCost(item: EquipmentItem): number {
   const meta = RARITY_META[item.rarity] ?? RARITY_META.comum;
-  return Math.round(90 * meta.upgradeMult * Math.pow(1.42, item.level - 1));
+  const safeLevel = Math.max(
+    1,
+    Math.min(MAX_EQUIPMENT_LEVEL, Math.floor(Number(item.level) || 1))
+  );
+  return Math.round(90 * meta.upgradeMult * Math.pow(1.42, safeLevel - 1));
 }
 
 export function getEquipmentDismantleValue(item: EquipmentItem): number {
@@ -470,6 +820,74 @@ export function getEquipmentDismantleValue(item: EquipmentItem): number {
 }
 
 export const getEquipmentSellValue = getEquipmentDismantleValue;
+
+export interface DuplicateLv1DismantleSummary {
+  duplicates: EquipmentItem[];
+  duplicateIds: Set<string>;
+  totalGold: number;
+}
+
+/**
+ * Identifies excess Lv.1 duplicate equipment items safe to dismantle/sell in bulk.
+ * Strictly protects:
+ * - Equipped items (all 6 slots: weapon, armor, helm, boots, amulet, relic)
+ * - Quest-unique items (isQuestUnique)
+ * - Enchanted items (item.enchantment)
+ * - Upgraded items (item.level > 1)
+ * - At least 1 primary copy per template + rarity group
+ */
+export function getDismantleDuplicateLv1Candidates(
+  inventory: EquipmentItem[],
+  equipped: Partial<Record<EquipmentSlot, string | null>>
+): DuplicateLv1DismantleSummary {
+  const equippedIds = new Set(
+    EQUIPMENT_SLOT_ORDER.map((slot) => equipped[slot]).filter(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    )
+  );
+
+  const groups = new Map<
+    string,
+    { protectedCount: number; lv1Candidates: EquipmentItem[] }
+  >();
+
+  for (const item of inventory) {
+    const groupKey = `${item.templateId || item.name}::${item.slot}::${item.rarity}`;
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = { protectedCount: 0, lv1Candidates: [] };
+      groups.set(groupKey, group);
+    }
+
+    const isProtected =
+      equippedIds.has(item.instanceId) ||
+      Boolean(item.isQuestUnique) ||
+      Boolean(item.enchantment) ||
+      item.level > 1;
+
+    if (isProtected) {
+      group.protectedCount += 1;
+    } else {
+      group.lv1Candidates.push(item);
+    }
+  }
+
+  const duplicates: EquipmentItem[] = [];
+  const duplicateIds = new Set<string>();
+  let totalGold = 0;
+
+  for (const group of groups.values()) {
+    const startIdx = group.protectedCount > 0 ? 0 : 1;
+    for (let i = startIdx; i < group.lv1Candidates.length; i++) {
+      const candidate = group.lv1Candidates[i];
+      duplicates.push(candidate);
+      duplicateIds.add(candidate.instanceId);
+      totalGold += getEquipmentDismantleValue(candidate);
+    }
+  }
+
+  return { duplicates, duplicateIds, totalGold };
+}
 
 export const ASCENSION_REQUIRED_LEVEL = 3;
 
@@ -528,12 +946,24 @@ export function ascendEquipmentRarity(item: EquipmentItem): EquipmentItem {
     nextBonuses.critChancePct = +(item.bonuses.critChancePct * mult).toFixed(3);
   if (item.bonuses.armorPct)
     nextBonuses.armorPct = +(item.bonuses.armorPct * mult).toFixed(3);
+  if (item.bonuses.elementalDamagePct)
+    nextBonuses.elementalDamagePct = +(item.bonuses.elementalDamagePct * mult).toFixed(3);
+  if (item.bonuses.cooldownReductionPct)
+    nextBonuses.cooldownReductionPct = +(item.bonuses.cooldownReductionPct * mult).toFixed(3);
+  if (item.bonuses.hpRegenPerSec)
+    nextBonuses.hpRegenPerSec = +(item.bonuses.hpRegenPerSec * mult).toFixed(2);
+  if (item.bonuses.dodgeCooldownPct)
+    nextBonuses.dodgeCooldownPct = +(item.bonuses.dodgeCooldownPct * mult).toFixed(3);
 
   if (nextRarity === 'epico' || nextRarity === 'lendario' || nextRarity === 'mitico') {
     if (item.slot === 'weapon' && !nextBonuses.critChancePct) {
       nextBonuses.critChancePct = 0.05;
-    } else if (item.slot === 'armor' && !nextBonuses.armorPct) {
+    } else if ((item.slot === 'armor' || item.slot === 'helm') && !nextBonuses.armorPct) {
       nextBonuses.armorPct = 0.05;
+    } else if (item.slot === 'boots' && !nextBonuses.dodgeCooldownPct) {
+      nextBonuses.dodgeCooldownPct = 0.08;
+    } else if (item.slot === 'amulet' && !nextBonuses.elementalDamagePct) {
+      nextBonuses.elementalDamagePct = 0.08;
     } else if (item.slot === 'relic' && !nextBonuses.damagePct) {
       nextBonuses.damagePct = 0.08;
     }
@@ -634,6 +1064,30 @@ export function createDailyMissions(): DailyMission[] {
       rewardAccountXp: 260,
       claimed: false,
     },
+    {
+      id: 'm_camp_stage',
+      title: 'Marcha da Campanha',
+      description: 'Conclua 1 fase da Campanha Narrativa de DARKORIA.',
+      type: 'campaign_stages',
+      target: 1,
+      progress: 0,
+      rewardCoins: 280,
+      rewardCrystals: 18,
+      rewardAccountXp: 220,
+      claimed: false,
+    },
+    {
+      id: 'm_camp_side',
+      title: 'Explorador de Segredos',
+      description: 'Complete 1 missão secundária durante uma fase de Campanha.',
+      type: 'campaign_side_quests',
+      target: 1,
+      progress: 0,
+      rewardCoins: 240,
+      rewardCrystals: 15,
+      rewardAccountXp: 190,
+      claimed: false,
+    },
   ];
 }
 
@@ -650,7 +1104,7 @@ export function getRecommendedHeroesForEquipment(item: {
   subType?: EquipmentSubType;
   templateId?: string;
 }): HeroId[] {
-  if (item.slot === 'relic') {
+  if (item.slot === 'relic' || item.slot === 'amulet') {
     return ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
   }
   switch (item.subType) {
@@ -665,13 +1119,16 @@ export function getRecommendedHeroesForEquipment(item: {
     case 'bow':
       return ['lunara'];
     case 'staff':
-      return ['morvan'];
+    case 'amulet':
+      return ['morvan', 'lunara'];
     case 'dagger':
     case 'boots':
     case 'gloves':
       return ['ryker', 'lunara'];
     case 'greaves':
       return ['kael', 'ryker', 'theron'];
+    case 'ring':
+      return ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
     default:
       return ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
   }

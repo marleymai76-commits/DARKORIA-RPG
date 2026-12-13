@@ -12,23 +12,28 @@ import {
   History,
   Lock,
   Package,
+  PlayCircle,
   RefreshCw,
   RotateCcw,
+  Shield,
   ShoppingBag,
   Sparkles,
   Tag,
   Wand2,
   X,
 } from 'lucide-react';
+import { getBalancedHero } from '../data/balancedHeroes';
 import {
   EQUIPMENT_TEMPLATE_MAP,
   formatRecommendedHeroesLabel,
   getEquipmentEffectiveBonuses,
   getEquipmentSellValue,
   getEquipmentUpgradeCost,
+  MAX_EQUIPMENT_LEVEL,
   RARITY_META,
   SUBTYPE_LABELS,
 } from '../data/equipment';
+import { HERO_RARITY_META, HEROES } from '../data/heroes';
 import {
   BLACKSMITH_NPC,
   BLACKSMITH_RECIPES,
@@ -42,14 +47,28 @@ import {
   MarketItemDefinition,
 } from '../data/market';
 import { audioEngine } from '../services/audio';
-import { normalizeEconomyState } from '../services/storage';
+import { getEquippedInstanceIds, normalizeEconomyState } from '../services/storage';
 import {
   BuybackEntry,
   EnchantmentElement,
   EquipmentItem,
+  HeroId,
   MarketCategory,
   PlayerProfile,
 } from '../types/game';
+import { HeroAvatar } from './HeroAvatar';
+import { ShopItemArtwork } from './ShopItemArtwork';
+import {
+  formatCooldownLabel,
+  getFreeChestAdRemainingMs,
+  isFirstPurchaseEligible,
+  loadMonetizationState,
+  purchaseStorePackage,
+  STORE_PACKAGES,
+  watchRewardedAd,
+  type LocalMonetizationState,
+  type MonetizationSkuId,
+} from '../services/monetization';
 
 export interface MarketActionFeedback {
   ok: boolean;
@@ -72,15 +91,23 @@ interface ShopScreenProps {
     element: EnchantmentElement
   ) => Promise<MarketActionFeedback>;
   onClaimDailyReward: () => Promise<MarketActionFeedback>;
-  onBuyChest: (tier: 'hunter' | 'arcane') => EquipmentItem | null;
-  onExchangeCrystalsForCoins: (crystalsCost: number, coinsGain: number) => boolean;
-  onUseBagItem?: (bagItemId: string) => { ok: boolean; message: string };
+  onBuyChest: (tier: 'hunter' | 'arcane') => Promise<EquipmentItem | null> | EquipmentItem | null;
+  onExchangeCrystalsForCoins: (crystalsCost: number, coinsGain: number) => Promise<boolean> | boolean;
+  onUseBagItem?: (bagItemId: string) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onUnlockHero?: (heroId: HeroId, currency: 'coins' | 'crystals') => Promise<void> | void;
+  onSelectHero?: (heroId: HeroId) => void;
   onOpenBattlePass?: () => void;
+  onGrantMonetizationRewards?: (payload: {
+    coins: number;
+    crystals: number;
+    guaranteedArcaneChests?: number;
+    freeHunterChest?: boolean;
+  }) => Promise<EquipmentItem | null> | EquipmentItem | null | void;
   onGoToInventory: () => void;
   onBack: () => void;
 }
 
-type MarketTab = 'buy' | 'sell' | 'buyback' | 'forge' | 'history';
+type MarketTab = 'buy' | 'packs' | 'heroes' | 'sell' | 'buyback' | 'forge' | 'history';
 type ForgeSubTab = 'craft' | 'upgrade' | 'enchant' | 'combine';
 
 function getTodayKey(): string {
@@ -100,6 +127,10 @@ function formatEquipBonuses(item: EquipmentItem): string {
   if (b.moveSpeedPct) parts.push(`+${Math.round(b.moveSpeedPct * 100)}% Mov`);
   if (b.critChancePct) parts.push(`+${Math.round(b.critChancePct * 100)}% Crít`);
   if (b.armorPct) parts.push(`+${Math.round(b.armorPct * 100)}% Arm`);
+  if (b.elementalDamagePct) parts.push(`+${Math.round(b.elementalDamagePct * 100)}% Elem`);
+  if (b.cooldownReductionPct) parts.push(`-${Math.round(b.cooldownReductionPct * 100)}% Recarga`);
+  if (b.hpRegenPerSec) parts.push(`+${b.hpRegenPerSec.toFixed(1)}/s Regen`);
+  if (b.dodgeCooldownPct) parts.push(`-${Math.round(b.dodgeCooldownPct * 100)}% Esq`);
   return parts.join(' · ');
 }
 
@@ -117,12 +148,17 @@ export function ShopScreen({
   onBuyChest,
   onExchangeCrystalsForCoins,
   onUseBagItem,
+  onUnlockHero,
+  onSelectHero,
   onOpenBattlePass,
+  onGrantMonetizationRewards,
   onGoToInventory,
   onBack,
 }: ShopScreenProps) {
   const economy = useMemo(() => normalizeEconomyState(profile.economy), [profile.economy]);
   const [activeTab, setActiveTab] = useState<MarketTab>('buy');
+  const [monetization, setMonetization] = useState<LocalMonetizationState>(() => loadMonetizationState());
+  const [watchingAd, setWatchingAd] = useState<boolean>(false);
   const [activeCategory, setActiveCategory] = useState<MarketCategory>('weapons');
   const [forgeTab, setForgeTab] = useState<ForgeSubTab>('craft');
 
@@ -158,10 +194,7 @@ export function ShopScreen({
   const today = getTodayKey();
   const canClaimDaily = economy.lastDailyRewardDate !== today;
   const equippedIds = useMemo(
-    () =>
-      new Set(
-        [profile.equipped.weapon, profile.equipped.armor, profile.equipped.relic].filter(Boolean)
-      ),
+    () => new Set(getEquippedInstanceIds(profile.equipped)),
     [profile.equipped]
   );
 
@@ -357,7 +390,7 @@ export function ShopScreen({
     }
   };
 
-  const handleOpenChest = (tier: 'hunter' | 'arcane') => {
+  const handleOpenChest = async (tier: 'hunter' | 'arcane') => {
     if (busy) return;
     if (profile.inventory.length >= economy.maxEquipmentSlots) {
       showNotice({
@@ -366,17 +399,22 @@ export function ShopScreen({
       });
       return;
     }
-    const pulled = onBuyChest(tier);
-    if (!pulled) {
-      showNotice({ ok: false, message: 'Recursos insuficientes para abrir este baú.' });
-      return;
+    setBusy(true);
+    try {
+      const pulled = await onBuyChest(tier);
+      if (!pulled) {
+        showNotice({ ok: false, message: 'Não foi possível abrir este baú.' });
+        return;
+      }
+      audioEngine.playChestOpen();
+      setLastPulledChestItem(pulled);
+      showNotice({
+        ok: true,
+        message: `Baú aberto! Você recebeu ${pulled.name} (${RARITY_META[pulled.rarity].label}).`,
+      });
+    } finally {
+      setBusy(false);
     }
-    audioEngine.playChestOpen();
-    setLastPulledChestItem(pulled);
-    showNotice({
-      ok: true,
-      message: `Baú aberto! Você recebeu ${pulled.name} (${RARITY_META[pulled.rarity].label}).`,
-    });
   };
 
   const enchantTargetItem =
@@ -528,6 +566,8 @@ export function ShopScreen({
               {(
                 [
                   { id: 'buy', label: 'Comprar', icon: ShoppingBag },
+                  { id: 'packs', label: 'Pacotes & Cristais', icon: Gem },
+                  { id: 'heroes', label: 'Heróis (5)', icon: Shield },
                   { id: 'sell', label: 'Vender', icon: Tag },
                   { id: 'buyback', label: `Recompra (${economy.buybackBuffer.length})`, icon: RotateCcw },
                   { id: 'forge', label: 'Ferreiro', icon: Anvil },
@@ -583,13 +623,20 @@ export function ShopScreen({
               {feedback.ok && feedback.usableBagItemId && onUseBagItem && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const res = onUseBagItem(feedback.usableBagItemId!);
-                    if (res.ok) audioEngine.playChestOpen();
-                    else audioEngine.playUiClick();
-                    showNotice(res);
+                  disabled={busy}
+                  onClick={async () => {
+                    if (busy) return;
+                    setBusy(true);
+                    try {
+                      const res = await onUseBagItem(feedback.usableBagItemId!);
+                      if (res.ok) audioEngine.playChestOpen();
+                      else audioEngine.playUiClick();
+                      showNotice(res);
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   Usar Agora
                 </button>
@@ -607,12 +654,547 @@ export function ShopScreen({
         )}
 
         {/* ============================================================== */}
+        {/* TAB 0: HERÓIS DE DARKORIA (RARIDADES & DESBLOQUEIO)            */}
+        {/* ============================================================== */}
+        {activeTab === 'packs' && (() => {
+          const starterPkg = STORE_PACKAGES.find((p) => p.sku === 'starter_hunter_pack')!;
+          const crystalPkgs = STORE_PACKAGES.filter((p) => p.kind === 'crystals');
+          const freeChestRemainingMs = getFreeChestAdRemainingMs(monetization);
+          const canWatchFreeChest = freeChestRemainingMs <= 0;
+
+          const handleBuyStoreSku = async (sku: MonetizationSkuId) => {
+            if (busy) return;
+            setBusy(true);
+            try {
+              const res = await purchaseStorePackage(sku);
+              setMonetization(res.nextState);
+              if (res.ok && onGrantMonetizationRewards) {
+                const rolled = await onGrantMonetizationRewards({
+                  coins: res.coinsGranted,
+                  crystals: res.crystalsGranted,
+                  guaranteedArcaneChests: res.guaranteedArcaneChests,
+                });
+                if (rolled) setLastPulledChestItem(rolled);
+              }
+              if (res.ok) audioEngine.playChestOpen();
+              else audioEngine.playUiClick();
+              showNotice({ ok: res.ok, message: res.message, serverVerified: res.serverVerified });
+            } finally {
+              setBusy(false);
+            }
+          };
+
+          const handleWatchFreeChestAd = async () => {
+            if (watchingAd || !canWatchFreeChest) return;
+            setWatchingAd(true);
+            try {
+              const adRes = await watchRewardedAd('free_chest_12h', today);
+              setMonetization(adRes.nextState);
+              if (adRes.ok && onGrantMonetizationRewards) {
+                const rolled = await onGrantMonetizationRewards({
+                  coins: 0,
+                  crystals: 0,
+                  freeHunterChest: true,
+                });
+                if (rolled) setLastPulledChestItem(rolled);
+              }
+              if (adRes.ok) audioEngine.playChestOpen();
+              showNotice({ ok: adRes.ok, message: adRes.message, serverVerified: adRes.serverVerified });
+            } finally {
+              setWatchingAd(false);
+            }
+          };
+
+          return (
+            <div className="space-y-6">
+              {/* Header notice */}
+              <div className="rounded-2xl border border-sky-500/30 bg-gradient-to-r from-[#131026] via-[#17122D] to-[#0F172A] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-sky-200 font-semibold">
+                  <Gem className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>
+                    Loja Híbrida Justa: todo equipamento também pode ser conquistado jogando gratuitamente.
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                  Google Play Billing · Modo Teste
+                </span>
+              </div>
+
+              {/* Starter Hunter Pack */}
+              <section className="rounded-2xl p-[1.5px] bg-gradient-to-r from-amber-400 via-orange-500 to-purple-500 shadow-[0_0_28px_rgba(245,158,11,0.22)]">
+                <div className="rounded-[15px] bg-gradient-to-br from-[#1E142D] via-[#140E22] to-[#0F0B1B] p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4">
+                  <ShopItemArtwork
+                    id="pkg_starter_hunter"
+                    name={starterPkg.name}
+                    category="starter_pack"
+                    rarity={starterPkg.rarity}
+                    size="md"
+                    className="sm:w-44 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
+                    <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/60 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+                        Oferta Única de Boas-Vindas
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-purple-500/20 border border-purple-400/40 text-[10px] font-bold text-purple-200">
+                        Cosmético Exclusivo
+                      </span>
+                    </div>
+                    <h2 className="font-display text-lg sm:text-xl font-extrabold text-amber-100">
+                      {starterPkg.name}
+                    </h2>
+                    <p className="text-xs text-slate-300">{starterPkg.subtitle}</p>
+                    <div className="flex flex-wrap justify-center sm:justify-start gap-1.5 pt-1">
+                      {starterPkg.highlights.map((h) => (
+                        <span
+                          key={h}
+                          className="px-2 py-1 rounded-lg bg-black/45 border border-white/10 text-[11px] font-semibold text-amber-200"
+                        >
+                          {h}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="w-full sm:w-auto shrink-0 flex flex-col items-stretch sm:items-end gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || monetization.starterPackPurchased}
+                      onClick={() => handleBuyStoreSku(starterPkg.sku)}
+                      className="min-h-[46px] px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display text-sm font-black tracking-wide cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      {monetization.starterPackPurchased ? 'Adquirido ✓' : starterPkg.priceLabel}
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Scalable Crystal Packs */}
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-sky-200 flex items-center gap-2">
+                    <Gem className="w-4 h-4 text-sky-400" />
+                    <span>Pacotes de Cristais</span>
+                  </h2>
+                  <span className="text-[11px] font-semibold text-emerald-300">
+                    +100% Cristais extras na 1ª compra de cada pacote
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {crystalPkgs.map((pkg) => {
+                    const eligibleBonus = isFirstPurchaseEligible(monetization, pkg.sku);
+                    const rarity = RARITY_META[pkg.rarity];
+                    return (
+                      <div
+                        key={pkg.sku}
+                        className={`rounded-2xl p-[1.5px] ${rarity.frameClass} ${rarity.glowClass} relative`}
+                      >
+                        {pkg.badge && (
+                          <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-10 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-orange-500 text-[#0B0812] text-[10px] font-black uppercase tracking-wider whitespace-nowrap shadow-md">
+                            {pkg.badge}
+                          </span>
+                        )}
+                        <div className="h-full rounded-[14px] bg-gradient-to-b from-[#17122B] to-[#0E0B1A] p-3 flex flex-col justify-between gap-2.5">
+                          <div className="space-y-2">
+                            <ShopItemArtwork
+                              id={`pkg_${pkg.sku}`}
+                              name={pkg.name}
+                              category="crystal_pack"
+                              rarity={pkg.rarity}
+                              size="md"
+                            />
+                            <div className="text-center">
+                              <div className="font-display text-xs sm:text-sm font-bold text-slate-50 leading-snug">
+                                {pkg.name}
+                              </div>
+                              <div className="font-mono-num text-base sm:text-lg font-black text-sky-300 mt-0.5">
+                                {pkg.crystals.toLocaleString('pt-BR')} Cristais
+                              </div>
+                              {eligibleBonus && pkg.firstPurchaseBonusCrystals && (
+                                <div className="mt-1 inline-block px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300">
+                                  +{pkg.firstPurchaseBonusCrystals.toLocaleString('pt-BR')} Bônus 1ª Compra
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleBuyStoreSku(pkg.sku)}
+                            className="w-full min-h-[42px] rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-45 text-[#08121E] font-display text-xs sm:text-sm font-black cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            {pkg.priceLabel}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Season Pass & Rewarded Video Chest */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <section className="rounded-2xl border border-amber-400/45 bg-gradient-to-br from-[#231438] to-[#120C21] p-4 flex flex-col justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <ShopItemArtwork
+                      id="season_pass_banner_art"
+                      name="Passe de Temporada de Darkoria"
+                      category="season_pass"
+                      rarity="lendario"
+                      size="sm"
+                      className="!w-20 !h-20 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase font-extrabold tracking-wider text-amber-300">
+                        Temporada Ativa
+                      </span>
+                      <h3 className="font-display text-base font-bold text-amber-100">
+                        Passe de Temporada de Darkoria
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-0.5 leading-snug">
+                        Trilha Gratuita generosa com ouro, materiais e baús + Trilha Premium com cosméticos e dragão lendário.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[11px]">
+                    <span className="px-2 py-1 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold">
+                      Trilha Gratuita Ativa
+                    </span>
+                    <span className="px-2 py-1 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200 font-semibold">
+                      Trilha Premium · Cosméticos Exclusivos
+                    </span>
+                  </div>
+                  {onOpenBattlePass && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onOpenBattlePass();
+                      }}
+                      className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-amber-500 to-purple-500 hover:brightness-110 text-[#0B0812] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Crown className="w-4 h-4" />
+                      <span>Abrir Passe de Temporada</span>
+                    </button>
+                  )}
+                </section>
+
+                <section className="rounded-2xl border border-emerald-400/35 bg-gradient-to-br from-[#0F2220] to-[#0E1320] p-4 flex flex-col justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <ShopItemArtwork
+                      id="rewarded_chest_12h_art"
+                      name="Giro Grátis no Baú do Caçador"
+                      category="chest_hunter"
+                      rarity="incomum"
+                      size="sm"
+                      className="!w-20 !h-20 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase font-extrabold tracking-wider text-emerald-300">
+                        Vídeo Opcional · Sem Anúncios Forçados
+                      </span>
+                      <h3 className="font-display text-base font-bold text-slate-50">
+                        1 Giro Grátis no Baú do Caçador
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-0.5 leading-snug">
+                        Assista um vídeo curto opcional a cada 12h para receber 1 equipamento aleatório direto no inventário.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={watchingAd || !canWatchFreeChest}
+                    onClick={handleWatchFreeChestAd}
+                    className="w-full min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-[#061812] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <PlayCircle className="w-4 h-4" />
+                    <span>
+                      {watchingAd
+                        ? 'Exibindo vídeo de recompensa...'
+                        : canWatchFreeChest
+                          ? 'Assistir Vídeo & Abrir Baú Grátis'
+                          : `Próximo giro em ${formatCooldownLabel(freeChestRemainingMs)}`}
+                    </span>
+                  </button>
+                </section>
+              </div>
+            </div>
+          );
+        })()}
+
+        {activeTab === 'heroes' && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-[#141024] border border-amber-500/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+              <span>
+                Recrute os <strong className="text-amber-300">5 Heróis de Darkoria</strong> com
+                Moedas, Cristais ou desbloqueando os marcos no Passe de Batalha.
+              </span>
+              {onOpenBattlePass && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenBattlePass();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold cursor-pointer"
+                >
+                  Ver Marcos no Passe →
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {HEROES.map((hero) => {
+                const unlocked = profile.unlockedHeroes.includes(hero.id);
+                const isSelected = profile.selectedHeroId === hero.id;
+                const rarityMeta = HERO_RARITY_META[hero.rarity];
+                const balanced = getBalancedHero(hero.id);
+                const isEpic = hero.rarity === 'epico';
+
+                return (
+                  <div
+                    key={hero.id}
+                    className={`rounded-2xl p-[1.5px] ${
+                      isEpic
+                        ? 'p-[2px] darkoria-hero-epic-frame'
+                        : `border ${rarityMeta.borderClass}`
+                    }`}
+                  >
+                    <div
+                      className={`h-full rounded-[14px] p-4 flex flex-col justify-between gap-3 ${
+                        isEpic
+                          ? 'bg-gradient-to-b from-[#1E1333] via-[#140E24] to-[#1A101E]'
+                          : 'bg-gradient-to-b from-[#171128] via-[#120D20] to-[#0D0A18]'
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start gap-3.5">
+                          <div className="relative shrink-0">
+                            <HeroAvatar
+                              heroId={hero.id}
+                              size="md"
+                              className={!unlocked ? 'opacity-70 grayscale-[35%]' : ''}
+                            />
+                            {!unlocked && (
+                              <div className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-xl">
+                                <Lock className="w-4 h-4 text-amber-300" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${rarityMeta.badgeClass}`}
+                              >
+                                {rarityMeta.label}
+                              </span>
+                              <span className="text-[11px] font-semibold text-amber-200">
+                                {hero.role}
+                              </span>
+                            </div>
+                            <h3 className="font-display text-lg font-extrabold text-white mt-1">
+                              {hero.name}{' '}
+                              <span className="text-xs font-normal text-slate-400">
+                                · {hero.title}
+                              </span>
+                            </h3>
+                            <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                              {hero.description}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg bg-black/30 border border-white/10 px-3 py-2 text-[11px] space-y-1">
+                          <div className="font-bold text-amber-200">
+                            Passiva: {balanced.synergyPassive.name}
+                          </div>
+                          <div className="text-slate-300 leading-relaxed">
+                            {balanced.synergyPassive.description}
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-slate-400">
+                          <strong className="text-slate-200">Obtenção:</strong>{' '}
+                          {hero.unlockMethodLabel}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                        {unlocked ? (
+                          isSelected ? (
+                            <span className="w-full min-h-[38px] rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center justify-center gap-1.5">
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>Herói Selecionado para Batalha</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playUiClick();
+                                onSelectHero?.(hero.id);
+                                showNotice({
+                                  ok: true,
+                                  message: `${hero.name} selecionado para suas caçadas!`,
+                                });
+                              }}
+                              className="w-full min-h-[38px] rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-extrabold cursor-pointer"
+                            >
+                              Selecionar {hero.name}
+                            </button>
+                          )
+                        ) : (
+                          <>
+                            {hero.allowCoinUnlock ? (
+                              <button
+                                type="button"
+                                disabled={
+                                  busy || !onUnlockHero || profile.coins < hero.unlockCostCoins
+                                }
+                                onClick={async () => {
+                                  if (busy || !onUnlockHero) return;
+                                  setBusy(true);
+                                  try {
+                                    audioEngine.playChestOpen();
+                                    await onUnlockHero(hero.id, 'coins');
+                                    showNotice({
+                                      ok: true,
+                                      message: `${hero.name} recrutado com sucesso!`,
+                                    });
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                                className="flex-1 min-h-[38px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <Coins className="w-3.5 h-3.5" />
+                                <span>{hero.unlockCostCoins.toLocaleString('pt-BR')} Moedas</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-amber-200">
+                                Não vendível por Moedas (Passe Nv. 30 ou Cristais)
+                              </span>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={
+                                busy || !onUnlockHero || profile.crystals < hero.unlockCostCrystals
+                              }
+                              onClick={async () => {
+                                if (busy || !onUnlockHero) return;
+                                setBusy(true);
+                                try {
+                                  audioEngine.playChestOpen();
+                                  await onUnlockHero(hero.id, 'crystals');
+                                  showNotice({
+                                    ok: true,
+                                    message: `${hero.name} recrutado com Cristais!`,
+                                  });
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className="flex-1 min-h-[38px] px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <Gem className="w-3.5 h-3.5" />
+                              <span>{hero.unlockCostCrystals.toLocaleString('pt-BR')} Cristais</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================== */}
         {/* TAB 1: COMPRAR (6 CATEGORIAS + BAÚS + CÂMBIO)                  */}
         {/* ============================================================== */}
         {activeTab === 'buy' && (
           <div className="space-y-5">
-            {/* 6 Market Categories Bar */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {/* Destaques da Semana — Separação Clara: Farm/Ouro vs Premium/Cristais */}
+            <section className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-sm sm:text-base font-extrabold text-amber-200 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span>Destaques da Semana · Pacotes &amp; Essenciais</span>
+                </h2>
+                <span className="text-[11px] text-slate-400">
+                  Progressão 100% justa · Farm com Ouro &amp; ofertas opcionais em Cristais
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Destaque Farm / Gratuito */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setActiveCategory('potions');
+                  }}
+                  className="text-left rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-[#0e201b] via-[#120d20] to-[#0c0a14] p-3 flex items-center gap-3 hover:border-emerald-400/75 transition cursor-pointer"
+                >
+                  <ShopItemArtwork
+                    id="feat_farm_pack"
+                    name="Essenciais de Farm"
+                    category="potions"
+                    subLabel="Poção"
+                    rarity="raro"
+                    size="sm"
+                    className="shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <span className="inline-block text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-300">
+                      Conquistável Jogando · Ouro
+                    </span>
+                    <div className="font-display text-sm font-bold text-slate-50 mt-1">
+                      Poções, Armas &amp; Forja
+                    </div>
+                    <div className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                      Tudo para evoluir jogando no mundo aberto sem gastar nada.
+                    </div>
+                  </div>
+                </button>
+
+                {/* Destaque Premium / Cristais */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setActiveCategory('dragons');
+                  }}
+                  className="text-left rounded-2xl border border-amber-400/50 bg-gradient-to-br from-[#2a1808] via-[#191026] to-[#0d0914] p-3 flex items-center gap-3 hover:border-amber-300 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.12)]"
+                >
+                  <ShopItemArtwork
+                    id="feat_premium_pack"
+                    name="Essências & Dragões"
+                    category="dragons"
+                    subLabel="Essência"
+                    rarity="lendario"
+                    size="sm"
+                    className="shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <span className="inline-block text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-950/90 border border-sky-400/50 text-sky-300">
+                      Especial · Cristais
+                    </span>
+                    <div className="font-display text-sm font-bold text-amber-100 mt-1">
+                      Dragões, Relíquias &amp; Baús
+                    </div>
+                    <div className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                      Conveniência, aceleração dracônica e baús de alta raridade.
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </section>
+
+            {/* 6 Market Categories Bar — Touch-friendly horizontal scroll on mobile */}
+            <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2 pb-1">
               {MARKET_CATEGORY_META.map((cat) => {
                 const isActive = activeCategory === cat.id;
                 return (
@@ -623,9 +1205,9 @@ export function ShopScreen({
                       audioEngine.playUiClick();
                       setActiveCategory(cat.id);
                     }}
-                    className={`rounded-xl px-3 py-2.5 border text-left transition-all cursor-pointer ${
+                    className={`shrink-0 min-w-[132px] sm:min-w-0 min-h-[48px] rounded-xl px-3 py-2 border text-left transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-gradient-to-b from-amber-500/20 to-[#1A132C] border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
+                        ? 'bg-gradient-to-b from-amber-500/22 to-[#1A132C] border-amber-400/75 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
                         : 'bg-[#120E1F] border-purple-500/20 hover:border-purple-400/45'
                     }`}
                   >
@@ -656,36 +1238,77 @@ export function ShopScreen({
                   item.currency === 'coins'
                     ? profile.coins >= item.price
                     : profile.crystals >= item.price;
+                const statChips = item.effectSummary
+                  .split('·')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
 
                 return (
                   <div
                     key={item.id}
                     className={`rounded-2xl p-[1.5px] transition-all duration-150 ${rarity.frameClass} ${rarity.glowClass}`}
                   >
-                    <div className="h-full rounded-[14px] bg-gradient-to-b from-[#171128] via-[#120D20] to-[#0D0A18] p-4 flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className={`font-bold uppercase tracking-wider ${rarity.textClass}`}>
-                            {rarity.label} · {item.subLabel}
+                    <div className="h-full rounded-[14px] bg-gradient-to-b from-[#171128] via-[#120D20] to-[#0D0A18] p-3.5 flex flex-col justify-between gap-3">
+                      <div className="space-y-2.5">
+                        {/* Rich Custom Artwork Banner */}
+                        <div className="relative">
+                          <ShopItemArtwork
+                            id={item.id}
+                            name={item.name}
+                            category={item.category}
+                            subLabel={item.subLabel}
+                            rarity={item.rarity}
+                            size="md"
+                          />
+                          <span
+                            className={`absolute top-2 left-2 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/75 border border-white/15 ${rarity.textClass}`}
+                          >
+                            {rarity.label}
                           </span>
-                          <span className="font-mono-num text-slate-400">
+                          <span
+                            className={`absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                              item.currency === 'coins'
+                                ? 'bg-emerald-950/85 border-emerald-400/45 text-emerald-300'
+                                : 'bg-sky-950/85 border-sky-400/45 text-sky-300'
+                            }`}
+                          >
+                            {item.currency === 'coins' ? 'Farm · Ouro' : 'Premium'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                          <span className="font-semibold uppercase tracking-wider">
+                            {item.subLabel}
+                          </span>
+                          <span className="font-mono-num">
                             Estoque: {stockLeft}/{item.dailyStock}
                           </span>
                         </div>
 
-                        <h3 className="font-display text-base font-bold text-slate-50 mt-1.5">
-                          {item.name}
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                          {item.description}
-                        </p>
-
-                        <div className="mt-2.5 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-xs font-semibold text-emerald-300">
-                          {item.effectSummary}
+                        <div>
+                          <h3 className="font-display text-base font-bold text-slate-50 leading-snug">
+                            {item.name}
+                          </h3>
+                          <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                            {item.description}
+                          </p>
                         </div>
+
+                        {/* Highlighted Stat Chips */}
+                        <div className="flex flex-wrap gap-1.5">
+                          {statChips.map((chip, idx) => (
+                            <span
+                              key={`${item.id}_stat_${idx}`}
+                              className="px-2 py-0.5 rounded-md bg-emerald-950/55 border border-emerald-500/30 text-[11px] font-bold text-emerald-300"
+                            >
+                              {chip}
+                            </span>
+                          ))}
+                        </div>
+
                         {item.equipmentTemplateId &&
                           EQUIPMENT_TEMPLATE_MAP[item.equipmentTemplateId] && (
-                            <div className="mt-1.5 text-[11px] font-semibold text-amber-200/90">
+                            <div className="text-[11px] font-semibold text-amber-200/90">
                               {formatRecommendedHeroesLabel(
                                 EQUIPMENT_TEMPLATE_MAP[item.equipmentTemplateId]
                               )}
@@ -697,14 +1320,14 @@ export function ShopScreen({
                         <div className="flex items-center gap-1.5 font-mono-num text-sm font-bold">
                           {item.currency === 'coins' ? (
                             <>
-                              <Coins className="w-4 h-4 text-amber-400" />
+                              <Coins className="w-4 h-4 text-amber-400 shrink-0" />
                               <span className="text-amber-200">
                                 {item.price.toLocaleString('pt-BR')}
                               </span>
                             </>
                           ) : (
                             <>
-                              <Gem className="w-4 h-4 text-sky-400" />
+                              <Gem className="w-4 h-4 text-sky-400 shrink-0" />
                               <span className="text-sky-200">
                                 {item.price.toLocaleString('pt-BR')}
                               </span>
@@ -716,16 +1339,16 @@ export function ShopScreen({
                           type="button"
                           disabled={busy || stockLeft <= 0 || alreadyUnlockedRecipe}
                           onClick={() => openBuyModal(item)}
-                          className={`min-h-[38px] px-4 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                          className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                             canAffordOne && stockLeft > 0 && !alreadyUnlockedRecipe
-                              ? 'bg-amber-500 hover:bg-amber-400 text-[#0B0812]'
+                              ? 'bg-amber-500 hover:bg-amber-400 text-[#0B0812] shadow-[0_4px_12px_rgba(245,158,11,0.28)]'
                               : 'bg-[#1D1730] border border-purple-500/30 text-slate-300'
                           }`}
                         >
                           {alreadyUnlockedRecipe
-                            ? 'Receita Obtida'
+                            ? 'Obtida'
                             : stockLeft <= 0
-                              ? 'Esgotado Hoje'
+                              ? 'Esgotado'
                               : 'Comprar'}
                         </button>
                       </div>
@@ -749,20 +1372,32 @@ export function ShopScreen({
 
               {lastPulledChestItem && (
                 <div
-                  className={`rounded-2xl p-[1.5px] ${RARITY_META[lastPulledChestItem.rarity].frameClass}`}
+                  className={`rounded-2xl p-[1.5px] ${RARITY_META[lastPulledChestItem.rarity].frameClass} ${RARITY_META[lastPulledChestItem.rarity].glowClass}`}
                 >
-                  <div className="rounded-[14px] bg-[#161025] p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] uppercase font-bold tracking-wider text-amber-300">
-                        Último Item Obtido em Baú
-                      </span>
-                      <div className="font-display text-base font-bold text-white">
-                        {lastPulledChestItem.name}{' '}
-                        <span className={`text-xs ${RARITY_META[lastPulledChestItem.rarity].textClass}`}>
-                          ({RARITY_META[lastPulledChestItem.rarity].label})
+                  <div className="rounded-[14px] bg-gradient-to-r from-[#1D1433] via-[#161025] to-[#120D1F] p-4 flex flex-wrap items-center gap-4">
+                    <ShopItemArtwork
+                      id={`pulled_${lastPulledChestItem.instanceId}`}
+                      name={lastPulledChestItem.name}
+                      category={lastPulledChestItem.slot === 'weapon' ? 'weapons' : 'armor'}
+                      rarity={lastPulledChestItem.rarity}
+                      size="sm"
+                      className="!w-20 !h-20 shrink-0"
+                    />
+                    <div className="flex-1 min-w-[160px]">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] uppercase font-extrabold tracking-widest text-amber-300">
+                          Novo Item Conquistado!
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/45 border border-white/10 ${RARITY_META[lastPulledChestItem.rarity].textClass}`}
+                        >
+                          {RARITY_META[lastPulledChestItem.rarity].label}
                         </span>
                       </div>
-                      <div className="text-xs text-emerald-300 mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-white mt-0.5">
+                        {lastPulledChestItem.name}
+                      </div>
+                      <div className="text-xs text-emerald-300 mt-0.5 font-semibold">
                         {formatEquipBonuses(lastPulledChestItem)}
                       </div>
                     </div>
@@ -772,7 +1407,7 @@ export function ShopScreen({
                         audioEngine.playUiClick();
                         onGoToInventory();
                       }}
-                      className="min-h-[38px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-bold cursor-pointer"
+                      className="min-h-[40px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-extrabold cursor-pointer whitespace-nowrap"
                     >
                       Equipar no Inventário →
                     </button>
@@ -781,73 +1416,109 @@ export function ShopScreen({
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="rounded-2xl bg-[#120E20] border border-amber-500/30 p-4 flex flex-col justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] uppercase font-bold text-amber-300">
-                      Baú do Caçador
-                    </span>
-                    <h3 className="font-display text-base font-bold text-slate-50 mt-0.5">
-                      Equipamento Comum a Lendário
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Chance de armas e armaduras Incomuns, Raras, Épicas ou Lendárias.
-                    </p>
+                <div className="rounded-2xl bg-[#120E20] border border-amber-500/35 p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-2.5">
+                    <ShopItemArtwork
+                      id="chest_hunter_art"
+                      name="Baú do Caçador"
+                      category="chest_hunter"
+                      rarity="raro"
+                      size="md"
+                    />
+                    <div>
+                      <span className="text-[10px] uppercase font-extrabold text-emerald-300">
+                        Farm · Baú do Caçador
+                      </span>
+                      <h3 className="font-display text-base font-bold text-slate-50 mt-0.5">
+                        Equipamento Comum a Lendário
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Chance de armas e armaduras Incomuns, Raras, Épicas ou Lendárias.
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     disabled={busy || profile.coins < 220}
                     onClick={() => handleOpenChest('hunter')}
-                    className="w-full min-h-[40px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                    className="w-full min-h-[42px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Coins className="w-4 h-4" />
                     <span>Abrir por 220 Ouro</span>
                   </button>
                 </div>
 
-                <div className="rounded-2xl bg-[#140E26] border border-purple-500/40 p-4 flex flex-col justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] uppercase font-bold text-purple-300">
-                      Baú Arcano Supremo
-                    </span>
-                    <h3 className="font-display text-base font-bold text-slate-50 mt-0.5">
-                      Raro, Épico, Lendário ou Mítico
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Garantia mínima Rara com chance real de equipamentos Lendários e Míticos.
-                    </p>
+                <div className="rounded-2xl bg-[#140E26] border border-purple-500/45 p-4 flex flex-col justify-between gap-3 shadow-[0_0_20px_rgba(168,85,247,0.14)]">
+                  <div className="space-y-2.5">
+                    <ShopItemArtwork
+                      id="chest_arcane_art"
+                      name="Baú Arcano Supremo"
+                      category="chest_arcane"
+                      rarity="mitico"
+                      size="md"
+                    />
+                    <div>
+                      <span className="text-[10px] uppercase font-extrabold text-purple-300">
+                        Premium · Baú Arcano Supremo
+                      </span>
+                      <h3 className="font-display text-base font-bold text-slate-50 mt-0.5">
+                        Raro, Épico, Lendário ou Mítico
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Garantia mínima Rara com chance real de equipamentos Lendários e Míticos.
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     disabled={busy || profile.crystals < 30}
                     onClick={() => handleOpenChest('arcane')}
-                    className="w-full min-h-[40px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                    className="w-full min-h-[42px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Gem className="w-4 h-4" />
                     <span>Abrir por 30 Cristais</span>
                   </button>
                 </div>
 
-                <div className="rounded-2xl bg-[#120E20] border border-sky-500/30 p-4 flex flex-col justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] uppercase font-bold text-sky-300">
-                      Casa de Câmbio de Valdrik
-                    </span>
-                    <h3 className="font-display text-base font-bold text-slate-50 mt-0.5">
-                      Converter Cristais em Ouro
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Troque cristais sobressalentes por ouro imediato para a Forja.
-                    </p>
+                <div className="rounded-2xl bg-[#120E20] border border-sky-500/35 p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-2.5">
+                    <ShopItemArtwork
+                      id="exchange_valdrik_art"
+                      name="Casa de Câmbio de Valdrik"
+                      category="exchange"
+                      rarity="lendario"
+                      size="md"
+                    />
+                    <div>
+                      <span className="text-[10px] uppercase font-extrabold text-sky-300">
+                        Casa de Câmbio de Valdrik
+                      </span>
+                      <h3 className="font-display text-base font-bold text-slate-50 mt-0.5">
+                        Converter Cristais em Ouro
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Troque cristais sobressalentes por ouro imediato para a Forja.
+                      </p>
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     <button
                       type="button"
                       disabled={busy || profile.crystals < 10}
-                      onClick={() => {
-                        const ok = onExchangeCrystalsForCoins(10, 260);
-                        if (ok) {
-                          audioEngine.playCoinPickup();
-                          showNotice({ ok: true, message: 'Câmbio concluído: +260 Ouro!' });
+                      onClick={async () => {
+                        if (busy) return;
+                        setBusy(true);
+                        try {
+                          const ok = await onExchangeCrystalsForCoins(10, 260);
+                          if (ok) {
+                            audioEngine.playCoinPickup();
+                            showNotice({ ok: true, message: 'Câmbio concluído: +260 Ouro!' });
+                          } else {
+                            audioEngine.playUiClick();
+                            showNotice({ ok: false, message: 'Não foi possível concluir o câmbio.' });
+                          }
+                        } finally {
+                          setBusy(false);
                         }
                       }}
                       className="flex-1 min-h-[40px] rounded-xl bg-[#1B1530] hover:bg-[#251D42] disabled:opacity-45 border border-sky-500/35 text-sky-200 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
@@ -857,11 +1528,20 @@ export function ShopScreen({
                     <button
                       type="button"
                       disabled={busy || profile.crystals < 25}
-                      onClick={() => {
-                        const ok = onExchangeCrystalsForCoins(25, 700);
-                        if (ok) {
-                          audioEngine.playCoinPickup();
-                          showNotice({ ok: true, message: 'Câmbio concluído: +700 Ouro!' });
+                      onClick={async () => {
+                        if (busy) return;
+                        setBusy(true);
+                        try {
+                          const ok = await onExchangeCrystalsForCoins(25, 700);
+                          if (ok) {
+                            audioEngine.playCoinPickup();
+                            showNotice({ ok: true, message: 'Câmbio concluído: +700 Ouro!' });
+                          } else {
+                            audioEngine.playUiClick();
+                            showNotice({ ok: false, message: 'Não foi possível concluir o câmbio.' });
+                          }
+                        } finally {
+                          setBusy(false);
                         }
                       }}
                       className="flex-1 min-h-[40px] rounded-xl bg-[#1B1530] hover:bg-[#251D42] disabled:opacity-45 border border-sky-500/35 text-sky-200 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
@@ -1158,26 +1838,38 @@ export function ShopScreen({
                     >
                       <div className="h-full rounded-[14px] bg-gradient-to-b from-[#1A1228] to-[#100C1C] p-4 flex flex-col justify-between gap-3">
                         <div>
-                          <div className="flex items-center justify-between text-xs">
-                            <span className={`font-bold uppercase ${rarity.textClass}`}>
-                              {rarity.label} · {recipe.category === 'weapon' ? 'Arma' : 'Armadura'}
-                            </span>
-                            {isLocked && (
-                              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[10px] font-bold flex items-center gap-1">
-                                <Lock className="w-3 h-3" /> Requer Pergaminho
-                              </span>
-                            )}
-                          </div>
+                          <div className="flex items-start gap-3">
+                            <ShopItemArtwork
+                              id={`forge_${recipe.id}`}
+                              name={tpl ? tpl.name : recipe.name}
+                              category={recipe.category === 'weapon' ? 'weapons' : 'armor'}
+                              rarity={recipe.rarity}
+                              size="sm"
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className={`font-bold uppercase ${rarity.textClass}`}>
+                                  {rarity.label} · {recipe.category === 'weapon' ? 'Arma' : 'Armadura'}
+                                </span>
+                                {isLocked && (
+                                  <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                                    <Lock className="w-3 h-3" /> Pergaminho
+                                  </span>
+                                )}
+                              </div>
 
-                          <h3 className="font-display text-base font-bold text-white mt-1">
-                            {tpl ? tpl.name : recipe.name}
-                          </h3>
-                          {tpl && (
-                            <div className="text-[11px] font-semibold text-amber-200/90 mt-0.5">
-                              {formatRecommendedHeroesLabel(tpl)}
+                              <h3 className="font-display text-base font-bold text-white mt-0.5 truncate">
+                                {tpl ? tpl.name : recipe.name}
+                              </h3>
+                              {tpl && (
+                                <div className="text-[11px] font-semibold text-amber-200/90 mt-0.5">
+                                  {formatRecommendedHeroesLabel(tpl)}
+                                </div>
+                              )}
+                              <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">{recipe.description}</p>
                             </div>
-                          )}
-                          <p className="text-xs text-slate-400 mt-0.5">{recipe.description}</p>
+                          </div>
 
                           {/* Requirements List */}
                           <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
@@ -1215,17 +1907,29 @@ export function ShopScreen({
                             {recipe.materials.map((m) => {
                               const owned = economy.bag[m.itemId] ?? 0;
                               const ok = owned >= m.qty;
-                              const matName = MARKET_CATALOG_MAP[m.itemId]?.name ?? m.itemId;
+                              const matDef = MARKET_CATALOG_MAP[m.itemId];
+                              const matName = matDef?.name ?? m.itemId;
                               return (
                                 <span
                                   key={m.itemId}
-                                  className={`px-2 py-1 rounded-md border font-mono-num ${
+                                  className={`inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-md border font-mono-num ${
                                     ok
                                       ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
                                       : 'bg-red-950/50 border-red-500/30 text-red-300'
                                   }`}
                                 >
-                                  {matName}: {owned}/{m.qty}
+                                  <ShopItemArtwork
+                                    id={`forge_mat_${recipe.id}_${m.itemId}`}
+                                    name={matName}
+                                    category={matDef?.category ?? 'materials'}
+                                    subLabel={matDef?.subLabel}
+                                    rarity={matDef?.rarity ?? 'comum'}
+                                    size="xs"
+                                    className="!w-5 !h-5 !rounded"
+                                  />
+                                  <span>
+                                    {matName}: {owned}/{m.qty}
+                                  </span>
                                 </span>
                               );
                             })}
@@ -1259,6 +1963,7 @@ export function ShopScreen({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {profile.inventory.map((item) => {
                   const rarity = RARITY_META[item.rarity];
+                  const isMaxLevel = item.level >= MAX_EQUIPMENT_LEVEL;
                   const cost = getEquipmentUpgradeCost(item);
                   const canAfford = profile.coins >= cost;
                   return (
@@ -1271,7 +1976,9 @@ export function ShopScreen({
                           <div className="flex items-center justify-between text-xs">
                             <span className={`font-bold ${rarity.textClass}`}>{rarity.label}</span>
                             <span className="font-mono-num font-bold text-amber-300">
-                              Nv.{item.level} → Nv.{item.level + 1}
+                              {isMaxLevel
+                                ? `Nv.${item.level} (Máx)`
+                                : `Nv.${item.level} → Nv.${item.level + 1}`}
                             </span>
                           </div>
                           <h3 className="font-display text-sm font-bold text-white mt-1">
@@ -1281,18 +1988,24 @@ export function ShopScreen({
                             {formatEquipBonuses(item)}
                           </div>
                           <div className="text-[11px] text-slate-400 mt-1">
-                            Cada aprimoramento amplia +18% dos atributos base.
+                            {isMaxLevel
+                              ? `Equipamento no nível máximo de aprimoramento (${MAX_EQUIPMENT_LEVEL}).`
+                              : 'Cada aprimoramento amplia +18% dos atributos base.'}
                           </div>
                         </div>
 
                         <button
                           type="button"
-                          disabled={busy || !canAfford}
+                          disabled={busy || isMaxLevel || !canAfford}
                           onClick={() => handleUpgradeClick(item.instanceId)}
                           className="w-full min-h-[38px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[#0B0812] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                         >
                           <ArrowUpCircle className="w-4 h-4" />
-                          <span>Aprimorar ({cost.toLocaleString('pt-BR')} Ouro)</span>
+                          <span>
+                            {isMaxLevel
+                              ? `Nível Máximo (${MAX_EQUIPMENT_LEVEL})`
+                              : `Aprimorar (${cost.toLocaleString('pt-BR')} Ouro)`}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -1594,7 +2307,7 @@ export function ShopScreen({
           profile.inventory.length + safeQty <= economy.maxEquipmentSlots;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
             <div
               className={`w-full max-w-md rounded-2xl p-[1.5px] ${rarity.frameClass} ${rarity.glowClass}`}
             >
@@ -1611,16 +2324,37 @@ export function ShopScreen({
                   <button
                     type="button"
                     onClick={() => setBuyModalItem(null)}
-                    className="text-slate-400 hover:text-white cursor-pointer"
+                    className="p-1 text-slate-400 hover:text-white cursor-pointer"
                     aria-label="Fechar"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
+                {/* Enlarged Item Artwork */}
+                <ShopItemArtwork
+                  id={`modal_${buyModalItem.id}`}
+                  name={buyModalItem.name}
+                  category={buyModalItem.category}
+                  subLabel={buyModalItem.subLabel}
+                  rarity={buyModalItem.rarity}
+                  size="lg"
+                />
+
                 <p className="text-xs text-slate-300 leading-relaxed">{buyModalItem.description}</p>
-                <div className="rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-xs font-semibold text-emerald-300">
-                  {buyModalItem.effectSummary}
+                <div className="flex flex-wrap gap-1.5">
+                  {buyModalItem.effectSummary
+                    .split('·')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((chip, idx) => (
+                      <span
+                        key={`modal_chip_${idx}`}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/35 text-xs font-bold text-emerald-300"
+                      >
+                        {chip}
+                      </span>
+                    ))}
                 </div>
 
                 {/* Quantity Selector */}
@@ -1632,7 +2366,7 @@ export function ShopScreen({
                     <button
                       type="button"
                       onClick={() => setBuyQty(Math.max(1, safeQty - 1))}
-                      className="w-8 h-8 rounded-lg bg-[#241C3D] hover:bg-[#312652] text-white font-bold cursor-pointer"
+                      className="w-9 h-9 rounded-lg bg-[#241C3D] hover:bg-[#312652] text-white font-bold cursor-pointer"
                     >
                       −
                     </button>
@@ -1642,15 +2376,15 @@ export function ShopScreen({
                     <button
                       type="button"
                       onClick={() => setBuyQty(Math.min(maxQty, safeQty + 1))}
-                      className="w-8 h-8 rounded-lg bg-[#241C3D] hover:bg-[#312652] text-white font-bold cursor-pointer"
+                      className="w-9 h-9 rounded-lg bg-[#241C3D] hover:bg-[#312652] text-white font-bold cursor-pointer"
                     >
                       +
                     </button>
                   </div>
                 </div>
 
-                {/* Price & Validation Summary */}
-                <div className="space-y-1.5 text-xs">
+                {/* Price & Before/After Balance Summary */}
+                <div className="rounded-xl bg-black/35 border border-white/10 p-3 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">Valor Total</span>
                     <span className="font-mono-num font-bold text-base text-amber-200">
@@ -1659,23 +2393,30 @@ export function ShopScreen({
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Seu Saldo Atual</span>
-                    <span
-                      className={`font-mono-num font-bold ${
-                        enoughFunds ? 'text-emerald-300' : 'text-red-400'
-                      }`}
-                    >
+                    <span className="text-slate-400">Saldo Antes</span>
+                    <span className="font-mono-num font-semibold text-slate-200">
                       {playerBalance.toLocaleString('pt-BR')}{' '}
                       {buyModalItem.currency === 'coins' ? 'Ouro' : 'Cristais'}
                     </span>
                   </div>
+                  <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
+                    <span className="text-slate-300 font-semibold">Saldo Depois</span>
+                    <span
+                      className={`font-mono-num font-extrabold ${
+                        enoughFunds ? 'text-emerald-300' : 'text-red-400'
+                      }`}
+                    >
+                      {(playerBalance - total).toLocaleString('pt-BR')}{' '}
+                      {buyModalItem.currency === 'coins' ? 'Ouro' : 'Cristais'}
+                    </span>
+                  </div>
                   {!enoughFunds && (
-                    <p className="text-red-300 font-semibold">
+                    <p className="text-red-300 font-semibold pt-1">
                       Saldo insuficiente para completar esta compra.
                     </p>
                   )}
                   {!enoughSpace && (
-                    <p className="text-red-300 font-semibold">
+                    <p className="text-red-300 font-semibold pt-1">
                       Sem espaço no inventário de equipamentos ({profile.inventory.length}/
                       {economy.maxEquipmentSlots}).
                     </p>
@@ -1709,7 +2450,7 @@ export function ShopScreen({
       {/* MODAL 2: CONFIRMAÇÃO DE VENDA (EQUIPAMENTO)                    */}
       {/* ============================================================== */}
       {sellEquipTarget && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-[#130E22] border border-red-500/40 p-5 space-y-4">
             <h3 className="font-display text-lg font-bold text-white">Confirmar Venda</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
@@ -1748,7 +2489,7 @@ export function ShopScreen({
       {/* MODAL 3: CONFIRMAÇÃO DE VENDA (MOCHILA COM QUANTIDADE)         */}
       {/* ============================================================== */}
       {sellBagTarget && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-[#130E22] border border-red-500/40 p-5 space-y-4">
             <h3 className="font-display text-lg font-bold text-white">
               Vender {sellBagTarget.def.name}
@@ -1808,7 +2549,7 @@ export function ShopScreen({
       {/* MODAL 4: RECOMPENSAS DIÁRIAS (7 DIAS)                          */}
       {/* ============================================================== */}
       {dailyModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
           <div className="w-full max-w-2xl rounded-2xl bg-[#130E22] border border-amber-400/50 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div>
@@ -1865,18 +2606,55 @@ export function ShopScreen({
               })}
             </div>
 
-            <button
-              type="button"
-              disabled={busy || !canClaimDaily}
-              onClick={handleDailyClaim}
-              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 disabled:opacity-45 text-[#0B0812] text-sm font-extrabold cursor-pointer disabled:cursor-not-allowed"
-            >
-              {canClaimDaily
-                ? busy
-                  ? 'Resgatando...'
-                  : 'Resgatar Recompensa de Hoje'
-                : 'Recompensa de hoje já resgatada — volte amanhã!'}
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={busy || !canClaimDaily}
+                onClick={handleDailyClaim}
+                className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 disabled:opacity-45 text-[#0B0812] text-sm font-extrabold cursor-pointer disabled:cursor-not-allowed"
+              >
+                {canClaimDaily
+                  ? busy
+                    ? 'Resgatando...'
+                    : 'Resgatar Recompensa de Hoje'
+                  : 'Recompensa de hoje já resgatada — volte amanhã!'}
+              </button>
+
+              {monetization.lastDailyDoubleDate !== today && (
+                <button
+                  type="button"
+                  disabled={watchingAd}
+                  onClick={async () => {
+                    if (watchingAd) return;
+                    setWatchingAd(true);
+                    try {
+                      const adRes = await watchRewardedAd('daily_double', today);
+                      setMonetization(adRes.nextState);
+                      if (adRes.ok && onGrantMonetizationRewards) {
+                        const todayIdx = economy.dailyRewardStreak % DAILY_REWARD_SCHEDULE.length;
+                        const tier = DAILY_REWARD_SCHEDULE[todayIdx];
+                        await onGrantMonetizationRewards({
+                          coins: tier.coins,
+                          crystals: tier.crystals,
+                        });
+                      }
+                      showNotice({ ok: adRes.ok, message: adRes.message, serverVerified: adRes.serverVerified });
+                      if (adRes.ok) audioEngine.playChestOpen();
+                    } finally {
+                      setWatchingAd(false);
+                    }
+                  }}
+                  className="w-full min-h-[42px] rounded-xl border border-sky-400/50 bg-sky-950/50 hover:bg-sky-900/60 disabled:opacity-50 text-sky-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <PlayCircle className="w-4 h-4 text-sky-300" />
+                  <span>
+                    {watchingAd
+                      ? 'Exibindo vídeo de recompensa...'
+                      : 'Assistir vídeo para dobrar a Recompensa Diária (Opcional)'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

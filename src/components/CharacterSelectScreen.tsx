@@ -1,19 +1,45 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpCircle,
   Check,
   Coins,
+  Crown,
   Gem,
   GitBranch,
   Lock,
+  PackageOpen,
   Play,
   RotateCcw,
   Shield,
   Sparkles,
+  Sword,
   Swords,
+  Wind,
+  X,
 } from 'lucide-react';
-import { getHeroUpgradeCost, HERO_MAP, HEROES } from '../data/heroes';
+import {
+  computeEquipmentStatDelta,
+  EQUIPMENT_SLOT_META,
+  EQUIPMENT_SLOT_ORDER,
+  formatEquipmentBonuses,
+  getEquipmentUpgradeCost,
+  isItemCompatibleWithSlot,
+  MAX_EQUIPMENT_LEVEL,
+  RARITY_META,
+  SUBTYPE_LABELS,
+} from '../data/equipment';
+import {
+  HERO_TACTICAL_ROLE_LABELS,
+  resolveHeroDragonSynergy,
+} from '../data/balancedHeroes';
+import {
+  getHeroUpgradeCost,
+  HERO_MAP,
+  HERO_MAX_LEVEL,
+  HERO_RARITY_META,
+  HEROES,
+} from '../data/heroes';
 import {
   formatBonusSummary,
   getHeroAvailableSkillPoints,
@@ -23,23 +49,56 @@ import {
   SKILL_BRANCH_LABELS,
 } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { getCombinedHeroCombatStats } from '../services/storage';
-import { HeroId, PlayerProfile, SkillTreeBranch } from '../types/game';
+import {
+  getCombinedHeroCombatStats,
+  getEquippedInstanceIds,
+  getHeroLoadoutPassives,
+} from '../services/storage';
+import {
+  EquipmentItem,
+  EquipmentSlot,
+  HeroId,
+  PlayerProfile,
+  SkillTreeBranch,
+} from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { LobbyHeroStage3D } from './LobbyHeroStage3D';
+import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
 
 interface CharacterSelectScreenProps {
   profile: PlayerProfile;
   onSelectHero: (heroId: HeroId) => void;
-  onUnlockHero: (heroId: HeroId, currency: 'coins' | 'crystals') => void;
-  onUpgradeHero: (heroId: HeroId) => void;
+  onUnlockHero: (heroId: HeroId, currency: 'coins' | 'crystals') => Promise<void> | void;
+  onUpgradeHero: (heroId: HeroId) => Promise<void> | void;
   onAllocateSkillNode: (heroId: HeroId, nodeId: string) => void;
   onResetSkillTree: (heroId: HeroId) => void;
+  onEquipItem: (item: EquipmentItem, targetSlot?: EquipmentSlot) => void;
+  onUnequipSlot: (slot: EquipmentSlot) => void;
+  onUpgradeItem: (instanceId: string) => Promise<unknown> | void;
+  onOpenInventoryForSlot: (slot: EquipmentSlot) => void;
   onBack: () => void;
   onPlayNow: () => void;
 }
 
 const BRANCH_ORDER: SkillTreeBranch[] = ['ofensiva', 'sobrevivencia', 'maestria'];
+
+function getSlotIcon(slot: EquipmentSlot) {
+  switch (slot) {
+    case 'weapon':
+      return Sword;
+    case 'armor':
+      return Shield;
+    case 'helm':
+      return Crown;
+    case 'boots':
+      return Wind;
+    case 'amulet':
+      return Gem;
+    case 'relic':
+    default:
+      return Sparkles;
+  }
+}
 
 export function CharacterSelectScreen({
   profile,
@@ -48,24 +107,60 @@ export function CharacterSelectScreen({
   onUpgradeHero,
   onAllocateSkillNode,
   onResetSkillTree,
+  onEquipItem,
+  onUnequipSlot,
+  onUpgradeItem,
+  onOpenInventoryForSlot,
   onBack,
   onPlayNow,
 }: CharacterSelectScreenProps) {
   const [inspectId, setInspectId] = useState<HeroId>(profile.selectedHeroId);
   const [inspectorTab, setInspectorTab] = useState<'overview' | 'talents'>('overview');
+  const [activeSlotModal, setActiveSlotModal] = useState<EquipmentSlot | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const inspected = HERO_MAP[inspectId];
   const isUnlocked = profile.unlockedHeroes.includes(inspectId);
   const isSelected = profile.selectedHeroId === inspectId;
   const heroLevel = profile.heroLevels[inspectId] ?? 1;
+  const isHeroMaxLevel = heroLevel >= HERO_MAX_LEVEL;
   const stats = getCombinedHeroCombatStats(profile, inspectId);
+  const passives = getHeroLoadoutPassives(profile);
+  const heroDragonSynergy = useMemo(
+    () => resolveHeroDragonSynergy(inspectId, profile.campaign.activeDragonId),
+    [inspectId, profile.campaign.activeDragonId]
+  );
   const upgradeCost = getHeroUpgradeCost(heroLevel);
+  const visualLoadout = useMemo(
+    () => resolveHeroVisualLoadout(profile.equipped, profile.inventory),
+    [profile.equipped, profile.inventory]
+  );
 
   const skillNodes = HERO_SKILL_TREES[inspectId];
   const heroTreeRanks = profile.skillTrees?.[inspectId] ?? {};
   const totalSkillPts = getHeroTotalSkillPoints(heroLevel);
   const spentSkillPts = getHeroSpentSkillPoints(profile, inspectId);
   const availableSkillPts = getHeroAvailableSkillPoints(profile, inspectId);
+
+  const equippedIdSet = new Set(getEquippedInstanceIds(profile.equipped));
+
+  const modalSlotMeta = activeSlotModal ? EQUIPMENT_SLOT_META[activeSlotModal] : null;
+  const modalEquippedId = activeSlotModal ? profile.equipped[activeSlotModal] : null;
+  const modalEquippedItem = modalEquippedId
+    ? profile.inventory.find((i) => i.instanceId === modalEquippedId) ?? null
+    : null;
+  const modalCompatibleItems = activeSlotModal
+    ? profile.inventory
+        .filter((item) => isItemCompatibleWithSlot(item, activeSlotModal))
+        .sort((a, b) => {
+          const aEq = a.instanceId === modalEquippedId ? 1 : 0;
+          const bEq = b.instanceId === modalEquippedId ? 1 : 0;
+          if (aEq !== bEq) return bEq - aEq;
+          const rDiff = RARITY_META[b.rarity].order - RARITY_META[a.rarity].order;
+          if (rDiff !== 0) return rDiff;
+          return b.level - a.level;
+        })
+    : [];
 
   return (
     <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
@@ -89,7 +184,7 @@ export function CharacterSelectScreen({
                 Heróis de Darkoria
               </h1>
               <p className="text-xs text-slate-400">
-                Evolua níveis, domine talentos individuais e monte sua equipe lendária
+                Evolua níveis, equipe seu Loadout de 6 slots e domine talentos individuais
               </p>
             </div>
           </div>
@@ -116,19 +211,24 @@ export function CharacterSelectScreen({
             const equipped = profile.selectedHeroId === hero.id;
             const lvl = profile.heroLevels[hero.id] ?? 1;
             const availPts = unlocked ? getHeroAvailableSkillPoints(profile, hero.id) : 0;
+            const rarityMeta = HERO_RARITY_META[hero.rarity];
+            const isEpicHero = hero.rarity === 'epico';
 
-            return (
+            const cardContent = (
               <button
-                key={hero.id}
                 type="button"
                 onClick={() => {
                   audioEngine.playUiClick();
                   setInspectId(hero.id);
                 }}
-                className={`w-full text-left rounded-xl p-3 border transition-colors flex items-center gap-3.5 cursor-pointer ${
-                  active
-                    ? 'bg-[#1D1631] border-amber-400/75'
-                    : 'bg-[#131020] border-purple-500/20 hover:border-purple-400/50'
+                className={`w-full text-left rounded-[11px] p-3 transition-colors flex items-center gap-3.5 cursor-pointer ${
+                  isEpicHero
+                    ? active
+                      ? 'bg-gradient-to-r from-[#22153B] via-[#1B1330] to-[#261822]'
+                      : 'bg-gradient-to-r from-[#170F29] via-[#130E22] to-[#1A111D] hover:brightness-110'
+                    : active
+                      ? 'bg-[#1D1631] border border-amber-400/75'
+                      : 'bg-[#131020] border border-purple-500/20 hover:border-purple-400/50'
                 }`}
               >
                 <div className="relative">
@@ -146,9 +246,16 @@ export function CharacterSelectScreen({
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-display font-bold text-base text-slate-50">
-                      {hero.name}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-display font-bold text-base text-slate-50 truncate">
+                        {hero.name}
+                      </span>
+                      <span
+                        className={`text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border shrink-0 ${rarityMeta.badgeClass}`}
+                      >
+                        {rarityMeta.shortLabel}
+                      </span>
+                    </div>
                     {equipped ? (
                       <span className="text-xs font-semibold text-emerald-400 whitespace-nowrap">
                         Selecionado
@@ -158,8 +265,14 @@ export function CharacterSelectScreen({
                         Nv.{lvl}
                       </span>
                     ) : (
-                      <span className="font-mono-num text-xs text-slate-400 whitespace-nowrap">
-                        {hero.unlockCostCoins} ouro
+                      <span
+                        className={`font-mono-num text-xs whitespace-nowrap ${
+                          hero.allowCoinUnlock ? 'text-slate-300' : 'text-amber-300 font-bold'
+                        }`}
+                      >
+                        {hero.allowCoinUnlock
+                          ? `${hero.unlockCostCoins.toLocaleString('pt-BR')} ouro`
+                          : `${hero.unlockCostCrystals.toLocaleString('pt-BR')} cristais`}
                       </span>
                     )}
                   </div>
@@ -176,35 +289,77 @@ export function CharacterSelectScreen({
                 </div>
               </button>
             );
+
+            return isEpicHero ? (
+              <div
+                key={hero.id}
+                className={`rounded-xl p-[2px] darkoria-hero-epic-frame ${
+                  active ? 'ring-2 ring-amber-300/75' : ''
+                }`}
+              >
+                {cardContent}
+              </div>
+            ) : (
+              <div key={hero.id}>{cardContent}</div>
+            );
           })}
         </div>
 
         {/* Right: Detailed Hero Inspector */}
-        <section className="lg:col-span-7 bg-[#120F1D] border border-purple-500/25 rounded-2xl p-5 sm:p-7 flex flex-col justify-between gap-5">
+        <section
+          className={`lg:col-span-7 rounded-2xl p-5 sm:p-7 flex flex-col justify-between gap-5 border ${
+            inspected.rarity === 'epico'
+              ? 'bg-gradient-to-b from-[#1A102B] via-[#120D1F] to-[#150E1E] border-amber-400/60 shadow-[0_0_28px_rgba(168,85,247,0.22)]'
+              : 'bg-[#120F1D] border-purple-500/25'
+          }`}
+        >
           <div>
-            <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-stretch">
-              <div className="w-full h-72 sm:w-60 sm:h-auto sm:min-h-[280px] shrink-0">
+            <div className="flex flex-col sm:flex-row gap-5 items-stretch">
+              <div
+                className={`w-full h-[400px] sm:w-[320px] md:w-[348px] sm:h-[430px] shrink-0 rounded-2xl ${
+                  inspected.rarity === 'epico' ? 'p-[2px] darkoria-hero-epic-frame' : ''
+                }`}
+              >
                 <LobbyHeroStage3D
                   heroId={inspected.id}
                   accentColor={inspected.accentColor}
                   activeDragonId={profile.campaign.activeDragonId}
+                  activeDragonLevel={
+                    profile.campaign.activeDragonId
+                      ? profile.campaign.dragons[profile.campaign.activeDragonId]?.level ?? 1
+                      : 1
+                  }
+                  equippedLoadout={visualLoadout}
                   showActionControls
                 />
               </div>
-              <div className="flex-1 text-center sm:text-left flex flex-col justify-between">
+              <div className="flex-1 min-w-0 text-center sm:text-left flex flex-col justify-between">
                 <div>
-                  <div className="text-xs text-amber-300 font-medium">
-                    {inspected.role} · {inspected.title} · Nível {heroLevel}
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <span
+                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${HERO_RARITY_META[inspected.rarity].badgeClass}`}
+                    >
+                      {HERO_RARITY_META[inspected.rarity].label}
+                    </span>
+                    <span className="text-xs text-amber-300 font-medium">
+                      {inspected.role} · {HERO_TACTICAL_ROLE_LABELS[heroDragonSynergy.heroBalance.balance.role]} · Nível {heroLevel}
+                    </span>
                   </div>
-                  <h2 className="font-display text-3xl sm:text-4xl font-bold text-slate-50 mt-1">
+                  <h2 className="font-display text-3xl sm:text-4xl font-bold text-slate-50 mt-1.5">
                     {inspected.name}
                   </h2>
                   <p className="text-sm text-slate-300 mt-2 leading-relaxed">
                     {inspected.description}
                   </p>
+                  {!isUnlocked && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/50 border border-purple-400/30 text-[11px] font-semibold text-amber-200">
+                      <Lock className="w-3 h-3 text-amber-300 shrink-0" />
+                      <span>Desbloqueio: {inspected.unlockMethodLabel}</span>
+                    </div>
+                  )}
                 </div>
 
-                {/* Inspector Mode Switch: Attributes & Skills vs. Skill Tree */}
+                {/* Inspector Mode Switch: Attributes & Loadout vs. Skill Tree */}
                 <div className="mt-4 flex items-center gap-1.5 p-1 bg-[#0B0814] border border-purple-500/25 rounded-xl">
                   <button
                     type="button"
@@ -219,7 +374,7 @@ export function CharacterSelectScreen({
                     }`}
                   >
                     <Swords className="w-3.5 h-3.5" />
-                    <span>Atributos e Skills</span>
+                    <span>Loadout &amp; Skills</span>
                   </button>
                   <button
                     type="button"
@@ -253,36 +408,127 @@ export function CharacterSelectScreen({
 
             {inspectorTab === 'overview' ? (
               <>
+                {/* Battle Loadout (6 Slots: 3x2 responsive grid) */}
+                <div className="mt-6 pt-5 border-t border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs text-amber-300 font-semibold">
+                        <Shield className="w-4 h-4" />
+                        <span>
+                          Loadout de Batalha ({equippedIdSet.size}/6 Slots Equipados)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Toque em qualquer slot para equipar, comparar status ou aprimorar itens
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onOpenInventoryForSlot('weapon');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#1A142C] hover:bg-[#241C3D] border border-purple-500/35 text-[11px] font-semibold text-amber-200 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <PackageOpen className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Inventário ({profile.inventory.length})</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {EQUIPMENT_SLOT_ORDER.map((slot) => {
+                      const meta = EQUIPMENT_SLOT_META[slot];
+                      const SlotIcon = getSlotIcon(slot);
+                      const eqId = profile.equipped[slot];
+                      const item = eqId
+                        ? profile.inventory.find((i) => i.instanceId === eqId) ?? null
+                        : null;
+                      const style = item ? RARITY_META[item.rarity] : null;
+                      const bonuses = item ? formatEquipmentBonuses(item) : [];
+
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playUiClick();
+                            setActiveSlotModal(slot);
+                          }}
+                          className={`text-left rounded-xl p-[1.5px] transition-all cursor-pointer ${
+                            style
+                              ? `${style.frameClass} ${style.glowClass}`
+                              : 'bg-purple-500/20 hover:bg-amber-400/35'
+                          }`}
+                        >
+                          <div className="h-full rounded-[11px] bg-[#161224] hover:bg-[#1B1630] p-2.5 flex flex-col justify-between gap-1.5 min-h-[84px]">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                                <SlotIcon className="w-3 h-3 text-amber-400 shrink-0" />
+                                <span className="truncate">{meta.shortLabel}</span>
+                              </span>
+                              {item && (
+                                <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 shrink-0">
+                                  +Nv.{item.level}
+                                </span>
+                              )}
+                            </div>
+
+                            {item ? (
+                              <div>
+                                <div className="font-semibold text-xs text-slate-100 leading-tight line-clamp-1">
+                                  {item.name}
+                                </div>
+                                <div className="text-[10px] text-emerald-300 mt-1 line-clamp-1">
+                                  {bonuses.slice(0, 2).join(' · ')}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="text-[11px] text-slate-500 italic leading-tight">
+                                  {meta.emptyHint}
+                                </div>
+                                <div className="text-[10px] text-amber-300/75 mt-1">
+                                  + Tocar para equipar
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Stats Bars */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 pt-6 border-t border-white/10">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5 pt-5 border-t border-white/10">
                   <StatRow
                     label="Vida Máxima"
                     value={String(stats.maxHp)}
-                    pct={(stats.maxHp / 280) * 100}
+                    pct={(stats.maxHp / 360) * 100}
                     color="bg-emerald-500"
                   />
                   <StatRow
                     label="Dano Base"
                     value={String(stats.damage)}
-                    pct={(stats.damage / 60) * 100}
+                    pct={(stats.damage / 80) * 100}
                     color="bg-red-500"
                   />
                   <StatRow
                     label="Velocidade de Ataque"
                     value={`${stats.attackSpeed}/s`}
-                    pct={(stats.attackSpeed / 2.8) * 100}
+                    pct={(stats.attackSpeed / 3.0) * 100}
                     color="bg-amber-400"
                   />
                   <StatRow
                     label="Velocidade de Movimento"
                     value={String(stats.moveSpeed)}
-                    pct={(stats.moveSpeed / 310) * 100}
+                    pct={(stats.moveSpeed / 340) * 100}
                     color="bg-sky-400"
                   />
                   <StatRow
                     label="Armadura"
                     value={`${Math.round(stats.armor * 100)}%`}
-                    pct={(stats.armor / 0.55) * 100}
+                    pct={(stats.armor / 0.65) * 100}
                     color="bg-slate-300"
                   />
                   <StatRow
@@ -291,6 +537,61 @@ export function CharacterSelectScreen({
                     pct={stats.critChance * 120}
                     color="bg-rose-400"
                   />
+                </div>
+
+                {/* Active Loadout Passives Summary */}
+                {(passives.elementalDamagePct > 0 ||
+                  passives.cooldownReductionPct > 0 ||
+                  passives.hpRegenPerSec > 0 ||
+                  passives.dodgeCooldownPct > 0) && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {passives.elementalDamagePct > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-400/35 text-[11px] font-semibold text-purple-200">
+                        +{Math.round(passives.elementalDamagePct * 100)}% Poder Elemental
+                      </span>
+                    )}
+                    {passives.cooldownReductionPct > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-[11px] font-semibold text-sky-200">
+                        -{Math.round(passives.cooldownReductionPct * 100)}% Recarga de Skills
+                      </span>
+                    )}
+                    {passives.hpRegenPerSec > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200">
+                        +{passives.hpRegenPerSec.toFixed(1)}/s Regeneração
+                      </span>
+                    )}
+                    {passives.dodgeCooldownPct > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-[11px] font-semibold text-amber-200">
+                        -{Math.round(passives.dodgeCooldownPct * 100)}% Recarga Esquiva
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Tactical Synergy Passive */}
+                <div
+                  className={`mt-5 rounded-xl border p-3.5 ${
+                    heroDragonSynergy.isFavoredElement
+                      ? 'bg-[#1B1530] border-amber-400/50'
+                      : 'bg-[#141022] border-purple-500/25'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-display font-bold text-amber-200">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>Passiva Tática · {heroDragonSynergy.heroBalance.synergyPassive.name}</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      {heroDragonSynergy.isFavoredElement && heroDragonSynergy.dragonSynergy
+                        ? `Ativa com ${heroDragonSynergy.dragonSynergy.name}`
+                        : `Elementos: ${heroDragonSynergy.heroBalance.synergyPassive.favoredElements
+                            .map((el) => el.toUpperCase())
+                            .join(' / ')}`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                    {heroDragonSynergy.heroBalance.synergyPassive.description}
+                  </p>
                 </div>
 
                 {/* 4 Combat Skills Grid */}
@@ -359,7 +660,9 @@ export function CharacterSelectScreen({
                 {!isUnlocked && (
                   <div className="rounded-xl bg-amber-950/25 border border-amber-500/30 px-4 py-2.5 text-xs text-amber-200 flex items-center gap-2">
                     <Lock className="w-4 h-4 shrink-0" />
-                    <span>Desbloqueie {inspected.name} para investir pontos em sua árvore de talentos.</span>
+                    <span>
+                      Desbloqueie {inspected.name} para investir pontos em sua árvore de talentos.
+                    </span>
                   </div>
                 )}
 
@@ -369,7 +672,9 @@ export function CharacterSelectScreen({
                     const nodes = skillNodes.filter((n) => n.branch === branch);
                     return (
                       <div key={branch}>
-                        <div className={`text-xs font-display font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 ${branchMeta.color}`}>
+                        <div
+                          className={`text-xs font-display font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 ${branchMeta.color}`}
+                        >
                           {branch === 'sobrevivencia' ? (
                             <Shield className="w-3.5 h-3.5" />
                           ) : branch === 'ofensiva' ? (
@@ -407,7 +712,6 @@ export function CharacterSelectScreen({
                                     </span>
                                   </div>
 
-                                  {/* Rank pips */}
                                   <div className="flex items-center gap-1 mt-1.5">
                                     {Array.from({ length: node.maxRank }).map((_, idx) => (
                                       <span
@@ -476,16 +780,24 @@ export function CharacterSelectScreen({
               <>
                 <button
                   type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onUpgradeHero(inspected.id);
+                  onClick={async () => {
+                    if (busy || isHeroMaxLevel) return;
+                    setBusy(true);
+                    try {
+                      audioEngine.playUiClick();
+                      await onUpgradeHero(inspected.id);
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
-                  disabled={profile.coins < upgradeCost}
+                  disabled={busy || isHeroMaxLevel || profile.coins < upgradeCost}
                   className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#1C1630] hover:bg-[#271F42] disabled:opacity-45 border border-purple-500/40 text-slate-100 text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   <ArrowUpCircle className="w-4 h-4 text-amber-400" />
                   <span>
-                    Evoluir Nv.{heroLevel + 1} ({upgradeCost} ouro)
+                    {isHeroMaxLevel
+                      ? `Nível Máximo (${HERO_MAX_LEVEL})`
+                      : `Evoluir Nv.${heroLevel + 1} (${upgradeCost} ouro)`}
                   </span>
                 </button>
 
@@ -517,35 +829,304 @@ export function CharacterSelectScreen({
               </>
             ) : (
               <>
+                {inspected.allowCoinUnlock ? (
+                  <button
+                    type="button"
+                    disabled={busy || profile.coins < inspected.unlockCostCoins}
+                    onClick={async () => {
+                      if (busy) return;
+                      setBusy(true);
+                      try {
+                        audioEngine.playChestOpen();
+                        await onUnlockHero(inspected.id, 'coins');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="flex-1 min-h-[48px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    <Coins className="w-4 h-4" />
+                    <span>
+                      Desbloquear ({inspected.unlockCostCoins.toLocaleString('pt-BR')} ouro)
+                    </span>
+                  </button>
+                ) : (
+                  <div className="flex-1 min-h-[48px] px-4 rounded-xl bg-purple-950/50 border border-amber-400/45 text-amber-100 text-xs font-semibold flex items-center justify-center text-center gap-2">
+                    <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>Exclusivo: Passe Premium Nv. 30 ou Cristais (não vendível por Ouro)</span>
+                  </div>
+                )}
                 <button
                   type="button"
-                  disabled={profile.coins < inspected.unlockCostCoins}
-                  onClick={() => {
-                    audioEngine.playChestOpen();
-                    onUnlockHero(inspected.id, 'coins');
-                  }}
-                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  <Coins className="w-4 h-4" />
-                  <span>Desbloquear ({inspected.unlockCostCoins} ouro)</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={profile.crystals < inspected.unlockCostCrystals}
-                  onClick={() => {
-                    audioEngine.playChestOpen();
-                    onUnlockHero(inspected.id, 'crystals');
+                  disabled={busy || profile.crystals < inspected.unlockCostCrystals}
+                  onClick={async () => {
+                    if (busy) return;
+                    setBusy(true);
+                    try {
+                      audioEngine.playChestOpen();
+                      await onUnlockHero(inspected.id, 'crystals');
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
                   className="flex-1 min-h-[48px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   <Gem className="w-4 h-4" />
-                  <span>Desbloquear ({inspected.unlockCostCrystals} cristais)</span>
+                  <span>
+                    Desbloquear ({inspected.unlockCostCrystals.toLocaleString('pt-BR')} cristais)
+                  </span>
                 </button>
               </>
             )}
           </div>
         </section>
       </main>
+
+      {/* Slot Loadout Picker Modal */}
+      {activeSlotModal && modalSlotMeta && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setActiveSlotModal(null)}
+        >
+          <div
+            className="w-full sm:max-w-2xl max-h-[88dvh] bg-[#110D1B] border border-amber-400/35 rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-white/10 bg-[#161124] flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  Slot de Loadout · {modalSlotMeta.roleDesc}
+                </div>
+                <h3 className="font-display text-lg font-bold text-slate-50">
+                  {modalSlotMeta.label}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    const slot = activeSlotModal;
+                    setActiveSlotModal(null);
+                    onOpenInventoryForSlot(slot);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#221A38] hover:bg-[#2C2248] border border-purple-400/35 text-xs font-semibold text-amber-200 cursor-pointer whitespace-nowrap"
+                >
+                  Abrir no Inventário →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setActiveSlotModal(null);
+                  }}
+                  className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
+                  aria-label="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+              {/* Currently Equipped Summary */}
+              <div className="rounded-xl bg-[#181326] border border-purple-500/30 p-3.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-1">
+                  <span className="font-semibold text-amber-200">Atualmente Equipado</span>
+                  {modalEquippedItem && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onUnequipSlot(activeSlotModal);
+                      }}
+                      className="text-red-300 hover:text-red-200 font-semibold cursor-pointer"
+                    >
+                      Remover do slot
+                    </button>
+                  )}
+                </div>
+                {modalEquippedItem ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-bold text-slate-100">
+                        {modalEquippedItem.name}{' '}
+                        <span className="font-mono-num text-xs text-amber-300">
+                          Nv.{modalEquippedItem.level}
+                        </span>
+                      </div>
+                      <div className="text-xs text-emerald-300 mt-0.5">
+                        {formatEquipmentBonuses(modalEquippedItem).join(' · ')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        modalEquippedItem.level >= MAX_EQUIPMENT_LEVEL ||
+                        profile.coins < getEquipmentUpgradeCost(modalEquippedItem)
+                      }
+                      onClick={async () => {
+                        if (busy || modalEquippedItem.level >= MAX_EQUIPMENT_LEVEL) return;
+                        setBusy(true);
+                        try {
+                          audioEngine.playUiClick();
+                          await onUpgradeItem(modalEquippedItem.instanceId);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 rounded-lg bg-[#231B3B] hover:bg-[#2E244E] disabled:opacity-40 border border-purple-400/40 text-xs font-semibold text-slate-100 flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowUpCircle className="w-3.5 h-3.5 text-amber-400" />
+                      <span>
+                        {modalEquippedItem.level >= MAX_EQUIPMENT_LEVEL
+                          ? `Nv. Máx (${MAX_EQUIPMENT_LEVEL})`
+                          : `Nv.+1 (${getEquipmentUpgradeCost(modalEquippedItem)})`}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400 italic">
+                    {modalSlotMeta.emptyHint}. Escolha um item compatível abaixo.
+                  </div>
+                )}
+              </div>
+
+              {/* Compatible Items List with Stat Comparison */}
+              {modalCompatibleItems.length === 0 ? (
+                <div className="rounded-xl bg-[#161224] border border-white/10 p-6 text-center space-y-3">
+                  <p className="text-xs text-slate-300">
+                    Você ainda não possui itens compatíveis com{' '}
+                    <strong className="text-amber-200">{modalSlotMeta.label}</strong> no inventário.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const slot = activeSlotModal;
+                      setActiveSlotModal(null);
+                      onOpenInventoryForSlot(slot);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-bold cursor-pointer"
+                  >
+                    Ver Inventário / Mercado
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {modalCompatibleItems.map((item) => {
+                    const style = RARITY_META[item.rarity];
+                    const isHere = item.instanceId === modalEquippedId;
+                    const isEquippedElsewhere = !isHere && equippedIdSet.has(item.instanceId);
+                    const upCost = getEquipmentUpgradeCost(item);
+                    const deltas = isHere
+                      ? []
+                      : computeEquipmentStatDelta(item, modalEquippedItem);
+
+                    return (
+                      <div
+                        key={item.instanceId}
+                        className={`rounded-xl p-[1.5px] ${style.frameClass}`}
+                      >
+                        <div className="rounded-[11px] bg-[#161224] p-3.5 flex flex-col gap-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-[11px] text-slate-400">
+                                <strong className={style.textClass}>{style.label}</strong> ·{' '}
+                                {item.subType
+                                  ? SUBTYPE_LABELS[item.subType]
+                                  : EQUIPMENT_SLOT_META[item.slot].shortLabel}
+                                {isEquippedElsewhere && (
+                                  <span className="ml-1.5 text-amber-300">
+                                    (Equipado em outro slot)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-display text-sm font-bold text-slate-50 mt-0.5">
+                                {item.name}{' '}
+                                <span className="font-mono-num text-xs text-amber-300">
+                                  Nv.{item.level}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-xs text-emerald-300 font-medium">
+                            {formatEquipmentBonuses(item).join(' · ')}
+                          </div>
+
+                          {/* Stat Comparison Deltas (Green / Red) */}
+                          {!isHere && deltas.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {deltas.map((d) => (
+                                <span
+                                  key={d.key}
+                                  className={`px-2 py-0.5 rounded border font-mono-num text-[11px] font-bold ${
+                                    d.direction === 'up'
+                                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                                      : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                                  }`}
+                                >
+                                  {d.text}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                            {isHere ? (
+                              <span className="flex-1 min-h-[36px] rounded-lg bg-emerald-950/60 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5">
+                                <Check className="w-3.5 h-3.5" />
+                                Equipado neste slot
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audioEngine.playUiClick();
+                                  onEquipItem(item, activeSlotModal);
+                                }}
+                                className="flex-1 min-h-[36px] rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-bold cursor-pointer"
+                              >
+                                Equipar em {modalSlotMeta.shortLabel}
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={
+                                busy ||
+                                item.level >= MAX_EQUIPMENT_LEVEL ||
+                                profile.coins < upCost
+                              }
+                              onClick={async () => {
+                                if (busy || item.level >= MAX_EQUIPMENT_LEVEL) return;
+                                setBusy(true);
+                                try {
+                                  audioEngine.playUiClick();
+                                  await onUpgradeItem(item.instanceId);
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className="min-h-[36px] px-3 rounded-lg bg-[#1F1836] hover:bg-[#2A2049] disabled:opacity-40 border border-purple-500/35 text-xs font-semibold text-slate-100 flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                            >
+                              <ArrowUpCircle className="w-3.5 h-3.5 text-amber-400" />
+                              <span>
+                                {item.level >= MAX_EQUIPMENT_LEVEL ? 'Nv. Máx' : `Nv.+1 (${upCost})`}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

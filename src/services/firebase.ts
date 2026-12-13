@@ -21,6 +21,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -43,9 +44,25 @@ import { PlayerProfile } from '../types/game';
 import { getCombinedHeroCombatStats, normalizeEconomyState } from './storage';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+export const GOOGLE_DRIVE_SCOPES: readonly string[] = [
+  'https://www.googleapis.com/auth/drive.file',
+];
+
+// Strictly in-memory OAuth access token cache (never persisted to localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+
+export function getDriveAccessToken(): string | null {
+  return cachedDriveAccessToken;
+}
+
+export function clearDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -116,6 +133,14 @@ export function computeHunterPowerScore(profile: PlayerProfile): number {
   const dragonsAwakened = DRAGON_EGGS.filter(
     (d) => profile.campaign.dragons[d.id]?.unlocked
   ).length;
+  const nightmarePoints = Math.max(
+    0,
+    Math.round(Number(profile.stats.nightmareRankingPoints) || 0)
+  );
+  const nightmareClears = Math.max(
+    0,
+    Math.round(Number(profile.stats.nightmareClears) || 0)
+  );
   const raw =
     stats.maxHp * 1.15 +
     stats.damage * 14 +
@@ -125,7 +150,9 @@ export function computeHunterPowerScore(profile: PlayerProfile): number {
     heroLevel * 85 +
     profile.accountLevel * 60 +
     dragonsAwakened * 320 +
-    profile.stats.bossesDefeated * 25;
+    profile.stats.bossesDefeated * 25 +
+    nightmarePoints +
+    nightmareClears * 120;
   return Math.max(100, Math.min(9999999, Math.round(raw)));
 }
 
@@ -148,13 +175,124 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+// In-memory Firestore sync caches to avoid redundant reads/writes on every save tick
+const knownUserDocs = new Set<string>();
+const knownLbDocs = new Set<string>();
+const knownUserGuildIds = new Map<string, string>();
+const knownLbGuildTags = new Map<string, string>();
+const lastSyncedUserFingerprint = new Map<string, string>();
+const lastSyncedLbFingerprint = new Map<string, string>();
+const lastUserSyncAt = new Map<string, number>();
+const CLOUD_SYNC_THROTTLE_MS = 3 * 60 * 1000; // 3 minutes (Firebase Spark free-tier protection)
+const PUBLIC_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes short-term read cache
+const CACHE_KEY_LEADERBOARD = 'darkoria_cache_leaderboard_v1';
+const CACHE_KEY_GUILDS = 'darkoria_cache_guilds_v1';
+const CACHE_KEY_WB_HISTORY = 'darkoria_cache_wb_history_v1';
+
+export type CloudSyncStatus = 'local' | 'syncing' | 'synced';
+let currentCloudSyncStatus: CloudSyncStatus = 'local';
+const cloudSyncListeners = new Set<(status: CloudSyncStatus) => void>();
+
+function setCloudSyncStatus(status: CloudSyncStatus): void {
+  if (currentCloudSyncStatus === status) return;
+  currentCloudSyncStatus = status;
+  cloudSyncListeners.forEach((cb) => {
+    try {
+      cb(status);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
+
+export function getCloudSyncStatus(): CloudSyncStatus {
+  return currentCloudSyncStatus;
+}
+
+export function subscribeCloudSyncStatus(cb: (status: CloudSyncStatus) => void): () => void {
+  cloudSyncListeners.add(cb);
+  cb(currentCloudSyncStatus);
+  return () => {
+    cloudSyncListeners.delete(cb);
+  };
+}
+
+function readLocalTtlCache<T>(key: string, maxAgeMs = PUBLIC_CACHE_TTL_MS): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; data?: T };
+    if (!parsed || typeof parsed.savedAt !== 'number' || !('data' in parsed)) return null;
+    if (Date.now() - parsed.savedAt > maxAgeMs) return null;
+    return parsed.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalTtlCache<T>(key: string, data: T): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearLocalTtlCache(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function clearCloudSyncCaches(): void {
+  knownUserDocs.clear();
+  knownLbDocs.clear();
+  knownUserGuildIds.clear();
+  knownLbGuildTags.clear();
+  lastSyncedUserFingerprint.clear();
+  lastSyncedLbFingerprint.clear();
+  lastUserSyncAt.clear();
+  setCloudSyncStatus('local');
+}
+
 export function subscribeAuthState(callback: (user: User | null) => void): () => void {
-  return onAuthStateChanged(auth, callback);
+  return onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      cachedDriveAccessToken = null;
+      clearCloudSyncCaches();
+    }
+    callback(user);
+  });
 }
 
 export async function signInWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
+  const cred = GoogleAuthProvider.credentialFromResult(result);
+  if (cred?.accessToken) {
+    cachedDriveAccessToken = cred.accessToken;
+  }
   return result.user;
+}
+
+export async function connectGoogleDrive(): Promise<{ user: User; accessToken: string }> {
+  const driveProvider = new GoogleAuthProvider();
+  for (const scope of GOOGLE_DRIVE_SCOPES) {
+    driveProvider.addScope(scope);
+  }
+  driveProvider.setCustomParameters({
+    prompt: 'consent',
+    include_granted_scopes: 'true',
+  });
+  const result = await signInWithPopup(auth, driveProvider);
+  const cred = GoogleAuthProvider.credentialFromResult(result);
+  const token = cred?.accessToken ?? '';
+  if (!token) {
+    throw new Error('Não foi possível obter o token de acesso do Google Drive.');
+  }
+  cachedDriveAccessToken = token;
+  return { user: result.user, accessToken: token };
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<User> {
@@ -241,6 +379,8 @@ export function getFirebaseAuthErrorMessage(err: unknown): string {
 }
 
 export async function signOutUser(): Promise<void> {
+  cachedDriveAccessToken = null;
+  clearCloudSyncCaches();
   await signOut(auth);
 }
 
@@ -258,8 +398,11 @@ export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | n
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
     const data = snap.data();
+    const guildId = typeof data.guildId === 'string' ? data.guildId : '';
+    knownUserDocs.add(uid);
+    knownUserGuildIds.set(uid, guildId);
     return {
-      guildId: typeof data.guildId === 'string' ? data.guildId : '',
+      guildId,
       profileData:
         data.profileData && typeof data.profileData === 'object'
           ? (data.profileData as Partial<PlayerProfile>)
@@ -270,10 +413,28 @@ export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | n
   }
 }
 
+function isFirestoreNotFoundError(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = String((err as { code?: unknown }).code ?? '');
+    if (code === 'not-found') return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return msg.includes('No document to update') || msg.includes('not-found');
+}
+
+function isMissingIndexError(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = String((err as { code?: unknown }).code ?? '');
+    if (code === 'failed-precondition') return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return msg.includes('requires an index') || msg.includes('failed-precondition');
+}
+
 export async function syncCloudProfile(
   user: User,
   profile: PlayerProfile,
-  options?: { guildId?: string; guildTag?: string }
+  options?: { guildId?: string; guildTag?: string; force?: boolean }
 ): Promise<void> {
   const uid = user.uid;
   const email = user.email || '';
@@ -289,9 +450,21 @@ export async function syncCloudProfile(
   const userRef = doc(db, 'users', uid);
   const lbRef = doc(db, 'leaderboard', uid);
 
-  // 1. Private User Cloud Save
+  // 1. Private User Cloud Save (fingerprinted & throttled)
   try {
-    const existingUser = await getDoc(userRef);
+    let userExists = knownUserDocs.has(uid);
+    if (!userExists) {
+      const existingUser = await getDoc(userRef);
+      userExists = existingUser.exists();
+      if (userExists) {
+        knownUserDocs.add(uid);
+        const existingUserData = existingUser.data();
+        const remoteGuildId =
+          typeof existingUserData?.guildId === 'string' ? existingUserData.guildId : '';
+        knownUserGuildIds.set(uid, remoteGuildId);
+      }
+    }
+
     const normalizedEco = normalizeEconomyState(profile.economy);
     const cleanProfileMap = stripUndefinedDeep({
       schemaVersion: profile.schemaVersion,
@@ -304,6 +477,13 @@ export async function syncCloudProfile(
       selectedHeroId: profile.selectedHeroId,
       selectedMapId: profile.selectedMapId,
       selectedGameMode: profile.selectedGameMode ?? 'darkoria_hunt',
+      currentCoords: profile.currentCoords ?? { x: 0, y: 0 },
+      unlockedZaaps: Array.isArray(profile.unlockedZaaps)
+        ? profile.unlockedZaaps.slice(0, 25)
+        : ['0,0'],
+      discoveredMaps: Array.isArray(profile.discoveredMaps)
+        ? profile.discoveredMaps.slice(0, 25)
+        : ['0,0'],
       unlockedHeroes: profile.unlockedHeroes,
       heroLevels: profile.heroLevels,
       heroXp: profile.heroXp,
@@ -332,48 +512,102 @@ export async function syncCloudProfile(
       battlePass: normalizeBattlePassState(profile.battlePass),
     });
 
-    const currentGuildId =
+    const currentGuildId = (
       options?.guildId !== undefined
         ? options.guildId
-        : existingUser.exists() && typeof existingUser.data().guildId === 'string'
-          ? existingUser.data().guildId
-          : '';
+        : knownUserGuildIds.get(uid) ?? ''
+    ).slice(0, 64);
+    const safeAccountLevel = Math.max(
+      1,
+      Math.min(999, Math.round(Number(profile.accountLevel) || 1))
+    );
 
-    if (existingUser.exists()) {
-      await updateDoc(userRef, {
-        playerName,
-        accountLevel: Math.max(1, Math.min(999, Math.round(profile.accountLevel))),
-        powerScore,
-        guildId: currentGuildId.slice(0, 64),
-        profileData: cleanProfileMap,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(userRef, {
-        uid,
-        playerName,
-        email: email.slice(0, 160),
-        accountLevel: Math.max(1, Math.min(999, Math.round(profile.accountLevel))),
-        powerScore,
-        guildId: currentGuildId.slice(0, 64),
-        profileData: cleanProfileMap,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    const userFingerprint = JSON.stringify({
+      playerName,
+      accountLevel: safeAccountLevel,
+      powerScore,
+      guildId: currentGuildId,
+      cleanProfileMap,
+    });
+    const userChanged = lastSyncedUserFingerprint.get(uid) !== userFingerprint;
+    const elapsedSinceUserSync = Date.now() - (lastUserSyncAt.get(uid) ?? 0);
+    const shouldWriteUser =
+      !userExists ||
+      (userChanged && (Boolean(options?.force) || elapsedSinceUserSync >= CLOUD_SYNC_THROTTLE_MS));
+
+    if (shouldWriteUser) {
+      if (userExists) {
+        try {
+          await updateDoc(userRef, {
+            playerName,
+            accountLevel: safeAccountLevel,
+            powerScore,
+            guildId: currentGuildId,
+            profileData: cleanProfileMap,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (updateErr) {
+          if (isFirestoreNotFoundError(updateErr)) {
+            await setDoc(userRef, {
+              uid,
+              playerName,
+              email: email.slice(0, 160),
+              accountLevel: safeAccountLevel,
+              powerScore,
+              guildId: currentGuildId,
+              profileData: cleanProfileMap,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            throw updateErr;
+          }
+        }
+      } else {
+        await setDoc(userRef, {
+          uid,
+          playerName,
+          email: email.slice(0, 160),
+          accountLevel: safeAccountLevel,
+          powerScore,
+          guildId: currentGuildId,
+          profileData: cleanProfileMap,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      knownUserDocs.add(uid);
+      knownUserGuildIds.set(uid, currentGuildId);
+      lastSyncedUserFingerprint.set(uid, userFingerprint);
+      lastUserSyncAt.set(uid, Date.now());
+      setCloudSyncStatus('synced');
+    } else if (userExists) {
+      setCloudSyncStatus('synced');
     }
   } catch (error) {
+    setCloudSyncStatus('local');
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
 
-  // 2. Public Global Leaderboard Entry (zero PII)
+  // 2. Public Global Leaderboard Entry (zero PII, skipped when leaderboard stats unchanged)
   try {
-    const existingLb = await getDoc(lbRef);
+    let lbExists = knownLbDocs.has(uid);
+    if (!lbExists) {
+      const existingLb = await getDoc(lbRef);
+      lbExists = existingLb.exists();
+      if (lbExists) {
+        knownLbDocs.add(uid);
+        const existingLbData = existingLb.data();
+        const remoteTag =
+          typeof existingLbData?.guildTag === 'string' ? existingLbData.guildTag : '';
+        knownLbGuildTags.set(uid, remoteTag);
+      }
+    }
+
     const currentGuildTag = (
       options?.guildTag !== undefined
         ? options.guildTag
-        : existingLb.exists() && typeof existingLb.data().guildTag === 'string'
-          ? existingLb.data().guildTag
-          : ''
+        : knownLbGuildTags.get(uid) ?? ''
     ).slice(0, 6);
 
     const safeHeroId = (
@@ -404,54 +638,119 @@ export async function syncCloudProfile(
       Math.min(100000000, Math.round(Number(profile.stats.bestSurvivalKills) || 0))
     );
 
-    if (existingLb.exists()) {
-      await updateDoc(lbRef, {
-        playerName,
-        titleName,
-        heroId: safeHeroId,
-        accountLevel: safeAccountLevel,
-        powerScore: safePowerScore,
-        bossesDefeated: safeBossesDefeated,
-        totalKills: safeTotalKills,
-        dragonCount: safeDragonCount,
-        guildTag: currentGuildTag,
-        bestSurvivalSec,
-        bestSurvivalKills,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(lbRef, {
-        uid,
-        playerName,
-        titleName,
-        heroId: safeHeroId,
-        accountLevel: safeAccountLevel,
-        powerScore: safePowerScore,
-        bossesDefeated: safeBossesDefeated,
-        totalKills: safeTotalKills,
-        dragonCount: safeDragonCount,
-        guildTag: currentGuildTag,
-        bestSurvivalSec,
-        bestSurvivalKills,
-        isPublic: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    const lbFingerprint = JSON.stringify({
+      playerName,
+      titleName,
+      heroId: safeHeroId,
+      accountLevel: safeAccountLevel,
+      powerScore: safePowerScore,
+      bossesDefeated: safeBossesDefeated,
+      totalKills: safeTotalKills,
+      dragonCount: safeDragonCount,
+      guildTag: currentGuildTag,
+      bestSurvivalSec,
+      bestSurvivalKills,
+    });
+
+    if (!lbExists || lastSyncedLbFingerprint.get(uid) !== lbFingerprint) {
+      if (lbExists) {
+        try {
+          await updateDoc(lbRef, {
+            playerName,
+            titleName,
+            heroId: safeHeroId,
+            accountLevel: safeAccountLevel,
+            powerScore: safePowerScore,
+            bossesDefeated: safeBossesDefeated,
+            totalKills: safeTotalKills,
+            dragonCount: safeDragonCount,
+            guildTag: currentGuildTag,
+            bestSurvivalSec,
+            bestSurvivalKills,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (updateErr) {
+          if (isFirestoreNotFoundError(updateErr)) {
+            await setDoc(lbRef, {
+              uid,
+              playerName,
+              titleName,
+              heroId: safeHeroId,
+              accountLevel: safeAccountLevel,
+              powerScore: safePowerScore,
+              bossesDefeated: safeBossesDefeated,
+              totalKills: safeTotalKills,
+              dragonCount: safeDragonCount,
+              guildTag: currentGuildTag,
+              bestSurvivalSec,
+              bestSurvivalKills,
+              isPublic: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            throw updateErr;
+          }
+        }
+      } else {
+        await setDoc(lbRef, {
+          uid,
+          playerName,
+          titleName,
+          heroId: safeHeroId,
+          accountLevel: safeAccountLevel,
+          powerScore: safePowerScore,
+          bossesDefeated: safeBossesDefeated,
+          totalKills: safeTotalKills,
+          dragonCount: safeDragonCount,
+          guildTag: currentGuildTag,
+          bestSurvivalSec,
+          bestSurvivalKills,
+          isPublic: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      knownLbDocs.add(uid);
+      knownLbGuildTags.set(uid, currentGuildTag);
+      lastSyncedLbFingerprint.set(uid, lbFingerprint);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
   }
 }
 
-export async function fetchGlobalLeaderboard(maxRows = 50): Promise<LeaderboardEntryDoc[]> {
+export async function fetchGlobalLeaderboard(
+  maxRows = 50,
+  forceRefresh = false
+): Promise<LeaderboardEntryDoc[]> {
+  if (!forceRefresh) {
+    const cached = readLocalTtlCache<LeaderboardEntryDoc[]>(CACHE_KEY_LEADERBOARD);
+    if (cached && cached.length > 0) {
+      return cached.slice(0, maxRows);
+    }
+  }
   const path = 'leaderboard';
+  const rowCap = Math.min(100, maxRows);
   try {
-    const q = query(
-      collection(db, path),
-      where('isPublic', '==', true),
-      limit(Math.min(100, maxRows))
-    );
-    const snap = await getDocs(q);
+    let snap;
+    try {
+      const orderedQ = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        orderBy('powerScore', 'desc'),
+        limit(rowCap)
+      );
+      snap = await getDocs(orderedQ);
+    } catch (indexErr) {
+      if (!isMissingIndexError(indexErr)) throw indexErr;
+      const fallbackQ = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        limit(rowCap)
+      );
+      snap = await getDocs(fallbackQ);
+    }
     const rows: LeaderboardEntryDoc[] = [];
     snap.forEach((docSnap) => {
       const d = docSnap.data();
@@ -472,21 +771,46 @@ export async function fetchGlobalLeaderboard(maxRows = 50): Promise<LeaderboardE
       });
     });
     rows.sort((a, b) => b.powerScore - a.powerScore || b.bossesDefeated - a.bossesDefeated);
+    writeLocalTtlCache(CACHE_KEY_LEADERBOARD, rows);
     return rows.slice(0, maxRows);
   } catch (error) {
+    const stale = readLocalTtlCache<LeaderboardEntryDoc[]>(CACHE_KEY_LEADERBOARD, 24 * 60 * 60 * 1000);
+    if (stale) return stale.slice(0, maxRows);
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
-export async function fetchPublicGuilds(maxRows = 40): Promise<GuildDoc[]> {
+export async function fetchPublicGuilds(
+  maxRows = 40,
+  forceRefresh = false
+): Promise<GuildDoc[]> {
+  if (!forceRefresh) {
+    const cached = readLocalTtlCache<GuildDoc[]>(CACHE_KEY_GUILDS);
+    if (cached && cached.length > 0) {
+      return cached.slice(0, maxRows);
+    }
+  }
   const path = 'guilds';
+  const rowCap = Math.min(80, maxRows);
   try {
-    const q = query(
-      collection(db, path),
-      where('isPublic', '==', true),
-      limit(Math.min(80, maxRows))
-    );
-    const snap = await getDocs(q);
+    let snap;
+    try {
+      const orderedQ = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        orderBy('totalPower', 'desc'),
+        limit(rowCap)
+      );
+      snap = await getDocs(orderedQ);
+    } catch (indexErr) {
+      if (!isMissingIndexError(indexErr)) throw indexErr;
+      const fallbackQ = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        limit(rowCap)
+      );
+      snap = await getDocs(fallbackQ);
+    }
     const list: GuildDoc[] = [];
     snap.forEach((docSnap) => {
       const d = docSnap.data();
@@ -503,8 +827,11 @@ export async function fetchPublicGuilds(maxRows = 40): Promise<GuildDoc[]> {
       });
     });
     list.sort((a, b) => b.totalPower - a.totalPower || b.memberCount - a.memberCount);
+    writeLocalTtlCache(CACHE_KEY_GUILDS, list);
     return list;
   } catch (error) {
+    const stale = readLocalTtlCache<GuildDoc[]>(CACHE_KEY_GUILDS, 24 * 60 * 60 * 1000);
+    if (stale) return stale.slice(0, maxRows);
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -591,8 +918,9 @@ export async function createGuild(
     handleFirestoreError(error, OperationType.CREATE, `guilds/${guildId}`);
   }
 
-  // Keep user & leaderboard guild reference synced
-  await syncCloudProfile(user, profile, { guildId, guildTag: cleanTag });
+  // Keep user & leaderboard guild reference synced immediately and invalidate guild cache
+  clearLocalTtlCache(CACHE_KEY_GUILDS);
+  await syncCloudProfile(user, profile, { guildId, guildTag: cleanTag, force: true });
 
   return {
     guildId,
@@ -650,7 +978,8 @@ export async function joinGuild(
     handleFirestoreError(error, OperationType.UPDATE, `guilds/${guild.guildId}`);
   }
 
-  await syncCloudProfile(user, profile, { guildId: guild.guildId, guildTag: guild.tag });
+  clearLocalTtlCache(CACHE_KEY_GUILDS);
+  await syncCloudProfile(user, profile, { guildId: guild.guildId, guildTag: guild.tag, force: true });
 }
 
 export async function leaveGuild(
@@ -689,7 +1018,8 @@ export async function leaveGuild(
     handleFirestoreError(error, OperationType.DELETE, `guilds/${guild.guildId}`);
   }
 
-  await syncCloudProfile(user, profile, { guildId: '', guildTag: '' });
+  clearLocalTtlCache(CACHE_KEY_GUILDS);
+  await syncCloudProfile(user, profile, { guildId: '', guildTag: '', force: true });
 }
 
 export async function updateGuildDescription(
@@ -702,6 +1032,7 @@ export async function updateGuildDescription(
       description: description.trim().slice(0, 180),
       updatedAt: serverTimestamp(),
     });
+    clearLocalTtlCache(CACHE_KEY_GUILDS);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -741,15 +1072,37 @@ export async function recordWorldBossVictory(
   }
 }
 
-export async function fetchWorldBossHistory(maxRows = 15): Promise<WorldBossHistoryDoc[]> {
+export async function fetchWorldBossHistory(
+  maxRows = 15,
+  forceRefresh = false
+): Promise<WorldBossHistoryDoc[]> {
+  if (!forceRefresh) {
+    const cached = readLocalTtlCache<WorldBossHistoryDoc[]>(CACHE_KEY_WB_HISTORY);
+    if (cached && cached.length > 0) {
+      return cached.slice(0, maxRows);
+    }
+  }
   const path = 'worldBossHistory';
+  const rowCap = Math.min(40, maxRows);
   try {
-    const q = query(
-      collection(db, path),
-      where('isPublic', '==', true),
-      limit(Math.min(40, maxRows))
-    );
-    const snap = await getDocs(q);
+    let snap;
+    try {
+      const orderedQ = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        orderBy('defeatedAt', 'desc'),
+        limit(rowCap)
+      );
+      snap = await getDocs(orderedQ);
+    } catch (indexErr) {
+      if (!isMissingIndexError(indexErr)) throw indexErr;
+      const fallbackQ = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        limit(rowCap)
+      );
+      snap = await getDocs(fallbackQ);
+    }
     const rows: WorldBossHistoryDoc[] = [];
     snap.forEach((docSnap) => {
       const d = docSnap.data();
@@ -767,8 +1120,11 @@ export async function fetchWorldBossHistory(maxRows = 15): Promise<WorldBossHist
       });
     });
     rows.sort((a, b) => b.defeatedAtMs - a.defeatedAtMs);
+    writeLocalTtlCache(CACHE_KEY_WB_HISTORY, rows);
     return rows.slice(0, maxRows);
   } catch (error) {
+    const stale = readLocalTtlCache<WorldBossHistoryDoc[]>(CACHE_KEY_WB_HISTORY, 24 * 60 * 60 * 1000);
+    if (stale) return stale.slice(0, maxRows);
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -797,3 +1153,118 @@ export async function adminDeleteWorldBossHistory(entryId: string): Promise<void
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function checkIsAdminVerified(user: User | null): Promise<boolean> {
+  if (!user || !user.emailVerified || !user.email) return false;
+  if (isAdminUser(user)) return true;
+  try {
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export interface AdminUserListItem {
+  uid: string;
+  playerName: string;
+  email: string;
+  accountLevel: number;
+  powerScore: number;
+  guildId: string;
+  profileData: Record<string, unknown>;
+}
+
+export async function adminFetchAllUsers(maxRows = 200): Promise<AdminUserListItem[]> {
+  const path = 'users';
+  try {
+    const snap = await getDocs(query(collection(db, 'users'), limit(Math.min(500, maxRows))));
+    const items: AdminUserListItem[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      items.push({
+        uid: String(data.uid ?? d.id),
+        playerName: String(data.playerName ?? 'Caçador'),
+        email: String(data.email ?? ''),
+        accountLevel: Number(data.accountLevel ?? 1),
+        powerScore: Number(data.powerScore ?? 0),
+        guildId: String(data.guildId ?? ''),
+        profileData:
+          data.profileData && typeof data.profileData === 'object'
+            ? (data.profileData as Record<string, unknown>)
+            : {},
+      });
+    });
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminUpdateUserRecord(
+  uid: string,
+  payload: {
+    playerName?: string;
+    accountLevel?: number;
+    powerScore?: number;
+    profileData: Record<string, unknown>;
+  }
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const updatePayload: Record<string, unknown> = {
+      profileData: payload.profileData,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof payload.playerName === 'string' && payload.playerName.trim()) {
+      updatePayload.playerName = payload.playerName.trim().slice(0, 40);
+    }
+    if (typeof payload.accountLevel === 'number' && Number.isFinite(payload.accountLevel)) {
+      updatePayload.accountLevel = Math.max(1, Math.min(999, Math.round(payload.accountLevel)));
+    }
+    if (typeof payload.powerScore === 'number' && Number.isFinite(payload.powerScore)) {
+      updatePayload.powerScore = Math.max(0, Math.min(10000000, Math.round(payload.powerScore)));
+    }
+    await updateDoc(doc(db, 'users', uid), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminModerateGuildDescription(
+  guildId: string,
+  description: string
+): Promise<void> {
+  const path = `guilds/${guildId}`;
+  try {
+    await updateDoc(doc(db, 'guilds', guildId), {
+      description: description.trim().slice(0, 180),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminExportFirestoreSnapshot(): Promise<{
+  users: Array<Record<string, unknown>>;
+  leaderboard: Array<Record<string, unknown>>;
+  guilds: Array<Record<string, unknown>>;
+  worldBossHistory: Array<Record<string, unknown>>;
+}> {
+  const [usersSnap, lbSnap, guildsSnap, wbSnap] = await Promise.all([
+    getDocs(query(collection(db, 'users'), limit(500))),
+    getDocs(query(collection(db, 'leaderboard'), limit(500))),
+    getDocs(query(collection(db, 'guilds'), limit(200))),
+    getDocs(query(collection(db, 'worldBossHistory'), limit(200))),
+  ]);
+  const serializeDocs = (snap: typeof usersSnap) =>
+    snap.docs.map((d) => ({ _docId: d.id, ...d.data() }));
+  return {
+    users: serializeDocs(usersSnap),
+    leaderboard: serializeDocs(lbSnap),
+    guilds: serializeDocs(guildsSnap),
+    worldBossHistory: serializeDocs(wbSnap),
+  };
+}
+

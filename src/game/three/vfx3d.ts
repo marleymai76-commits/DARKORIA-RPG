@@ -7,6 +7,7 @@ import {
   SlashEffect,
   TelegraphZone,
 } from '../engine';
+import { safeFinite } from './graphicsIntegrity';
 import {
   computeBloomEmissiveIntensity,
   ProceduralTexturePack,
@@ -219,7 +220,7 @@ export class VfxManager3D {
   private readonly projActiveMap = new Map<number, ProjectilePoolSlot>();
   private readonly arrowGeo: THREE.BufferGeometry;
   private readonly orbGeo: THREE.OctahedronGeometry;
-  private readonly daggerGeo: THREE.BoxGeometry;
+  private readonly daggerGeo: THREE.ExtrudeGeometry;
   private readonly trailConeGeo: THREE.ConeGeometry;
   private readonly arrowRibbonGeo: THREE.PlaneGeometry;
 
@@ -242,14 +243,17 @@ export class VfxManager3D {
   private readonly meteorPool: ArcaneMeteorItem[] = [];
   private readonly telegraphPool: Array<{
     group: THREE.Group;
+    circleContrast: THREE.Mesh;
     circleBase: THREE.Mesh;
     circleOuter: THREE.Mesh;
     circleInner: THREE.Mesh;
+    coneContrast: THREE.Mesh;
     coneBase: THREE.Mesh;
     coneOuter: THREE.Mesh;
     coneInner: THREE.Mesh;
     coneEdgeL: THREE.Mesh;
     coneEdgeR: THREE.Mesh;
+    contrastMat: THREE.MeshBasicMaterial;
     baseMat: THREE.MeshBasicMaterial;
     outerMat: THREE.MeshBasicMaterial;
     innerMat: THREE.MeshBasicMaterial;
@@ -317,7 +321,26 @@ export class VfxManager3D {
     this.arrowGeo = this.trackGeo(new THREE.ConeGeometry(0.115, 0.88, 6));
     this.arrowGeo.rotateX(Math.PI / 2);
     this.orbGeo = this.trackGeo(new THREE.OctahedronGeometry(0.24, 1));
-    this.daggerGeo = this.trackGeo(new THREE.BoxGeometry(0.11, 0.045, 0.62));
+    const daggerShape = new THREE.Shape();
+    daggerShape.moveTo(0, 0.34);
+    daggerShape.quadraticCurveTo(0.075, 0.08, 0.045, -0.18);
+    daggerShape.lineTo(0.08, -0.22);
+    daggerShape.lineTo(0.025, -0.34);
+    daggerShape.lineTo(-0.025, -0.34);
+    daggerShape.lineTo(-0.08, -0.22);
+    daggerShape.lineTo(-0.045, -0.18);
+    daggerShape.quadraticCurveTo(-0.075, 0.08, 0, 0.34);
+    this.daggerGeo = this.trackGeo(
+      new THREE.ExtrudeGeometry(daggerShape, {
+        depth: 0.024,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.008,
+        bevelSegments: 2,
+      })
+    );
+    this.daggerGeo.center();
+    this.daggerGeo.rotateX(Math.PI / 2);
     this.trailConeGeo = this.trackGeo(new THREE.ConeGeometry(0.17, 1.35, 6, 1, true));
     this.trailConeGeo.rotateX(-Math.PI / 2);
     this.trailConeGeo.translate(0, 0, -0.78);
@@ -781,31 +804,31 @@ export class VfxManager3D {
       });
     }
 
-    // 11. Pre-allocate Boss AoE Telegraph pool (6 simultaneous — Animated Translucent Crimson Circle & Cone wedges)
-    const teleCircleGeo = this.trackGeo(new THREE.CircleGeometry(1, 36));
+    // 11. Pre-allocate Boss AoE Telegraph pool (6 simultaneous — High-Contrast Obsidian-Backed Crimson Circle & Cone wedges)
+    const teleCircleGeo = this.trackGeo(new THREE.CircleGeometry(1, 40));
     teleCircleGeo.rotateX(-Math.PI / 2);
-    const teleBorderGeo = this.trackGeo(new THREE.RingGeometry(0.91, 1.0, 36));
+    const teleBorderGeo = this.trackGeo(new THREE.RingGeometry(0.885, 1.0, 40));
     teleBorderGeo.rotateX(-Math.PI / 2);
 
     // Matches Drakor's exact 1.05 rad breath cone arc (-0.525..+0.525)
-    const teleConeGeo = this.trackGeo(new THREE.CircleGeometry(1, 22, -0.525, 1.05));
+    const teleConeGeo = this.trackGeo(new THREE.CircleGeometry(1, 24, -0.525, 1.05));
     teleConeGeo.rotateX(-Math.PI / 2);
-    const teleConeBorderGeo = this.trackGeo(new THREE.RingGeometry(0.9, 1.0, 22, 1, -0.525, 1.05));
+    const teleConeBorderGeo = this.trackGeo(new THREE.RingGeometry(0.88, 1.0, 24, 1, -0.525, 1.05));
     teleConeBorderGeo.rotateX(-Math.PI / 2);
 
-    // Radial edge strips framing the left & right limits of a boss cone telegraph
-    const teleEdgeGeo = this.trackGeo(new THREE.PlaneGeometry(1.0, 0.045));
+    // Crisp radial edge strips framing the left & right limits of a boss cone telegraph
+    const teleEdgeGeo = this.trackGeo(new THREE.PlaneGeometry(1.0, 0.068));
     teleEdgeGeo.rotateX(-Math.PI / 2);
     teleEdgeGeo.translate(0.5, 0, 0);
 
     for (let i = 0; i < 6; i++) {
       const tg = new THREE.Group();
       tg.visible = false;
-      const baseMat = this.trackMat(
+      const contrastMat = this.trackMat(
         new THREE.MeshBasicMaterial({
-          color: 0xdc2626,
+          color: 0x160309,
           transparent: true,
-          opacity: 0.22,
+          opacity: 0.44,
           side: THREE.DoubleSide,
           depthWrite: false,
           polygonOffset: true,
@@ -813,56 +836,74 @@ export class VfxManager3D {
           polygonOffsetUnits: -1,
         })
       );
-      const outerMat = this.trackMat(
+      const baseMat = this.trackMat(
         new THREE.MeshBasicMaterial({
-          color: 0xff3b3b,
+          color: 0xdc2626,
           transparent: true,
-          opacity: 0.86,
+          opacity: 0.28,
           side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
+        })
+      );
+      const outerMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xff3b3b,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
         })
       );
       const innerMat = this.trackMat(
         new THREE.MeshBasicMaterial({
           color: 0xef4444,
           transparent: true,
-          opacity: 0.36,
+          opacity: 0.42,
           side: THREE.DoubleSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
         })
       );
+      const circleContrast = new THREE.Mesh(teleCircleGeo, contrastMat);
       const circleBase = new THREE.Mesh(teleCircleGeo, baseMat);
       const circleOuter = new THREE.Mesh(teleBorderGeo, outerMat);
       const circleInner = new THREE.Mesh(teleCircleGeo, innerMat);
+      const coneContrast = new THREE.Mesh(teleConeGeo, contrastMat);
       const coneBase = new THREE.Mesh(teleConeGeo, baseMat);
       const coneOuter = new THREE.Mesh(teleConeBorderGeo, outerMat);
       const coneInner = new THREE.Mesh(teleConeGeo, innerMat);
       const coneEdgeL = new THREE.Mesh(teleEdgeGeo, outerMat);
       const coneEdgeR = new THREE.Mesh(teleEdgeGeo, outerMat);
 
-      circleBase.position.y = 0.048;
-      circleInner.position.y = 0.056;
-      circleOuter.position.y = 0.068;
-      coneBase.position.y = 0.048;
-      coneInner.position.y = 0.056;
-      coneOuter.position.y = 0.068;
-      coneEdgeL.position.y = 0.068;
-      coneEdgeR.position.y = 0.068;
+      circleContrast.position.y = 0.044;
+      circleBase.position.y = 0.05;
+      circleInner.position.y = 0.058;
+      circleOuter.position.y = 0.072;
+      coneContrast.position.y = 0.044;
+      coneBase.position.y = 0.05;
+      coneInner.position.y = 0.058;
+      coneOuter.position.y = 0.072;
+      coneEdgeL.position.y = 0.072;
+      coneEdgeR.position.y = 0.072;
       coneEdgeL.rotation.y = 0.525;
       coneEdgeR.rotation.y = -0.525;
 
       tg.add(
+        circleContrast,
         circleBase,
         circleOuter,
         circleInner,
+        coneContrast,
         coneBase,
         coneOuter,
         coneInner,
@@ -872,14 +913,17 @@ export class VfxManager3D {
       this.group.add(tg);
       this.telegraphPool.push({
         group: tg,
+        circleContrast,
         circleBase,
         circleOuter,
         circleInner,
+        coneContrast,
         coneBase,
         coneOuter,
         coneInner,
         coneEdgeL,
         coneEdgeR,
+        contrastMat,
         baseMat,
         outerMat,
         innerMat,
@@ -1100,6 +1144,109 @@ export class VfxManager3D {
     s.color.setHex(accentHex).lerp(this._color.setHex(0x8b5cf6), 0.55).multiplyScalar(0.75);
     s.maxLife = 0.58;
     s.life = 0.58;
+  }
+
+  /**
+   * Emits a lightweight zero-GC elemental trail wisp + luminous spark behind flying companion dragons.
+   */
+  public spawnDragonTrailMote(
+    wx: number,
+    wy: number,
+    wz: number,
+    primaryHex: string,
+    glowHex: string,
+    tier: number
+  ): void {
+    const p = this.allocParticle();
+    p.active = true;
+    p.x = wx + (Math.random() - 0.5) * 0.26;
+    p.y = wy + (Math.random() - 0.5) * 0.16;
+    p.z = wz + (Math.random() - 0.5) * 0.26;
+    p.vx = (Math.random() - 0.5) * 0.65;
+    p.vy = 0.25 + Math.random() * 0.45;
+    p.vz = (Math.random() - 0.5) * 0.65;
+    p.size = 0.42 + tier * 0.08 + Math.random() * 0.22;
+    setHdrBloomColor(p.color, Math.random() > 0.45 ? glowHex : primaryHex, 1.48, 0.15);
+    p.maxLife = 0.34 + tier * 0.03;
+    p.life = p.maxLife;
+    p.gravity = -0.35;
+    p.swirl = 1.4;
+
+    if (tier >= 2) {
+      const s = this.allocSmoke();
+      s.active = true;
+      s.x = wx;
+      s.y = wy - 0.08;
+      s.z = wz;
+      s.vx = (Math.random() - 0.5) * 0.3;
+      s.vy = 0.35 + Math.random() * 0.35;
+      s.vz = (Math.random() - 0.5) * 0.3;
+      s.startSize = 0.34 + tier * 0.05;
+      s.endSize = 0.78 + tier * 0.12;
+      s.angle = Math.random() * Math.PI * 2;
+      s.spin = (Math.random() - 0.5) * 1.6;
+      s.color.set(primaryHex).multiplyScalar(0.55);
+      s.maxLife = 0.42;
+      s.life = 0.42;
+    }
+  }
+
+  /**
+   * Emits subtle elemental sparks along the hero's weapon swing when an enchantment is equipped.
+   */
+  public spawnWeaponEnchantSpark(wx: number, wz: number, angle: number, hexColor: string): void {
+    setHdrBloomColor(this._color, hexColor, 1.6, 0.18);
+    for (let i = 0; i < 3; i++) {
+      const spread = angle + (i - 1) * 0.42;
+      const p = this.allocParticle();
+      p.active = true;
+      p.x = wx + Math.cos(spread) * 1.05;
+      p.y = 1.05 + (Math.random() - 0.5) * 0.22;
+      p.z = wz + Math.sin(spread) * 1.05;
+      p.vx = Math.cos(spread) * 2.6 + (Math.random() - 0.5) * 0.8;
+      p.vy = 0.9 + Math.random() * 1.2;
+      p.vz = Math.sin(spread) * 2.6 + (Math.random() - 0.5) * 0.8;
+      p.size = 0.55 + Math.random() * 0.28;
+      p.color.copy(this._color);
+      p.maxLife = 0.24;
+      p.life = 0.24;
+      p.gravity = 2.5;
+      p.swirl = 0;
+    }
+  }
+
+  /**
+   * Emits crisp directional afterimage sparks & initial speed ring during a tactical dodge roll.
+   */
+  public spawnDashTrailVfx(
+    wx: number,
+    wz: number,
+    facingAngle: number,
+    accentHex: string,
+    isBurst: boolean
+  ): void {
+    if (isBurst) {
+      this.spawnLocalRing(wx, wz, '#38BDF8', 0.35, 1.95, 0.28);
+    }
+    const backAngle = facingAngle + Math.PI;
+    const count = isBurst ? 8 : 3;
+    for (let i = 0; i < count; i++) {
+      const spread = backAngle + (Math.random() - 0.5) * 0.85;
+      const p = this.allocParticle();
+      p.active = true;
+      p.x = wx + (Math.random() - 0.5) * 0.36;
+      p.y = 0.72 + Math.random() * 0.65;
+      p.z = wz + (Math.random() - 0.5) * 0.36;
+      p.vx = Math.cos(spread) * (3.2 + Math.random() * 2.4);
+      p.vy = 0.7 + Math.random() * 1.1;
+      p.vz = Math.sin(spread) * (3.2 + Math.random() * 2.4);
+      p.size = isBurst ? 0.72 + Math.random() * 0.35 : 0.48 + Math.random() * 0.24;
+      setHdrBloomColor(p.color, i % 2 === 0 ? '#7DD3FC' : accentHex, 1.52, 0.16);
+      p.maxLife = isBurst ? 0.28 : 0.2;
+      p.life = p.maxLife;
+      p.gravity = 1.6;
+      p.swirl = 0;
+    }
   }
 
   public spawnLocalRing(
@@ -1727,11 +1874,22 @@ export class VfxManager3D {
       const slot = this.ringPool[i];
       if (i < rings.length) {
         const r = rings[i];
-        const progress = 1 - Math.max(0, r.life / Math.max(0.01, r.maxLife));
-        const currR = toWorldSize(r.startRadius + (r.endRadius - r.startRadius) * progress);
+        const progress = THREE.MathUtils.clamp(
+          1 - Math.max(0, safeFinite(r.life, 0) / Math.max(0.01, safeFinite(r.maxLife, 1))),
+          0,
+          1
+        );
+        const currR = Math.max(
+          0.1,
+          safeFinite(toWorldSize(r.startRadius + (r.endRadius - r.startRadius) * progress), 0.5)
+        );
         slot.mesh.visible = true;
-        slot.mesh.position.set(toWorldX(r.x), 0.14 + progress * 0.36, toWorldZ(r.y));
-        slot.mesh.scale.set(Math.max(0.1, currR), 1, Math.max(0.1, currR));
+        slot.mesh.position.set(
+          safeFinite(toWorldX(r.x), 0),
+          0.14 + progress * 0.36,
+          safeFinite(toWorldZ(r.y), 0)
+        );
+        slot.mesh.scale.set(currR, 1, currR);
         setHdrBloomColor(slot.mat.color, r.color, 1.4, 0.14);
         slot.mat.opacity = (1 - progress) * 0.9;
       } else {
@@ -1785,9 +1943,11 @@ export class VfxManager3D {
         slot.group.position.set(wx, 0, wz);
         slot.group.rotation.y = isCone ? -t.angle : 0;
 
+        slot.circleContrast.visible = !isCone;
         slot.circleBase.visible = !isCone;
         slot.circleOuter.visible = !isCone;
         slot.circleInner.visible = !isCone;
+        slot.coneContrast.visible = isCone;
         slot.coneBase.visible = isCone;
         slot.coneOuter.visible = isCone;
         slot.coneInner.visible = isCone;
@@ -1796,30 +1956,37 @@ export class VfxManager3D {
 
         if (isCone) {
           const halfArc = t.coneArc * 0.5;
+          const coneArcScaleZ = r * (Math.sin(halfArc) / Math.sin(0.525));
           slot.coneEdgeL.rotation.y = halfArc;
           slot.coneEdgeR.rotation.y = -halfArc;
-          slot.coneBase.scale.set(r, 1, r);
-          slot.coneOuter.scale.set(r, 1, r);
-          slot.coneInner.scale.set(r * sweepEase, 1, r * sweepEase);
+          slot.coneContrast.scale.set(r, 1, coneArcScaleZ);
+          slot.coneBase.scale.set(r, 1, coneArcScaleZ);
+          slot.coneOuter.scale.set(r, 1, coneArcScaleZ);
+          slot.coneInner.scale.set(r * sweepEase, 1, coneArcScaleZ * sweepEase);
           slot.coneEdgeL.scale.set(r, 1, 1);
           slot.coneEdgeR.scale.set(r, 1, 1);
         } else {
+          slot.circleContrast.scale.set(r, 1, r);
           slot.circleBase.scale.set(r, 1, r);
           slot.circleOuter.scale.set(r, 1, r);
           slot.circleInner.scale.set(r * sweepEase, 1, r * sweepEase);
         }
 
-        // Unmistakable translucent crimson AoE warning palette (blends slight amber urgency right before impact)
-        slot.baseMat.color.setHex(0xdc2626);
-        slot.baseMat.opacity = 0.16 + p * 0.12 + pulse * 0.06;
+        // High-contrast obsidian-backed danger zone -> crimson warning -> urgent amber-gold flash before impact
+        const urgentImpact = p > 0.72;
+        slot.contrastMat.color.setHex(0x140207);
+        slot.contrastMat.opacity = 0.4 + p * 0.14;
 
-        setHdrBloomColor(slot.outerMat.color, p > 0.78 ? '#FB7185' : '#EF4444', 1.38, 0.12);
-        slot.outerMat.opacity = 0.58 + p * 0.3 + pulse * 0.12;
+        slot.baseMat.color.setHex(urgentImpact ? 0xea580c : 0xdc2626);
+        slot.baseMat.opacity = 0.24 + p * 0.14 + pulse * 0.08;
 
-        slot.innerMat.color.setHex(p > 0.72 ? 0xf97316 : 0xef4444);
-        slot.innerMat.opacity = 0.22 + p * 0.34 + pulse * 0.08;
+        setHdrBloomColor(slot.outerMat.color, urgentImpact ? '#FDE047' : '#FF3344', 1.52, 0.16);
+        slot.outerMat.opacity = 0.76 + p * 0.22;
 
-        // Rising crimson warning embers inside the danger zone
+        slot.innerMat.color.setHex(urgentImpact ? 0xfacc15 : 0xef4444);
+        slot.innerMat.opacity = 0.28 + p * 0.36 + pulse * 0.1;
+
+        // Rising crimson/amber warning embers inside the danger zone
         slot.sparkAccum += dt;
         if (slot.sparkAccum >= 0.09) {
           slot.sparkAccum = 0;
@@ -1836,7 +2003,7 @@ export class VfxManager3D {
           sp.vy = 2.2 + Math.random() * 1.8;
           sp.vz = (Math.random() - 0.5) * 0.7;
           sp.size = 0.65 + p * 0.45;
-          setHdrBloomColor(sp.color, p > 0.7 ? '#F97316' : '#EF4444', 1.45, 0.15);
+          setHdrBloomColor(sp.color, p > 0.7 ? '#FDE047' : '#FF3344', 1.48, 0.15);
           sp.maxLife = 0.36;
           sp.life = 0.36;
           sp.gravity = -1.2;
@@ -1863,9 +2030,9 @@ export class VfxManager3D {
       if (w.followPlayer) {
         w.group.position.set(playerWx, 0, playerWz);
       }
-      const prog = 1 - w.life / w.maxLife;
+      const prog = THREE.MathUtils.clamp(1 - w.life / Math.max(0.01, w.maxLife), 0, 1);
       const expand = Math.min(1, prog * 4.5);
-      const currR = w.radius * (0.45 + expand * 0.58);
+      const currR = Math.max(0.1, safeFinite(w.radius * (0.45 + expand * 0.58), 1));
       w.group.scale.set(currR, 1 + prog * 0.25, currR);
       for (let r = 0; r < w.ribbons.length; r++) {
         const dir = r % 2 === 0 ? 1 : -1;
@@ -1905,11 +2072,14 @@ export class VfxManager3D {
         c.group.visible = false;
         continue;
       }
-      const prog = 1 - c.life / c.maxLife;
+      const prog = THREE.MathUtils.clamp(1 - c.life / Math.max(0.01, c.maxLife), 0, 1);
       const openEase = Math.min(1, prog / 0.16);
       const fadeOut = prog > 0.72 ? 1 - (prog - 0.72) / 0.28 : 1;
       const pulse = 0.85 + Math.sin(prog * Math.PI * 10) * 0.15;
-      const curScale = c.targetRadius * (0.35 + (1 - Math.pow(1 - openEase, 3)) * 0.65);
+      const curScale = Math.max(
+        0.1,
+        safeFinite(c.targetRadius * (0.35 + (1 - Math.pow(1 - openEase, 3)) * 0.65), 1)
+      );
       c.group.scale.setScalar(curScale);
       c.innerMesh.rotation.y += dt * 1.45;
       c.outerMesh.rotation.y -= dt * 0.95;
@@ -1931,7 +2101,7 @@ export class VfxManager3D {
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       m.z += m.vz * dt;
-      m.group.position.set(m.x, m.y, m.z);
+      m.group.position.set(safeFinite(m.x, 0), safeFinite(m.y, 1), safeFinite(m.z, 0));
       m.coreMesh.rotation.y += dt * 12;
 
       // Ground impact detonation!
@@ -1972,9 +2142,9 @@ export class VfxManager3D {
         r.mesh.visible = false;
         continue;
       }
-      const prog = 1 - r.life / r.maxLife;
+      const prog = THREE.MathUtils.clamp(1 - r.life / Math.max(0.01, r.maxLife), 0, 1);
       const ease = 1 - Math.pow(1 - prog, 2);
-      const curR = r.startRadius + (r.endRadius - r.startRadius) * ease;
+      const curR = Math.max(0.08, safeFinite(r.startRadius + (r.endRadius - r.startRadius) * ease, 0.5));
       r.mesh.scale.set(curR, 1, curR);
       r.mesh.position.y = 0.14 + prog * 0.24;
       r.mat.opacity = (1 - prog) * 0.92;
@@ -1990,10 +2160,10 @@ export class VfxManager3D {
         p.mesh.visible = false;
         continue;
       }
-      const prog = 1 - p.life / p.maxLife;
-      const rad = p.baseRadius * (0.7 + prog * 0.65);
-      const heightScale = Math.min(1.15, prog * 3.8) * (1 - prog * 0.25);
-      p.mesh.scale.set(rad, Math.max(0.1, heightScale), rad);
+      const prog = THREE.MathUtils.clamp(1 - p.life / Math.max(0.01, p.maxLife), 0, 1);
+      const rad = Math.max(0.08, safeFinite(p.baseRadius * (0.7 + prog * 0.65), 0.5));
+      const heightScale = Math.max(0.1, safeFinite(Math.min(1.15, prog * 3.8) * (1 - prog * 0.25), 0.5));
+      p.mesh.scale.set(rad, heightScale, rad);
       p.mat.opacity = (1 - prog) * 0.52;
     }
 
@@ -2007,8 +2177,8 @@ export class VfxManager3D {
         s.mesh.visible = false;
         continue;
       }
-      const ratio = s.life / s.maxLife;
-      s.mat.opacity = Math.min(0.65, ratio * 0.92);
+      const ratio = s.life / Math.max(0.01, s.maxLife);
+      s.mat.opacity = Math.min(0.65, Math.max(0, safeFinite(ratio, 0) * 0.92));
     }
 
     // 7. Hit Impact Starburst Flashes
@@ -2021,8 +2191,9 @@ export class VfxManager3D {
         f.sprite.visible = false;
         continue;
       }
-      const prog = 1 - f.life / f.maxLife;
-      f.sprite.scale.setScalar(f.maxScale * (0.45 + prog * 0.8));
+      const prog = THREE.MathUtils.clamp(1 - f.life / Math.max(0.01, f.maxLife), 0, 1);
+      const fs = Math.max(0.08, safeFinite(f.maxScale * (0.45 + prog * 0.8), 0.5));
+      f.sprite.scale.setScalar(fs);
       f.mat.opacity = (1 - prog) * 0.92;
     }
   }
@@ -2034,7 +2205,7 @@ export class VfxManager3D {
       if (!p.active) continue;
       dirty = true;
       p.life -= dt;
-      if (p.life <= 0) {
+      if (p.life <= 0 || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) {
         p.active = false;
         this.particleMesh.setMatrixAt(i, this._zeroMatrix);
         continue;
@@ -2052,9 +2223,9 @@ export class VfxManager3D {
       p.x += p.vx * dt;
       p.y = Math.max(0.08, p.y + p.vy * dt);
       p.z += p.vz * dt;
-      const ratio = p.life / p.maxLife;
-      const s = p.size * ratio;
-      this._dummy.position.set(p.x, p.y, p.z);
+      const ratio = THREE.MathUtils.clamp(p.life / Math.max(0.01, p.maxLife), 0, 1);
+      const s = Math.max(0.01, safeFinite(p.size * ratio, 0.1));
+      this._dummy.position.set(safeFinite(p.x, 0), safeFinite(p.y, 0.2), safeFinite(p.z, 0));
       this._dummy.rotation.set(p.life * 7, p.life * 5, 0);
       this._dummy.scale.setScalar(s);
       this._dummy.updateMatrix();
@@ -2076,12 +2247,12 @@ export class VfxManager3D {
       if (!s.active) continue;
       dirty = true;
       s.life -= dt;
-      if (s.life <= 0) {
+      if (s.life <= 0 || !Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.z)) {
         s.active = false;
         this.smokeMesh.setMatrixAt(i, this._zeroMatrix);
         continue;
       }
-      const prog = 1 - s.life / s.maxLife;
+      const prog = THREE.MathUtils.clamp(1 - s.life / Math.max(0.01, s.maxLife), 0, 1);
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.z += s.vz * dt;
@@ -2089,14 +2260,14 @@ export class VfxManager3D {
       s.vz *= 0.96;
       s.angle += s.spin * dt;
 
-      const scale = s.startSize + (s.endSize - s.startSize) * prog;
+      const scale = Math.max(0.05, safeFinite(s.startSize + (s.endSize - s.startSize) * prog, 0.5));
       // Smooth fade-in then graceful fade-out encoded into additive instance color brightness
       const brightness = Math.min(1, prog * 5) * (1 - prog) * (1 - prog);
-      this._colorFade.copy(s.color).multiplyScalar(brightness);
+      this._colorFade.copy(s.color).multiplyScalar(safeFinite(brightness, 0));
 
-      this._dummy.position.set(s.x, s.y, s.z);
+      this._dummy.position.set(safeFinite(s.x, 0), safeFinite(s.y, 0.3), safeFinite(s.z, 0));
       this._dummy.quaternion.copy(cameraQuat);
-      this._dummy.rotateZ(s.angle);
+      this._dummy.rotateZ(safeFinite(s.angle, 0));
       this._dummy.scale.setScalar(scale);
       this._dummy.updateMatrix();
       this.smokeMesh.setMatrixAt(i, this._dummy.matrix);
@@ -2121,14 +2292,18 @@ export class VfxManager3D {
       return;
     }
 
-    const prog = 1 - this.levelUpPillarLife / this.levelUpPillarDuration;
+    const prog = THREE.MathUtils.clamp(
+      1 - this.levelUpPillarLife / Math.max(0.01, this.levelUpPillarDuration),
+      0,
+      1
+    );
     const riseEase = Math.min(1, prog / 0.14);
     const fadeOut = prog > 0.58 ? 1 - (prog - 0.58) / 0.42 : 1;
     const shimmer = 0.88 + Math.sin(prog * Math.PI * 12) * 0.12;
 
-    this.levelUpPillarGroup.position.set(playerWx, 0.04, playerWz);
+    this.levelUpPillarGroup.position.set(safeFinite(playerWx, 0), 0.04, safeFinite(playerWz, 0));
 
-    const beamHeight = 0.25 + (1 - Math.pow(1 - riseEase, 3)) * 0.85;
+    const beamHeight = Math.max(0.1, 0.25 + (1 - Math.pow(1 - riseEase, 3)) * 0.85);
     const outerRadius = 0.88 + prog * 0.45;
     const innerRadius = 0.72 + Math.sin(prog * Math.PI) * 0.35;
 

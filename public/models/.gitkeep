@@ -1,0 +1,19 @@
+# Coloque os modelos 3D reais (.glb) nesta estrutura de pastas:
+#
+# Heróis (pasta /public/models/):
+# - kael.glb
+# - lunara.glb
+# - morvan.glb
+# - ryker.glb
+# - theron.glb
+#
+# Monstros comuns (pasta /public/models/monsters/):
+# - goblin.glb, skeleton.glb, shadow_wolf.glb, giant_spider.glb, orc.glb
+# - demon.glb, gargoyle.glb, zombie.glb, elemental.glb, shadow_creature.glb
+#
+# Chefes (pasta /public/models/bosses/):
+# - drakor.glb, malgrath.glb, vorax.glb, pyrox.glb, kryon.glb, umbrax.glb
+# - thornax.glb, solaris.glb, goblin_king.glb, infernal_guardian.glb
+# - giant_king.glb, soul_lord.glb, ancient_colossus.glb, fallen_angel.glb, azrak.glb
+#
+# Enquanto um arquivo .glb não estiver presente, o sistema usa o modelo 3D procedural como fallback sem erros.

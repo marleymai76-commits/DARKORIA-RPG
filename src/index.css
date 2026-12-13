@@ -502,6 +502,191 @@
   transform: scale(0.96);
 }
 
+/* Hero Illustrated Stage — GPU-composited action animations */
+@keyframes darkoria-hero-idle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.016);
+  }
+}
+
+@keyframes darkoria-hero-move {
+  0%,
+  100% {
+    transform: translate3d(-2px, 0, 0) rotate(-1.5deg) scale(1.02);
+  }
+  25% {
+    transform: translate3d(2px, -5px, 0) rotate(1.4deg) scale(1.03);
+  }
+  50% {
+    transform: translate3d(4px, 0, 0) rotate(2.2deg) scale(1.02);
+  }
+  75% {
+    transform: translate3d(1px, -4px, 0) rotate(-0.6deg) scale(1.03);
+  }
+}
+
+@keyframes darkoria-hero-attack {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  22% {
+    transform: translate3d(-7px, 2px, 0) scale(0.97) rotate(-2.5deg);
+  }
+  45% {
+    transform: translate3d(10px, -7px, 0) scale(1.09) rotate(2.2deg);
+  }
+  72% {
+    transform: translate3d(4px, -3px, 0) scale(1.04) rotate(0.8deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes darkoria-hero-defend {
+  0%,
+  100% {
+    transform: translate3d(0, 2px, 0) scale(0.985);
+  }
+  50% {
+    transform: translate3d(0, 0, 0) scale(1.01);
+  }
+}
+
+@keyframes darkoria-hero-victory {
+  0%,
+  100% {
+    transform: translate3d(0, -3px, 0) scale(1.03);
+  }
+  50% {
+    transform: translate3d(0, -11px, 0) scale(1.07);
+  }
+}
+
+@keyframes darkoria-hero-damage {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    filter: brightness(1);
+  }
+  15% {
+    transform: translate3d(-7px, 2px, 0) rotate(-3deg);
+    filter: brightness(1.35) saturate(1.5);
+  }
+  32% {
+    transform: translate3d(7px, -2px, 0) rotate(2.8deg);
+    filter: brightness(1.15);
+  }
+  48% {
+    transform: translate3d(-5px, 1px, 0) rotate(-1.8deg);
+  }
+  65% {
+    transform: translate3d(4px, 0, 0) rotate(1.2deg);
+  }
+}
+
+@keyframes darkoria-hero-skill {
+  0%,
+  100% {
+    transform: translate3d(0, -2px, 0) scale(1.02);
+  }
+  35% {
+    transform: translate3d(0, -10px, 0) scale(1.075);
+  }
+  65% {
+    transform: translate3d(4px, -5px, 0) scale(1.05);
+  }
+}
+
+@keyframes darkoria-hero-ultimate {
+  0%,
+  100% {
+    transform: translate3d(0, -4px, 0) scale(1.04);
+  }
+  30% {
+    transform: translate3d(0, -13px, 0) scale(1.1);
+  }
+  55% {
+    transform: translate3d(0, -6px, 0) scale(1.07);
+  }
+}
+
+.animate-darkoria-hero-idle {
+  animation: darkoria-hero-idle 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-hero-move {
+  animation: darkoria-hero-move 0.72s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-hero-attack {
+  animation: darkoria-hero-attack 0.92s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-hero-defend {
+  animation: darkoria-hero-defend 1.9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-hero-victory {
+  animation: darkoria-hero-victory 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-hero-damage {
+  animation: darkoria-hero-damage 0.85s ease-out infinite;
+  will-change: transform, filter;
+}
+
+.animate-darkoria-hero-skill {
+  animation: darkoria-hero-skill 1.35s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-darkoria-hero-ultimate {
+  animation: darkoria-hero-ultimate 1.65s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes darkoria-epic-border-shimmer {
+  0%,
+  100% {
+    background-position: 0% 50%;
+    box-shadow:
+      0 0 18px rgba(251, 191, 36, 0.42),
+      0 0 32px rgba(168, 85, 247, 0.32),
+      inset 0 1px 0 rgba(254, 240, 138, 0.55);
+  }
+  50% {
+    background-position: 100% 50%;
+    box-shadow:
+      0 0 26px rgba(192, 132, 252, 0.55),
+      0 0 42px rgba(245, 158, 11, 0.45),
+      inset 0 1px 0 rgba(233, 213, 255, 0.72);
+  }
+}
+
+.darkoria-hero-epic-frame {
+  background: linear-gradient(
+    125deg,
+    rgba(251, 191, 36, 0.96),
+    rgba(168, 85, 247, 0.94),
+    rgba(254, 240, 138, 0.96),
+    rgba(126, 34, 206, 0.92),
+    rgba(245, 158, 11, 0.95)
+  );
+  background-size: 260% 260%;
+  animation: darkoria-epic-border-shimmer 3.2s ease-in-out infinite;
+  will-change: background-position, box-shadow;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-darkoria-sheen,
   .animate-darkoria-spin,
@@ -521,6 +706,15 @@
   .animate-darkoria-wing,
   .animate-darkoria-portal,
   .animate-darkoria-menu-enter,
+  .animate-darkoria-hero-idle,
+  .animate-darkoria-hero-move,
+  .animate-darkoria-hero-attack,
+  .animate-darkoria-hero-defend,
+  .animate-darkoria-hero-victory,
+  .animate-darkoria-hero-damage,
+  .animate-darkoria-hero-skill,
+  .animate-darkoria-hero-ultimate,
+  .darkoria-hero-epic-frame,
   .darkoria-shimmer-bar::after {
     animation: none !important;
   }

@@ -213,21 +213,29 @@ function drawProceduralHatchling(
 
   if (roarAmount > 0.08) {
     ctx.save();
+    ctx.fillStyle = palette.glow;
+    ctx.globalAlpha = 0.35;
+    ctx.beginPath();
+    ctx.ellipse(0, 6 + roarAmount * 3, 11 * roarAmount, 8 * roarAmount, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.fillStyle = palette.accent;
-    ctx.shadowColor = palette.glow;
-    ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.ellipse(0, 6 + roarAmount * 3, 7 * roarAmount, 5 * roarAmount, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  // Glowing Elemental Eyes
+  // Glowing Elemental Eyes (layered halo without shadowBlur)
   ctx.save();
-  ctx.fillStyle = palette.eyeColor;
-  ctx.shadowColor = palette.glow;
-  ctx.shadowBlur = 14;
   for (const side of [-1, 1] as const) {
+    ctx.fillStyle = palette.glow;
+    ctx.globalAlpha = 0.38;
+    ctx.beginPath();
+    ctx.ellipse(side * 7.5, -5, 6.2, 3.8, side * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.eyeColor;
+    ctx.globalAlpha = 1;
     ctx.beginPath();
     ctx.ellipse(side * 7.5, -5, 3.6, 2.2, side * 0.25, 0, Math.PI * 2);
     ctx.fill();
@@ -295,15 +303,19 @@ export function DragonBirthCinematic({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+    const isMobileViewport =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 920);
+    const maxDpr = isMobileViewport ? 1.5 : 2;
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(320, Math.round(rect.width));
       height = Math.max(320, Math.round(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -352,7 +364,12 @@ export function DragonBirthCinematic({
     let localStepReported = 1;
 
     const frame = (ts: number) => {
-      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastTs = ts;
+        rafId = window.requestAnimationFrame(frame);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
 
       elapsedRef.current = Math.min(BIRTH_TOTAL_DURATION_SEC + 30, elapsedRef.current + dt);
@@ -727,13 +744,15 @@ export function DragonBirthCinematic({
         r.radius += dt * 420;
         r.alpha = Math.max(0, 1 - r.radius / r.maxRadius);
         ctx.save();
-        ctx.strokeStyle = pal.accent;
-        ctx.shadowColor = pal.glow;
-        ctx.shadowBlur = 14;
-        ctx.globalAlpha = r.alpha;
-        ctx.lineWidth = r.lineWidth * r.alpha + 1;
         ctx.beginPath();
         ctx.arc(cx, cy, r.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.glow;
+        ctx.globalAlpha = r.alpha * 0.35;
+        ctx.lineWidth = r.lineWidth * r.alpha + 6;
+        ctx.stroke();
+        ctx.strokeStyle = pal.accent;
+        ctx.globalAlpha = r.alpha;
+        ctx.lineWidth = r.lineWidth * r.alpha + 1;
         ctx.stroke();
         ctx.restore();
         if (r.radius >= r.maxRadius) rings.splice(i, 1);
@@ -917,7 +936,7 @@ export function DragonBirthCinematic({
           </div>
         ) : (
           <div
-            className="animate-darkoria-modal-in max-w-2xl mx-auto rounded-2xl border-2 bg-[#0D0917]/95 backdrop-blur-md p-4 sm:p-5 space-y-4 shadow-2xl"
+            className="animate-darkoria-modal-in max-w-2xl mx-auto rounded-2xl border-2 bg-[#0D0917]/96 p-4 sm:p-5 space-y-4 shadow-2xl"
             style={{
               borderColor: script.palette.primary,
               boxShadow: `0 0 55px ${script.palette.primary}45`,

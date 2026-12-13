@@ -265,7 +265,7 @@ export function WorldMapScreen({
         <section className="lg:col-span-5 rounded-2xl border border-amber-500/35 bg-[#120F1D] p-5 space-y-4">
           <div className="flex items-start gap-4">
             <div
-              className="w-24 h-24 rounded-xl overflow-hidden border-2 shrink-0 bg-[#0A0812] relative flex items-center justify-center"
+              className="w-24 h-24 rounded-xl overflow-hidden border-2 shrink-0 bg-[#0A0812] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06),0_8px_18px_rgba(0,0,0,0.6)] relative flex items-center justify-center"
               style={{ borderColor: selectedDef.primaryColor }}
             >
               {!imgFailed[selectedDef.id] ? (
@@ -276,7 +276,7 @@ export function WorldMapScreen({
                   onError={() =>
                     setImgFailed((prev) => ({ ...prev, [selectedDef.id]: true }))
                   }
-                  className={`w-full h-full object-cover ${
+                  className={`w-full h-full object-cover object-center ${
                     selectedEgg.status === 'not_found' ? 'opacity-65 saturate-50' : ''
                   }`}
                 />

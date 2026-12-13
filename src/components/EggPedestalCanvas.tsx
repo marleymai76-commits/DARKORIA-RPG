@@ -132,15 +132,19 @@ export function EggPedestalCanvas({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+    const isMobileViewport =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 920);
+    const maxDpr = isMobileViewport ? 1.5 : 2;
     let width = 320;
     let height = 224;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(180, Math.round(rect.width));
       height = Math.max(160, Math.round(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -178,7 +182,12 @@ export function EggPedestalCanvas({
     let lastTs = performance.now();
 
     const renderFrame = (ts: number) => {
-      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastTs = ts;
+        rafId = window.requestAnimationFrame(renderFrame);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
       const t = ts * 0.001;
 
@@ -444,13 +453,7 @@ export function EggPedestalCanvas({
         for (const crack of EGG_CRACKS) {
           if (progressPct < crack.minPct) continue;
 
-          // Outer elemental light bleed
           ctx.save();
-          ctx.strokeStyle = def.glowColor;
-          ctx.shadowColor = def.glowColor;
-          ctx.shadowBlur = 10 + (progressPct / 100) * 10;
-          ctx.lineWidth = 3.4;
-          ctx.globalAlpha = Math.min(1, crackGlow);
           ctx.beginPath();
           crack.points.forEach(([px, py], idx) => {
             const x = px * eggRx;
@@ -458,18 +461,21 @@ export function EggPedestalCanvas({
             if (idx === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           });
+
+          // Wide soft elemental bleed (zero shadowBlur overhead)
+          ctx.strokeStyle = def.glowColor;
+          ctx.lineWidth = 7.5;
+          ctx.globalAlpha = Math.min(0.32, crackGlow * 0.28);
+          ctx.stroke();
+
+          // Crisp outer elemental fissure
+          ctx.lineWidth = 3.4;
+          ctx.globalAlpha = Math.min(1, crackGlow);
           ctx.stroke();
 
           // White-hot fissure core
           ctx.strokeStyle = '#FFFBEB';
           ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          crack.points.forEach(([px, py], idx) => {
-            const x = px * eggRx;
-            const y = py * eggRy;
-            if (idx === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          });
           ctx.stroke();
           ctx.restore();
         }

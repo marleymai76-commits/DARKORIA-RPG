@@ -1,8 +1,15 @@
+import { getProfileLegacyBonus } from '../data/accountLegacy';
 import {
+  BATTLE_PASS_TIERS,
   createDefaultBattlePassState,
   grantBattlePassXp,
   normalizeBattlePassState,
 } from '../data/battlePass';
+import {
+  CAMPAIGN_STAGE_MAP,
+  createDefaultNarrativeCampaignState,
+  normalizeNarrativeCampaignState,
+} from '../data/campaign';
 import {
   createDefaultDragonState,
   createDefaultEggState,
@@ -17,12 +24,22 @@ import {
 import {
   createDailyMissions,
   createStarterInventory,
+  EQUIPMENT_SLOT_ORDER,
   EQUIPMENT_TEMPLATE_MAP,
   getEquipmentEffectiveBonuses,
   instantiateEquipment,
+  MAX_EQUIPMENT_LEVEL,
 } from '../data/equipment';
 import { getHeroEffectiveStats, HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
+import {
+  clampWorldCoords,
+  getDefaultDiscoveredMaps,
+  getDefaultUnlockedZaaps,
+  getDefaultWorldCoords,
+  getWorldCoordsKey,
+  WORLD_MAP_BY_COORDS,
+} from '../data/worldMap';
 import {
   createEmptySkillTrees,
   createWeeklyMissions,
@@ -42,9 +59,13 @@ import {
   DragonPersistenceStatus,
   EconomyState,
   EggProgressState,
+  EggStatus,
   EquipmentEnchantment,
   EquipmentItem,
+  EquipmentSlot,
+  EquippedLoadout,
   HeroId,
+  HeroLoadoutPassives,
   HeroStats,
   IncubationMission,
   JournalEntry,
@@ -54,7 +75,8 @@ import {
 } from '../types/game';
 
 const STORAGE_KEY = 'darkoria_player_profile_v1';
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
+export const DEFAULT_MAX_EQUIPMENT_SLOTS = 120;
 
 /**
  * Repository interface prepared for backend / Colyseus account synchronization
@@ -95,6 +117,7 @@ export function createDefaultCampaignState(playerId: string): CampaignState {
     ancestralFragments: 2,
     journal: createInitialJournalEntries(),
     fiveDragonsMasteryClaimed: false,
+    narrative: createDefaultNarrativeCampaignState(),
   };
 }
 
@@ -109,7 +132,7 @@ export function createDefaultEconomyState(): EconomyState {
     unlockedRecipes: [],
     marketHistory: [],
     buybackBuffer: [],
-    maxEquipmentSlots: 60,
+    maxEquipmentSlots: DEFAULT_MAX_EQUIPMENT_SLOTS,
     lastDailyRewardDate: null,
     dailyRewardStreak: 0,
     activePotionBuffs: {},
@@ -177,8 +200,8 @@ export function normalizeEconomyState(
     marketHistory,
     buybackBuffer,
     maxEquipmentSlots: Math.max(
-      20,
-      Math.min(200, Math.floor(Number(rawEconomy.maxEquipmentSlots) || 60))
+      DEFAULT_MAX_EQUIPMENT_SLOTS,
+      Math.min(240, Math.floor(Number(rawEconomy.maxEquipmentSlots) || DEFAULT_MAX_EQUIPMENT_SLOTS))
     ),
     lastDailyRewardDate:
       typeof rawEconomy.lastDailyRewardDate === 'string' ? rawEconomy.lastDailyRewardDate : null,
@@ -209,7 +232,10 @@ export function createDefaultProfile(): PlayerProfile {
     selectedHeroId: 'kael',
     selectedMapId: 'cursed_forest',
     selectedGameMode: 'darkoria_hunt',
-    unlockedHeroes: ['kael', 'lunara'],
+    currentCoords: getDefaultWorldCoords(),
+    unlockedZaaps: getDefaultUnlockedZaaps(),
+    discoveredMaps: getDefaultDiscoveredMaps(),
+    unlockedHeroes: ['kael'],
     heroLevels: {
       kael: 1,
       lunara: 1,
@@ -229,6 +255,9 @@ export function createDefaultProfile(): PlayerProfile {
     equipped: {
       weapon: starterWeapon ? starterWeapon.instanceId : null,
       armor: starterArmor ? starterArmor.instanceId : null,
+      helm: null,
+      boots: null,
+      amulet: null,
       relic: null,
     },
     missions: createDailyMissions(),
@@ -247,6 +276,9 @@ export function createDefaultProfile(): PlayerProfile {
       totalDamageDealt: 0,
       bestSurvivalSec: 0,
       bestSurvivalKills: 0,
+      nightmareClears: 0,
+      nightmareBossClears: 0,
+      nightmareRankingPoints: 0,
     },
     matchHistory: [],
     settings: {
@@ -263,7 +295,7 @@ export function createDefaultProfile(): PlayerProfile {
       bloomEnabled: true,
       shadowsEnabled: true,
       showFpsCounter: false,
-      matchDurationSec: 180,
+      matchDurationSec: 600,
       autoLevelUp: false,
     },
     campaign: createDefaultCampaignState(playerId),
@@ -274,7 +306,8 @@ export function createDefaultProfile(): PlayerProfile {
 
 function normalizeCampaignState(
   rawCampaign: Partial<CampaignState> | undefined,
-  playerId: string
+  playerId: string,
+  bpUnlockedDragonIds?: ReadonlySet<DragonId>
 ): CampaignState {
   const fallback = createDefaultCampaignState(playerId);
   if (!rawCampaign || typeof rawCampaign !== 'object') return fallback;
@@ -282,17 +315,32 @@ function normalizeCampaignState(
   const eggs = {} as Record<DragonId, EggProgressState>;
   const dragons = {} as Record<DragonId, CompanionDragonState>;
 
+  const bpJournalDragonIds = new Set<DragonId>();
+  if (Array.isArray(rawCampaign.journal)) {
+    for (const entry of rawCampaign.journal) {
+      if (entry && typeof entry.id === 'string' && entry.id.startsWith('bp_dragon_seal_')) {
+        const dId = entry.id.replace('bp_dragon_seal_', '') as DragonId;
+        if (VALID_DRAGON_IDS.includes(dId)) {
+          bpJournalDragonIds.add(dId);
+        }
+      }
+    }
+  }
+
   for (const id of VALID_DRAGON_IDS) {
     const def = DRAGON_EGG_MAP[id];
     const rawEgg = rawCampaign.eggs?.[id];
-    const status =
-      rawEgg?.status === 'hatched'
-        ? 'hatched'
-        : rawEgg?.status === 'found'
-          ? 'found'
-          : 'not_found';
+    const rawDragon = rawCampaign.dragons?.[id];
+    const unlocked = rawEgg?.status === 'hatched' || Boolean(rawDragon?.unlocked);
+    const status: EggStatus = unlocked
+      ? 'hatched'
+      : rawEgg?.status === 'found'
+        ? 'found'
+        : 'not_found';
 
-    const cluesFound = Array.isArray(rawEgg?.cluesFound)
+    const isBpDragon = Boolean(bpUnlockedDragonIds?.has(id) || bpJournalDragonIds.has(id));
+
+    const parsedClues = Array.isArray(rawEgg?.cluesFound)
       ? Array.from(
           new Set(
             rawEgg.cluesFound.filter(
@@ -301,6 +349,10 @@ function normalizeCampaignState(
           )
         ).sort((a, b) => a - b)
       : [];
+    const cluesFound =
+      isBpDragon && status !== 'not_found' && parsedClues.length < 3
+        ? [0, 1, 2]
+        : parsedClues;
 
     const incubationRequired = def.incubationRequired;
     const incubationProgress = Math.max(
@@ -311,54 +363,90 @@ function normalizeCampaignState(
       )
     );
 
+    const isIncubating = status === 'found' && Boolean(rawEgg?.isIncubating);
+    const shouldArchiveIncubationMissions =
+      status === 'hatched' || (!isIncubating && unlocked);
+
     const defaultMissions = createDefaultIncubationMissions(id);
     const rawMissionList = Array.isArray(rawEgg?.incubationMissions)
       ? rawEgg.incubationMissions
       : [];
     const normalizedMissions: IncubationMission[] = defaultMissions.map((defMission) => {
       const saved = rawMissionList.find((m) => m && m.id === defMission.id);
-      if (!saved) return defMission;
-      return {
-        ...defMission,
-        progress: Math.max(
-          0,
-          Math.min(defMission.target, Math.floor(Number(saved.progress) || 0))
-        ),
-        claimed: Boolean(saved.claimed),
-      };
+      const baseMission: IncubationMission = saved
+        ? {
+            ...defMission,
+            progress: Math.max(
+              0,
+              Math.min(defMission.target, Math.floor(Number(saved.progress) || 0))
+            ),
+            claimed: Boolean(saved.claimed),
+          }
+        : defMission;
+
+      if (shouldArchiveIncubationMissions) {
+        return {
+          ...baseMission,
+          progress: baseMission.target,
+          claimed: true,
+        };
+      }
+      return baseMission;
     });
 
+    const serverVerified =
+      Boolean(rawEgg?.serverVerified) || (status !== 'not_found' && isBpDragon);
+
     const persistenceStatus: DragonPersistenceStatus =
-      rawEgg?.persistenceStatus === 'server_synced' || Boolean(rawEgg?.serverVerified)
+      rawEgg?.persistenceStatus === 'server_synced' || serverVerified
         ? 'server_synced'
         : 'local_offline';
+
+    const resolvedHatchedAt =
+      typeof rawEgg?.hatchedAt === 'number'
+        ? rawEgg.hatchedAt
+        : typeof rawDragon?.hatchedAt === 'number'
+          ? rawDragon.hatchedAt
+          : status === 'hatched'
+            ? Date.now()
+            : null;
+
+    const resolvedFoundAt =
+      typeof rawEgg?.foundAt === 'number'
+        ? rawEgg.foundAt
+        : status !== 'not_found'
+          ? resolvedHatchedAt ?? Date.now()
+          : null;
 
     eggs[id] = {
       eggId: id,
       status,
       cluesFound,
-      dungeonUnlocked: Boolean(rawEgg?.dungeonUnlocked) || cluesFound.length >= 3 || status !== 'not_found',
+      dungeonUnlocked:
+        Boolean(rawEgg?.dungeonUnlocked) ||
+        cluesFound.length >= 3 ||
+        status !== 'not_found',
       guardianDefeated: Boolean(rawEgg?.guardianDefeated) || status !== 'not_found',
-      foundAt: typeof rawEgg?.foundAt === 'number' ? rawEgg.foundAt : null,
-      hatchedAt: typeof rawEgg?.hatchedAt === 'number' ? rawEgg.hatchedAt : null,
+      foundAt: resolvedFoundAt,
+      hatchedAt: resolvedHatchedAt,
       incubationProgress: status === 'hatched' ? incubationRequired : incubationProgress,
       incubationRequired,
-      isIncubating: status === 'found' && Boolean(rawEgg?.isIncubating),
+      isIncubating,
       incubationMissions: normalizedMissions,
       ownerPlayerId:
         typeof rawEgg?.ownerPlayerId === 'string' && rawEgg.ownerPlayerId.trim()
           ? rawEgg.ownerPlayerId
           : playerId,
-      serverVerified: Boolean(rawEgg?.serverVerified),
+      serverVerified,
       persistenceStatus,
       verificationSignature:
         typeof rawEgg?.verificationSignature === 'string'
           ? rawEgg.verificationSignature
-          : undefined,
+          : serverVerified && isBpDragon
+            ? `bp_verified_${id}`
+            : undefined,
     };
 
-    const rawDragon = rawCampaign.dragons?.[id];
-    const unlocked = status === 'hatched' || Boolean(rawDragon?.unlocked);
     dragons[id] = {
       dragonId: id,
       unlocked,
@@ -398,6 +486,9 @@ function normalizeCampaignState(
       ? Math.max(0, Math.floor(rawFragments))
       : fallback.ancestralFragments;
 
+  const normalizedNarrative = normalizeNarrativeCampaignState(rawCampaign.narrative);
+  const allFiveDragonsAwakened = VALID_DRAGON_IDS.every((id) => dragons[id].unlocked);
+
   return {
     eggs,
     dragons,
@@ -406,6 +497,10 @@ function normalizeCampaignState(
     ancestralFragments,
     journal,
     fiveDragonsMasteryClaimed: Boolean(rawCampaign.fiveDragonsMasteryClaimed),
+    narrative:
+      allFiveDragonsAwakened && !normalizedNarrative.nightmareUnlocked
+        ? { ...normalizedNarrative, nightmareUnlocked: true }
+        : normalizedNarrative,
   };
 }
 
@@ -433,30 +528,41 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
       ? raw.selectedMapId
       : fallback.selectedMapId;
 
+  const validSlotSet = new Set<EquipmentSlot>(EQUIPMENT_SLOT_ORDER);
   const inventory: EquipmentItem[] = Array.isArray(raw.inventory)
-    ? raw.inventory.filter(
-        (item) =>
-          item &&
-          typeof item.instanceId === 'string' &&
-          typeof item.name === 'string' &&
-          (item.slot === 'weapon' || item.slot === 'armor' || item.slot === 'relic')
-      )
+    ? raw.inventory
+        .filter(
+          (item) =>
+            item &&
+            typeof item.instanceId === 'string' &&
+            typeof item.name === 'string' &&
+            validSlotSet.has(item.slot)
+        )
+        .map((item) => ({
+          ...item,
+          level: Math.max(
+            1,
+            Math.min(MAX_EQUIPMENT_LEVEL, Math.floor(Number(item.level) || 1))
+          ),
+        }))
     : fallback.inventory;
 
   const validItemIds = new Set(inventory.map((i) => i.instanceId));
-  const equipped = {
-    weapon:
-      raw.equipped?.weapon && validItemIds.has(raw.equipped.weapon)
-        ? raw.equipped.weapon
-        : null,
-    armor:
-      raw.equipped?.armor && validItemIds.has(raw.equipped.armor)
-        ? raw.equipped.armor
-        : null,
-    relic:
-      raw.equipped?.relic && validItemIds.has(raw.equipped.relic)
-        ? raw.equipped.relic
-        : null,
+  const seenEquippedIds = new Set<string>();
+  const resolveNormalizedSlot = (rawId: unknown): string | null => {
+    if (typeof rawId !== 'string' || !validItemIds.has(rawId) || seenEquippedIds.has(rawId)) {
+      return null;
+    }
+    seenEquippedIds.add(rawId);
+    return rawId;
+  };
+  const equipped: EquippedLoadout = {
+    weapon: resolveNormalizedSlot(raw.equipped?.weapon),
+    armor: resolveNormalizedSlot(raw.equipped?.armor),
+    helm: resolveNormalizedSlot(raw.equipped?.helm),
+    boots: resolveNormalizedSlot(raw.equipped?.boots),
+    amulet: resolveNormalizedSlot(raw.equipped?.amulet),
+    relic: resolveNormalizedSlot(raw.equipped?.relic),
   };
 
   const today = getTodayDateString();
@@ -501,9 +607,14 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
       ? raw.equippedTitleId
       : 'cacador_darkoria';
 
+  const rawSchemaVersion = Number(raw.schemaVersion) || 1;
   const duration = raw.settings?.matchDurationSec;
-  const safeDuration: 120 | 180 | 300 =
-    duration === 120 || duration === 180 || duration === 300 ? duration : 180;
+  const safeDuration: 120 | 180 | 300 | 600 =
+    rawSchemaVersion < 3 && (duration === undefined || duration === 180)
+      ? 600
+      : duration === 600 || duration === 300 || duration === 180 || duration === 120
+        ? duration
+        : 600;
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -514,11 +625,45 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         : fallback.playerName,
     accountLevel: Math.max(1, Number(raw.accountLevel) || 1),
     accountXp: Math.max(0, Number(raw.accountXp) || 0),
-    coins: Math.max(0, Math.floor(Number(raw.coins) ?? fallback.coins)),
-    crystals: Math.max(0, Math.floor(Number(raw.crystals) ?? fallback.crystals)),
+    coins: Number.isFinite(Number(raw.coins))
+      ? Math.max(0, Math.floor(Number(raw.coins)))
+      : fallback.coins,
+    crystals: Number.isFinite(Number(raw.crystals))
+      ? Math.max(0, Math.floor(Number(raw.crystals)))
+      : fallback.crystals,
     selectedHeroId,
     selectedMapId,
-    selectedGameMode: raw.selectedGameMode === 'survival' ? 'survival' : 'darkoria_hunt',
+    selectedGameMode:
+      raw.selectedGameMode === 'open_world'
+        ? 'open_world'
+        : raw.selectedGameMode === 'survival'
+          ? 'survival'
+          : 'darkoria_hunt',
+    currentCoords: clampWorldCoords(raw.currentCoords),
+    unlockedZaaps: (() => {
+      const base = new Set<string>(getDefaultUnlockedZaaps());
+      if (Array.isArray(raw.unlockedZaaps)) {
+        for (const key of raw.unlockedZaaps) {
+          if (typeof key === 'string' && key in WORLD_MAP_BY_COORDS) {
+            base.add(key);
+          }
+        }
+      }
+      return Array.from(base);
+    })(),
+    discoveredMaps: (() => {
+      const safeCoords = clampWorldCoords(raw.currentCoords);
+      const base = new Set<string>(getDefaultDiscoveredMaps());
+      base.add(getWorldCoordsKey(safeCoords));
+      if (Array.isArray(raw.discoveredMaps)) {
+        for (const key of raw.discoveredMaps) {
+          if (typeof key === 'string' && key in WORLD_MAP_BY_COORDS) {
+            base.add(key);
+          }
+        }
+      }
+      return Array.from(base);
+    })(),
     unlockedHeroes: unlocked,
     heroLevels: {
       kael: Math.max(1, Number(raw.heroLevels?.kael) || 1),
@@ -537,7 +682,14 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
     skillTrees: normalizedSkillTrees,
     inventory,
     equipped,
-    missions: shouldResetMissions ? createDailyMissions() : raw.missions!,
+    missions: (() => {
+      if (shouldResetMissions) return createDailyMissions();
+      const existing = raw.missions!;
+      const defaults = createDailyMissions();
+      const existingIds = new Set(existing.map((m) => m.id));
+      const missing = defaults.filter((d) => !existingIds.has(d.id));
+      return missing.length > 0 ? [...existing, ...missing] : existing;
+    })(),
     lastMissionResetDate: today,
     weeklyMissions: shouldResetWeekly ? createWeeklyMissions() : raw.weeklyMissions!,
     lastWeeklyResetKey: weekKey,
@@ -553,6 +705,12 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
       totalDamageDealt: Math.max(0, Number(raw.stats?.totalDamageDealt) || 0),
       bestSurvivalSec: Math.max(0, Math.round(Number(raw.stats?.bestSurvivalSec) || 0)),
       bestSurvivalKills: Math.max(0, Math.round(Number(raw.stats?.bestSurvivalKills) || 0)),
+      nightmareClears: Math.max(0, Math.floor(Number(raw.stats?.nightmareClears) || 0)),
+      nightmareBossClears: Math.max(0, Math.floor(Number(raw.stats?.nightmareBossClears) || 0)),
+      nightmareRankingPoints: Math.max(
+        0,
+        Math.floor(Number(raw.stats?.nightmareRankingPoints) || 0)
+      ),
     },
     matchHistory: Array.isArray(raw.matchHistory) ? raw.matchHistory.slice(0, 20) : [],
     settings: {
@@ -613,7 +771,27 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           ? raw.settings.autoLevelUp
           : false,
     },
-    campaign: normalizeCampaignState(raw.campaign, playerId),
+    campaign: (() => {
+      const normalizedBp = normalizeBattlePassState(raw.battlePass);
+      const bpUnlockedDragonIds = new Set<DragonId>();
+      for (const tier of BATTLE_PASS_TIERS) {
+        if (
+          normalizedBp.claimedFreeLevels.includes(tier.level) &&
+          tier.free.kind === 'dragon_unlock' &&
+          tier.free.dragonId
+        ) {
+          bpUnlockedDragonIds.add(tier.free.dragonId);
+        }
+        if (
+          normalizedBp.claimedPremiumLevels.includes(tier.level) &&
+          tier.premium.kind === 'dragon_unlock' &&
+          tier.premium.dragonId
+        ) {
+          bpUnlockedDragonIds.add(tier.premium.dragonId);
+        }
+      }
+      return normalizeCampaignState(raw.campaign, playerId, bpUnlockedDragonIds);
+    })(),
     economy: normalizeEconomyState(raw.economy),
     battlePass: normalizeBattlePassState(raw.battlePass),
   };
@@ -622,6 +800,8 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
 const STORAGE_BACKUP_KEY = 'darkoria_player_profile_backup_v1';
 
 class LocalStoragePlayerRepository implements IPlayerRepository {
+  private lastSerializedProfile: string | null = null;
+
   public loadProfile(): PlayerProfile {
     try {
       const rawStr =
@@ -634,13 +814,16 @@ class LocalStoragePlayerRepository implements IPlayerRepository {
       }
       const parsed = JSON.parse(rawStr) as Partial<PlayerProfile>;
       const normalized = normalizeProfile(parsed);
+      this.lastSerializedProfile = JSON.stringify(normalized);
       return normalized;
     } catch {
       try {
         const backupStr = window.localStorage.getItem(STORAGE_BACKUP_KEY);
         if (backupStr) {
           const parsedBackup = JSON.parse(backupStr) as Partial<PlayerProfile>;
-          return normalizeProfile(parsedBackup);
+          const normalizedBackup = normalizeProfile(parsedBackup);
+          this.lastSerializedProfile = JSON.stringify(normalizedBackup);
+          return normalizedBackup;
         }
       } catch {
         // Fallback to fresh profile if both primary and backup are unreadable
@@ -654,14 +837,42 @@ class LocalStoragePlayerRepository implements IPlayerRepository {
   public saveProfile(profile: PlayerProfile): void {
     try {
       const serialized = JSON.stringify(profile);
+      if (serialized === this.lastSerializedProfile) {
+        return;
+      }
       window.localStorage.setItem(STORAGE_KEY, serialized);
       window.localStorage.setItem(STORAGE_BACKUP_KEY, serialized);
+      this.lastSerializedProfile = serialized;
     } catch {
-      // Storage quota or private browsing fallback — keep runtime state safe
+      // Storage quota fallback: prune verbose logs/history and retry compact save
+      try {
+        const compacted: PlayerProfile = {
+          ...profile,
+          matchHistory: profile.matchHistory.slice(0, 8),
+          campaign: {
+            ...profile.campaign,
+            journal: profile.campaign.journal.slice(0, 20),
+          },
+          economy: profile.economy
+            ? {
+                ...profile.economy,
+                marketHistory: profile.economy.marketHistory.slice(0, 10),
+                buybackBuffer: profile.economy.buybackBuffer.slice(0, 6),
+              }
+            : profile.economy,
+        };
+        const compactSerialized = JSON.stringify(compacted);
+        window.localStorage.setItem(STORAGE_KEY, compactSerialized);
+        window.localStorage.setItem(STORAGE_BACKUP_KEY, compactSerialized);
+        this.lastSerializedProfile = compactSerialized;
+      } catch {
+        // Private browsing or completely exhausted quota — keep runtime state safe
+      }
     }
   }
 
   public resetProfile(): PlayerProfile {
+    this.lastSerializedProfile = null;
     const fresh = createDefaultProfile();
     this.saveProfile(fresh);
     return fresh;
@@ -807,6 +1018,67 @@ export function recordEggDiscoveryInProfile(
   };
 }
 
+export function getEquippedInstanceIds(
+  equipped: Partial<Record<EquipmentSlot, string | null>> | undefined
+): string[] {
+  if (!equipped) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const slot of EQUIPMENT_SLOT_ORDER) {
+    const id = equipped[slot];
+    if (typeof id === 'string' && id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+export function getHeroLoadoutPassives(profile: PlayerProfile): HeroLoadoutPassives {
+  const equippedIds = getEquippedInstanceIds(profile.equipped);
+  let elementalDamagePct = 0;
+  let cooldownReductionPct = 0;
+  let hpRegenPerSec = 0;
+  let dodgeCooldownPct = 0;
+
+  for (const id of equippedIds) {
+    const item = profile.inventory.find((entry) => entry.instanceId === id);
+    if (!item) continue;
+    const b = getEquipmentEffectiveBonuses(item);
+    elementalDamagePct += b.elementalDamagePct ?? 0;
+    cooldownReductionPct += b.cooldownReductionPct ?? 0;
+    hpRegenPerSec += b.hpRegenPerSec ?? 0;
+    dodgeCooldownPct += b.dodgeCooldownPct ?? 0;
+  }
+
+  return {
+    elementalDamagePct: +Math.min(1.5, elementalDamagePct).toFixed(3),
+    cooldownReductionPct: +Math.min(0.4, cooldownReductionPct).toFixed(3),
+    hpRegenPerSec: +Math.min(40, hpRegenPerSec).toFixed(2),
+    dodgeCooldownPct: +Math.min(0.45, dodgeCooldownPct).toFixed(3),
+  };
+}
+
+export function getHeroEquippedPowerPct(profile: PlayerProfile): number {
+  const equippedIds = getEquippedInstanceIds(profile.equipped);
+  let weightedPct = 0;
+
+  for (const id of equippedIds) {
+    const item = profile.inventory.find((entry) => entry.instanceId === id);
+    if (!item) continue;
+    const b = getEquipmentEffectiveBonuses(item);
+    weightedPct +=
+      (b.damagePct ?? 0) * 0.45 +
+      (b.maxHpPct ?? 0) * 0.25 +
+      (b.attackSpeedPct ?? 0) * 0.25 +
+      (b.critChancePct ?? 0) * 0.5 +
+      (b.armorPct ?? 0) * 0.35 +
+      (b.elementalDamagePct ?? 0) * 0.25;
+  }
+
+  return +Math.min(4.0, Math.max(0, weightedPct)).toFixed(3);
+}
+
 export function getCombinedHeroCombatStats(
   profile: PlayerProfile,
   heroId: HeroId
@@ -814,11 +1086,7 @@ export function getCombinedHeroCombatStats(
   const heroLevel = profile.heroLevels[heroId] ?? 1;
   const base = getHeroEffectiveStats(heroId, heroLevel);
 
-  const equippedIds = [
-    profile.equipped.weapon,
-    profile.equipped.armor,
-    profile.equipped.relic,
-  ].filter(Boolean) as string[];
+  const equippedIds = getEquippedInstanceIds(profile.equipped);
 
   let damagePct = 0;
   let maxHpPct = 0;
@@ -885,6 +1153,11 @@ export function getCombinedHeroCombatStats(
     }
   }
 
+  // Apply Account Legacy Bonus (+2% dmg/maxHp every 5 total hero levels)
+  const legacyBonus = getProfileLegacyBonus(profile);
+  damagePct += legacyBonus.globalDamagePct;
+  maxHpPct += legacyBonus.globalMaxHpPct;
+
   // Apply Phase 1 Completion Milestone ("Mestre dos Cinco Dragões"): permanent +10% to all attributes
   if (profile.campaign?.fiveDragonsMasteryClaimed) {
     damagePct += 0.10;
@@ -908,16 +1181,23 @@ export function getCombinedHeroCombatStats(
 
 export function getActivePotionCooldownMultiplier(profile: PlayerProfile): number {
   const manaCharges = profile.economy?.activePotionBuffs?.mana ?? 0;
-  return manaCharges > 0 ? 0.85 : 1.0;
+  const potionMult = manaCharges > 0 ? 0.85 : 1.0;
+  const passives = getHeroLoadoutPassives(profile);
+  const cdMult = 1 - Math.min(0.4, passives.cooldownReductionPct);
+  return Math.max(0.45, +(potionMult * cdMult).toFixed(3));
 }
 
 export function getEquippedWeaponEnchantment(
   profile: PlayerProfile
 ): EquipmentEnchantment | null {
-  const weaponId = profile.equipped?.weapon;
-  if (!weaponId) return null;
-  const item = profile.inventory.find((entry) => entry.instanceId === weaponId);
-  return item?.enchantment ?? null;
+  const prioritySlots: EquipmentSlot[] = ['weapon', 'amulet', 'relic', 'helm', 'armor', 'boots'];
+  for (const slot of prioritySlots) {
+    const id = profile.equipped?.[slot];
+    if (!id) continue;
+    const item = profile.inventory.find((entry) => entry.instanceId === id);
+    if (item?.enchantment) return item.enchantment;
+  }
+  return null;
 }
 
 export function grantAccountXp(
@@ -959,7 +1239,9 @@ export function unlockDragonFromBattlePass(
   if (!def) return profile;
 
   const prevEgg = profile.campaign.eggs[dragonId];
-  const nextStatus = prevEgg.status === 'hatched' ? 'hatched' : 'found';
+  const isAlreadyHatched =
+    prevEgg.status === 'hatched' || Boolean(profile.campaign.dragons[dragonId]?.unlocked);
+  const nextStatus: EggStatus = isAlreadyHatched ? 'hatched' : 'found';
   const now = Date.now();
 
   const anyOtherIncubating = VALID_DRAGON_IDS.some(
@@ -986,6 +1268,14 @@ export function unlockDragonFromBattlePass(
     eggId: dragonId,
   });
 
+  const nextMissions = isAlreadyHatched
+    ? (prevEgg.incubationMissions ?? []).map((m) => ({
+        ...m,
+        progress: m.target,
+        claimed: true,
+      }))
+    : prevEgg.incubationMissions;
+
   return {
     ...profile,
     campaign: {
@@ -999,10 +1289,18 @@ export function unlockDragonFromBattlePass(
           dungeonUnlocked: true,
           guardianDefeated: true,
           foundAt: prevEgg.foundAt ?? now,
+          hatchedAt: isAlreadyHatched ? prevEgg.hatchedAt ?? now : prevEgg.hatchedAt,
+          incubationProgress: isAlreadyHatched
+            ? prevEgg.incubationRequired
+            : prevEgg.incubationProgress,
           isIncubating:
             nextStatus === 'found'
               ? prevEgg.isIncubating || !anyOtherIncubating
               : false,
+          incubationMissions: nextMissions,
+          serverVerified: true,
+          persistenceStatus: 'server_synced',
+          verificationSignature: prevEgg.verificationSignature ?? `bp_verified_${dragonId}`,
         },
       },
       journal: nextJournal,
@@ -1033,6 +1331,17 @@ function advanceMissionList(
         mission.target,
         mission.progress + result.specialCasts
       );
+    } else if (
+      mission.type === 'campaign_stages' &&
+      result.victory &&
+      result.campaignSummary?.objectiveCompleted
+    ) {
+      nextProgress = Math.min(mission.target, mission.progress + 1);
+    } else if (
+      mission.type === 'campaign_side_quests' &&
+      result.campaignSummary?.sideQuestCompleted
+    ) {
+      nextProgress = Math.min(mission.target, mission.progress + 1);
     }
     return { ...mission, progress: nextProgress };
   });
@@ -1047,11 +1356,38 @@ export function applyMatchResultToProfile(
   const updatedWeeklyMissions = advanceMissionList(profile.weeklyMissions ?? [], result);
 
   // Update campaign progression: clues, incubation progress, active dragon XP, elemental essence
-  let nextProfile: PlayerProfile = {
+    const isNightmareVictory = Boolean(
+      result.victory &&
+        result.campaignSummary?.objectiveCompleted &&
+        result.campaignSummary.difficulty === 'pesadelo'
+    );
+    const nightmareRankingGain = isNightmareVictory
+      ? Math.max(
+          0,
+          Math.round(
+            result.campaignSummary?.nightmareRankingBonus ??
+              450 +
+                (result.bossDefeated ? 450 : 0) +
+                (result.campaignSummary?.stageId === 'cap7_s4' ? 600 : 0)
+          )
+        )
+      : 0;
+
+    const legacyBonus = getProfileLegacyBonus(profile);
+    const coinsReward = Math.max(
+      0,
+      Math.round(result.rewards.coins * (1 + legacyBonus.globalCoinsGainPct))
+    );
+    const essenceReward = Math.max(
+      0,
+      Math.round(result.rewards.elementalEssence * (1 + legacyBonus.globalEssenceGainPct))
+    );
+
+    let nextProfile: PlayerProfile = {
     ...profile,
     accountLevel: xpRes.accountLevel,
     accountXp: xpRes.accountXp,
-    coins: profile.coins + result.rewards.coins,
+    coins: profile.coins + coinsReward,
     crystals: profile.crystals + result.rewards.crystals,
     heroXp: {
       ...profile.heroXp,
@@ -1072,6 +1408,12 @@ export function applyMatchResultToProfile(
       bestSurvivalKills: result.isSurvival
         ? Math.max(profile.stats.bestSurvivalKills ?? 0, result.kills)
         : profile.stats.bestSurvivalKills ?? 0,
+      nightmareClears: (profile.stats.nightmareClears ?? 0) + (isNightmareVictory ? 1 : 0),
+      nightmareBossClears:
+        (profile.stats.nightmareBossClears ?? 0) +
+        (isNightmareVictory && result.bossDefeated ? 1 : 0),
+      nightmareRankingPoints:
+        (profile.stats.nightmareRankingPoints ?? 0) + nightmareRankingGain,
     },
     matchHistory: [
       {
@@ -1084,18 +1426,19 @@ export function applyMatchResultToProfile(
         kills: result.kills,
         levelReached: result.levelReached,
         durationPlayedSec: Math.round(result.durationPlayedSec),
-        coinsEarned: result.rewards.coins,
+        coinsEarned: coinsReward,
         crystalsEarned: result.rewards.crystals,
         eggDiscoveredId: result.expeditionSummary?.eggCollected
           ? result.expeditionSummary.eggId
-          : null,
+          : result.campaignSummary?.unlockedDragonEggId ?? null,
+        campaignStageId: result.campaignSummary?.stageId ?? null,
       },
       ...profile.matchHistory,
     ].slice(0, 20),
     campaign: {
       ...profile.campaign,
       elementalEssence:
-        profile.campaign.elementalEssence + Math.max(0, result.rewards.elementalEssence),
+        profile.campaign.elementalEssence + essenceReward,
       ancestralFragments:
         (profile.campaign.ancestralFragments ?? 0) +
         Math.max(
@@ -1193,7 +1536,8 @@ export function applyMatchResultToProfile(
     let eggsChanged = false;
     for (const id of VALID_DRAGON_IDS) {
       const egg = updatedEggs[id];
-      if (egg.status !== 'found') continue;
+      const dragon = nextProfile.campaign.dragons[id];
+      if (egg.status !== 'found' || dragon?.unlocked) continue;
 
       let nextProgress = egg.incubationProgress;
       if (egg.isIncubating && result.rewards.incubationGain > 0) {
@@ -1293,7 +1637,7 @@ export function applyMatchResultToProfile(
     const nextInventory = [...nextProfile.inventory];
     let bonusFragments = 0;
     let bonusEssence = 0;
-    const maxEqSlots = prevEconomy.maxEquipmentSlots || 36;
+    const maxEqSlots = prevEconomy.maxEquipmentSlots || DEFAULT_MAX_EQUIPMENT_SLOTS;
 
     if (Array.isArray(result.lootDrops) && result.lootDrops.length > 0) {
       for (const drop of result.lootDrops) {
@@ -1321,13 +1665,25 @@ export function applyMatchResultToProfile(
       }
     }
 
-    // Award Seasonal Battle Pass XP automatically upon match completion (+25% if Premium)
+    // Award Seasonal Battle Pass XP automatically upon match completion (+25% if Premium, +35 Pesadelo bonus)
     const matchBpBaseXp =
       45 +
       Math.min(85, Math.floor(result.kills * 0.7)) +
       (result.victory ? 45 : 15) +
-      (result.bossDefeated ? 50 : 0);
+      (result.bossDefeated ? 50 : 0) +
+      (result.campaignSummary?.objectiveCompleted ? 35 : 0) +
+      (result.victory && result.campaignSummary?.difficulty === 'pesadelo' ? 35 : 0);
     const bpProgress = grantBattlePassXp(nextProfile.battlePass, matchBpBaseXp);
+
+    // Add crafting materials collected during campaign stage
+    if (result.campaignSummary?.materialsCollected?.length) {
+      for (const mat of result.campaignSummary.materialsCollected) {
+        nextBag[mat.itemId] = Math.min(
+          999,
+          (nextBag[mat.itemId] ?? 0) + Math.max(1, mat.quantity)
+        );
+      }
+    }
 
     nextProfile = {
       ...nextProfile,
@@ -1344,6 +1700,87 @@ export function applyMatchResultToProfile(
         activePotionBuffs: nextBuffs,
       },
     };
+  }
+
+  // Record Narrative Campaign stage clear, journal entry, and Dragon Egg unlocks (Chapters 2..6 Stage 4)
+  if (result.victory && result.campaignSummary?.objectiveCompleted) {
+    const cs = result.campaignSummary;
+    const stageDef = CAMPAIGN_STAGE_MAP[cs.stageId];
+    const prevNarrative = normalizeNarrativeCampaignState(nextProfile.campaign.narrative);
+    const prevRec = prevNarrative.completedStages[cs.stageId];
+    const now = Date.now();
+    const diffs = new Set<typeof cs.difficulty>(prevRec?.completedDifficulties ?? []);
+    diffs.add(cs.difficulty);
+
+    const nextCompletedStages = {
+      ...prevNarrative.completedStages,
+      [cs.stageId]: {
+        stageId: cs.stageId,
+        completedDifficulties: Array.from(diffs),
+        firstClearedAt: prevRec?.firstClearedAt ?? now,
+        lastClearedAt: now,
+        clearCount: (prevRec?.clearCount ?? 0) + 1,
+        bestTimeSec: prevRec
+          ? Math.min(prevRec.bestTimeSec, Math.max(1, Math.round(result.durationPlayedSec)))
+          : Math.max(1, Math.round(result.durationPlayedSec)),
+        sideQuestCompleted: Boolean(prevRec?.sideQuestCompleted || cs.sideQuestCompleted),
+      },
+    };
+
+    const nextAzrakDefeated = prevNarrative.azrakDefeated || cs.stageId === 'cap7_s4';
+    const allFiveAwakened = VALID_DRAGON_IDS.every(
+      (id) => nextProfile.campaign.dragons[id]?.unlocked
+    );
+    const nextNightmareUnlocked =
+      prevNarrative.nightmareUnlocked || nextAzrakDefeated || allFiveAwakened;
+    const nextStageId = cs.unlockedNextStageId && CAMPAIGN_STAGE_MAP[cs.unlockedNextStageId]
+      ? cs.unlockedNextStageId
+      : prevNarrative.selectedStageId;
+    const nextChapterId =
+      nextStageId && CAMPAIGN_STAGE_MAP[nextStageId]
+        ? CAMPAIGN_STAGE_MAP[nextStageId].chapterId
+        : prevNarrative.selectedChapterId;
+
+    let nextJournal = nextProfile.campaign.journal;
+    if (stageDef) {
+      nextJournal = appendJournalEntryUnique(nextJournal, {
+        id: `camp_stage_${stageDef.id}`,
+        timestamp: now,
+        category: 'historia',
+        title: `${cs.chapterTitle} — ${stageDef.name}`,
+        text: stageDef.victoryDialogues[0]?.text ?? stageDef.description,
+      });
+    }
+
+    nextProfile = {
+      ...nextProfile,
+      campaign: {
+        ...nextProfile.campaign,
+        journal: nextJournal,
+        narrative: {
+          ...prevNarrative,
+          selectedChapterId: nextChapterId,
+          selectedStageId: nextStageId,
+          completedStages: nextCompletedStages,
+          nightmareUnlocked: nextNightmareUnlocked,
+          azrakDefeated: nextAzrakDefeated,
+          lastSyncedAt: now,
+        },
+      },
+    };
+
+    if (cs.unlockedDragonEggId) {
+      const eggDef = DRAGON_EGG_MAP[cs.unlockedDragonEggId];
+      if (eggDef) {
+        nextProfile = recordEggDiscoveryInProfile(nextProfile, {
+          eggId: cs.unlockedDragonEggId,
+          regionId: eggDef.regionId,
+          cluesFoundIndices: [0, 1, 2],
+          serverVerified: Boolean(cs.serverVerified),
+          verificationSignature: cs.completionSignature,
+        });
+      }
+    }
   }
 
   return nextProfile;

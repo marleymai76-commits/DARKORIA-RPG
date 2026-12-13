@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Shield, Sparkles, Sword, Target, Zap } from 'lucide-react';
 import { HERO_MAP } from '../data/heroes';
 import { HeroId } from '../types/game';
@@ -12,6 +12,10 @@ interface HeroAvatarProps {
 export function HeroAvatar({ heroId, className = '', size = 'md' }: HeroAvatarProps) {
   const hero = HERO_MAP[heroId];
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [hero.portraitUrl]);
 
   const sizeClass =
     size === 'sm'
@@ -35,16 +39,23 @@ export function HeroAvatar({ heroId, className = '', size = 'md' }: HeroAvatarPr
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-amber-500/25 bg-[#141120] shrink-0 ${sizeClass} ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-amber-500/35 bg-[#141120] shadow-[inset_0_1px_0_rgba(251,191,36,0.22),0_4px_14px_rgba(0,0,0,0.48)] shrink-0 ${sizeClass} ${className}`}
     >
       {!imgError ? (
-        <img
-          src={hero.portraitUrl}
-          alt={`${hero.name} — ${hero.role}`}
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover object-top"
-        />
+        <>
+          <img
+            key={hero.portraitUrl}
+            src={hero.portraitUrl}
+            alt={`${hero.name} — ${hero.role}`}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className={`w-full h-full object-cover ${size === 'lg' || size === 'xl' ? 'object-center' : 'object-top'}`}
+          />
+          <div
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090711]/45 via-transparent to-amber-200/[0.06]"
+            aria-hidden="true"
+          />
+        </>
       ) : (
         <div
           className="w-full h-full flex flex-col items-center justify-center p-2 text-center"

@@ -37,7 +37,9 @@ import {
   MAX_DRAGON_LEVEL,
   MAX_DRAGON_TRAINING_RANK,
   normalizeDragonTraining,
+  SANCTUARY_DRAGON_BANNER_URL,
 } from '../data/dragons';
+import { getDragonSynergyDefinition } from '../data/balancedHeroes';
 import { HERO_MAP } from '../data/heroes';
 import {
   ACHIEVEMENTS,
@@ -68,20 +70,24 @@ export interface TrainDragonResult {
   fromStage: DragonEvolutionStage;
   toStage: DragonEvolutionStage;
   evolved: boolean;
+  error?: string;
 }
 
 interface MyDragonsScreenProps {
   profile: PlayerProfile;
   onSelectActiveDragon: (dragonId: DragonId | null) => void;
-  onTrainDragon: (dragonId: DragonId) => TrainDragonResult | null;
+  onTrainDragon: (dragonId: DragonId) => Promise<TrainDragonResult | null> | TrainDragonResult | null;
   onTrainDragonAttribute: (
     dragonId: DragonId,
     attribute: DragonTrainingAttribute
-  ) => TrainDragonResult | null;
-  onStartIncubation: (eggId: DragonId) => void;
-  onInfuseIncubation: (eggId: DragonId, mode: 'fragments' | 'essence' | 'coins') => void;
-  onClaimIncubationMission: (eggId: DragonId, missionId: string) => void;
-  onHatchEgg: (eggId: DragonId) => void;
+  ) => Promise<TrainDragonResult | null> | TrainDragonResult | null;
+  onStartIncubation: (eggId: DragonId) => Promise<boolean | void> | void;
+  onInfuseIncubation: (
+    eggId: DragonId,
+    mode: 'fragments' | 'essence' | 'coins'
+  ) => Promise<boolean | void> | void;
+  onClaimIncubationMission: (eggId: DragonId, missionId: string) => Promise<boolean | void> | void;
+  onHatchEgg: (eggId: DragonId) => Promise<boolean | void> | void;
   onClaimAchievement: (achievementId: string) => void;
   onClaimFiveDragonsMastery: () => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
@@ -146,12 +152,15 @@ export function MyDragonsScreen({
   const [previewStageOverride, setPreviewStageOverride] = useState<DragonEvolutionStage | null>(
     null
   );
+  const [showEggPreview, setShowEggPreview] = useState(false);
   const [roarNonce, setRoarNonce] = useState(0);
   const [bondNonce, setBondNonce] = useState(0);
   const [bondMessage, setBondMessage] = useState<string | null>(null);
   const [replayBirthDragonId, setReplayBirthDragonId] = useState<DragonId | null>(null);
   const [evolutionCelebration, setEvolutionCelebration] =
     useState<DragonEvolutionEvent | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [trainFeedback, setTrainFeedback] = useState<string | null>(null);
 
   const def = DRAGON_EGG_MAP[selectedId];
   const dragon = profile.campaign.dragons[selectedId];
@@ -182,7 +191,8 @@ export function MyDragonsScreen({
 
   const readyEggActionsCount = DRAGON_EGGS.filter((d) => {
     const e = profile.campaign.eggs[d.id];
-    if (e.status !== 'found') return false;
+    const dr = profile.campaign.dragons[d.id];
+    if (e.status !== 'found' || dr?.unlocked) return false;
     const readyToHatch = e.incubationProgress >= e.incubationRequired;
     const readyMission = (e.incubationMissions ?? []).some(
       (m) => !m.claimed && m.progress >= m.target
@@ -192,6 +202,7 @@ export function MyDragonsScreen({
 
   const activeHero = HERO_MAP[profile.selectedHeroId];
   const synergy = getDragonHeroSynergy(selectedId, dragon.level, profile.selectedHeroId);
+  const dragonSynergyDef = getDragonSynergyDefinition(selectedId);
   const synergySummary = formatBonusSummary(synergy.bonuses);
   const preferredHeroNames = synergy.preferredHeroes
     .map((hid) => HERO_MAP[hid].name)
@@ -201,7 +212,9 @@ export function MyDragonsScreen({
     audioEngine.playUiClick();
     setSelectedId(id);
     setPreviewStageOverride(null);
+    setShowEggPreview(false);
     setBondMessage(null);
+    setTrainFeedback(null);
   };
 
   const handleTriggerRoar = () => {
@@ -347,11 +360,15 @@ export function MyDragonsScreen({
               ) : unlockedCount >= 5 ? (
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={() => {
+                    if (actionBusy) return;
+                    setActionBusy(true);
                     audioEngine.playChestOpen();
                     onClaimFiveDragonsMastery();
+                    window.setTimeout(() => setActionBusy(false), 450);
                   }}
-                  className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 disabled:opacity-50 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer whitespace-nowrap"
                 >
                   RESGATAR TÍTULO &amp; +10% ATRIBUTOS
                 </button>
@@ -364,51 +381,93 @@ export function MyDragonsScreen({
             </div>
           </div>
 
-          {/* Evolving Sanctuary Evolution Banner */}
+          {/* Banner Superior: Santuário Lendário — Convergência dos Cinco */}
           <div
-            className="rounded-2xl border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#110D1D]"
+            className="relative overflow-hidden rounded-2xl border px-4 sm:px-5 py-4 sm:py-5 bg-[#0E0A18]"
             style={{
-              borderColor: `${sanctuaryAtmos.accent}55`,
-              background: `linear-gradient(90deg, ${sanctuaryAtmos.accent}18 0%, rgba(17,13,29,0.96) 55%, rgba(14,10,24,0.98) 100%)`,
+              borderColor: unlockedCount >= 5 ? 'rgba(250, 204, 21, 0.55)' : `${sanctuaryAtmos.accent}55`,
+              boxShadow:
+                unlockedCount >= 5
+                  ? '0 0 28px rgba(250, 204, 21, 0.14), inset 0 1px 0 rgba(253, 224, 71, 0.18)'
+                  : `0 0 22px ${sanctuaryAtmos.accent}18`,
             }}
           >
-            <div className="space-y-0.5">
-              <div
-                className="font-display text-sm font-bold tracking-wide flex items-center gap-2"
-                style={{ color: sanctuaryAtmos.accent }}
-              >
-                <Crown className="w-4 h-4 shrink-0" />
-                <span>{sanctuaryAtmos.tierName}</span>
+            {/* Ilustração do Dragão de Fogo integrada ao canto superior direito */}
+            {!failedImages['sanctuary_banner'] ? (
+              <div className="pointer-events-none absolute inset-y-0 right-0 w-[56%] sm:w-[48%] md:w-[44%]">
+                <img
+                  src={SANCTUARY_DRAGON_BANNER_URL}
+                  alt="Dragão Ancestral em Chamas"
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((prev) => ({ ...prev, sanctuary_banner: true }))
+                  }
+                  className="w-full h-full object-cover object-center opacity-75 sm:opacity-95"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-r from-[#0E0A18] via-[#0E0A18]/85 sm:via-[#0E0A18]/65 to-transparent"
+                  aria-hidden="true"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-t from-[#0E0A18]/80 via-transparent to-[#0E0A18]/25"
+                  aria-hidden="true"
+                />
               </div>
-              <p className="text-xs text-slate-300">{sanctuaryAtmos.description}</p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {DRAGON_EGGS.map((d) => {
-                const isHatched = profile.campaign.dragons[d.id].unlocked;
-                const isFound = profile.campaign.eggs[d.id].status === 'found';
-                return (
-                  <span
-                    key={d.id}
-                    title={`${d.dragonName}: ${isHatched ? 'Desperto' : isFound ? 'No Ovo' : 'Não encontrado'}`}
-                    className="w-6 h-6 rounded-lg border flex items-center justify-center text-[10px] font-bold"
-                    style={{
-                      borderColor: isHatched
-                        ? d.glowColor
-                        : isFound
-                          ? `${d.primaryColor}80`
-                          : 'rgba(148,163,184,0.2)',
-                      backgroundColor: isHatched
-                        ? `${d.primaryColor}45`
-                        : isFound
-                          ? `${d.primaryColor}20`
-                          : 'rgba(9,8,14,0.7)',
-                      color: isHatched ? '#FEF3C7' : isFound ? d.glowColor : '#64748B',
-                    }}
-                  >
-                    {d.dragonName[0]}
-                  </span>
-                );
-              })}
+            ) : (
+              <div
+                className="pointer-events-none absolute inset-y-0 right-0 w-[44%] opacity-40"
+                style={{
+                  background:
+                    'radial-gradient(circle at 75% 45%, rgba(239,68,68,0.45), rgba(245,158,11,0.18) 45%, transparent 75%)',
+                }}
+                aria-hidden="true"
+              />
+            )}
+
+            <div className="relative z-10 max-w-[80%] sm:max-w-[66%] space-y-2.5">
+              <div className="space-y-1">
+                <div
+                  className="font-display text-xs sm:text-sm md:text-base font-extrabold tracking-wide uppercase flex items-center gap-2"
+                  style={{ color: sanctuaryAtmos.accent }}
+                >
+                  <Crown className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
+                  <span>{sanctuaryAtmos.tierName.toUpperCase()}</span>
+                </div>
+                <p className="text-xs sm:text-[13px] text-slate-200/90 leading-relaxed max-w-xl">
+                  {sanctuaryAtmos.description}
+                </p>
+              </div>
+
+              {/* Linha com os cinco emblemas circulares de afinidade (I, G, N, S, A) */}
+              <div className="flex items-center gap-2 pt-0.5">
+                {DRAGON_EGGS.map((d) => {
+                  const isHatched = profile.campaign.dragons[d.id].unlocked;
+                  const isFound = profile.campaign.eggs[d.id].status === 'found';
+                  return (
+                    <span
+                      key={d.id}
+                      title={`${d.dragonName}: ${isHatched ? 'Desperto' : isFound ? 'No Ovo' : 'Não encontrado'}`}
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center font-display text-xs font-extrabold transition-transform"
+                      style={{
+                        borderColor: isHatched
+                          ? d.primaryColor
+                          : isFound
+                            ? `${d.primaryColor}85`
+                            : 'rgba(148,163,184,0.28)',
+                        backgroundColor: isHatched
+                          ? `${d.primaryColor}38`
+                          : isFound
+                            ? `${d.primaryColor}1A`
+                            : 'rgba(15,12,24,0.8)',
+                        color: isHatched ? '#FEF3C7' : isFound ? d.glowColor : '#64748B',
+                        boxShadow: isHatched ? `0 0 12px ${d.primaryColor}40` : undefined,
+                      }}
+                    >
+                      {d.dragonName[0]}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -422,11 +481,11 @@ export function MyDragonsScreen({
                 const selected = item.id === selectedId;
                 const equipped = profile.campaign.activeDragonId === item.id;
                 const itemSyn = getDragonHeroSynergy(item.id, state.level, profile.selectedHeroId);
-                const cardBorderGradient = selected
-                  ? `linear-gradient(135deg, ${item.glowColor}eb, ${item.primaryColor}d4 55%, rgba(251,191,36,0.85))`
+                const cardBorderColor = selected
+                  ? item.glowColor
                   : state.unlocked
-                    ? `linear-gradient(135deg, ${item.primaryColor}a8, rgba(168,85,247,0.35) 55%, ${item.glowColor}70)`
-                    : 'linear-gradient(135deg, rgba(148,163,184,0.28), rgba(139,92,246,0.2))';
+                    ? `${item.primaryColor}B8`
+                    : 'rgba(148,163,184,0.28)';
 
                 return (
                   <button
@@ -434,82 +493,93 @@ export function MyDragonsScreen({
                     type="button"
                     onClick={() => handleSelectDragonCard(item.id)}
                     style={{
-                      background: cardBorderGradient,
+                      borderColor: cardBorderColor,
                       boxShadow: selected
-                        ? `0 0 24px ${item.primaryColor}3d`
+                        ? `0 0 22px ${item.primaryColor}45`
                         : equipped
-                          ? `0 0 18px ${item.primaryColor}24`
-                          : undefined,
+                          ? `0 0 16px ${item.primaryColor}2E`
+                          : `0 4px 14px rgba(0,0,0,0.35)`,
                     }}
-                    className="w-full text-left rounded-2xl p-[1.5px] transition-all duration-200 cursor-pointer hover:brightness-110"
+                    className={`w-full text-left rounded-2xl border p-3 sm:p-3.5 flex items-center gap-3.5 transition-all duration-200 cursor-pointer hover:brightness-110 ${
+                      selected ? 'bg-[#1A142C]' : 'bg-[#110D1D]'
+                    }`}
                   >
                     <div
-                      className={`rounded-[15px] p-3.5 flex items-center gap-3.5 transition-colors ${
-                        selected ? 'bg-[#1A142B]' : 'bg-[#120F1D]'
-                      }`}
+                      className="w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-xl overflow-hidden border-2 shrink-0 bg-[#090710] shadow-[0_6px_14px_rgba(0,0,0,0.6)] relative flex items-center justify-center"
+                      style={{
+                        borderColor: state.unlocked
+                          ? `${item.primaryColor}D0`
+                          : 'rgba(148,163,184,0.3)',
+                      }}
                     >
-                      <div
-                        className="w-16 h-16 rounded-xl overflow-hidden border shrink-0 bg-[#0A0812] relative flex items-center justify-center"
-                        style={{ borderColor: `${item.primaryColor}88` }}
-                      >
-                        {!failedImages[item.id] ? (
-                          <img
-                            src={item.imageUrl}
-                            alt={item.dragonName}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedImages((prev) => ({ ...prev, [item.id]: true }))
-                            }
-                            className={`w-full h-full object-cover ${
-                              state.unlocked ? '' : 'opacity-35 grayscale'
-                            }`}
-                          />
-                        ) : (
+                      {!failedImages[item.id] ? (
+                        <img
+                          src={item.dragonImageUrl}
+                          alt={`Dragão ${item.dragonName}`}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                          }
+                          className={`w-full h-full object-cover object-center ${
+                            state.unlocked ? '' : 'opacity-35 grayscale'
+                          }`}
+                        />
+                      ) : (
+                        <div
+                          className="w-full h-full flex items-center justify-center"
+                          style={{
+                            background: `radial-gradient(circle, ${item.primaryColor}35, #090710 80%)`,
+                          }}
+                        >
                           <Flame className="w-7 h-7" style={{ color: item.primaryColor }} />
-                        )}
-                        {!state.unlocked && (
-                          <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                            <Lock className="w-4 h-4 text-slate-300" />
-                          </div>
+                        </div>
+                      )}
+                      {!state.unlocked && (
+                        <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                          <Lock className="w-4 h-4 text-slate-300" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-sm sm:text-base text-slate-50 tracking-wide truncate">
+                          {item.dragonName}
+                        </span>
+                        {equipped ? (
+                          <span className="text-[11px] sm:text-xs font-bold shrink-0 whitespace-nowrap">
+                            <span className="text-amber-300">ATIVO</span>
+                            <span className="text-emerald-300"> • {evo.label}</span>
+                          </span>
+                        ) : state.unlocked ? (
+                          <span
+                            className="font-mono-num text-[11px] sm:text-xs font-bold shrink-0 whitespace-nowrap"
+                            style={{ color: evo.badgeColor }}
+                          >
+                            Nv.{state.level} • {evo.label}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 shrink-0 whitespace-nowrap">
+                            {eggState.status === 'found' ? 'No Ovo' : 'Bloqueado'}
+                          </span>
                         )}
                       </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display font-bold text-base text-slate-50 truncate">
-                            {item.dragonName}
-                          </span>
-                          {equipped ? (
-                            <span className="text-[11px] font-bold text-emerald-300 shrink-0">
-                              ATIVO · {evo.label}
+                      <div
+                        className="text-xs font-medium truncate"
+                        style={{ color: item.glowColor }}
+                      >
+                        {item.elementLabel} • {item.signatureAbilityName}
+                      </div>
+                      <div className="text-[11px] text-slate-300/80 truncate flex items-center gap-1.5">
+                        <span>{item.regionName}</span>
+                        {itemSyn.isSupremeAffinity && (
+                          <>
+                            <span aria-hidden="true">•</span>
+                            <span className="text-amber-300 font-semibold">
+                              Afinidade c/ {activeHero.name}
                             </span>
-                          ) : state.unlocked ? (
-                            <span
-                              className="font-mono-num text-xs font-bold shrink-0"
-                              style={{ color: evo.badgeColor }}
-                            >
-                              Nv.{state.level} · {evo.label}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 shrink-0">
-                              {eggState.status === 'found' ? 'No Ovo' : 'Bloqueado'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs mt-0.5" style={{ color: item.glowColor }}>
-                          {item.elementLabel} · {item.signatureAbilityName}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate mt-0.5 flex items-center gap-1.5">
-                          <span>{item.regionName}</span>
-                          {itemSyn.isSupremeAffinity && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-amber-300 font-semibold">
-                                Afinidade c/ {activeHero.name}
-                              </span>
-                            </>
-                          )}
-                        </div>
+                          </>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -522,14 +592,18 @@ export function MyDragonsScreen({
               {/* Interactive 3D Stage */}
               <div className="relative rounded-2xl border border-purple-500/30 bg-[#080610] overflow-hidden">
                 <div className="h-64 sm:h-72 w-full">
-                  <DragonStage3D
-                    dragonId={def.id}
-                    mode="showcase"
-                    evolutionStage={displayStage}
-                    lockedEggPreview={!dragon.unlocked}
-                    roarNonce={roarNonce}
-                    bondNonce={bondNonce}
-                  />
+                  {!evolutionCelebration && !replayBirthDragonId ? (
+                    <DragonStage3D
+                      dragonId={def.id}
+                      mode="showcase"
+                      evolutionStage={displayStage}
+                      lockedEggPreview={!dragon.unlocked && showEggPreview}
+                      roarNonce={roarNonce}
+                      bondNonce={bondNonce}
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-[#080610]" aria-hidden="true" />
+                  )}
                 </div>
 
                 {/* Minimal Top-Left Stage Badge */}
@@ -541,11 +615,16 @@ export function MyDragonsScreen({
                       color: def.glowColor,
                     }}
                   >
-                    {dragon.unlocked
-                      ? `ESTÁGIO ${DRAGON_EVOLUTION_STAGES.find((s) => s.stage === displayStage)?.label.toUpperCase() ?? 'FILHOTE'}`
-                      : 'OVO ANCESTRAL 3D'}
+                    {!dragon.unlocked && showEggPreview
+                      ? 'OVO ANCESTRAL 3D'
+                      : `ESTÁGIO ${DRAGON_EVOLUTION_STAGES.find((s) => s.stage === displayStage)?.label.toUpperCase() ?? 'FILHOTE'}`}
                   </span>
-                  {previewStageOverride && previewStageOverride !== currentEvo.stage && (
+                  {!dragon.unlocked && !showEggPreview && (
+                    <span className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200">
+                      Pré-visualização 3D (Bloqueado)
+                    </span>
+                  )}
+                  {dragon.unlocked && previewStageOverride && previewStageOverride !== currentEvo.stage && (
                     <span className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200">
                       Pré-visualização
                     </span>
@@ -557,25 +636,29 @@ export function MyDragonsScreen({
                 </div>
 
                 {/* Compact Interactive Action Bar at Bottom of 3D Stage */}
-                {dragon.unlocked && (
-                  <div className="border-t border-white/10 bg-[#0D0A16] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleTriggerRoar}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#1A142B] hover:bg-[#251C3D] border border-amber-400/45 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Flame className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Sopro Elemental</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleBondInteract}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#1A142B] hover:bg-[#251C3D] border border-rose-400/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Heart className="w-3.5 h-3.5 text-rose-400" />
-                        <span>Interagir</span>
-                      </button>
+                <div className="border-t border-white/10 bg-[#0D0A16] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(!(!dragon.unlocked && showEggPreview)) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleTriggerRoar}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#1A142B] hover:bg-[#251C3D] border border-amber-400/45 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Flame className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Sopro Elemental</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleBondInteract}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#1A142B] hover:bg-[#251C3D] border border-rose-400/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Heart className="w-3.5 h-3.5 text-rose-400" />
+                          <span>Interagir</span>
+                        </button>
+                      </>
+                    )}
+                    {dragon.unlocked ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -587,13 +670,36 @@ export function MyDragonsScreen({
                         <Film className="w-3.5 h-3.5 text-purple-300" />
                         <span>Nascimento</span>
                       </button>
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playUiClick();
+                          setShowEggPreview((prev) => !prev);
+                        }}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#1A142B] hover:bg-[#251C3D] border border-purple-400/45 text-purple-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {showEggPreview ? (
+                          <>
+                            <Flame className="w-3.5 h-3.5 text-amber-300" />
+                            <span>Ver Dragão 3D</span>
+                          </>
+                        ) : (
+                          <>
+                            <Egg className="w-3.5 h-3.5 text-amber-300" />
+                            <span>Ver Ovo 3D</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
 
-                    {/* Stage Visual Preview Selector (All 5 Evolution Stages) */}
+                  {/* Stage Visual Preview Selector (All 5 Evolution Stages) */}
+                  {!(!dragon.unlocked && showEggPreview) && (
                     <div className="flex flex-wrap items-center gap-1">
                       {DRAGON_EVOLUTION_STAGES.map((st) => {
                         const activeBtn = displayStage === st.stage;
-                        const reached = dragon.level >= st.minLevel;
+                        const reached = dragon.unlocked && dragon.level >= st.minLevel;
                         return (
                           <button
                             key={st.stage}
@@ -616,10 +722,11 @@ export function MyDragonsScreen({
                         );
                       })}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
-                {dragon.unlocked && previewStageOverride && previewStageOverride !== currentEvo.stage && (
+                {((dragon.unlocked && previewStageOverride && previewStageOverride !== currentEvo.stage) ||
+                  (!dragon.unlocked && !showEggPreview)) && (
                   <div className="border-t border-amber-400/20 bg-amber-500/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className="text-amber-100">
                       <strong style={{ color: displayStageInfo.badgeColor }}>
@@ -694,6 +801,19 @@ export function MyDragonsScreen({
                       {line}
                     </span>
                   ))}
+                </div>
+                <div className="mt-2 pt-2.5 border-t border-white/10 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display font-bold text-sky-300">
+                      Reação Elemental: {dragonSynergyDef.reaction.name}
+                    </span>
+                    <span className="text-[11px] text-amber-300 font-semibold">
+                      +{Math.round(dragonSynergyDef.multipliers.bossDamageBonusPct * 100)}% vs Chefes · {dragonSynergyDef.passiveAura.name}
+                    </span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed">
+                    <span className="text-slate-400">Gatilho:</span> {dragonSynergyDef.reaction.triggerCondition}. {dragonSynergyDef.reaction.effectDescription}
+                  </p>
                 </div>
               </div>
 
@@ -854,6 +974,12 @@ export function MyDragonsScreen({
                       </div>
                     </div>
 
+                    {trainFeedback && (
+                      <div className="rounded-lg px-3 py-2 bg-rose-950/55 border border-rose-500/40 text-xs text-rose-200">
+                        {trainFeedback}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {DRAGON_TRAINING_ATTRIBUTES.map((attr) => {
                         const rank = training[attr.id];
@@ -898,20 +1024,32 @@ export function MyDragonsScreen({
 
                             <button
                               type="button"
-                              disabled={!canAfford}
-                              onClick={() => {
-                                const res = onTrainDragonAttribute(def.id, attr.id);
-                                setPreviewStageOverride(null);
-                                if (res?.evolved) {
-                                  setEvolutionCelebration({
-                                    dragonId: def.id,
-                                    fromStage: res.fromStage,
-                                    toStage: res.toStage,
-                                    oldLevel: res.oldLevel,
-                                    newLevel: res.newLevel,
-                                  });
-                                } else if (res) {
-                                  audioEngine.playIncubatePulse();
+                              disabled={!canAfford || actionBusy}
+                              onClick={async () => {
+                                if (actionBusy) return;
+                                setActionBusy(true);
+                                setTrainFeedback(null);
+                                try {
+                                  const res = await onTrainDragonAttribute(def.id, attr.id);
+                                  setPreviewStageOverride(null);
+                                  if (!res || res.error) {
+                                    setTrainFeedback(
+                                      res?.error ??
+                                        'Sem conexão com o servidor para registrar o treinamento.'
+                                    );
+                                  } else if (res.evolved) {
+                                    setEvolutionCelebration({
+                                      dragonId: def.id,
+                                      fromStage: res.fromStage,
+                                      toStage: res.toStage,
+                                      oldLevel: res.oldLevel,
+                                      newLevel: res.newLevel,
+                                    });
+                                  } else {
+                                    audioEngine.playIncubatePulse();
+                                  }
+                                } finally {
+                                  window.setTimeout(() => setActionBusy(false), 250);
                                 }
                               }}
                               className="w-full min-h-[36px] px-3 rounded-lg bg-[#1F1738] hover:bg-[#2B204D] disabled:opacity-40 border border-purple-500/35 text-[11px] font-semibold text-slate-100 flex items-center justify-between gap-2 cursor-pointer disabled:cursor-not-allowed"
@@ -1029,21 +1167,35 @@ export function MyDragonsScreen({
                     <button
                       type="button"
                       disabled={
-                        profile.campaign.elementalEssence < 20 || dragon.level >= MAX_DRAGON_LEVEL
+                        actionBusy ||
+                        profile.campaign.elementalEssence < 20 ||
+                        dragon.level >= MAX_DRAGON_LEVEL
                       }
-                      onClick={() => {
-                        const result = onTrainDragon(def.id);
-                        setPreviewStageOverride(null);
-                        if (result?.evolved) {
-                          setEvolutionCelebration({
-                            dragonId: def.id,
-                            fromStage: result.fromStage,
-                            toStage: result.toStage,
-                            oldLevel: result.oldLevel,
-                            newLevel: result.newLevel,
-                          });
-                        } else if (result) {
-                          audioEngine.playIncubatePulse();
+                      onClick={async () => {
+                        if (actionBusy) return;
+                        setActionBusy(true);
+                        setTrainFeedback(null);
+                        try {
+                          const result = await onTrainDragon(def.id);
+                          setPreviewStageOverride(null);
+                          if (!result || result.error) {
+                            setTrainFeedback(
+                              result?.error ??
+                                'Sem conexão com o servidor para evoluir seu dragão.'
+                            );
+                          } else if (result.evolved) {
+                            setEvolutionCelebration({
+                              dragonId: def.id,
+                              fromStage: result.fromStage,
+                              toStage: result.toStage,
+                              oldLevel: result.oldLevel,
+                              newLevel: result.newLevel,
+                            });
+                          } else {
+                            audioEngine.playIncubatePulse();
+                          }
+                        } finally {
+                          window.setTimeout(() => setActionBusy(false), 250);
                         }
                       }}
                       className="min-h-[46px] px-4 rounded-xl bg-[#1D1533] hover:bg-[#291E48] disabled:opacity-40 border border-purple-500/40 text-purple-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
@@ -1199,11 +1351,15 @@ export function MyDragonsScreen({
                     ) : ready ? (
                       <button
                         type="button"
+                        disabled={actionBusy}
                         onClick={() => {
+                          if (actionBusy) return;
+                          setActionBusy(true);
                           audioEngine.playDragonHatch();
                           onClaimAchievement(ach.id);
+                          window.setTimeout(() => setActionBusy(false), 450);
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer hover:brightness-110 shrink-0"
+                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer hover:brightness-110 disabled:opacity-50 shrink-0"
                       >
                         RESGATAR
                       </button>

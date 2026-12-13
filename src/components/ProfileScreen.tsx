@@ -11,6 +11,7 @@ import {
   Edit3,
   Flame,
   Gift,
+  HardDrive,
   Lock,
   LogIn,
   LogOut,
@@ -23,6 +24,7 @@ import {
   Trophy,
   User,
 } from 'lucide-react';
+import { getProfileLegacyBonus } from '../data/accountLegacy';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import {
@@ -47,6 +49,7 @@ interface ProfileScreenProps {
   onClaimAchievement: (achievementId: string) => void;
   onEquipTitle: (titleId: string) => void;
   onOpenLogin: () => void;
+  onOpenGoogleDrive?: () => void;
   onSignOut: () => Promise<void>;
   onRefreshVerification: () => Promise<boolean>;
   onBack: () => void;
@@ -59,6 +62,7 @@ export function ProfileScreen({
   onClaimAchievement,
   onEquipTitle,
   onOpenLogin,
+  onOpenGoogleDrive,
   onSignOut,
   onRefreshVerification,
   onBack,
@@ -78,6 +82,7 @@ export function ProfileScreen({
   const unlockedTitleIds = new Set(getUnlockedTitleIds(profile));
   const claimedAchievementIds = new Set(profile.claimedAchievements ?? []);
   const claimableAchievements = getClaimableAchievementsCount(profile);
+  const legacyBonus = getProfileLegacyBonus(profile);
 
   const saveName = () => {
     const clean = draftName.trim();
@@ -283,6 +288,19 @@ export function ProfileScreen({
                     </button>
                   </>
                 )}
+                {onOpenGoogleDrive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenGoogleDrive();
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-sky-950/70 hover:bg-sky-900/75 border border-sky-400/45 text-sky-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <HardDrive className="w-3.5 h-3.5 text-sky-300" />
+                    <span>Google Drive</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={accountBusy}
@@ -310,17 +328,32 @@ export function ProfileScreen({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  onOpenLogin();
-                }}
-                className="darkoria-btn-press min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-[#0B0812] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_18px_rgba(245,158,11,0.28)]"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Vincular Conta / Login</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onOpenGoogleDrive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenGoogleDrive();
+                    }}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-sky-950/75 hover:bg-sky-900/80 border border-sky-400/45 text-sky-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <HardDrive className="w-4 h-4 text-sky-300" />
+                    <span>Google Drive</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenLogin();
+                  }}
+                  className="darkoria-btn-press min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-[#0B0812] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_18px_rgba(245,158,11,0.28)]"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Vincular Conta / Login</span>
+                </button>
+              </div>
             </>
           )}
         </section>
@@ -380,6 +413,48 @@ export function ProfileScreen({
             </div>
             <div className="text-xs text-slate-400 mt-0.5 font-mono-num">
               {profile.stats.bestSurvivalKills ?? 0} abates máx.
+            </div>
+          </div>
+        </section>
+
+        {/* Account Legacy Bonus */}
+        <section className="rounded-2xl bg-[#120F1D] border border-amber-500/25 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-display font-bold text-amber-200">
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Legado da Conta · Progresso Global</span>
+            </div>
+            <span className="text-xs text-slate-400 font-mono-num">
+              {legacyBonus.totalHeroLevels} Nv. Heróis · {legacyBonus.totalDragonLevels} Nv. Dragões
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">
+            A cada 5 níveis somados de heróis, toda a conta ganha +2% de Dano e Vida Máxima. A cada 5 níveis somados de dragões, ganha +3% de Essência e +2% de Ouro nas partidas.
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="rounded-xl bg-[#0D0A16] border border-red-500/25 px-3 py-2">
+              <div className="text-slate-400">Dano Global</div>
+              <div className="font-mono-num font-bold text-red-300 mt-0.5">
+                +{Math.round(legacyBonus.globalDamagePct * 100)}%
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#0D0A16] border border-emerald-500/25 px-3 py-2">
+              <div className="text-slate-400">Vida Máxima</div>
+              <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
+                +{Math.round(legacyBonus.globalMaxHpPct * 100)}%
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#0D0A16] border border-purple-500/25 px-3 py-2">
+              <div className="text-slate-400">Essência Elemental</div>
+              <div className="font-mono-num font-bold text-purple-300 mt-0.5">
+                +{Math.round(legacyBonus.globalEssenceGainPct * 100)}%
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#0D0A16] border border-amber-500/25 px-3 py-2">
+              <div className="text-slate-400">Ouro em Batalha</div>
+              <div className="font-mono-num font-bold text-amber-300 mt-0.5">
+                +{Math.round(legacyBonus.globalCoinsGainPct * 100)}%
+              </div>
             </div>
           </div>
         </section>

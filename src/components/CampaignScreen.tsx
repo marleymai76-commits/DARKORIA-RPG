@@ -1,41 +1,94 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Award,
   BookOpen,
   CheckCircle2,
+  Clock,
   Compass,
   Crown,
   Flame,
+  Gift,
   Lock,
   Map as MapIcon,
   Play,
   ShieldAlert,
+  Skull,
   Sparkles,
   Swords,
+  Users,
 } from 'lucide-react';
-import { CAMPAIGN_LORE, DRAGON_EGGS } from '../data/dragons';
+import {
+  CAMPAIGN_CHAPTERS,
+  CAMPAIGN_CHAPTER_MAP,
+  CAMPAIGN_DIFFICULTIES,
+  getCampaignCompletionPercent,
+  getNextCampaignStage,
+  isChapterCompleted,
+  isChapterUnlocked,
+  isStageUnlocked,
+  normalizeNarrativeCampaignState,
+} from '../data/campaign';
+import { CAMPAIGN_LORE, DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import { BOSS_MAP } from '../data/enemies';
 import { MAP_LOOKUP } from '../data/maps';
 import { audioEngine } from '../services/audio';
-import { CampaignRegionId, PlayerProfile, ScreenId } from '../types/game';
+import {
+  CampaignChapterId,
+  CampaignDifficulty,
+  CampaignRegionId,
+  PlayerProfile,
+  ScreenId,
+} from '../types/game';
 
 interface CampaignScreenProps {
   profile: PlayerProfile;
   onStartRegionExpedition: (regionId: CampaignRegionId) => void;
+  onStartCampaignStage?: (stageId: string, difficulty: CampaignDifficulty) => void;
+  onStartCampaignCoop?: (stageId: string, difficulty: CampaignDifficulty) => void;
+  onClaimChapterReward?: (chapterId: CampaignChapterId) => void;
   onClaimFiveDragonsMastery: () => void;
   onNavigate: (screen: ScreenId) => void;
   onBack: () => void;
 }
 
+type CampaignTab = 'narrative' | 'expeditions';
+
+function formatStageClock(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
 export function CampaignScreen({
   profile,
   onStartRegionExpedition,
+  onStartCampaignStage,
+  onStartCampaignCoop,
+  onClaimChapterReward,
   onClaimFiveDragonsMastery,
   onNavigate,
   onBack,
 }: CampaignScreenProps) {
+  const [tab, setTab] = useState<CampaignTab>('narrative');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
+  const [selectedChapterId, setSelectedChapterId] = useState<CampaignChapterId>(
+    narrative.selectedChapterId
+  );
+  const [selectedDifficulty, setSelectedDifficulty] = useState<CampaignDifficulty>(
+    narrative.selectedDifficulty
+  );
+
+  useEffect(() => {
+    setSelectedChapterId(narrative.selectedChapterId);
+  }, [narrative.selectedChapterId]);
+
+  useEffect(() => {
+    setSelectedDifficulty(narrative.selectedDifficulty);
+  }, [narrative.selectedDifficulty]);
 
   const foundCount = DRAGON_EGGS.filter(
     (def) => profile.campaign.eggs[def.id].status !== 'not_found'
@@ -43,7 +96,23 @@ export function CampaignScreen({
   const hatchedCount = DRAGON_EGGS.filter(
     (def) => profile.campaign.eggs[def.id].status === 'hatched'
   ).length;
+  const allFiveDragonsAwakened = hatchedCount >= DRAGON_EGGS.length;
+  const isNightmareUnlocked = narrative.nightmareUnlocked || allFiveDragonsAwakened;
   const sealStrengthPct = Math.max(12, Math.min(100, 12 + foundCount * 12 + hatchedCount * 5.6));
+
+  const narrativeProgress = getCampaignCompletionPercent(narrative);
+  const nextStage = getNextCampaignStage(narrative);
+  const activeChapter = CAMPAIGN_CHAPTER_MAP[selectedChapterId] ?? CAMPAIGN_CHAPTERS[0];
+  const activeChapterBoss = BOSS_MAP[activeChapter.bossId];
+  const activeChapterEgg = activeChapter.dragonEggId
+    ? DRAGON_EGG_MAP[activeChapter.dragonEggId]
+    : null;
+  const activeChapterUnlocked = isChapterUnlocked(narrative, activeChapter.id);
+  const activeChapterCompleted = isChapterCompleted(narrative, activeChapter.id);
+  const activeChapterRewardClaimed = narrative.claimedChapterRewards.includes(activeChapter.id);
+
+  const activeDiffMeta =
+    CAMPAIGN_DIFFICULTIES.find((d) => d.id === selectedDifficulty) ?? CAMPAIGN_DIFFICULTIES[0];
 
   return (
     <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
@@ -67,7 +136,8 @@ export function CampaignScreen({
                 {CAMPAIGN_LORE.title}
               </h1>
               <p className="text-xs text-slate-400 truncate">
-                Campanha Narrativa · {foundCount}/5 Ovos Recuperados · {hatchedCount}/5 Dragões Despertos
+                {narrativeProgress.completedCount}/{narrativeProgress.totalCount} Fases da História ·{' '}
+                {foundCount}/5 Ovos · {hatchedCount}/5 Dragões Despertos
               </p>
             </div>
           </div>
@@ -97,308 +167,1018 @@ export function CampaignScreen({
             </button>
           </div>
         </div>
+
+        {/* Mode Switch Tabs */}
+        <div className="max-w-6xl mx-auto mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('narrative');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'narrative'
+                ? 'bg-gradient-to-r from-amber-500 to-amber-400 border-amber-300 text-[#0B0812] shadow-[0_0_18px_rgba(245,158,11,0.3)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-amber-400/50'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Campanha Narrativa (7 Capítulos)</span>
+            <span className="font-mono-num text-[11px] opacity-85">
+              {narrativeProgress.percent}%
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('expeditions');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'expeditions'
+                ? 'bg-gradient-to-r from-purple-500 to-fuchsia-500 border-purple-300 text-white shadow-[0_0_18px_rgba(168,85,247,0.3)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-purple-400/50'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>Expedições Livres (5 Dragões)</span>
+            <span className="font-mono-num text-[11px] opacity-85">{foundCount}/5</span>
+          </button>
+        </div>
       </header>
 
-      <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Azrak Threat & Lore Banner */}
-        <section className="relative rounded-2xl border border-amber-500/35 bg-gradient-to-br from-[#191128] via-[#120D1E] to-[#1D0C17] p-5 sm:p-6 overflow-hidden">
-          <div
-            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
-            aria-hidden="true"
-          />
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-            <div className="lg:col-span-8">
-              <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-rose-300 uppercase">
-                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>{CAMPAIGN_LORE.antagonist}</span>
-              </div>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-amber-100 mt-1.5">
-                {CAMPAIGN_LORE.subtitle}
-              </h2>
-              <p className="text-sm text-slate-300 leading-relaxed mt-2">
-                {CAMPAIGN_LORE.prologue}
-              </p>
-
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onNavigate('world_map');
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-xs tracking-wider flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                >
-                  <Compass className="w-4 h-4" />
-                  <span>ABRIR MAPA DO MUNDO</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onNavigate('dragons');
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-[#1D1631] hover:bg-[#281F42] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Flame className="w-4 h-4 text-orange-400" />
-                  <span>Meus Dragões ({hatchedCount}/5)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onNavigate('journal');
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-[#1D1631] hover:bg-[#281F42] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <BookOpen className="w-4 h-4 text-sky-400" />
-                  <span>Diário de Aventuras</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Seal Integrity Status */}
-            <div className="lg:col-span-4 rounded-xl bg-[#0D0916]/90 border border-amber-500/25 p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400 font-semibold uppercase tracking-wider">
-                  Selo Dimensional
-                </span>
-                <span className="font-mono-num font-bold text-amber-300">
-                  {foundCount}/5 Ovos
-                </span>
-              </div>
-
-              <div className="h-3 w-full rounded-md bg-black/75 border border-amber-500/20 overflow-hidden">
-                <div
-                  className="darkoria-shimmer-bar h-full bg-gradient-to-r from-rose-600 via-amber-500 to-emerald-400 transition-[width] duration-300"
-                  style={{ width: `${sealStrengthPct}%` }}
-                />
-              </div>
-
-              <div className="text-xs text-slate-300 leading-relaxed">
-                {hatchedCount === 5
-                  ? 'Os cinco dragões ancestrais despertaram! O selo dimensional de Azrak foi restaurado.'
-                  : foundCount === 5
-                    ? 'Todos os 5 ovos foram recuperados! Choque-os na Câmara de Incubação para despertar os guardiões.'
-                    : 'Explore cada região, decifre 3 pistas ocultas, abra a masmorra secreta e derrote o guardião do ovo.'}
-              </div>
-
-              <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs">
-                <span className="text-slate-400">Essência Elemental</span>
-                <span className="font-mono-num font-bold text-purple-300">
-                  {profile.campaign.elementalEssence.toLocaleString('pt-BR')}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Marco de Conclusão da Fase 1: Mestre dos Cinco Dragões */}
-        <section className="rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1D132B] via-[#26162E] to-[#2C1A12] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
-              <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Marco da Fase 1 · Mestre dos Cinco Dragões ({hatchedCount}/5)</span>
-            </div>
-            <h3 className="font-display text-base sm:text-lg font-bold text-amber-100">
-              Título “Senhor dos Cinco Dragões” + 10% em Todos os Atributos
-            </h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Desperte os 5 dragões lendários para reivindicar o título exclusivo e o bônus permanente de +10% em Dano, Vida, Armadura, Crítico, Vel. Ataque e Movimento até a Fase 2.
-            </p>
-          </div>
-          <div className="shrink-0">
-            {profile.campaign.fiveDragonsMasteryClaimed ? (
-              <div className="px-4 py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center gap-2">
-                <Award className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>Ativo: Senhor dos Cinco Dragões · +10% Atributos</span>
-              </div>
-            ) : hatchedCount === 5 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playChestOpen();
-                  onClaimFiveDragonsMastery();
-                }}
-                className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer whitespace-nowrap"
-              >
-                RESGATAR TÍTULO &amp; +10% ATRIBUTOS
-              </button>
-            ) : (
-              <div className="px-4 py-2.5 rounded-xl bg-black/35 border border-amber-500/20 text-amber-200/75 text-xs font-semibold flex items-center gap-2">
-                <Lock className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
-                <span>Desperte {5 - hatchedCount} dragão(ões)</span>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* How Exploration Works */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
-            <div className="font-display font-bold text-amber-300">1. Desvende as 3 Pistas</div>
-            <p className="text-slate-300 mt-1 leading-relaxed">
-              Os ovos nunca aparecem de imediato. Siga a bússola arcana para coletar 3 estelas rúnicas espalhadas pela região.
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
-            <div className="font-display font-bold text-amber-300">2. Masmorra Secreta & Guardião</div>
-            <p className="text-slate-300 mt-1 leading-relaxed">
-              Com as 3 pistas, o santuário oculto é revelado. Entre no altar e vença o Guardião para manifestar o ovo elemental.
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
-            <div className="font-display font-bold text-amber-300">3. Incube e Desperte o Dragão</div>
-            <p className="text-slate-300 mt-1 leading-relaxed">
-              Aqueça o ovo em Tesouros Ancestrais com batalhas reais e Essência Elemental para lutar ao lado do seu dragão 3D.
-            </p>
-          </div>
-        </section>
-
-        {/* 5 Campaign Chapters / Regions */}
-        <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="font-display text-lg font-bold text-amber-100">
-              Os Cinco Capítulos Elementais
-            </h2>
-            <span className="text-xs text-slate-400">
-              Ordem livre de exploração
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {DRAGON_EGGS.map((def, idx) => {
-              const egg = profile.campaign.eggs[def.id];
-              const mapDef = MAP_LOOKUP[def.regionId];
-              const bossDef = BOSS_MAP[def.exclusiveBossId];
-              const statusLabel =
-                egg.status === 'hatched'
-                  ? 'Chocado · Dragão Desperto'
-                  : egg.status === 'found'
-                    ? 'Ovo Encontrado'
-                    : 'Não Encontrado';
-
-              return (
-                <article
-                  key={def.id}
-                  className="rounded-2xl bg-[#120F1D] border border-purple-500/25 hover:border-amber-400/50 transition-colors overflow-hidden flex flex-col justify-between"
-                >
-                  <div>
-                    <div
-                      className="h-1 w-full"
-                      style={{
-                        background: `linear-gradient(90deg, ${def.primaryColor}, ${def.secondaryColor})`,
-                      }}
-                    />
-                    <div className="p-4 flex gap-3.5 items-start">
-                      <div
-                        className="w-20 h-20 rounded-xl overflow-hidden border shrink-0 bg-[#0A0812] flex items-center justify-center relative"
-                        style={{ borderColor: `${def.primaryColor}88` }}
-                      >
-                        {!failedImages[def.id] ? (
-                          <img
-                            src={def.imageUrl}
-                            alt={def.eggName}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedImages((prev) => ({ ...prev, [def.id]: true }))
-                            }
-                            className={`w-full h-full object-cover ${
-                              egg.status === 'not_found' ? 'opacity-60 saturate-50' : ''
-                            }`}
-                          />
-                        ) : (
-                          <Sparkles className="w-8 h-8" style={{ color: def.primaryColor }} />
-                        )}
-                        {egg.status === 'not_found' && (
-                          <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
-                            <Lock className="w-5 h-5 text-amber-200/90" />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Capítulo {idx + 1} · {def.elementLabel}
-                        </div>
-                        <h3 className="font-display text-base font-bold text-slate-50 truncate mt-0.5">
-                          {def.regionName}
-                        </h3>
-                        <div
-                          className="text-xs font-semibold mt-0.5"
-                          style={{ color: def.glowColor }}
-                        >
-                          {def.eggName}
-                        </div>
-                        <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                          {egg.status !== 'not_found' ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          ) : (
-                            <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          )}
-                          <span
-                            className={
-                              egg.status === 'hatched'
-                                ? 'text-emerald-300 font-semibold'
-                                : egg.status === 'found'
-                                  ? 'text-amber-300 font-semibold'
-                                  : 'text-slate-300'
-                            }
-                          >
-                            {statusLabel}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="px-4 pb-3 space-y-2 text-xs">
-                      <p className="text-slate-300 leading-relaxed line-clamp-2">
-                        {mapDef.description}
-                      </p>
-
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
-                        <div>
-                          <span className="text-slate-400 block text-[11px]">Pistas</span>
-                          <span className="font-mono-num font-bold text-amber-200">
-                            {egg.status !== 'not_found' ? 3 : egg.cluesFound.length}/3
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[11px]">Chefe Exclusivo</span>
-                          <span className="font-semibold text-rose-300 flex items-center gap-1 truncate">
-                            <Swords className="w-3 h-3 shrink-0" />
-                            {bossDef.name}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-[11px] text-slate-400">
-                        Masmorra Secreta:{' '}
-                        <strong className="text-slate-200">{def.secretDungeonName}</strong>
-                      </div>
-                    </div>
+      <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-6">
+        {tab === 'narrative' ? (
+          <>
+            {/* Azrak Story Banner & Continue Campaign CTA */}
+            <section className="relative rounded-2xl border border-amber-500/35 bg-gradient-to-br from-[#191128] via-[#120D1E] to-[#1D0C17] p-5 overflow-hidden">
+              <div
+                className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
+                aria-hidden="true"
+              />
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <div className="lg:col-span-8 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-wider text-rose-300 uppercase">
+                    <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>Saga Oficial de Darkoria · Kael vs. AZRAK, o Devorador de Almas</span>
                   </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-amber-100">
+                    Os Cinco Ovos Ancestrais &amp; A Cidadela Sombria
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    Os cinco dragões — Ignar, Glacius, Noxar, Sylvara e Aetherion — esconderam seus
+                    ovos por todo o continente antes do ataque de AZRAK. Avance pelos 7 capítulos,
+                    desperte os guardiões e enfrente AZRAK no trono da Cidadela Sombria.
+                  </p>
 
-                  <div className="p-4 pt-2 border-t border-white/10 bg-[#0E0B18]">
+                  <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                    {onStartCampaignStage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playEpicStart();
+                          onStartCampaignStage(nextStage.id, selectedDifficulty);
+                        }}
+                        className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider flex items-center gap-2 cursor-pointer shadow-[0_0_22px_rgba(245,158,11,0.3)] whitespace-nowrap"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>
+                          {narrative.azrakDefeated
+                            ? 'REJOGAR CONFRONTO FINAL'
+                            : `CONTINUAR CAMPANHA · ${nextStage.name.toUpperCase()}`}
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
                         audioEngine.playUiClick();
-                        onStartRegionExpedition(def.regionId);
+                        onNavigate('dragons');
                       }}
-                      className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="min-h-[42px] px-4 rounded-xl bg-[#1D1631] hover:bg-[#281F42] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>
-                        {egg.status === 'not_found' ? 'EXPLORAR REGIÃO' : 'REVISITAR REGIÃO'}
-                      </span>
+                      <Flame className="w-4 h-4 text-orange-400" />
+                      <span>Meus Dragões ({hatchedCount}/5)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onNavigate('journal');
+                      }}
+                      className="min-h-[42px] px-4 rounded-xl bg-[#1D1631] hover:bg-[#281F42] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <BookOpen className="w-4 h-4 text-sky-400" />
+                      <span>Diário</span>
                     </button>
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
+                </div>
+
+                {/* Narrative Completion Status */}
+                <div className="lg:col-span-4 rounded-xl bg-[#0D0916]/90 border border-amber-500/25 p-4 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-400 font-semibold uppercase tracking-wider">
+                      Progresso da História
+                    </span>
+                    <span className="font-mono-num font-bold text-amber-300">
+                      {narrativeProgress.completedCount}/{narrativeProgress.totalCount} Fases
+                    </span>
+                  </div>
+
+                  <div className="h-3 w-full rounded-md bg-black/75 border border-amber-500/20 overflow-hidden">
+                    <div
+                      className="darkoria-shimmer-bar h-full bg-gradient-to-r from-amber-500 via-orange-400 to-emerald-400 transition-[width] duration-300"
+                      style={{ width: `${Math.max(4, narrativeProgress.percent)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Modo Pesadelo</span>
+                    <span
+                      className={`font-bold ${
+                        isNightmareUnlocked ? 'text-rose-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {isNightmareUnlocked ? 'DESBLOQUEADO' : '100% da Jornada'}
+                    </span>
+                  </div>
+
+                  <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs">
+                    <span className="text-slate-400">Fragmentos Ancestrais</span>
+                    <span className="font-mono-num font-bold text-amber-200">
+                      {(profile.campaign.ancestralFragments ?? 0).toLocaleString('pt-BR')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Interactive SVG World Map of Darkoria (7 Chapters) */}
+            <section className="rounded-2xl border border-purple-500/30 bg-[#100C1B] p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base sm:text-lg font-bold text-amber-100 flex items-center gap-2">
+                    <MapIcon className="w-4 h-4 text-amber-400" />
+                    <span>Mapa da Campanha de Darkoria</span>
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Selecione qualquer capítulo na rota ancestral para visualizar fases, missões e recompensas.
+                  </p>
+                </div>
+                <span className="text-[11px] text-amber-200/85 font-semibold">
+                  Capítulo Atual: {activeChapter.number}/7
+                </span>
+              </div>
+
+              <div className="relative rounded-xl border border-amber-500/25 bg-gradient-to-br from-[#0A0814] via-[#130D24] to-[#190B1A] overflow-hidden">
+                <svg
+                  viewBox="0 0 1000 420"
+                  className="w-full h-56 sm:h-72 block select-none"
+                  role="img"
+                  aria-label="Mapa interativo dos 7 capítulos de Darkoria"
+                >
+                  <defs>
+                    <radialGradient id="darkoriaMapGlow" cx="50%" cy="48%" r="60%">
+                      <stop offset="0%" stopColor="rgba(168,85,247,0.16)" />
+                      <stop offset="65%" stopColor="rgba(245,158,11,0.06)" />
+                      <stop offset="100%" stopColor="rgba(5,4,10,0)" />
+                    </radialGradient>
+                  </defs>
+
+                  <rect x="0" y="0" width="1000" height="420" fill="url(#darkoriaMapGlow)" />
+
+                  {/* Decorative grid contours */}
+                  <g stroke="rgba(148,163,184,0.08)" strokeWidth="1" fill="none">
+                    <ellipse cx="500" cy="210" rx="430" ry="165" strokeDasharray="8 6" />
+                    <ellipse cx="500" cy="210" rx="280" ry="110" strokeDasharray="4 6" />
+                    <line x1="60" y1="210" x2="940" y2="210" />
+                    <line x1="500" y1="30" x2="500" y2="390" />
+                  </g>
+
+                  {/* Route connections between chapters 1..7 */}
+                  {CAMPAIGN_CHAPTERS.slice(0, -1).map((ch, idx) => {
+                    const nextCh = CAMPAIGN_CHAPTERS[idx + 1];
+                    const x1 = ch.worldMapCoords.xPct * 10;
+                    const y1 = ch.worldMapCoords.yPct * 4.2;
+                    const x2 = nextCh.worldMapCoords.xPct * 10;
+                    const y2 = nextCh.worldMapCoords.yPct * 4.2;
+                    const unlocked = isChapterUnlocked(narrative, nextCh.id);
+                    const completed = isChapterCompleted(narrative, ch.id);
+                    return (
+                      <line
+                        key={`route-${ch.id}-${nextCh.id}`}
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke={
+                          completed
+                            ? '#34D399'
+                            : unlocked
+                              ? '#F59E0B'
+                              : 'rgba(148,163,184,0.28)'
+                        }
+                        strokeWidth={unlocked ? 3.5 : 2}
+                        strokeDasharray={unlocked ? undefined : '7 6'}
+                      />
+                    );
+                  })}
+
+                  {/* 7 Chapter Nodes */}
+                  {CAMPAIGN_CHAPTERS.map((ch) => {
+                    const cx = ch.worldMapCoords.xPct * 10;
+                    const cy = ch.worldMapCoords.yPct * 4.2;
+                    const unlocked = isChapterUnlocked(narrative, ch.id);
+                    const completed = isChapterCompleted(narrative, ch.id);
+                    const isSelected = selectedChapterId === ch.id;
+                    const clearedCount = ch.stages.filter((s) =>
+                      Boolean(narrative.completedStages[s.id])
+                    ).length;
+
+                    return (
+                      <g
+                        key={ch.id}
+                        onClick={() => {
+                          audioEngine.playUiClick();
+                          setSelectedChapterId(ch.id);
+                        }}
+                        className="cursor-pointer"
+                      >
+                        {isSelected && (
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r="31"
+                            fill="none"
+                            stroke="#FDE68A"
+                            strokeWidth="2.5"
+                            strokeDasharray="6 4"
+                          />
+                        )}
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r="22"
+                          fill={
+                            completed
+                              ? '#064E3B'
+                              : unlocked
+                                ? '#1C1333'
+                                : '#110E1B'
+                          }
+                          stroke={
+                            isSelected
+                              ? '#FDE047'
+                              : completed
+                                ? '#34D399'
+                                : unlocked
+                                  ? ch.accentColor
+                                  : '#475569'
+                          }
+                          strokeWidth={isSelected ? 3.5 : 2.5}
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 5}
+                          textAnchor="middle"
+                          fill={unlocked ? '#FEF3C7' : '#94A3B8'}
+                          fontSize="15"
+                          fontWeight="800"
+                        >
+                          {ch.number === 7 ? 'AZ' : ch.number}
+                        </text>
+
+                        {/* Chapter label pill */}
+                        <rect
+                          x={cx - 64}
+                          y={cy + 28}
+                          width="128"
+                          height="34"
+                          rx="7"
+                          fill="rgba(9,7,16,0.9)"
+                          stroke={isSelected ? '#F59E0B' : 'rgba(255,255,255,0.14)'}
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 43}
+                          textAnchor="middle"
+                          fill={unlocked ? '#F8FAFC' : '#94A3B8'}
+                          fontSize="10.5"
+                          fontWeight="700"
+                        >
+                          {ch.regionLabel.length > 20
+                            ? `${ch.regionLabel.slice(0, 19)}…`
+                            : ch.regionLabel}
+                        </text>
+                        <text
+                          x={cx}
+                          y={cy + 56}
+                          textAnchor="middle"
+                          fill={
+                            completed
+                              ? '#34D399'
+                              : ch.dragonEggId
+                                ? '#FBBF24'
+                                : ch.number === 7
+                                  ? '#FB7185'
+                                  : '#CBD5E1'
+                          }
+                          fontSize="9.5"
+                          fontWeight="600"
+                        >
+                          {completed
+                            ? `Concluído (${clearedCount}/4)`
+                            : unlocked
+                              ? `${clearedCount}/4 Fases${ch.dragonEggId ? ' · Ovo' : ''}`
+                              : 'Bloqueado'}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              {/* Quick Horizontal Chapter Selector Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {CAMPAIGN_CHAPTERS.map((ch) => {
+                  const unlocked = isChapterUnlocked(narrative, ch.id);
+                  const completed = isChapterCompleted(narrative, ch.id);
+                  const selected = ch.id === selectedChapterId;
+                  return (
+                    <button
+                      key={`pill-${ch.id}`}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        setSelectedChapterId(ch.id);
+                      }}
+                      className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                        selected
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+                          : unlocked
+                            ? 'bg-[#171226] border-purple-500/30 text-slate-300 hover:border-amber-400/50'
+                            : 'bg-[#0F0C19] border-white/10 text-slate-500'
+                      }`}
+                    >
+                      {completed ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : !unlocked ? (
+                        <Lock className="w-3.5 h-3.5 text-slate-500" />
+                      ) : (
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: ch.accentColor }}
+                        />
+                      )}
+                      <span>Cap. {ch.number}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Difficulty Selector */}
+            <section className="rounded-2xl border border-purple-500/25 bg-[#110D1D] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-sm sm:text-base font-bold text-amber-100">
+                  Dificuldade da Missão
+                </h2>
+                <span className="text-xs text-slate-300">{activeDiffMeta.description}</span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {CAMPAIGN_DIFFICULTIES.map((diff) => {
+                  const locked = Boolean(diff.requiresNightmareUnlock && !isNightmareUnlocked);
+                  const selected = selectedDifficulty === diff.id;
+                  return (
+                    <button
+                      key={diff.id}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        setSelectedDifficulty(diff.id);
+                      }}
+                      className={`rounded-xl border p-3 text-left transition-all ${
+                        locked
+                          ? 'bg-[#0C0A14] border-white/10 opacity-55 cursor-not-allowed'
+                          : selected
+                            ? 'bg-[#1D1531] shadow-[0_0_16px_rgba(245,158,11,0.2)] cursor-pointer'
+                            : 'bg-[#140F22] border-white/10 hover:border-amber-400/45 cursor-pointer'
+                      }`}
+                      style={
+                        selected && !locked
+                          ? { borderColor: diff.accentColor }
+                          : undefined
+                      }
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className="font-display text-xs sm:text-sm font-bold"
+                          style={{ color: locked ? '#94A3B8' : diff.accentColor }}
+                        >
+                          {diff.label}
+                        </span>
+                        {locked ? (
+                          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        ) : (
+                          <span className="font-mono-num text-[10px] font-bold text-amber-200">
+                            ×{diff.rewardMult.toFixed(2)} Loot
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        {locked
+                          ? 'Complete 100% da jornada (5/5 Dragões ou AZRAK)'
+                          : diff.id === 'pesadelo'
+                            ? 'Chefes Reforçados · Saque Mítico/Ancestral · +Ranking'
+                            : `Inimigos ×${diff.enemyHpMult.toFixed(2)} HP`}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Selected Chapter Details & Milestone */}
+            <section
+              className="rounded-2xl border bg-[#120E1F] p-5 space-y-4"
+              style={{ borderColor: `${activeChapter.accentColor}66` }}
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                    <span style={{ color: activeChapter.accentColor }}>
+                      {activeChapter.regionLabel}
+                    </span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-rose-300 flex items-center gap-1">
+                      <Skull className="w-3.5 h-3.5" />
+                      Chefe: {activeChapterBoss.name}
+                    </span>
+                  </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-amber-100">
+                    {activeChapter.title}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {activeChapter.loreSummary}
+                  </p>
+                </div>
+
+                {/* Chapter Dragon Egg / Milestone Box */}
+                <div className="lg:w-80 shrink-0 rounded-xl border border-white/10 bg-[#0B0814] p-3.5 space-y-2.5">
+                  {activeChapterEgg ? (
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={activeChapterEgg.imageUrl}
+                        alt={activeChapterEgg.eggName}
+                        referrerPolicy="no-referrer"
+                        className="w-12 h-12 rounded-lg object-cover object-center border shadow-[0_4px_12px_rgba(0,0,0,0.6)] shrink-0"
+                        style={{ borderColor: activeChapterEgg.glowColor }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          Recompensa da Fase 4
+                        </div>
+                        <div className="font-display text-sm font-bold text-slate-100 truncate">
+                          {activeChapterEgg.eggName}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          Desperta {activeChapterEgg.dragonName}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5">
+                      <Crown className="w-6 h-6 text-amber-400 shrink-0" />
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          Marco do Capítulo {activeChapter.number}
+                        </div>
+                        <div className="text-xs font-semibold text-slate-200">
+                          {activeChapter.milestoneReward.label}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeChapterRewardClaimed ? (
+                    <div className="w-full py-2 px-3 rounded-lg bg-emerald-950/60 border border-emerald-400/40 text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Marco do Capítulo Resgatado</span>
+                    </div>
+                  ) : activeChapterCompleted && onClaimChapterReward ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playChestOpen();
+                        onClaimChapterReward(activeChapter.id);
+                      }}
+                      className="w-full min-h-[38px] px-3 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Gift className="w-4 h-4" />
+                      <span>RESGATAR MARCO (+{activeChapter.milestoneReward.coins} Ouro)</span>
+                    </button>
+                  ) : (
+                    <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1 border-t border-white/10">
+                      <span>Conclua as 4 fases para resgatar</span>
+                      <span className="font-mono-num font-bold text-amber-300">
+                        +{activeChapter.milestoneReward.crystals} Cristais
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {!activeChapterUnlocked && (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 px-4 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>
+                    Conclua o capítulo anterior para desbloquear as fases de{' '}
+                    <strong>{activeChapter.title}</strong>.
+                  </span>
+                </div>
+              )}
+
+              {/* 4 Stage Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {activeChapter.stages.map((stage) => {
+                  const unlocked = isStageUnlocked(narrative, stage.id, allFiveDragonsAwakened);
+                  const record = narrative.completedStages[stage.id];
+                  const isFirstClear = !record;
+                  const stageRewards = isFirstClear
+                    ? stage.firstClearRewards
+                    : stage.replayRewards;
+                  const stageBoss = stage.bossId ? BOSS_MAP[stage.bossId] : null;
+                  const mapDef = MAP_LOOKUP[stage.mapId];
+
+                  return (
+                    <article
+                      key={stage.id}
+                      className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-colors ${
+                        unlocked
+                          ? 'bg-[#161126] border-purple-500/30 hover:border-amber-400/55'
+                          : 'bg-[#0E0B18] border-white/10 opacity-75'
+                      }`}
+                    >
+                      <div className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
+                              <span className="text-amber-300">
+                                Fase {activeChapter.number}.{stage.stageNumber}
+                              </span>
+                              <span className="text-slate-500">·</span>
+                              <span className="text-slate-400 truncate">
+                                {stage.scenarioLabel || mapDef?.name}
+                              </span>
+                            </div>
+                            <h3 className="font-display text-base sm:text-lg font-bold text-slate-50 mt-0.5">
+                              {stage.name}
+                            </h3>
+                            <div className="text-xs text-purple-200/85 font-medium">
+                              {stage.subtitle}
+                            </div>
+                          </div>
+
+                          {record ? (
+                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-emerald-950/75 border border-emerald-400/45 text-[10px] font-bold text-emerald-200 flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Concluída
+                            </span>
+                          ) : unlocked ? (
+                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200">
+                              Disponível
+                            </span>
+                          ) : (
+                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-black/50 border border-white/15 text-[10px] font-bold text-slate-400 flex items-center gap-1">
+                              <Lock className="w-3 h-3" />
+                              Bloqueada
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
+                          {stage.description}
+                        </p>
+
+                        {/* Objectives & Boss Summary */}
+                        <div className="rounded-xl bg-[#0D0A18] border border-white/10 p-3 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400">Objetivo:</span>
+                            <span className="font-semibold text-amber-200 text-right">
+                              {stage.objectiveLabel} ({stage.objectiveTarget})
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400">Secundária (+18%):</span>
+                            <span className="font-semibold text-emerald-300 text-right">
+                              {stage.sideQuestTitle}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400">Área Secreta:</span>
+                            <span className="text-purple-200 text-right">{stage.secretAreaName}</span>
+                          </div>
+                          {stageBoss && (
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                              <span className="text-rose-300 font-semibold flex items-center gap-1">
+                                <Crown className="w-3.5 h-3.5 text-amber-400" />
+                                Chefe da Fase:
+                              </span>
+                              <span className="font-bold text-rose-200">{stageBoss.name}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Rewards & Best Time */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-amber-200 font-mono-num font-bold">
+                              +{Math.round(stageRewards.coins * activeDiffMeta.rewardMult)} Ouro
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-sky-200 font-mono-num font-bold">
+                              +{Math.round(stageRewards.crystals * activeDiffMeta.rewardMult)} Cristais
+                            </span>
+                            {isFirstClear && stage.firstClearRewards.dragonEggId && (
+                              <span className="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/45 text-orange-200 font-bold">
+                                Ovo Dracônico!
+                              </span>
+                            )}
+                          </div>
+
+                          {record && (
+                            <span className="text-slate-400 flex items-center gap-1 font-mono-num">
+                              <Clock className="w-3 h-3 text-sky-400" />
+                              {formatStageClock(record.bestTimeSec)} · {record.clearCount}×
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Stage Action Buttons */}
+                      <div className="px-4 py-3 bg-[#0E0B18] border-t border-white/10 flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={!unlocked || !onStartCampaignStage}
+                          onClick={() => {
+                            if (!unlocked || !onStartCampaignStage) return;
+                            audioEngine.playEpicStart();
+                            onStartCampaignStage(stage.id, selectedDifficulty);
+                          }}
+                          className={`flex-1 min-h-[42px] rounded-xl font-display font-bold text-xs tracking-wider flex items-center justify-center gap-2 transition-all ${
+                            unlocked && onStartCampaignStage
+                              ? 'bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] cursor-pointer'
+                              : 'bg-slate-800/70 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {unlocked ? (
+                            <>
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                              <span>{record ? 'REJOGAR FASE' : 'JOGAR FASE'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>BLOQUEADA</span>
+                            </>
+                          )}
+                        </button>
+
+                        {stage.coopCompatible && (
+                          <button
+                            type="button"
+                            disabled={!unlocked || !onStartCampaignCoop}
+                            onClick={() => {
+                              if (!unlocked || !onStartCampaignCoop) return;
+                              audioEngine.playUiClick();
+                              onStartCampaignCoop(stage.id, selectedDifficulty);
+                            }}
+                            title="Abrir sala Co-op (até 4 jogadores) para esta fase"
+                            className={`min-h-[42px] px-3.5 rounded-xl border font-display font-bold text-xs flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                              unlocked && onStartCampaignCoop
+                                ? 'bg-[#1A1632] hover:bg-[#241E45] border-sky-400/45 text-sky-200 cursor-pointer'
+                                : 'bg-[#12101C] border-white/10 text-slate-500 cursor-not-allowed'
+                            }`}
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                            <span>CO-OP (4P)</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        ) : (
+          <>
+            {/* Azrak Threat & Lore Banner (Existing 5 Dragons Free Expeditions) */}
+            <section className="relative rounded-2xl border border-amber-500/35 bg-gradient-to-br from-[#191128] via-[#120D1E] to-[#1D0C17] p-5 sm:p-6 overflow-hidden">
+              <div
+                className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
+                aria-hidden="true"
+              />
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <div className="lg:col-span-8">
+                  <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-rose-300 uppercase">
+                    <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{CAMPAIGN_LORE.antagonist}</span>
+                  </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-amber-100 mt-1.5">
+                    {CAMPAIGN_LORE.subtitle}
+                  </h2>
+                  <p className="text-sm text-slate-300 leading-relaxed mt-2">
+                    {CAMPAIGN_LORE.prologue}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onNavigate('world_map');
+                      }}
+                      className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-xs tracking-wider flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Compass className="w-4 h-4" />
+                      <span>ABRIR MAPA DO MUNDO</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onNavigate('dragons');
+                      }}
+                      className="min-h-[40px] px-4 rounded-xl bg-[#1D1631] hover:bg-[#281F42] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Flame className="w-4 h-4 text-orange-400" />
+                      <span>Meus Dragões ({hatchedCount}/5)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onNavigate('journal');
+                      }}
+                      className="min-h-[40px] px-4 rounded-xl bg-[#1D1631] hover:bg-[#281F42] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <BookOpen className="w-4 h-4 text-sky-400" />
+                      <span>Diário de Aventuras</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Seal Integrity Status */}
+                <div className="lg:col-span-4 rounded-xl bg-[#0D0916]/90 border border-amber-500/25 p-4 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-400 font-semibold uppercase tracking-wider">
+                      Selo Dimensional
+                    </span>
+                    <span className="font-mono-num font-bold text-amber-300">
+                      {foundCount}/5 Ovos
+                    </span>
+                  </div>
+
+                  <div className="h-3 w-full rounded-md bg-black/75 border border-amber-500/20 overflow-hidden">
+                    <div
+                      className="darkoria-shimmer-bar h-full bg-gradient-to-r from-rose-600 via-amber-500 to-emerald-400 transition-[width] duration-300"
+                      style={{ width: `${sealStrengthPct}%` }}
+                    />
+                  </div>
+
+                  <div className="text-xs text-slate-300 leading-relaxed">
+                    {hatchedCount === 5
+                      ? 'Os cinco dragões ancestrais despertaram! O selo dimensional de Azrak foi restaurado.'
+                      : foundCount === 5
+                        ? 'Todos os 5 ovos foram recuperados! Choque-os na Câmara de Incubação para despertar os guardiões.'
+                        : 'Explore cada região, decifre 3 pistas ocultas, abra a masmorra secreta e derrote o guardião do ovo.'}
+                  </div>
+
+                  <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs">
+                    <span className="text-slate-400">Essência Elemental</span>
+                    <span className="font-mono-num font-bold text-purple-300">
+                      {profile.campaign.elementalEssence.toLocaleString('pt-BR')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Marco de Conclusão da Fase 1: Mestre dos Cinco Dragões */}
+            <section className="rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1D132B] via-[#26162E] to-[#2C1A12] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                  <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Marco da Fase 1 · Mestre dos Cinco Dragões ({hatchedCount}/5)</span>
+                </div>
+                <h3 className="font-display text-base sm:text-lg font-bold text-amber-100">
+                  Título “Senhor dos Cinco Dragões” + 10% Atributos + Tesouro 100%
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Desperte os 5 dragões lendários para reivindicar +1.500 Ouro, +100 Cristais, +120 Essências, +15 Fragmentos Ancestrais, o título exclusivo, +10% em todos os atributos e acesso imediato ao Modo Pesadelo.
+                </p>
+              </div>
+              <div className="shrink-0">
+                {profile.campaign.fiveDragonsMasteryClaimed ? (
+                  <div className="px-4 py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center gap-2">
+                    <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>Ativo: Senhor dos Cinco Dragões · +10% Atributos</span>
+                  </div>
+                ) : hatchedCount === 5 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playChestOpen();
+                      onClaimFiveDragonsMastery();
+                    }}
+                    className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-xs tracking-wider cursor-pointer whitespace-nowrap"
+                  >
+                    RESGATAR TÍTULO &amp; +10% ATRIBUTOS
+                  </button>
+                ) : (
+                  <div className="px-4 py-2.5 rounded-xl bg-black/35 border border-amber-500/20 text-amber-200/75 text-xs font-semibold flex items-center gap-2">
+                    <Lock className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                    <span>Desperte {5 - hatchedCount} dragão(ões)</span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* How Exploration Works */}
+            <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
+                <div className="font-display font-bold text-amber-300">1. Desvende as 3 Pistas</div>
+                <p className="text-slate-300 mt-1 leading-relaxed">
+                  Os ovos nunca aparecem de imediato. Siga a bússola arcana para coletar 3 estelas rúnicas espalhadas pela região.
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
+                <div className="font-display font-bold text-amber-300">2. Masmorra Secreta &amp; Guardião</div>
+                <p className="text-slate-300 mt-1 leading-relaxed">
+                  Com as 3 pistas, o santuário oculto é revelado. Entre no altar e vença o Guardião para manifestar o ovo elemental.
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
+                <div className="font-display font-bold text-amber-300">3. Incube e Desperte o Dragão</div>
+                <p className="text-slate-300 mt-1 leading-relaxed">
+                  Aqueça o ovo em Tesouros Ancestrais com batalhas reais e Essência Elemental para lutar ao lado do seu dragão 3D.
+                </p>
+              </div>
+            </section>
+
+            {/* 5 Campaign Chapters / Regions */}
+            <section>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-display text-lg font-bold text-amber-100">
+                  Os Cinco Capítulos Elementais
+                </h2>
+                <span className="text-xs text-slate-400">
+                  Ordem livre de exploração
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {DRAGON_EGGS.map((def, idx) => {
+                  const egg = profile.campaign.eggs[def.id];
+                  const mapDef = MAP_LOOKUP[def.regionId];
+                  const bossDef = BOSS_MAP[def.exclusiveBossId];
+                  const statusLabel =
+                    egg.status === 'hatched'
+                      ? 'Chocado · Dragão Desperto'
+                      : egg.status === 'found'
+                        ? 'Ovo Encontrado'
+                        : 'Não Encontrado';
+
+                  return (
+                    <article
+                      key={def.id}
+                      className="rounded-2xl bg-[#120F1D] border border-purple-500/25 hover:border-amber-400/50 transition-colors overflow-hidden flex flex-col justify-between"
+                    >
+                      <div>
+                        <div
+                          className="h-1 w-full"
+                          style={{
+                            background: `linear-gradient(90deg, ${def.primaryColor}, ${def.secondaryColor})`,
+                          }}
+                        />
+                        <div className="p-4 flex gap-3.5 items-start">
+                          <div
+                            className="w-20 h-20 rounded-xl overflow-hidden border shrink-0 bg-[#0A0812] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06),0_6px_16px_rgba(0,0,0,0.55)] flex items-center justify-center relative"
+                            style={{ borderColor: `${def.primaryColor}88` }}
+                          >
+                            {!failedImages[def.id] ? (
+                              <img
+                                src={def.imageUrl}
+                                alt={def.eggName}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedImages((prev) => ({ ...prev, [def.id]: true }))
+                                }
+                                className={`w-full h-full object-cover object-center ${
+                                  egg.status === 'not_found' ? 'opacity-60 saturate-50' : ''
+                                }`}
+                              />
+                            ) : (
+                              <Sparkles className="w-8 h-8" style={{ color: def.primaryColor }} />
+                            )}
+                            {egg.status === 'not_found' && (
+                              <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                                <Lock className="w-5 h-5 text-amber-200/90" />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                              Capítulo {idx + 1} · {def.elementLabel}
+                            </div>
+                            <h3 className="font-display text-base font-bold text-slate-50 truncate mt-0.5">
+                              {def.regionName}
+                            </h3>
+                            <div
+                              className="text-xs font-semibold mt-0.5"
+                              style={{ color: def.glowColor }}
+                            >
+                              {def.eggName}
+                            </div>
+                            <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                              {egg.status !== 'not_found' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              ) : (
+                                <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              )}
+                              <span
+                                className={
+                                  egg.status === 'hatched'
+                                    ? 'text-emerald-300 font-semibold'
+                                    : egg.status === 'found'
+                                      ? 'text-amber-300 font-semibold'
+                                      : 'text-slate-300'
+                                }
+                              >
+                                {statusLabel}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="px-4 pb-3 space-y-2 text-xs">
+                          <p className="text-slate-300 leading-relaxed line-clamp-2">
+                            {mapDef.description}
+                          </p>
+
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                            <div>
+                              <span className="text-slate-400 block text-[11px]">Pistas</span>
+                              <span className="font-mono-num font-bold text-amber-200">
+                                {egg.status !== 'not_found' ? 3 : egg.cluesFound.length}/3
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[11px]">Chefe Exclusivo</span>
+                              <span className="font-semibold text-rose-300 flex items-center gap-1 truncate">
+                                <Swords className="w-3 h-3 shrink-0" />
+                                {bossDef.name}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-[11px] text-slate-400">
+                            Masmorra Secreta:{' '}
+                            <strong className="text-slate-200">{def.secretDungeonName}</strong>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-4 pt-2 border-t border-white/10 bg-[#0E0B18]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playUiClick();
+                            onStartRegionExpedition(def.regionId);
+                          }}
+                          className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>
+                            {egg.status === 'not_found' ? 'EXPLORAR REGIÃO' : 'REVISITAR REGIÃO'}
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
       </main>
     </div>
   );

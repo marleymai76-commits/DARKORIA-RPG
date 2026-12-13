@@ -1,4 +1,4 @@
-import {
+import type {
   BossId,
   CampaignRegionId,
   CompanionDragonState,
@@ -13,7 +13,7 @@ import {
   HeroId,
   IncubationMission,
   JournalEntry,
-} from '../types/game';
+} from '../types/game.ts';
 
 export interface RegionClueLore {
   index: number;
@@ -41,6 +41,7 @@ export interface DragonEggDefinition {
   guardianName: string;
   exclusiveBossId: BossId;
   imageUrl: string;
+  dragonImageUrl: string;
   primaryColor: string;
   secondaryColor: string;
   glowColor: string;
@@ -73,6 +74,9 @@ export const CAMPAIGN_LORE = {
     'Há milhares de anos, cinco dragões ancestrais guardavam o equilíbrio de DARKORIA, regendo Fogo, Gelo, Sombras, Natureza e Luz. Quando Azrak, o Devorador de Almas, marchou para consumir o mundo, os cinco dragões sacrificaram sua essência para aprisioná-lo em uma dimensão proibida — espalhando seus cinco ovos por regiões remotas. Hoje, fendas arcanas rasgam o selo. Cabe a você desvendar as pistas antigas, derrotar os guardiões das masmorras secretas e despertar os cinco dragões antes que Azrak retorne.',
 };
 
+export const SANCTUARY_DRAGON_BANNER_URL =
+  '/assets/images/sanctuary_fire_dragon_banner_1795603069160.jpg';
+
 export const DRAGON_EGGS: DragonEggDefinition[] = [
   {
     id: 'ignar',
@@ -86,7 +90,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Câmara da Forja Profunda',
     guardianName: 'Guardião Magmático',
     exclusiveBossId: 'pyrox',
-    imageUrl: '/src/assets/images/egg_ignar_1795287865111.jpg',
+    imageUrl: '/assets/images/egg_ignar_1795287865111.jpg',
+    dragonImageUrl: '/assets/images/dragon_ignar_portrait_1795603070292.jpg',
     primaryColor: '#EF4444',
     secondaryColor: '#F97316',
     glowColor: '#FB923C',
@@ -158,7 +163,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Cripta do Gelo Eterno',
     guardianName: 'Guardião da Geada',
     exclusiveBossId: 'kryon',
-    imageUrl: '/src/assets/images/egg_glacius_1795287864112.jpg',
+    imageUrl: '/assets/images/egg_glacius_1795287864112.jpg',
+    dragonImageUrl: '/assets/images/dragon_glacius_portrait_1795603071075.jpg',
     primaryColor: '#38BDF8',
     secondaryColor: '#E0F2FE',
     glowColor: '#7DD3FC',
@@ -230,7 +236,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Abismo das Raízes Negras',
     guardianName: 'Guardião do Véu',
     exclusiveBossId: 'umbrax',
-    imageUrl: '/src/assets/images/egg_noxar_1795287855743.jpg',
+    imageUrl: '/assets/images/egg_noxar_1795287855743.jpg',
+    dragonImageUrl: '/assets/images/dragon_noxar_portrait_1795603071299.jpg',
     primaryColor: '#9333EA',
     secondaryColor: '#1E1B4B',
     glowColor: '#C084FC',
@@ -302,7 +309,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Santuário da Árvore-Mãe',
     guardianName: 'Guardião Espinheiro',
     exclusiveBossId: 'thornax',
-    imageUrl: '/src/assets/images/egg_sylvara_1795287858396.jpg',
+    imageUrl: '/assets/images/egg_sylvara_1795287858396.jpg',
+    dragonImageUrl: '/assets/images/dragon_sylvara_portrait_1795603070911.jpg',
     primaryColor: '#10B981',
     secondaryColor: '#34D399',
     glowColor: '#4ADE80',
@@ -374,7 +382,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Câmara do Sol Selado',
     guardianName: 'Guardião Áureo',
     exclusiveBossId: 'solaris',
-    imageUrl: '/src/assets/images/egg_aetherion_1795287857566.jpg',
+    imageUrl: '/assets/images/egg_aetherion_1795287857566.jpg',
+    dragonImageUrl: '/assets/images/dragon_aetherion_portrait_1795603071622.jpg',
     primaryColor: '#F59E0B',
     secondaryColor: '#FEF3C7',
     glowColor: '#FDE68A',
@@ -948,6 +957,36 @@ export const DRAGON_SKILLS_MAP: Record<
 export function getDragonXpForLevel(level: number): number {
   const lv = Math.max(1, Math.min(MAX_DRAGON_LEVEL, Math.floor(level)));
   return Math.round(100 + (lv - 1) * 48 + Math.pow(lv - 1, 2) * 14);
+}
+
+export function grantDragonXp(
+  dragon: CompanionDragonState,
+  xpAmount: number
+): { dragon: CompanionDragonState; leveledUp: boolean } {
+  if (!dragon.unlocked || xpAmount <= 0) {
+    return { dragon, leveledUp: false };
+  }
+  let level = dragon.level;
+  let xp = dragon.xp + Math.round(xpAmount);
+  let leveledUp = false;
+
+  while (level < MAX_DRAGON_LEVEL && xp >= getDragonXpForLevel(level)) {
+    xp -= getDragonXpForLevel(level);
+    level += 1;
+    leveledUp = true;
+  }
+  if (level >= MAX_DRAGON_LEVEL) {
+    xp = 0;
+  }
+
+  return {
+    dragon: {
+      ...dragon,
+      level,
+      xp,
+    },
+    leveledUp,
+  };
 }
 
 export function getDragonEffectiveStats(

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MapId } from '../../types/game';
+import { CampaignChapterId, MapId } from '../../types/game';
 
 /**
  * World coordinate conversion:
@@ -235,6 +235,267 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
   },
 };
 
+export type ParticleDriftMode = 'rise' | 'snow' | 'float';
+
+export interface ChapterAtmosphere3D {
+  chapterId: CampaignChapterId;
+  label: string;
+  fogColor: number;
+  fogDensity: number;
+  skyTint: number;
+  groundTint: number;
+  keyLightColor: number;
+  keyLightIntensity: number;
+  rimLightColor: number;
+  rimLightIntensity: number;
+  backRimColor: number;
+  accentHex: string;
+  accentNum: number;
+  secondaryHex: string;
+  secondaryNum: number;
+  crackGlow: string;
+  stoneDark?: string;
+  stoneLight?: string;
+  macroTintA?: number;
+  macroTintB?: number;
+  fissureGain: number;
+  particlePrimaryHex: number;
+  particleSecondaryHex: number;
+  particleDriftMode: ParticleDriftMode;
+}
+
+export interface ResolvedScenePalette3D extends BiomePalette3D {
+  chapterId: CampaignChapterId | null;
+  backRimColor: number;
+  fissureGain: number;
+  particlePrimaryHex: number;
+  particleSecondaryHex: number;
+  particleDriftMode: ParticleDriftMode;
+}
+
+export const CHAPTER_ATMOSPHERE_BY_ID: Record<CampaignChapterId, ChapterAtmosphere3D> = {
+  cap_1: {
+    chapterId: 'cap_1',
+    label: 'Fronteira Sombria ao Alvorecer',
+    fogColor: 0x0b1116,
+    fogDensity: 0.0135,
+    skyTint: 0x4b7f6e,
+    groundTint: 0x16221c,
+    keyLightColor: 0xfde8c8,
+    keyLightIntensity: 2.45,
+    rimLightColor: 0x34d399,
+    rimLightIntensity: 1.38,
+    backRimColor: 0x93c5fd,
+    accentHex: '#A855F7',
+    accentNum: 0xa855f7,
+    secondaryHex: '#34D399',
+    secondaryNum: 0x34d399,
+    crackGlow: '#34d399',
+    macroTintA: 0x193428,
+    macroTintB: 0x211938,
+    fissureGain: 1.0,
+    particlePrimaryHex: 0x34d399,
+    particleSecondaryHex: 0xfde68a,
+    particleDriftMode: 'float',
+  },
+  cap_2: {
+    chapterId: 'cap_2',
+    label: 'Brasas do Vulcão Perdido',
+    fogColor: 0x1d0b07,
+    fogDensity: 0.0155,
+    skyTint: 0xc2410c,
+    groundTint: 0x2b120b,
+    keyLightColor: 0xffb370,
+    keyLightIntensity: 2.6,
+    rimLightColor: 0xf97316,
+    rimLightIntensity: 1.7,
+    backRimColor: 0xfb923c,
+    accentHex: '#F97316',
+    accentNum: 0xf97316,
+    secondaryHex: '#FACC15',
+    secondaryNum: 0xfacc15,
+    crackGlow: '#fb923c',
+    macroTintA: 0x481a10,
+    macroTintB: 0x29110f,
+    fissureGain: 1.28,
+    particlePrimaryHex: 0xf97316,
+    particleSecondaryHex: 0xfde047,
+    particleDriftMode: 'rise',
+  },
+  cap_3: {
+    chapterId: 'cap_3',
+    label: 'Nevasca do Vale Congelado',
+    fogColor: 0x091628,
+    fogDensity: 0.0148,
+    skyTint: 0x67b8f0,
+    groundTint: 0x11253d,
+    keyLightColor: 0xe6f7ff,
+    keyLightIntensity: 2.55,
+    rimLightColor: 0x38bdf8,
+    rimLightIntensity: 1.6,
+    backRimColor: 0xbae6fd,
+    accentHex: '#38BDF8',
+    accentNum: 0x38bdf8,
+    secondaryHex: '#E0F2FE',
+    secondaryNum: 0xe0f2fe,
+    crackGlow: '#7dd3fc',
+    macroTintA: 0x1a3f5e,
+    macroTintB: 0x142646,
+    fissureGain: 1.08,
+    particlePrimaryHex: 0xe0f2fe,
+    particleSecondaryHex: 0x38bdf8,
+    particleDriftMode: 'snow',
+  },
+  cap_4: {
+    chapterId: 'cap_4',
+    label: 'Bruma Espectral da Cripta Sombria',
+    fogColor: 0x0a0518,
+    fogDensity: 0.0168,
+    skyTint: 0x7e22ce,
+    groundTint: 0x160c28,
+    keyLightColor: 0xdcc4ff,
+    keyLightIntensity: 2.25,
+    rimLightColor: 0xa855f7,
+    rimLightIntensity: 1.65,
+    backRimColor: 0xc084fc,
+    accentHex: '#9333EA',
+    accentNum: 0x9333ea,
+    secondaryHex: '#E879F9',
+    secondaryNum: 0xe879f9,
+    crackGlow: '#a855f7',
+    macroTintA: 0x24133e,
+    macroTintB: 0x120a24,
+    fissureGain: 1.15,
+    particlePrimaryHex: 0xa855f7,
+    particleSecondaryHex: 0xe879f9,
+    particleDriftMode: 'float',
+  },
+  cap_5: {
+    chapterId: 'cap_5',
+    label: 'Santuário Bioluminescente Ancestral',
+    fogColor: 0x071711,
+    fogDensity: 0.0145,
+    skyTint: 0x1f9e72,
+    groundTint: 0x10271d,
+    keyLightColor: 0xdcffec,
+    keyLightIntensity: 2.48,
+    rimLightColor: 0x10b981,
+    rimLightIntensity: 1.55,
+    backRimColor: 0x6ee7b7,
+    accentHex: '#10B981',
+    accentNum: 0x10b981,
+    secondaryHex: '#A7F3D0',
+    secondaryNum: 0xa7f3d0,
+    crackGlow: '#34d399',
+    macroTintA: 0x143d2b,
+    macroTintB: 0x173022,
+    fissureGain: 1.12,
+    particlePrimaryHex: 0x34d399,
+    particleSecondaryHex: 0xfef08a,
+    particleDriftMode: 'float',
+  },
+  cap_6: {
+    chapterId: 'cap_6',
+    label: 'Esplendor Dourado do Templo Celestial',
+    fogColor: 0x191208,
+    fogDensity: 0.0128,
+    skyTint: 0xdca74c,
+    groundTint: 0x2e2313,
+    keyLightColor: 0xfff5d6,
+    keyLightIntensity: 2.75,
+    rimLightColor: 0xfbbf24,
+    rimLightIntensity: 1.62,
+    backRimColor: 0xfef08a,
+    accentHex: '#FBBF24',
+    accentNum: 0xfbbf24,
+    secondaryHex: '#FEF3C7',
+    secondaryNum: 0xfef3c7,
+    crackGlow: '#fde047',
+    macroTintA: 0x4c3a20,
+    macroTintB: 0x31261a,
+    fissureGain: 1.18,
+    particlePrimaryHex: 0xfde047,
+    particleSecondaryHex: 0xfffbeb,
+    particleDriftMode: 'float',
+  },
+  cap_7: {
+    chapterId: 'cap_7',
+    label: 'Cidadela de Obsidiana e Fissuras de Azrak',
+    fogColor: 0x10040e,
+    fogDensity: 0.0158,
+    skyTint: 0x86198f,
+    groundTint: 0x140712,
+    keyLightColor: 0xffc4dc,
+    keyLightIntensity: 2.45,
+    rimLightColor: 0xf43f5e,
+    rimLightIntensity: 1.85,
+    backRimColor: 0xa855f7,
+    accentHex: '#F43F5E',
+    accentNum: 0xf43f5e,
+    secondaryHex: '#A855F7',
+    secondaryNum: 0xa855f7,
+    crackGlow: '#f43f5e',
+    stoneDark: '#0b050f',
+    stoneLight: '#28132b',
+    macroTintA: 0x260918,
+    macroTintB: 0x200a36,
+    fissureGain: 1.48,
+    particlePrimaryHex: 0xf43f5e,
+    particleSecondaryHex: 0xa855f7,
+    particleDriftMode: 'rise',
+  },
+};
+
+export function resolveBiomePaletteForScene(
+  mapId: MapId,
+  chapterId?: CampaignChapterId | null
+): ResolvedScenePalette3D {
+  const base = BIOME_PALETTES[mapId];
+  const chapterAtmo = chapterId ? CHAPTER_ATMOSPHERE_BY_ID[chapterId] : undefined;
+  if (!chapterAtmo) {
+    return {
+      ...base,
+      chapterId: null,
+      backRimColor: 0x93c5fd,
+      fissureGain: 1.0,
+      particlePrimaryHex: base.accentNum,
+      particleSecondaryHex: base.secondaryNum,
+      particleDriftMode:
+        mapId === 'frozen_valley'
+          ? 'snow'
+          : mapId === 'lost_volcano' || mapId === 'deep_dungeon'
+            ? 'rise'
+            : 'float',
+    };
+  }
+  return {
+    ...base,
+    chapterId: chapterAtmo.chapterId,
+    fogColor: chapterAtmo.fogColor,
+    fogDensity: chapterAtmo.fogDensity,
+    skyTint: chapterAtmo.skyTint,
+    groundTint: chapterAtmo.groundTint,
+    keyLightColor: chapterAtmo.keyLightColor,
+    keyLightIntensity: chapterAtmo.keyLightIntensity,
+    rimLightColor: chapterAtmo.rimLightColor,
+    rimLightIntensity: chapterAtmo.rimLightIntensity,
+    backRimColor: chapterAtmo.backRimColor,
+    accentHex: chapterAtmo.accentHex,
+    accentNum: chapterAtmo.accentNum,
+    secondaryHex: chapterAtmo.secondaryHex,
+    secondaryNum: chapterAtmo.secondaryNum,
+    crackGlow: chapterAtmo.crackGlow,
+    stoneDark: chapterAtmo.stoneDark ?? base.stoneDark,
+    stoneLight: chapterAtmo.stoneLight ?? base.stoneLight,
+    macroTintA: chapterAtmo.macroTintA ?? base.macroTintA,
+    macroTintB: chapterAtmo.macroTintB ?? base.macroTintB,
+    fissureGain: chapterAtmo.fissureGain,
+    particlePrimaryHex: chapterAtmo.particlePrimaryHex,
+    particleSecondaryHex: chapterAtmo.particleSecondaryHex,
+    particleDriftMode: chapterAtmo.particleDriftMode,
+  };
+}
+
 function seededRandom(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -257,6 +518,7 @@ export interface ProceduralTexturePack {
   glowSpriteTexture: THREE.CanvasTexture;
   scorchDecalTexture: THREE.CanvasTexture;
   slashGradientTexture: THREE.CanvasTexture;
+  waterNormalTexture: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -273,6 +535,7 @@ export function computeBloomEmissiveIntensity(
 ): number {
   const c = colorOrHex instanceof THREE.Color ? colorOrHex : new THREE.Color(colorOrHex);
   const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  if (!Number.isFinite(lum)) return minIntensity;
   return THREE.MathUtils.clamp(targetLuminance / Math.max(0.18, lum), minIntensity, maxIntensity);
 }
 
@@ -291,6 +554,9 @@ export function setHdrBloomColor(
   } else {
     target.set(colorOrHex);
   }
+  if (!Number.isFinite(target.r) || !Number.isFinite(target.g) || !Number.isFinite(target.b)) {
+    target.setHex(0xffffff);
+  }
   if (coreMix > 0) {
     target.r = THREE.MathUtils.lerp(target.r, 1, coreMix);
     target.g = THREE.MathUtils.lerp(target.g, 1, coreMix);
@@ -298,7 +564,11 @@ export function setHdrBloomColor(
   }
   const lum = 0.2126 * target.r + 0.7152 * target.g + 0.0722 * target.b;
   const gain = THREE.MathUtils.clamp(targetLuminance / Math.max(0.18, lum), 1.35, 3.8);
-  return target.multiplyScalar(gain);
+  target.multiplyScalar(gain);
+  target.r = Math.min(16, Math.max(0, target.r));
+  target.g = Math.min(16, Math.max(0, target.g));
+  target.b = Math.min(16, Math.max(0, target.b));
+  return target;
 }
 
 export interface GroundFissureHandle {
@@ -314,17 +584,20 @@ export interface GroundFissureHandle {
  */
 export function applyAntiTilingGroundShader(
   material: THREE.MeshStandardMaterial,
-  palette: BiomePalette3D
+  palette: BiomePalette3D | ResolvedScenePalette3D
 ): GroundFissureHandle {
   const soilCol = new THREE.Color(palette.stoneDark).multiplyScalar(0.85);
   const trailCol = new THREE.Color(palette.stoneLight).multiplyScalar(1.18);
   const mossCol = new THREE.Color(palette.macroTintA).multiplyScalar(1.22);
   const deepTintCol = new THREE.Color(palette.macroTintB).multiplyScalar(1.1);
   const glowCol = new THREE.Color(palette.accentNum);
+  const fissureGain = 'fissureGain' in palette ? palette.fissureGain : 1.0;
 
   // Calibrate linear HDR emissive color for purple/biome arcane ground fissures (> 0.85 bloom threshold)
   const fissureHdr = new THREE.Color(palette.crackGlow).lerp(new THREE.Color(0xffffff), 0.14);
-  fissureHdr.multiplyScalar(computeBloomEmissiveIntensity(fissureHdr, 1.52, 2.2, 4.8));
+  fissureHdr.multiplyScalar(
+    computeBloomEmissiveIntensity(fissureHdr, 1.52, 2.2, 4.8) * fissureGain
+  );
 
   const timeUniform = { value: 0 };
 
@@ -413,8 +686,8 @@ export function applyAntiTilingGroundShader(
         float pathE = abs(wp.y + cos(wp.x * 0.14 + warp.y * 0.35) * 2.4);
         float ringPath = abs(distCenter - 15.5 + (soilMask - 0.5) * 4.5);
         float rawTrail = max(
-          max(smoothstep(4.2, 1.2, pathN), smoothstep(4.2, 1.2, pathE)),
-          max(smoothstep(3.4, 0.9, ringPath), smoothstep(10.5, 5.0, distCenter))
+          max(1.0 - smoothstep(1.2, 4.2, pathN), 1.0 - smoothstep(1.2, 4.2, pathE)),
+          max(1.0 - smoothstep(0.9, 3.4, ringPath), 1.0 - smoothstep(5.0, 10.5, distCenter))
         );
         // Erode stone trails organically with noise so borders look naturally weathered
         float trailMask = smoothstep(0.32, 0.72, rawTrail * 0.85 + dkFbm(wp * 0.28) * 0.35);
@@ -436,12 +709,12 @@ export function applyAntiTilingGroundShader(
         terrainCol = mix(terrainCol, terrainCol * 0.24, crackLine * 0.82);
 
         // Subtle diffuse glow tint around fissure lips + razor-thin HDR emissive fissure core
-        float centralFocus = smoothstep(40.0, 7.0, distCenter);
+        float centralFocus = 1.0 - smoothstep(7.0, 40.0, distCenter);
         float arcaneVein = smoothstep(0.915, 0.985, crackA) * (0.42 + centralFocus * 0.58);
         terrainCol += uGlowTint * arcaneVein * 0.22;
 
         float fissurePulse = 0.84 + 0.16 * sin(uTime * 2.1 + wp.x * 0.22 - wp.y * 0.18);
-        float dkArcaneFissure = smoothstep(0.942, 0.992, crackA) * (0.55 + centralFocus * 0.45) * fissurePulse;
+        float dkArcaneFissure = clamp(smoothstep(0.942, 0.992, crackA) * (0.55 + centralFocus * 0.45) * fissurePulse, 0.0, 1.5);
 
         // Subtle battlefield lighting focus (brighter combat center, deeper shadowed border)
         terrainCol *= (0.76 + centralFocus * 0.32);
@@ -463,11 +736,109 @@ export function applyAntiTilingGroundShader(
         totalEmissiveRadiance += uFissureHdr * dkArcaneFissure;`
       );
   };
-  material.customProgramCacheKey = () => `darkoria_ground_v4_${palette.accentNum}_${palette.crackGlow}`;
+  const cacheCh = 'chapterId' in palette && palette.chapterId ? palette.chapterId : 'biome';
+  material.customProgramCacheKey = () =>
+    `darkoria_ground_v4_${cacheCh}_${palette.accentNum}_${palette.crackGlow}`;
 
   return {
     update: (elapsedSec: number) => {
-      timeUniform.value = elapsedSec;
+      timeUniform.value = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+    },
+  };
+}
+
+export interface AnimatedWaterHandle {
+  update: (elapsedSec: number) => void;
+}
+
+/**
+ * Enhances a MeshPhysicalMaterial water surface with dual-octave animated ripple normals,
+ * Fresnel grazing reflection boost, and subtle abyssal/bioluminescent depth caustics.
+ */
+export function applyAnimatedWaterShader(
+  material: THREE.MeshPhysicalMaterial,
+  palette: BiomePalette3D,
+  isVolcanicLava = false
+): AnimatedWaterHandle {
+  const deepCol = new THREE.Color(isVolcanicLava ? 0x260805 : palette.stoneDark).lerp(
+    new THREE.Color(isVolcanicLava ? 0x7c2d12 : palette.fogColor),
+    0.55
+  );
+  const sheenCol = new THREE.Color(isVolcanicLava ? 0xfb923c : palette.skyTint).lerp(
+    new THREE.Color(palette.accentNum),
+    0.35
+  );
+  const timeUniform = { value: 0 };
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = timeUniform;
+    shader.uniforms.uWaterDeep = { value: deepCol };
+    shader.uniforms.uWaterSheen = { value: sheenCol };
+    shader.uniforms.uIsLava = { value: isVolcanicLava ? 1.0 : 0.0 };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWaterTime;
+        varying vec3 vWaterWorldPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec4 wpTmp = modelMatrix * vec4(transformed, 1.0);
+        float swell = sin(wpTmp.x * 0.45 + uWaterTime * 1.35) * cos(wpTmp.z * 0.42 - uWaterTime * 1.05);
+        transformed.y += swell * 0.035;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWaterTime;
+        uniform vec3 uWaterDeep;
+        uniform vec3 uWaterSheen;
+        uniform float uIsLava;
+        varying vec3 vWaterWorldPos;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec2 wuv = vWaterWorldPos.xz;
+        float rA = sin(wuv.x * 1.9 + uWaterTime * 1.8) * cos(wuv.y * 1.7 - uWaterTime * 1.4);
+        float rB = sin((wuv.x + wuv.y) * 2.8 - uWaterTime * 2.1);
+        float caustic = smoothstep(0.35, 0.98, 0.5 + 0.28 * rA + 0.22 * rB);
+        diffuseColor.rgb = mix(uWaterDeep, diffuseColor.rgb + uWaterSheen * 0.28, caustic * 0.52);`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        vec2 ruv = vWaterWorldPos.xz;
+        float ripple = 0.5 + 0.5 * sin(ruv.x * 3.1 + uWaterTime * 2.2) * cos(ruv.y * 2.9 - uWaterTime * 1.7);
+        roughnessFactor = mix(roughnessFactor, uIsLava > 0.5 ? 0.48 : 0.06, ripple * 0.6);`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        vec3 viewDelta = cameraPosition - vWaterWorldPos;
+        float viewLen = length(viewDelta);
+        vec3 viewDirW = viewLen > 0.0001 ? viewDelta / viewLen : vec3(0.0, 1.0, 0.0);
+        float fresnel = pow(max(0.0001, 1.0 - clamp(abs(viewDirW.y), 0.0, 0.9999)), 2.6);
+        float shimmer = 0.5 + 0.5 * sin(vWaterWorldPos.x * 2.4 + uWaterTime * 2.3 + cos(vWaterWorldPos.z * 2.1 - uWaterTime * 1.6));
+        totalEmissiveRadiance += uWaterSheen * fresnel * (0.28 + shimmer * 0.24);`
+      );
+  };
+  material.customProgramCacheKey = () =>
+    `darkoria_water_v1_${palette.accentNum}_${isVolcanicLava ? 1 : 0}`;
+
+  return {
+    update: (elapsedSec: number) => {
+      timeUniform.value = Number.isFinite(elapsedSec) ? elapsedSec : 0;
     },
   };
 }
@@ -475,9 +846,10 @@ export function applyAntiTilingGroundShader(
 export function createProceduralTexturePack(
   mapId: MapId,
   maxAnisotropy: number,
-  quality: 'high' | 'balanced' | 'mobile_eco'
+  quality: 'high' | 'balanced' | 'mobile_eco',
+  paletteOverride?: BiomePalette3D | ResolvedScenePalette3D
 ): ProceduralTexturePack {
-  const palette = BIOME_PALETTES[mapId];
+  const palette = paletteOverride ?? BIOME_PALETTES[mapId];
   const aniso = Math.min(8, Math.max(1, maxAnisotropy));
 
   // 1. High-Resolution Seamless Multi-Layer Organic Terrain (1024px on High/Balanced, 512px on Eco)
@@ -855,10 +1227,11 @@ export function createProceduralTexturePack(
   gCanvas.width = 128;
   gCanvas.height = 128;
   const gCtx = gCanvas.getContext('2d')!;
-  const gGrad = gCtx.createRadialGradient(64, 64, 2, 64, 64, 62);
-  gGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  gGrad.addColorStop(0.24, 'rgba(255, 255, 255, 0.72)');
-  gGrad.addColorStop(0.6, 'rgba(255, 255, 255, 0.18)');
+  gCtx.clearRect(0, 0, 128, 128);
+  const gGrad = gCtx.createRadialGradient(64, 64, 2, 64, 64, 52);
+  gGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  gGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.65)');
+  gGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.16)');
   gGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   gCtx.fillStyle = gGrad;
   gCtx.fillRect(0, 0, 128, 128);
@@ -1025,6 +1398,36 @@ export function createProceduralTexturePack(
   const smokePuffTexture = new THREE.CanvasTexture(smCanvas);
   smokePuffTexture.colorSpace = THREE.SRGBColorSpace;
 
+  // 11. Seamless Water Ripple Bump/Normal Height Texture (256x256)
+  const wSize = 256;
+  const wCan = document.createElement('canvas');
+  wCan.width = wSize;
+  wCan.height = wSize;
+  const wCtx = wCan.getContext('2d')!;
+  wCtx.fillStyle = '#808080';
+  wCtx.fillRect(0, 0, wSize, wSize);
+  for (let i = 0; i < 140; i++) {
+    const wx = rand() * wSize;
+    const wy = rand() * wSize;
+    const rx = 14 + rand() * 34;
+    const ry = 6 + rand() * 14;
+    const bright = rand() > 0.5 ? 'rgba(218,218,218,0.22)' : 'rgba(42,42,42,0.24)';
+    drawTiled(wx, wy, Math.max(rx, ry), (tx, ty) => {
+      const wg = wCtx.createRadialGradient(tx, ty, 1, tx, ty, rx);
+      wg.addColorStop(0, bright);
+      wg.addColorStop(1, 'rgba(128,128,128,0)');
+      wCtx.fillStyle = wg;
+      wCtx.beginPath();
+      wCtx.ellipse(tx, ty, rx, ry, rand() * 0.5, 0, Math.PI * 2);
+      wCtx.fill();
+    });
+  }
+  const waterNormalTexture = new THREE.CanvasTexture(wCan);
+  waterNormalTexture.wrapS = THREE.RepeatWrapping;
+  waterNormalTexture.wrapT = THREE.RepeatWrapping;
+  waterNormalTexture.repeat.set(8, 8);
+  waterNormalTexture.anisotropy = aniso;
+
   return {
     groundColor,
     groundBump,
@@ -1039,6 +1442,7 @@ export function createProceduralTexturePack(
     glowSpriteTexture,
     scorchDecalTexture,
     slashGradientTexture,
+    waterNormalTexture,
     dispose: () => {
       groundColor.dispose();
       groundBump.dispose();
@@ -1053,6 +1457,7 @@ export function createProceduralTexturePack(
       glowSpriteTexture.dispose();
       scorchDecalTexture.dispose();
       slashGradientTexture.dispose();
+      waterNormalTexture.dispose();
     },
   };
 }

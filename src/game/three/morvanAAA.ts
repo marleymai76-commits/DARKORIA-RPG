@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import { PlayerEntity } from '../engine';
 import { HeroShowcaseAction } from './kaelAAA';
 import { computeBloomEmissiveIntensity } from './materials';
+import {
+  attachHeroEquipmentVisuals,
+  buildDetailedHumanEyesAndEars,
+  buildSculptedHandGroup,
+  createAnatomicalLimbGeo,
+  createAnatomicalPelvisGeo,
+  createAnatomicalTorsoGeo,
+  createAnatomySkinMaps,
+  createHairStrandMaps,
+  createSculptedHumanHeadGeo,
+  createTaperedHairLockGeo,
+  HeroVisualLoadout,
+} from './realisticAnatomy3d';
 
 export interface MorvanPbrTextures {
   obsidianArmorColor: THREE.CanvasTexture;
@@ -33,6 +46,7 @@ export interface MorvanAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
 }
@@ -60,9 +74,9 @@ export function createMorvanPbrTextures(
   const rand = makeSeededRand(66191);
 
   const aGrad = aCtx.createLinearGradient(0, 0, 0, res);
-  aGrad.addColorStop(0, '#1e1433');
-  aGrad.addColorStop(0.5, '#120b20');
-  aGrad.addColorStop(1, '#080510');
+  aGrad.addColorStop(0, '#32244d');
+  aGrad.addColorStop(0.5, '#211638');
+  aGrad.addColorStop(1, '#120b21');
   aCtx.fillStyle = aGrad;
   aCtx.fillRect(0, 0, res, res);
 
@@ -277,34 +291,36 @@ export function createMorvanPbrTextures(
   sparkCanvas.width = 64;
   sparkCanvas.height = 64;
   const spCtx = sparkCanvas.getContext('2d')!;
-  const spGrad = spCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  spGrad.addColorStop(0, 'rgba(255,255,255,1)');
-  spGrad.addColorStop(0.3, 'rgba(233,213,255,0.92)');
-  spGrad.addColorStop(0.66, 'rgba(168,85,247,0.48)');
+  spCtx.clearRect(0, 0, 64, 64);
+  const spGrad = spCtx.createRadialGradient(32, 32, 1, 32, 32, 25);
+  spGrad.addColorStop(0, 'rgba(243,232,255,0.95)');
+  spGrad.addColorStop(0.32, 'rgba(216,180,254,0.85)');
+  spGrad.addColorStop(0.68, 'rgba(168,85,247,0.34)');
   spGrad.addColorStop(1, 'rgba(88,28,135,0)');
   spCtx.fillStyle = spGrad;
   spCtx.fillRect(0, 0, 64, 64);
   const voidSparkSprite = new THREE.CanvasTexture(sparkCanvas);
   voidSparkSprite.colorSpace = THREE.SRGBColorSpace;
 
-  // 6. Enormous Sacred Ritual Magic Circle for Apocalipse do Oráculo (Ultimate)
+  // 6. Sacred Ritual Magic Circle for Apocalipse do Oráculo (Ultimate)
   const sealSize = isMobileEco ? 256 : 512;
   const sealCanvas = document.createElement('canvas');
   sealCanvas.width = sealSize;
   sealCanvas.height = sealSize;
   const slCtx = sealCanvas.getContext('2d')!;
+  slCtx.clearRect(0, 0, sealSize, sealSize);
   slCtx.scale(sealSize / 512, sealSize / 512);
   const cx = 256;
   const cy = 256;
 
-  const sGrad = slCtx.createRadialGradient(cx, cy, 12, cx, cy, 248);
-  sGrad.addColorStop(0, 'rgba(232, 121, 249, 0.42)');
-  sGrad.addColorStop(0.45, 'rgba(147, 51, 234, 0.25)');
-  sGrad.addColorStop(0.84, 'rgba(192, 132, 252, 0.5)');
+  const sGrad = slCtx.createRadialGradient(cx, cy, 12, cx, cy, 238);
+  sGrad.addColorStop(0, 'rgba(232, 121, 249, 0.36)');
+  sGrad.addColorStop(0.45, 'rgba(147, 51, 234, 0.22)');
+  sGrad.addColorStop(0.84, 'rgba(192, 132, 252, 0.44)');
   sGrad.addColorStop(1, 'rgba(88, 28, 135, 0)');
   slCtx.fillStyle = sGrad;
   slCtx.beginPath();
-  slCtx.arc(cx, cy, 248, 0, Math.PI * 2);
+  slCtx.arc(cx, cy, 238, 0, Math.PI * 2);
   slCtx.fill();
 
   slCtx.strokeStyle = '#f5d0fe';
@@ -382,75 +398,372 @@ export function createMorvanPbrTextures(
 }
 
 /**
- * Builds an articulated shadowy tattered cloak segment for Morvan.
+ * Builds a draped, pleated 3D cloth cloak or vestment segment with natural vertical folds and jagged tattered hem.
  */
-function createOracleCloakSegmentGeo(
+function createDrapedShadowCloakGeo(
   topHalfW: number,
   botHalfW: number,
   height: number,
-  jaggedHem: boolean
-): THREE.ExtrudeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-topHalfW, 0);
-  s.lineTo(topHalfW, 0);
-  s.lineTo(botHalfW, -height);
-  if (jaggedHem) {
-    s.lineTo(botHalfW * 0.66, -height * 0.78);
-    s.lineTo(botHalfW * 0.36, -height * 1.18);
-    s.lineTo(0, -height * 0.86);
-    s.lineTo(-botHalfW * 0.36, -height * 1.18);
-    s.lineTo(-botHalfW * 0.66, -height * 0.78);
-    s.lineTo(-botHalfW, -height * 1.05);
-  } else {
-    s.lineTo(-botHalfW, -height);
-  }
-  s.closePath();
+  foldAmp: number,
+  jaggedHem: boolean,
+  segX: number,
+  segY: number
+): THREE.BufferGeometry {
+  const cols = segX + 1;
+  const rows = segY + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
 
-  return new THREE.ExtrudeGeometry(s, {
-    depth: 0.026,
-    bevelEnabled: true,
-    bevelSegments: 1,
-    steps: 1,
-    bevelSize: 0.008,
-    bevelThickness: 0.008,
-  });
+  for (let iy = 0; iy <= segY; iy++) {
+    const v = iy / segY;
+    const halfW = THREE.MathUtils.lerp(topHalfW, botHalfW, v);
+    for (let ix = 0; ix <= segX; ix++) {
+      const u = ix / segX;
+      const su = u * 2 - 1;
+      const idx = iy * cols + ix;
+
+      const x = su * halfW;
+      let y = -v * height;
+      if (jaggedHem && v > 0.72) {
+        const edgeFactor = (v - 0.72) / 0.28;
+        const jag =
+          Math.sin(u * Math.PI * 6.5) * 0.045 +
+          Math.cos(u * Math.PI * 11.0) * 0.024;
+        y -= Math.max(0, jag + 0.025) * edgeFactor;
+      }
+
+      const wrapZ = (1 - su * su) * -0.05 * (1 - v * 0.42);
+      const foldZ = Math.sin(su * Math.PI * 2.5) * foldAmp * (0.25 + v * 0.75);
+      const swayZ = -v * 0.038;
+      const z = wrapZ + foldZ + swayZ;
+
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = 1 - v;
+    }
+  }
+
+  for (let iy = 0; iy < segY; iy++) {
+    for (let ix = 0; ix < segX; ix++) {
+      const a = iy * cols + ix;
+      const b = a + 1;
+      const c = (iy + 1) * cols + ix;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
-/**
- * Builds Morvan's jagged obsidian-violet arcane shoulder mantle.
- */
-function createArcanePauldronGeo(): THREE.ExtrudeGeometry {
+function createSculptedMorvanPlateGeo(
+  topW: number,
+  botW: number,
+  height: number,
+  depth: number
+): THREE.ExtrudeGeometry {
   const s = new THREE.Shape();
-  s.moveTo(-0.2, -0.09);
-  s.quadraticCurveTo(-0.22, 0.14, 0.0, 0.22);
-  s.lineTo(0.24, 0.34); // Upward swept obsidian wing-horn
-  s.quadraticCurveTo(0.32, 0.12, 0.24, -0.14);
-  s.quadraticCurveTo(0.02, -0.18, -0.2, -0.09);
+  s.moveTo(-topW * 0.5, height * 0.5);
+  s.quadraticCurveTo(0, height * 0.58, topW * 0.5, height * 0.5);
+  s.quadraticCurveTo(topW * 0.54, 0, botW * 0.5, -height * 0.46);
+  s.quadraticCurveTo(0, -height * 0.58, -botW * 0.5, -height * 0.46);
+  s.quadraticCurveTo(-topW * 0.54, 0, -topW * 0.5, height * 0.5);
+  s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 0.24,
+    depth,
     bevelEnabled: true,
     bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.032,
-    bevelThickness: 0.035,
+    bevelSize: Math.min(0.014, depth * 0.45),
+    bevelThickness: Math.min(0.014, depth * 0.45),
+    curveSegments: 10,
+  });
+  geo.center();
+  return geo;
+}
+
+function createMorvanBootGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.066, -0.038);
+  s.lineTo(0.066, -0.038);
+  s.quadraticCurveTo(0.078, 0.09, 0.066, 0.195);
+  s.quadraticCurveTo(0.04, 0.255, 0, 0.28);
+  s.quadraticCurveTo(-0.04, 0.255, -0.066, 0.195);
+  s.quadraticCurveTo(-0.078, 0.09, -0.066, -0.038);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.078,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.016,
+    bevelThickness: 0.016,
+    curveSegments: 10,
+  });
+  geo.center();
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+function createSkullJawGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.028, 0.018);
+  s.lineTo(0.028, 0.018);
+  s.lineTo(0.021, -0.028);
+  s.quadraticCurveTo(0, -0.04, -0.021, -0.028);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.006,
+    bevelThickness: 0.006,
   });
   geo.center();
   return geo;
 }
 
 /**
+ * Vertex-sculpted pleated open-front sorcerer coat skirt with natural fabric folds and arched hem drape.
+ */
+function createPleatedSorcererCoatGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segU = isMobileEco ? 18 : 26;
+  const segV = isMobileEco ? 8 : 12;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = waist top (y=0.68), 1 = lower hem (y=0.0)
+    const y = THREE.MathUtils.lerp(0.68, 0.0, v);
+    const baseR = THREE.MathUtils.lerp(0.168, 0.295, Math.pow(v, 0.88));
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      // Open-front wrap from +0.26*PI around back to 1.74*PI (leaves clean front split)
+      const angle = THREE.MathUtils.lerp(Math.PI * 0.26, Math.PI * 1.74, u);
+      const edgeTaper = Math.sin(u * Math.PI);
+      const pleat =
+        Math.sin(u * Math.PI * 7) * 0.018 * (0.2 + v * 0.85) * (0.35 + edgeTaper * 0.65);
+      const hemWave =
+        v > 0.72
+          ? Math.sin(u * Math.PI * 9) * 0.022 * ((v - 0.72) / 0.28) * edgeTaper
+          : 0;
+      const r = baseR + pleat;
+      const x = Math.sin(angle) * r;
+      const z = Math.cos(angle) * r * 0.88;
+
+      const idx = iv * cols + iu;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y - hemWave;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = 1 - v;
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Vertex-sculpted flared gothic sorcerer collar framing the back of the neck and clavicles.
+ */
+function createFlaredSorcererCollarGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segU = isMobileEco ? 16 : 22;
+  const segV = isMobileEco ? 5 : 7;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = base collar line, 1 = tall flared upper rim
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const su = u * 2 - 1; // -1..1 left to right across back
+      const angle = su * Math.PI * 0.68; // wraps around back (-Z) toward sides
+      const taperFront = Math.pow(Math.cos(su * Math.PI * 0.48), 0.72);
+      const height = (0.045 + 0.145 * taperFront) * v;
+      const radX = THREE.MathUtils.lerp(0.118, 0.168, v);
+      const radZ = THREE.MathUtils.lerp(0.11, 0.155, v);
+      const fold = Math.sin(su * Math.PI * 3) * 0.008 * v;
+
+      const x = Math.sin(angle) * (radX + fold);
+      const y = height - (1 - taperFront) * 0.03;
+      const z = -Math.cos(angle) * (radZ + fold) - v * 0.03;
+
+      const idx = iv * cols + iu;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Seamless sculpted draped shadow cowl with overhanging brow folds and swept back peak.
+ */
+function createSculptedSorcererCowlGeo(isMobileEco: boolean): THREE.BufferGeometry {
+  const segU = isMobileEco ? 16 : 24;
+  const segV = isMobileEco ? 10 : 14;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const positions = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = lower neck drape -> 1 = swept rear cowl tip
+    const baseY =
+      v < 0.7
+        ? THREE.MathUtils.lerp(-0.025, 0.215, v / 0.7)
+        : THREE.MathUtils.lerp(0.215, 0.145, (v - 0.7) / 0.3);
+    const sweepBackZ =
+      v < 0.4
+        ? 0
+        : -Math.pow((v - 0.4) / 0.6, 1.5) * 0.24;
+    const baseR =
+      v < 0.25
+        ? THREE.MathUtils.lerp(0.148, 0.168, v / 0.25)
+        : THREE.MathUtils.lerp(0.168, 0.01, Math.pow((v - 0.25) / 0.75, 1.2));
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const su = u * 2 - 1; // -1..1
+      // Open face arch in front (+Z); leaves face clear while framing cheekbones and overhanging brow
+      const maxSpan = THREE.MathUtils.lerp(Math.PI * 0.78, Math.PI * 0.98, Math.min(1, v * 1.4));
+      const angle = su * maxSpan;
+      const drapePleat = Math.sin(su * Math.PI * 4) * 0.011 * (1 - v * 0.55);
+      const browTip = v > 0.45 && v < 0.78 ? Math.cos(su * Math.PI) * -0.012 : 0;
+
+      const r = baseR + drapePleat;
+      const x = Math.sin(angle) * r;
+      const z = -Math.cos(angle) * r * 1.08 + sweepBackZ;
+      const y = baseY + browTip;
+
+      const idx = iv * cols + iu;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Faceted hexagonal arcane crystal prism (replaces plain cones/octahedrons).
+ */
+function createFacetedCrystalGeo(radius: number, height: number): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(radius * 0.14, radius, height, 6, 1, false);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y > height * 0.45) {
+      pos.setY(i, height * 0.62);
+    } else if (y < -height * 0.45) {
+      pos.setX(i, pos.getX(i) * 0.55);
+      pos.setZ(i, pos.getZ(i) * 0.55);
+      pos.setY(i, -height * 0.62);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Contoured anatomical skull cranium pendant (brow ridge, cheekbones, tapered cranium).
+ */
+function createSculptedSkullCraniumGeo(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.044, 14, 12);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    if (y < 0) {
+      x *= 0.82;
+      z *= 0.92;
+    } else {
+      z *= 1.08;
+    }
+    if (z > 0.02 && y > -0.01 && y < 0.025 && Math.abs(x) < 0.026) {
+      z -= 0.008; // orbital eye indentation
+    }
+    pos.setXYZ(i, x, y * 1.12, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Builds MORVAN — Oráculo das Sombras AAA 3D Dark Sorcerer:
- * - Sculpted imposing robed sorcerer with obsidian-black PBR arcane armor & metallic violet trim
- * - Deep pointed magic hood, twin curved obsidian horns & piercing glowing violet eyes
- * - Embedded glowing amethyst crystals on chest, belt, gauntlets & spiked pauldrons
- * - Glowing arcane runes running across dark-purple robes & 3-segment flowing shadow cloak
- * - Swirling dark-violet shadow energy ribbons & rising particles around body
- * - Legendary Obsidian Staff with large levitating purple crystal inside twin gyro-rings,
- *   helical violet energy coil & permanent orbiting magic sparks
- * - THREE SIGNATURE SEEKING ORBS (Orbes Perseguidores) with glowing cores, spinning rune rings,
- *   independent orbit animations, homing pursuit trajectories & AOE violet explosions
- * - Full spell animations: Idle, Walk, Run, Attack (Orbe das Sombras), Explosão Arcana,
- *   Tempestade Sombria, Ultimate (Apocalipse do Oráculo), Victory!
+ * - Tall, gaunt 1:7.8 dark-fantasy sorcerer proportions (matching collectible figure illustration)
+ * - Fitted pointed shadow cowl, gaunt shadowy face with dark hair strands, curved obsidian horns & glowing violet eyes
+ * - Layered jagged cloth & obsidian shoulder mantle with embedded glowing amethyst crystals
+ * - Bone skull talisman necklace, runic open-front battle robe coat & pleated 3-segment shadow cloak
+ * - Swirling dark-violet energy ribbons, left-hand levitating orb & proportional twisted runic staff
+ * - THREE SIGNATURE SEEKING ORBS (Orbes Perseguidores) + Tempestade & Apocalipse do Oráculo VFX
  */
 export function buildMorvanAAAHeroRig(
   pbr: MorvanPbrTextures,
@@ -498,179 +811,345 @@ export function buildMorvanAAAHeroRig(
     return m;
   };
 
-  // --- PBR Materials ---
+  const segS = isMobileEco ? 12 : 16;
+  const segR = isMobileEco ? 10 : 14;
+  const segT = isMobileEco ? 16 : 24;
+  const segL = isMobileEco ? 14 : 20;
+
+  // --- PBR Materials (Collectible Statue Finish) ---
   const obsidianArmorMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pbr.obsidianArmorColor,
-      roughnessMap: pbr.obsidianArmorRoughness,
-      bumpMap: pbr.obsidianArmorBump,
-      bumpScale: 0.036,
-      roughness: 0.3,
-      metalness: 0.88,
-    }),
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: pbr.obsidianArmorColor,
+          roughnessMap: pbr.obsidianArmorRoughness,
+          bumpMap: pbr.obsidianArmorBump,
+          bumpScale: 0.04,
+          roughness: 0.3,
+          metalness: 0.88,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: pbr.obsidianArmorColor,
+          roughnessMap: pbr.obsidianArmorRoughness,
+          bumpMap: pbr.obsidianArmorBump,
+          bumpScale: 0.04,
+          roughness: 0.3,
+          metalness: 0.88,
+          anisotropy: 0.68,
+        }),
     true
   );
 
   const darkUnderMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x0d0916,
-      roughness: 0.72,
-      metalness: 0.32,
+      color: 0x0e0a18,
+      roughness: 0.74,
+      metalness: 0.22,
+    }),
+    true
+  );
+
+  const leatherMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x241630,
+      bumpMap: pbr.obsidianArmorBump,
+      bumpScale: 0.022,
+      roughness: 0.78,
+      metalness: 0.1,
     }),
     true
   );
 
   const violetTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x9f67ff,
-      roughness: 0.24,
-      metalness: 0.92,
-      bumpMap: pbr.violetMetalBump,
-      bumpScale: 0.022,
-    }),
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x9f67ff,
+          roughness: 0.24,
+          metalness: 0.92,
+          bumpMap: pbr.violetMetalBump,
+          bumpScale: 0.026,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x9f67ff,
+          roughness: 0.22,
+          metalness: 0.94,
+          anisotropy: 0.76,
+          bumpMap: pbr.violetMetalBump,
+          bumpScale: 0.026,
+          clearcoat: 0.16,
+        }),
     true
   );
 
   const runicRobeMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pbr.sorcererRobeColor,
-      emissive: new THREE.Color(0xc084fc),
-      emissiveMap: pbr.sorcererRobeRunes,
-      emissiveIntensity: 1.4,
-      roughness: 0.78,
-      metalness: 0.12,
-      side: THREE.DoubleSide,
-    }),
-    true
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: pbr.sorcererRobeColor,
+          emissive: new THREE.Color(0xc084fc),
+          emissiveMap: pbr.sorcererRobeRunes,
+          emissiveIntensity: 1.25,
+          roughness: 0.8,
+          metalness: 0.06,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: pbr.sorcererRobeColor,
+          emissive: new THREE.Color(0x9333ea),
+          emissiveMap: pbr.sorcererRobeRunes,
+          emissiveIntensity: 0.78,
+          roughness: 0.8,
+          metalness: 0.06,
+          sheen: 0.72,
+          sheenRoughness: 0.54,
+          sheenColor: new THREE.Color(0xc084fc),
+          side: THREE.DoubleSide,
+        }),
+    false
   );
 
   const shadowClothMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2a0f4a,
+      color: 0x261042,
       roughness: 0.82,
-      metalness: 0.1,
+      metalness: 0.08,
       side: THREE.DoubleSide,
     }),
     true
   );
 
+  const skinMaps = createAnatomySkinMaps('gaunt', isMobileEco ? 2 : 4, isMobileEco);
   const voidFaceMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x05020a,
-      roughness: 0.95,
+      color: 0x8d7ca6,
+      map: skinMaps.colorMap,
+      bumpMap: skinMaps.bumpMap,
+      bumpScale: 0.016,
+      roughnessMap: skinMaps.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.05,
+    })
+  );
+  const skullSocketMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0b0612,
+      roughness: 0.9,
       metalness: 0.05,
     })
   );
 
-  const violetGlowCol = new THREE.Color(0xc084fc);
+  const hairMaps = createHairStrandMaps(0x161224, isMobileEco);
+  const hairMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hairMaps.colorMap,
+      bumpMap: hairMaps.bumpMap,
+      bumpScale: 0.016,
+      roughnessMap: hairMaps.roughnessMap,
+      roughness: 0.65,
+      metalness: 0.1,
+    }),
+    true
+  );
+
+  const violetGlowCol = new THREE.Color(0x7e22ce);
   const crystalGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf5d0fe,
+      color: 0xa855f7,
       emissive: violetGlowCol,
-      emissiveIntensity: computeBloomEmissiveIntensity(violetGlowCol, 2.0, 2.5, 5.0),
-      roughness: 0.1,
-      metalness: 0.25,
+      emissiveIntensity: computeBloomEmissiveIntensity(violetGlowCol, 0.65, 0.78, 1.15),
+      roughness: 0.16,
+      metalness: 0.22,
     })
   );
 
-  const magentaGlowCol = new THREE.Color(0xe879f9);
+  const boneTalismanMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xa89fb8,
+      roughness: 0.62,
+      metalness: 0.1,
+    }),
+    true
+  );
+
+  const magentaGlowCol = new THREE.Color(0x9333ea);
   const eyeGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xe9d5ff,
       emissive: magentaGlowCol,
-      emissiveIntensity: computeBloomEmissiveIntensity(magentaGlowCol, 2.2, 2.8, 5.2),
-      roughness: 0.08,
+      emissiveIntensity: computeBloomEmissiveIntensity(magentaGlowCol, 0.85, 0.98, 1.45),
+      roughness: 0.12,
       metalness: 0.1,
     })
   );
 
-  // --- Shared Local Geometries ---
-  const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const sphereGeo = trackGeo(new THREE.SphereGeometry(0.5, 16, 12));
-  const cylGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, 12));
+  // --- Shared Local Sculpted Geometries (Realistic 1:7.8 Proportions, Zero Blocks) ---
+  const sphereGeo = trackGeo(new THREE.SphereGeometry(0.5, segS, segR));
+  const cylGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, segR));
   const coneGeo = trackGeo(new THREE.ConeGeometry(0.5, 1, 8));
   const octaGeo = trackGeo(new THREE.OctahedronGeometry(0.5, 0));
   const icosaGeo = trackGeo(new THREE.IcosahedronGeometry(0.5, 1));
-  const torusGeo = trackGeo(new THREE.TorusGeometry(0.5, 0.075, 10, 28));
-  const limbCapGeo = trackGeo(new THREE.CapsuleGeometry(0.095, 0.34, 6, 12));
+  const torusGeo = trackGeo(new THREE.TorusGeometry(0.5, 0.042, isMobileEco ? 7 : 10, segT));
+  const thinRingGeo = trackGeo(new THREE.TorusGeometry(0.5, 0.022, isMobileEco ? 7 : 10, segT));
 
-  // Contoured Robed Arcane Torso
+  const thighCapGeo = trackGeo(
+    createAnatomicalLimbGeo('thigh', {
+      length: 0.4,
+      radiusTop: 0.072,
+      radiusMid: 0.062,
+      radiusBot: 0.046,
+      muscleTone: 0.85,
+      isMobileEco,
+    })
+  );
+  const shinCapGeo = trackGeo(
+    createAnatomicalLimbGeo('shin', {
+      length: 0.4,
+      radiusTop: 0.056,
+      radiusMid: 0.056,
+      radiusBot: 0.036,
+      muscleTone: 0.85,
+      isMobileEco,
+    })
+  );
+  const upperArmCapGeo = trackGeo(
+    createAnatomicalLimbGeo('upper_arm', {
+      length: 0.28,
+      radiusTop: 0.054,
+      radiusMid: 0.048,
+      radiusBot: 0.038,
+      muscleTone: 0.84,
+      isMobileEco,
+    })
+  );
+  const forearmCapGeo = trackGeo(
+    createAnatomicalLimbGeo('forearm', {
+      length: 0.27,
+      radiusTop: 0.046,
+      radiusMid: 0.042,
+      radiusBot: 0.031,
+      muscleTone: 0.84,
+      isMobileEco,
+    })
+  );
+
+  const chestPlateGeo = trackGeo(createSculptedMorvanPlateGeo(0.16, 0.13, 0.16, 0.042));
+  const hipPanelGeo = trackGeo(createSculptedMorvanPlateGeo(0.16, 0.12, 0.3, 0.032));
+  const pouchGeo = trackGeo(createSculptedMorvanPlateGeo(0.095, 0.08, 0.1, 0.044));
+  const morvanBootGeo = trackGeo(createMorvanBootGeo());
+  const skullJawGeo = trackGeo(createSkullJawGeo());
+
+  // Gaunt Contoured Robed Sorcerer Torso (sculpted ribcage, clavicles, narrow waist)
   const torsoGeo = trackGeo(
-    new THREE.LatheGeometry(
-      [
-        new THREE.Vector2(0.0, 0.0),
-        new THREE.Vector2(0.24, 0.02),
-        new THREE.Vector2(0.23, 0.22),
-        new THREE.Vector2(0.32, 0.46),
-        new THREE.Vector2(0.38, 0.68),
-        new THREE.Vector2(0.3, 0.8),
-        new THREE.Vector2(0.18, 0.84),
-      ],
-      18
+    createAnatomicalTorsoGeo({
+      height: 0.61,
+      waistRadius: 0.145,
+      chestRadius: 0.228,
+      depthRatio: 0.96,
+      muscularity: 0.84,
+      isMobileEco,
+    })
+  );
+
+  // Tapered Sculpted Pelvis Core
+  const pelvisGeo = trackGeo(
+    createAnatomicalPelvisGeo({
+      width: 0.158,
+      height: 0.175,
+      depthRatio: 0.88,
+      isMobileEco,
+    })
+  );
+
+  // Pleated Open-Front Sorcerer Coat / Robe Skirt (sculpted vertical cloth folds, legs visible in front)
+  const longRobeGeo = trackGeo(createPleatedSorcererCoatGeo(isMobileEco));
+
+  // Seamless Draped Shadow Sorcerer Cowl (replaces separate sphere + cone hood)
+  const oracleHoodGeo = trackGeo(createSculptedSorcererCowlGeo(isMobileEco));
+  const flaredCollarGeo = trackGeo(createFlaredSorcererCollarGeo(isMobileEco));
+  const hexCrystalGeo = trackGeo(createFacetedCrystalGeo(0.038, 0.16));
+  const skullCraniumGeo = trackGeo(createSculptedSkullCraniumGeo());
+  const clavFiligreeGeo = trackGeo(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.015, 0.41, 0.175),
+        new THREE.Vector3(0.092, 0.49, 0.155),
+        new THREE.Vector3(0.165, 0.56, 0.095),
+      ]),
+      isMobileEco ? 8 : 12,
+      0.011,
+      6,
+      false
     )
   );
 
-  // Long Flowing Sorcerer Lower Robe Skirt
-  const longRobeGeo = trackGeo(
-    new THREE.LatheGeometry(
+  // Unkempt Tapered Dark Hair Locks Inside Cowl
+  const hairLockGeo = trackGeo(
+    createTaperedHairLockGeo(
       [
-        new THREE.Vector2(0.46, 0.0),
-        new THREE.Vector2(0.41, 0.24),
-        new THREE.Vector2(0.34, 0.52),
-        new THREE.Vector2(0.25, 0.78),
+        new THREE.Vector3(0, 0.12, 0.028),
+        new THREE.Vector3(0.048, 0.04, 0.075),
+        new THREE.Vector3(0.056, -0.05, 0.065),
+        new THREE.Vector3(0.038, -0.14, 0.032),
       ],
-      18
+      0.024,
+      0.014,
+      isMobileEco ? 8 : 12
     )
   );
 
-  // Deep Sophisticated Magic Sorcerer Hood
-  const oracleHoodGeo = trackGeo(
-    new THREE.LatheGeometry(
-      [
-        new THREE.Vector2(0.38, -0.22),
-        new THREE.Vector2(0.33, 0.02),
-        new THREE.Vector2(0.29, 0.2),
-        new THREE.Vector2(0.18, 0.34),
-        new THREE.Vector2(0.04, 0.46),
-        new THREE.Vector2(0.0, 0.5),
-      ],
-      18
-    )
-  );
-
-  // Swept Curved Obsidian Crown Horns
+  // Swept Curved Obsidian Horns (proportional scale)
   const hornCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.09, 0.14, 0.04),
-    new THREE.Vector3(0.16, 0.34, -0.06),
-    new THREE.Vector3(0.08, 0.5, -0.18),
+    new THREE.Vector3(0.052, 0.08, 0.02),
+    new THREE.Vector3(0.095, 0.2, -0.04),
+    new THREE.Vector3(0.048, 0.3, -0.11),
   ]);
-  const hornGeo = trackGeo(new THREE.TubeGeometry(hornCurve, 12, 0.036, 7, false));
+  const hornGeo = trackGeo(new THREE.TubeGeometry(hornCurve, isMobileEco ? 9 : 12, 0.022, 7, false));
 
-  // Bracer Cuff
+  // Contoured Shin Boot & Forearm Vambrace Cuff
+  const greaveGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.06, 0.0),
+        new THREE.Vector2(0.082, 0.15),
+        new THREE.Vector2(0.092, 0.32),
+        new THREE.Vector2(0.074, 0.36),
+      ],
+      segR
+    )
+  );
+
   const cuffGeo = trackGeo(
     new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.095, 0.0),
-        new THREE.Vector2(0.13, 0.16),
-        new THREE.Vector2(0.16, 0.34),
-        new THREE.Vector2(0.115, 0.38),
+        new THREE.Vector2(0.05, 0.0),
+        new THREE.Vector2(0.068, 0.12),
+        new THREE.Vector2(0.076, 0.23),
+        new THREE.Vector2(0.06, 0.26),
       ],
-      12
+      segR
     )
   );
 
-  const pauldronGeo = trackGeo(createArcanePauldronGeo());
+  // Curved Domed Shoulder Mantle Cap
+  const pauldronDomeGeo = trackGeo(
+    new THREE.SphereGeometry(0.13, segS, segR, 0, Math.PI * 2, 0, Math.PI * 0.58)
+  );
+  const shoulderMantleStripGeo = trackGeo(
+    createDrapedShadowCloakGeo(0.09, 0.13, 0.22, 0.014, true, isMobileEco ? 6 : 8, 4)
+  );
 
   // --- Ground Contact Shadow & Combat Aura Ring ---
   const contactShadow = new THREE.Mesh(shadowPlaneGeo, shadowMat);
+  contactShadow.name = 'heroContactShadow';
   contactShadow.position.y = 0.015;
-  contactShadow.scale.set(0.98, 1, 0.98);
+  contactShadow.scale.set(0.92, 1, 0.92);
   root.add(contactShadow);
 
-  const auraGeo = trackGeo(new THREE.RingGeometry(0.72, 0.88, 36));
+  const auraGeo = trackGeo(new THREE.RingGeometry(0.62, 0.78, isMobileEco ? 24 : 36));
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -686,200 +1165,300 @@ export function buildMorvanAAAHeroRig(
   auraRing.position.y = 0.038;
   root.add(auraRing);
 
-  // --- 1. ROBED LEGS & OBSIDIAN SORCERER BOOTS ---
-  const buildLeg = (side: -1 | 1): THREE.Group => {
-    const leg = new THREE.Group();
-    leg.position.set(side * 0.16, 0.72, 0);
-    addMesh(leg, limbCapGeo, darkUnderMat, 0.94, 1.08, 0.94, 0, -0.24, 0);
-    addMesh(leg, cuffGeo, obsidianArmorMat, 0.94, 1.05, 0.98, 0, -0.66, 0);
-    addMesh(leg, boxGeo, obsidianArmorMat, 0.18, 0.13, 0.34, 0, -0.65, 0.06);
-    addMesh(leg, boxGeo, violetTrimMat, 0.19, 0.035, 0.12, 0, -0.6, 0.15);
-    return leg;
+  // --- Articulated Pelvis & Torso Hierarchy (0.91m hip height for realistic 1:7.8 silhouette) ---
+  const pelvisGroup = new THREE.Group();
+  pelvisGroup.position.set(0, 0.91, 0);
+  bodyPivot.add(pelvisGroup);
+  addMesh(pelvisGroup, pelvisGeo, darkUnderMat, 1.0, 1.0, 0.82, 0, 0, 0);
+
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.06, 0);
+  pelvisGroup.add(torsoPivot);
+
+  // --- 1. ROBED LEGS (Hip + Knee Pivot) & SCULPTED OBSIDIAN SORCERER BOOTS ---
+  const buildLeg = (side: -1 | 1): { hip: THREE.Group; knee: THREE.Group } => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.13, -0.02, 0);
+    addMesh(hip, thighCapGeo, darkUnderMat, 0.98, 1.0, 1.0, 0, -0.2, 0);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.4, 0);
+    hip.add(knee);
+
+    addMesh(knee, shinCapGeo, darkUnderMat, 0.98, 1.0, 1.0, 0, -0.21, 0);
+    addMesh(knee, greaveGeo, obsidianArmorMat, 0.98, 1.06, 1.02, 0, -0.42, 0.004);
+    const bootTrim = addMesh(knee, torusGeo, violetTrimMat, 0.175, 0.175, 0.2, 0, -0.11, 0.008);
+    bootTrim.rotation.x = Math.PI / 2;
+
+    addMesh(knee, morvanBootGeo, obsidianArmorMat, 1, 1, 1, 0, -0.435, 0.065);
+    const bootToePlate = addMesh(knee, chestPlateGeo, violetTrimMat, 0.58, 0.34, 0.52, 0, -0.418, 0.145);
+    bootToePlate.rotation.x = -Math.PI * 0.36;
+
+    return { hip, knee };
   };
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
-  bodyPivot.add(leftLeg, rightLeg);
+  const leftLegRig = buildLeg(-1);
+  const rightLegRig = buildLeg(1);
+  const leftLeg = leftLegRig.hip;
+  const rightLeg = rightLegRig.hip;
+  pelvisGroup.add(leftLeg, rightLeg);
 
-  // --- 2. DARK-PURPLE RUNIC ROBE, OBSIDIAN ARMOR & EMBEDDED PURPLE CRYSTALS ---
-  addMesh(bodyPivot, torsoGeo, obsidianArmorMat, 1.04, 1.02, 0.84, 0, 0.68, 0);
-  addMesh(bodyPivot, longRobeGeo, shadowClothMat, 1.02, 1.0, 0.96, 0, 0.04, 0);
+  // --- 2. DARK-PURPLE RUNIC TUNIC, OPEN-FRONT COAT SKIRT, SKULL TALISMAN & CRYSTALS ---
+  addMesh(torsoPivot, torsoGeo, obsidianArmorMat, 1.02, 1.0, 0.78, 0, -0.03, 0);
+  addMesh(pelvisGroup, longRobeGeo, shadowClothMat, 1.02, 1.0, 0.96, 0, -0.66, 0);
 
-  // Sculpted obsidian chest mantle with metallic violet trim & embedded glowing amethyst crystal
   for (const side of [-1, 1] as const) {
-    const chestPlate = addMesh(bodyPivot, boxGeo, obsidianArmorMat, 0.25, 0.24, 0.15, side * 0.15, 1.18, 0.22);
-    chestPlate.rotation.set(-0.14, -side * 0.24, side * 0.1);
-    const vTrim = addMesh(bodyPivot, boxGeo, violetTrimMat, 0.3, 0.036, 0.055, side * 0.15, 1.35, 0.22);
-    vTrim.rotation.set(0, -side * 0.26, -side * 0.28);
+    const chestPlate = addMesh(torsoPivot, chestPlateGeo, obsidianArmorMat, 1, 1, 1, side * 0.095, 0.36, 0.155);
+    chestPlate.rotation.set(-0.14, side * 0.22, side * 0.08);
+    addMesh(torsoPivot, clavFiligreeGeo, violetTrimMat, side, 1, 1, 0, 0, 0);
   }
 
-  // Central Sternum Glowing Purple Crystal framed in Metallic Violet
-  const chestFrame = addMesh(bodyPivot, torusGeo, violetTrimMat, 0.24, 0.28, 0.26, 0, 1.16, 0.28);
+  // Skull Talisman Necklace Pendant over sternum/collarbone (contoured skull anatomy)
+  const skullNeckCord = addMesh(torsoPivot, thinRingGeo, violetTrimMat, 0.21, 0.22, 0.14, 0, 0.56, 0.02);
+  skullNeckCord.rotation.x = Math.PI / 2 + 0.34;
+  const skullGroup = new THREE.Group();
+  skullGroup.position.set(0, 0.5, 0.185);
+  addMesh(skullGroup, skullCraniumGeo, boneTalismanMat, 1, 1, 1, 0, 0.015, 0);
+  addMesh(skullGroup, skullJawGeo, boneTalismanMat, 1, 1, 1, 0, -0.028, 0.012);
+  for (const s of [-1, 1] as const) {
+    addMesh(skullGroup, sphereGeo, skullSocketMat, 0.022, 0.02, 0.018, s * 0.017, 0.014, 0.034);
+  }
+  torsoPivot.add(skullGroup);
+
+  // Central Sternum Faceted Amethyst Crystal framed in Metallic Violet
+  const chestFrame = addMesh(torsoPivot, torusGeo, violetTrimMat, 0.14, 0.16, 0.18, 0, 0.33, 0.195);
   chestFrame.rotation.z = Math.PI / 4;
-  const chestCrystal = addMesh(bodyPivot, octaGeo, crystalGlowMat, 0.14, 0.24, 0.12, 0, 1.16, 0.31);
+  const chestCrystal = addMesh(torsoPivot, hexCrystalGeo, crystalGlowMat, 0.95, 0.85, 0.85, 0, 0.33, 0.215);
 
-  // High Pointed Arcane Sorcerer Collar rising behind the hood
-  const highCollar = addMesh(bodyPivot, torusGeo, obsidianArmorMat, 0.46, 0.46, 1.15, 0, 1.5, -0.02);
-  highCollar.rotation.x = Math.PI / 2 - 0.18;
-  const collarTrim = addMesh(bodyPivot, torusGeo, violetTrimMat, 0.48, 0.48, 0.32, 0, 1.56, -0.04);
-  collarTrim.rotation.x = Math.PI / 2 - 0.18;
+  // Flared Sculpted Gothic Arcane Collar & Anatomical Neck Bridge
+  const neckBridgeGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.082, 0.0),
+        new THREE.Vector2(0.062, 0.05),
+        new THREE.Vector2(0.06, 0.11),
+        new THREE.Vector2(0.07, 0.145),
+      ],
+      segR
+    )
+  );
+  addMesh(torsoPivot, neckBridgeGeo, darkUnderMat, 1, 1, 0.95, 0, 0.57, 0.01);
+  addMesh(torsoPivot, flaredCollarGeo, shadowClothMat, 1.0, 1.0, 1.0, 0, 0.54, 0.0);
+  addMesh(torsoPivot, flaredCollarGeo, violetTrimMat, 1.03, 1.04, 1.03, 0, 0.545, -0.005);
 
-  // Armored Arcane Belt + Embedded Belt Crystal + Long Front & Back Runic Robe Vestments
-  const belt = addMesh(bodyPivot, torusGeo, obsidianArmorMat, 0.62, 0.54, 0.72, 0, 0.76, 0);
+  // Armored Arcane Belt + Twin Spell Pouches + Embedded Belt Crystal + Pleated Runic Vestment
+  const belt = addMesh(pelvisGroup, torusGeo, leatherMat, 0.37, 0.31, 0.48, 0, 0.03, 0);
   belt.rotation.x = Math.PI / 2;
-  const beltTrim = addMesh(bodyPivot, torusGeo, violetTrimMat, 0.64, 0.56, 0.24, 0, 0.76, 0);
+  const beltTrim = addMesh(pelvisGroup, torusGeo, violetTrimMat, 0.38, 0.32, 0.18, 0, 0.055, 0);
   beltTrim.rotation.x = Math.PI / 2;
-  addMesh(bodyPivot, octaGeo, violetTrimMat, 0.18, 0.2, 0.1, 0, 0.76, 0.28);
-  addMesh(bodyPivot, octaGeo, crystalGlowMat, 0.1, 0.15, 0.09, 0, 0.76, 0.33);
+  addMesh(pelvisGroup, chestPlateGeo, violetTrimMat, 0.65, 0.58, 0.62, 0, 0.03, 0.165);
+  addMesh(pelvisGroup, hexCrystalGeo, crystalGlowMat, 0.72, 0.56, 0.72, 0, 0.03, 0.19);
+  for (const side of [-1, 1] as const) {
+    const pouch = addMesh(pelvisGroup, pouchGeo, leatherMat, 1, 1, 1, side * 0.17, 0.0, 0.085);
+    pouch.rotation.y = side * 0.65;
+    addMesh(pouch, hexCrystalGeo, violetTrimMat, 0.32, 0.25, 0.32, 0, 0.015, 0.03);
+  }
 
-  const frontVestGeo = trackGeo(new THREE.PlaneGeometry(0.38, 0.74, 2, 5));
-  const frontVestment = addMesh(bodyPivot, frontVestGeo, runicRobeMat, 1, 1, 1, 0, 0.38, 0.32);
-  frontVestment.rotation.x = -0.11;
+  const frontVestGeo = trackGeo(createDrapedShadowCloakGeo(0.11, 0.15, 0.56, 0.015, true, isMobileEco ? 6 : 8, 5));
+  const frontVestment = addMesh(pelvisGroup, frontVestGeo, runicRobeMat, 1, 1, 1, 0, -0.02, 0.165);
+  frontVestment.rotation.x = -0.09;
 
-  // Side armored obsidian hip fins with violet crystal accents
   for (const side of [-1, 1] as const) {
     const hipPanel = new THREE.Group();
-    hipPanel.position.set(side * 0.34, 0.72, 0.02);
+    hipPanel.position.set(side * 0.195, -0.02, 0.015);
     hipPanel.rotation.z = side * 0.16;
-    addMesh(hipPanel, boxGeo, obsidianArmorMat, 0.06, 0.4, 0.28, 0, -0.18, 0);
-    addMesh(hipPanel, boxGeo, violetTrimMat, 0.075, 0.036, 0.3, 0, -0.37, 0);
-    addMesh(hipPanel, octaGeo, crystalGlowMat, 0.06, 0.14, 0.06, side * 0.04, -0.18, 0.02);
-    bodyPivot.add(hipPanel);
+    const hp = addMesh(hipPanel, hipPanelGeo, obsidianArmorMat, 1, 1, 1, 0, -0.14, 0);
+    hp.rotation.y = side * Math.PI * 0.5;
+    const hpTrim = addMesh(hipPanel, torusGeo, violetTrimMat, 0.14, 0.08, 0.12, 0, -0.28, 0);
+    hpTrim.rotation.set(Math.PI * 0.5, side * Math.PI * 0.5, 0);
+    addMesh(hipPanel, hexCrystalGeo, crystalGlowMat, 0.52, 0.62, 0.52, side * 0.028, -0.14, 0.015);
+    pelvisGroup.add(hipPanel);
   }
 
-  // --- 3. SPIKED OBSIDIAN-VIOLET PAULDRONS WITH EMBEDDED CRYSTALS ---
-  const shoulderX = 0.5;
+  // --- 3. JAGGED TATTERED CLOTH & OBSIDIAN SHOULDER MANTLE WITH FACETED CRYSTALS ---
+  const shoulderX = 0.27;
   for (const side of [-1, 1] as const) {
     const pGroup = new THREE.Group();
-    pGroup.position.set(side * shoulderX, 1.38, 0);
-    pGroup.rotation.z = -side * 0.15;
+    pGroup.position.set(side * shoulderX, 0.49, 0);
+    pGroup.rotation.z = -side * 0.22;
 
-    addMesh(pGroup, pauldronGeo, obsidianArmorMat, side * 1.15, 1.12, 1.18, side * 0.06, 0.06, 0);
-    addMesh(pGroup, pauldronGeo, violetTrimMat, side * 1.2, 1.17, 0.38, side * 0.06, 0.07, 0.12);
+    const topDome = addMesh(pGroup, pauldronDomeGeo, obsidianArmorMat, 1.05, 0.88, 1.08, side * 0.015, 0.015, 0);
+    topDome.rotation.z = -side * 0.34;
+    const trimRim = addMesh(pGroup, torusGeo, violetTrimMat, 0.26, 0.27, 0.18, side * 0.02, -0.005, 0);
+    trimRim.rotation.set(Math.PI / 2, 0, -side * 0.34);
 
-    // Embedded glowing purple crystal cluster erupting from pauldron crest
-    const crystalMain = addMesh(pGroup, coneGeo, crystalGlowMat, 0.11, 0.38, 0.11, side * 0.16, 0.3, 0);
+    // Jagged draped tattered mantle hanging off the outer shoulder
+    const mantleDrape = addMesh(pGroup, shoulderMantleStripGeo, shadowClothMat, 1, 1, 1, side * 0.085, 0.01, 0);
+    mantleDrape.rotation.set(0, side * Math.PI * 0.5, side * 0.38);
+
+    const crystalMain = addMesh(pGroup, hexCrystalGeo, crystalGlowMat, 0.72, 1.15, 0.72, side * 0.06, 0.13, 0);
     crystalMain.rotation.z = -side * 0.42;
-    const crystalSub = addMesh(pGroup, coneGeo, crystalGlowMat, 0.075, 0.24, 0.075, side * 0.26, 0.22, 0.06);
+    const crystalSub = addMesh(pGroup, hexCrystalGeo, crystalGlowMat, 0.54, 0.78, 0.54, side * 0.11, 0.085, 0.04);
     crystalSub.rotation.z = -side * 0.68;
 
-    bodyPivot.add(pGroup);
+    torsoPivot.add(pGroup);
   }
 
-  // --- 4. SOPHISTICATED MAGIC HOOD, OBSIDIAN HORNS & INTENSE GLOWING VIOLET EYES ---
+  // --- 4. FITTED POINTED SHADOW COWL, GAUNT FACE, HAIR STRANDS & GLOWING VIOLET EYES ---
   const head = new THREE.Group();
-  head.position.set(0, 1.7, 0.02);
+  head.position.set(0, 0.67, 0.015);
 
-  // Shadowed void face inside deep cowl
-  addMesh(head, sphereGeo, voidFaceMat, 0.36, 0.41, 0.36, 0, 0, 0.01);
-
-  // Sculpted Dark Sorcerer Hood + Swept Pointed Peak + Metallic Violet Rim
-  const hood = addMesh(head, oracleHoodGeo, shadowClothMat, 1.0, 1.06, 1.15, 0, 0.06, -0.04);
-  hood.rotation.x = -0.08;
-  const hoodPeak = addMesh(head, coneGeo, shadowClothMat, 0.26, 0.48, 0.26, 0, 0.22, -0.32);
-  hoodPeak.rotation.x = -1.18;
-
-  // Metallic Violet Brow Diadem + Forehead Amethyst Gem
-  const hoodRim = addMesh(head, torusGeo, violetTrimMat, 0.48, 0.48, 0.26, 0, 0.1, 0.06);
-  hoodRim.rotation.x = Math.PI / 2 - 0.16;
-  addMesh(head, octaGeo, crystalGlowMat, 0.08, 0.14, 0.07, 0, 0.18, 0.24);
-
-  // Twin Curved Obsidian Arcane Horns emerging through hood
+  // Sculpted gaunt sorcerer face + detailed glowing eyes, brows & ears + unkempt dark hair locks framing cheeks
+  const sculptedHeadGeo = trackGeo(
+    createSculptedHumanHeadGeo({
+      width: 0.098,
+      height: 0.124,
+      depth: 0.106,
+      jawWidth: 0.78,
+      cheekHollow: 0.94,
+      browProminence: 1.35,
+      noseProminence: 1.06,
+      isMobileEco,
+    })
+  );
+  addMesh(head, sculptedHeadGeo, voidFaceMat, 1, 1, 1, 0, 0.052, 0.01);
+  buildDetailedHumanEyesAndEars(head, {
+    eyeOffsetX: 0.037,
+    eyeOffsetY: 0.064,
+    eyeOffsetZ: 0.106,
+    eyeScale: 0.98,
+    irisColor: 0xc084fc,
+    irisEmissive: 0x9333ea,
+    irisEmissiveIntensity: 0.95,
+    browColor: 0x140d1c,
+    skinMat: voidFaceMat,
+    trackGeo,
+    trackMat,
+    eyebrowArchTilt: -0.28,
+  });
   for (const side of [-1, 1] as const) {
-    const horn = addMesh(head, hornGeo, obsidianArmorMat, side * 0.92, 0.92, 0.92, side * 0.14, 0.18, 0.04);
+    const lock = addMesh(head, hairLockGeo, hairMat, side, 1, 1, side * 0.055, 0.0, 0.015);
+    lock.rotation.y = side * 0.16;
+  }
+
+  // Seamless Sculpted Draped Sorcerer Cowl + Metallic Violet Diadem & Amethyst Gem
+  addMesh(head, oracleHoodGeo, shadowClothMat, 1.0, 1.0, 1.0, 0, 0.0, 0.0);
+
+  const hoodRim = addMesh(head, torusGeo, violetTrimMat, 0.3, 0.32, 0.16, 0, 0.125, 0.01);
+  hoodRim.rotation.x = Math.PI / 2 - 0.14;
+  addMesh(head, hexCrystalGeo, crystalGlowMat, 0.45, 0.42, 0.42, 0, 0.14, 0.155);
+
+  // Twin Curved Obsidian Horns
+  for (const side of [-1, 1] as const) {
+    const horn = addMesh(head, hornGeo, obsidianArmorMat, side * 0.95, 0.95, 0.95, side * 0.085, 0.13, 0.02);
     horn.rotation.z = -side * 0.08;
-    // Intense Piercing Glowing Violet Eyes
-    addMesh(head, sphereGeo, eyeGlowMat, 0.085, 0.042, 0.05, side * 0.082, 0.03, 0.19);
   }
-  bodyPivot.add(head);
+  torsoPivot.add(head);
 
-  // --- 5. 3-SEGMENT PHYSICAL FLOWING SHADOW CLOAK WITH GLOWING RUNES ---
+  // --- 5. SEAMLESS DRAPED FLOWING SHADOW CLOAK WITH GLOWING RUNES ---
   const cape = new THREE.Group();
-  cape.position.set(0, 1.46, -0.22);
+  cape.position.set(0, 0.51, -0.165);
 
   for (const side of [-1, 1] as const) {
-    addMesh(cape, octaGeo, violetTrimMat, 0.13, 0.13, 0.11, side * 0.26, -0.02, 0.08);
-    addMesh(cape, octaGeo, crystalGlowMat, 0.07, 0.09, 0.07, side * 0.26, -0.02, 0.13);
+    addMesh(cape, octaGeo, violetTrimMat, 0.08, 0.08, 0.07, side * 0.18, -0.015, 0.045);
+    addMesh(cape, octaGeo, crystalGlowMat, 0.042, 0.058, 0.042, side * 0.18, -0.015, 0.08);
   }
 
-  const capeUpperGeo = trackGeo(createOracleCloakSegmentGeo(0.32, 0.44, 0.48, false));
-  const capeMidGeo = trackGeo(createOracleCloakSegmentGeo(0.44, 0.56, 0.48, false));
-  const capeLowerGeo = trackGeo(createOracleCloakSegmentGeo(0.56, 0.68, 0.56, true));
+  const capeSheetGeo = trackGeo(
+    createDrapedShadowCloakGeo(0.2, 0.44, 1.32, 0.04, true, isMobileEco ? 10 : 14, isMobileEco ? 10 : 14)
+  );
+  const capePosAttr = capeSheetGeo.getAttribute('position') as THREE.BufferAttribute;
+  const capeUvAttr = capeSheetGeo.getAttribute('uv') as THREE.BufferAttribute;
+  const capeRestPos = Float32Array.from(capePosAttr.array as Float32Array);
 
   const capeSeg1 = new THREE.Group();
   capeSeg1.rotation.x = 0.14;
-  addMesh(capeSeg1, capeUpperGeo, runicRobeMat, 1, 1, 1, 0, 0, -0.02);
-  addMesh(capeSeg1, boxGeo, violetTrimMat, 0.64, 0.04, 0.05, 0, -0.01, -0.01);
-
-  const capeSeg2 = new THREE.Group();
-  capeSeg2.position.set(0, -0.46, 0);
-  addMesh(capeSeg2, capeMidGeo, runicRobeMat, 1, 1, 1, 0, 0, 0);
-  capeSeg1.add(capeSeg2);
-
-  const capeSeg3 = new THREE.Group();
-  capeSeg3.position.set(0, -0.46, 0);
-  addMesh(capeSeg3, capeLowerGeo, shadowClothMat, 1, 1, 1, 0, 0, 0);
-  capeSeg2.add(capeSeg3);
+  addMesh(capeSeg1, capeSheetGeo, runicRobeMat, 1, 1, 1, 0, 0, -0.01);
+  const capeCollarArc = addMesh(capeSeg1, torusGeo, violetTrimMat, 0.4, 0.18, 0.18, 0, -0.008, 0);
+  capeCollarArc.rotation.x = Math.PI / 2;
 
   cape.add(capeSeg1);
-  bodyPivot.add(cape);
+  torsoPivot.add(cape);
 
-  // --- 6. ARMORED ARCANE ARMS, GAUNTLETS & CHANNELING LEFT HAND ---
-  const buildArm = (side: -1 | 1): THREE.Group => {
+  // --- 6. ARMORED ARCANE ARMS (0.28m + 0.28m), GAUNTLETS & LEVITATING LEFT-HAND ORB ---
+  const buildArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
     const arm = new THREE.Group();
-    arm.position.set(side * (shoulderX + 0.03), 1.3, 0);
-    addMesh(arm, limbCapGeo, shadowClothMat, 0.88, 0.94, 0.88, 0, -0.19, 0);
-    addMesh(arm, cuffGeo, obsidianArmorMat, 0.94, 0.96, 0.94, 0, -0.58, 0);
-    const rim = addMesh(arm, torusGeo, violetTrimMat, 0.24, 0.24, 0.26, 0, -0.54, 0);
-    rim.rotation.x = Math.PI / 2;
-    addMesh(arm, octaGeo, crystalGlowMat, 0.065, 0.12, 0.065, side * 0.1, -0.46, 0.04);
-    addMesh(arm, boxGeo, obsidianArmorMat, 0.15, 0.16, 0.17, 0, -0.63, 0.02);
-    return arm;
-  };
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
-  bodyPivot.add(leftArm, rightArm);
+    arm.position.set(side * (shoulderX + 0.02), 0.475, 0);
+    addMesh(arm, upperArmCapGeo, shadowClothMat, 0.94, 1.0, 0.94, 0, -0.15, 0);
 
-  // Left-hand channeling magic glow sphere (flares when casting!)
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -0.28, 0);
+    arm.add(forearm);
+
+    addMesh(forearm, sphereGeo, obsidianArmorMat, 0.1, 0.1, 0.1, side * 0.015, 0, -0.02);
+    addMesh(forearm, forearmCapGeo, shadowClothMat, 0.94, 1.0, 0.94, 0, -0.14, 0);
+    addMesh(forearm, cuffGeo, obsidianArmorMat, 1.0, 1.0, 1.0, 0, -0.26, 0);
+    const rim = addMesh(forearm, torusGeo, violetTrimMat, 0.145, 0.145, 0.18, 0, -0.22, 0);
+    rim.rotation.x = Math.PI / 2;
+    addMesh(forearm, octaGeo, crystalGlowMat, 0.04, 0.075, 0.04, side * 0.062, -0.14, 0.025);
+    const glove = buildSculptedHandGroup({
+      palmMat: obsidianArmorMat,
+      fingerMat: voidFaceMat,
+      knuckleMat: violetTrimMat,
+      scale: 0.95,
+      side,
+      gripCurl: side === 1 ? 0.85 : 0.3,
+      trackGeo,
+    });
+    glove.position.set(0, -0.28, 0.018);
+    glove.rotation.x = 0.32;
+    forearm.add(glove);
+    return { arm, forearm };
+  };
+  const leftArmRig = buildArm(-1);
+  const rightArmRig = buildArm(1);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
+  const leftForearm = leftArmRig.forearm;
+  const rightForearm = rightArmRig.forearm;
+  torsoPivot.add(leftArm, rightArm);
+
+  // Levitating Purple Arcane Energy Sphere hovering above open left palm
+  const leftHandOrbGroup = new THREE.Group();
+  leftHandOrbGroup.position.set(0, -0.26, 0.16);
+  const leftHandCore = new THREE.Mesh(icosaGeo, crystalGlowMat);
+  leftHandCore.scale.setScalar(0.085);
   const leftHandAuraMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xe879f9,
+      color: 0x9333ea,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.28,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
   );
-  const leftHandAura = new THREE.Mesh(icosaGeo, leftHandAuraMat);
-  leftHandAura.scale.setScalar(0.24);
-  leftHandAura.position.set(0, -0.66, 0.14);
-  leftArm.add(leftHandAura);
+  const leftHandAura = new THREE.Mesh(sphereGeo, leftHandAuraMat);
+  leftHandAura.scale.setScalar(0.16);
+  const leftHandRing = new THREE.Mesh(thinRingGeo, violetTrimMat);
+  leftHandRing.scale.setScalar(0.21);
+  leftHandOrbGroup.add(leftHandCore, leftHandAura, leftHandRing);
+  leftForearm.add(leftHandOrbGroup);
 
-  // --- 7. LEGENDARY SHADOW STAFF (Right Hand) ---
+  // --- 7. PROPORTIONAL TWISTED SHADOW STAFF (Right Hand) ---
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.6, 0.14);
-  rightArm.add(weaponPivot);
+  weaponPivot.position.set(0, -0.26, 0.1);
+  rightForearm.add(weaponPivot);
 
-  // Twisted Obsidian Metallic Staff Shaft
   const shaftCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.82, 0),
-    new THREE.Vector3(0.03, -0.25, 0.02),
-    new THREE.Vector3(-0.03, 0.35, -0.02),
-    new THREE.Vector3(0.02, 0.88, 0.03),
-    new THREE.Vector3(0, 1.32, 0.06),
+    new THREE.Vector3(0, -0.68, 0),
+    new THREE.Vector3(0.022, -0.2, 0.015),
+    new THREE.Vector3(-0.022, 0.3, -0.015),
+    new THREE.Vector3(0.015, 0.72, 0.02),
+    new THREE.Vector3(0, 1.06, 0.045),
   ]);
-  const staffShaftGeo = trackGeo(new THREE.TubeGeometry(shaftCurve, 24, 0.044, 8, false));
+  const staffShaftGeo = trackGeo(
+    new THREE.TubeGeometry(shaftCurve, isMobileEco ? 16 : 24, 0.032, isMobileEco ? 6 : 8, false)
+  );
   addMesh(weaponPivot, staffShaftGeo, obsidianArmorMat);
 
-  // Helical Violet Energy Ribbon Circulating Along the Staff
   const energyCoilPts: THREE.Vector3[] = [];
   for (let i = 0; i <= 24; i++) {
     const t = i / 24;
     const a = t * Math.PI * 6;
-    const r = 0.072 + Math.sin(t * Math.PI) * 0.02;
-    energyCoilPts.push(new THREE.Vector3(Math.cos(a) * r, -0.68 + t * 1.98, Math.sin(a) * r + 0.02));
+    const r = 0.054 + Math.sin(t * Math.PI) * 0.016;
+    energyCoilPts.push(new THREE.Vector3(Math.cos(a) * r, -0.56 + t * 1.62, Math.sin(a) * r + 0.015));
   }
   const staffCoilGeo = trackGeo(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(energyCoilPts), 36, 0.015, 6, false)
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(energyCoilPts), isMobileEco ? 24 : 36, 0.012, 6, false)
   );
   const staffCoilMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -893,9 +1472,8 @@ export function buildMorvanAAAHeroRig(
   const staffCoilMesh = new THREE.Mesh(staffCoilGeo, staffCoilMat);
   weaponPivot.add(staffCoilMesh);
 
-  // Ornate Metallic Violet Staff Collars & Curved Obsidian Cradle Prongs
-  for (const sy of [-0.72, 0.08, 0.92, 1.24]) {
-    const col = addMesh(weaponPivot, torusGeo, violetTrimMat, 0.13, 0.13, 0.36, 0, sy, 0.03);
+  for (const sy of [-0.6, 0.06, 0.74, 1.0]) {
+    const col = addMesh(weaponPivot, torusGeo, violetTrimMat, 0.095, 0.095, 0.28, 0, sy, 0.02);
     col.rotation.x = Math.PI / 2;
   }
   for (let i = 0; i < 3; i++) {
@@ -904,22 +1482,22 @@ export function buildMorvanAAAHeroRig(
       weaponPivot,
       hornGeo,
       obsidianArmorMat,
-      0.55,
-      0.65,
-      0.55,
-      Math.cos(a) * 0.08,
-      1.26,
-      0.06 + Math.sin(a) * 0.08
+      0.75,
+      0.85,
+      0.75,
+      Math.cos(a) * 0.06,
+      1.02,
+      0.045 + Math.sin(a) * 0.06
     );
     prong.rotation.y = a;
   }
 
-  // Large Floating Faceted Purple Crystal at Staff Tip inside Twin Gyro-Rings
+  // Floating Faceted Purple Crystal at Staff Tip inside Twin Gyro-Rings
   const staffCrownGroup = new THREE.Group();
-  staffCrownGroup.position.set(0, 1.66, 0.08);
-  const staffCrystal = addMesh(staffCrownGroup, octaGeo, crystalGlowMat, 0.28, 0.44, 0.28, 0, 0, 0);
-  const gyroA = addMesh(staffCrownGroup, torusGeo, violetTrimMat, 0.46, 0.46, 0.28, 0, 0, 0);
-  const gyroB = addMesh(staffCrownGroup, torusGeo, crystalGlowMat, 0.34, 0.34, 0.22, 0, 0, 0);
+  staffCrownGroup.position.set(0, 1.32, 0.06);
+  const staffCrystal = addMesh(staffCrownGroup, hexCrystalGeo, crystalGlowMat, 1.35, 1.4, 1.35, 0, 0, 0);
+  const gyroA = addMesh(staffCrownGroup, thinRingGeo, violetTrimMat, 0.34, 0.34, 0.34, 0, 0, 0);
+  const gyroB = addMesh(staffCrownGroup, thinRingGeo, crystalGlowMat, 0.24, 0.24, 0.24, 0, 0, 0);
   gyroB.rotation.x = Math.PI / 2;
   weaponPivot.add(staffCrownGroup);
 
@@ -935,11 +1513,12 @@ export function buildMorvanAAAHeroRig(
   sMoteGeo.setAttribute('position', sMoteAttr);
   const sMoteMat = trackMat(
     new THREE.PointsMaterial({
-      size: 0.115,
+      size: 0.08,
       map: pbr.voidSparkSprite,
       color: 0xe879f9,
       transparent: true,
-      opacity: 0.9,
+      alphaTest: 0.03,
+      opacity: 0.85,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -965,10 +1544,10 @@ export function buildMorvanAAAHeroRig(
     for (let i = 0; i <= 20; i++) {
       const u = i / 20;
       const a = u * Math.PI * 3.2 + tIdx * Math.PI;
-      const r = 0.54 + Math.sin(u * Math.PI) * 0.16;
-      pts.push(new THREE.Vector3(Math.cos(a) * r, 0.22 + u * 1.48, Math.sin(a) * r));
+      const r = 0.44 + Math.sin(u * Math.PI) * 0.14;
+      pts.push(new THREE.Vector3(Math.cos(a) * r, 0.2 + u * 1.44, Math.sin(a) * r));
     }
-    const tGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.018, 5, false));
+    const tGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.015, 5, false));
     bodyEnergyGroup.add(new THREE.Mesh(tGeo, tendrilMat));
   }
 
@@ -991,28 +1570,27 @@ export function buildMorvanAAAHeroRig(
 
   const orbShellMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xa855f7,
+      color: 0x7e22ce,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.24,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
   );
 
   const seekingOrbs: SeekingOrbUnit[] = [];
-  const TOTAL_ORBS = isMobileEco ? 5 : 7; // 3 permanent signature orbs + extra storm/apocalypse orbs
+  const TOTAL_ORBS = isMobileEco ? 5 : 7;
 
   for (let i = 0; i < TOTAL_ORBS; i++) {
     const isExtra = i >= 3;
     const g = new THREE.Group();
-    const core = new THREE.Mesh(icosaGeo, eyeGlowMat);
-    core.scale.setScalar(isExtra ? 0.2 : 0.24);
+    const core = new THREE.Mesh(icosaGeo, crystalGlowMat);
+    core.scale.setScalar(isExtra ? 0.1 : 0.12);
     const shell = new THREE.Mesh(sphereGeo, orbShellMat);
-    shell.scale.setScalar(isExtra ? 0.36 : 0.44);
-    const ring = new THREE.Mesh(torusGeo, violetTrimMat);
-    ring.scale.setScalar(isExtra ? 0.42 : 0.5);
+    shell.scale.setScalar(isExtra ? 0.21 : 0.25);
+    const ring = new THREE.Mesh(thinRingGeo, violetTrimMat);
+    ring.scale.setScalar(isExtra ? 0.3 : 0.36);
 
-    // Per-orb AOE explosion flash sphere
     const expMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xe879f9,
@@ -1036,15 +1614,14 @@ export function buildMorvanAAAHeroRig(
       explosionMesh: expMesh,
       explosionMat: expMat,
       basePhase: (i / 3) * Math.PI * 2,
-      baseHeight: 1.28 + (i % 3) * 0.24,
-      baseRadius: 0.94 + (i % 2) * 0.14,
+      baseHeight: 1.24 + (i % 3) * 0.22,
+      baseRadius: 0.84 + (i % 2) * 0.12,
       isExtraStormOrb: isExtra,
     });
   }
 
   // --- 10. SPELL VFX: EXPLOSÃO ARCANA SHOCKWAVE + APOCALIPSE DO ORÁCULO GROUND CIRCLE ---
-  // Arcane Nova circular blast shockwave + expanding dome
-  const novaRingGeo = trackGeo(new THREE.RingGeometry(0.45, 0.92, 36));
+  const novaRingGeo = trackGeo(new THREE.RingGeometry(0.45, 0.92, isMobileEco ? 24 : 36));
   novaRingGeo.rotateX(-Math.PI / 2);
   const novaRingMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1061,6 +1638,7 @@ export function buildMorvanAAAHeroRig(
   novaRingMesh.visible = false;
   root.add(novaRingMesh);
 
+  const smoothNovaGeo = trackGeo(new THREE.SphereGeometry(0.5, isMobileEco ? 14 : 22, isMobileEco ? 10 : 16));
   const novaDomeMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xa855f7,
@@ -1068,22 +1646,22 @@ export function buildMorvanAAAHeroRig(
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
   );
-  const novaDomeMesh = new THREE.Mesh(icosaGeo, novaDomeMat);
+  const novaDomeMesh = new THREE.Mesh(smoothNovaGeo, novaDomeMat);
   novaDomeMesh.position.y = 1.05;
   novaDomeMesh.visible = false;
   root.add(novaDomeMesh);
 
-  // Ultimate: Enormous Rotating Ground Magic Circle + Ascension Void Pillar
-  const ultimateCircleGeo = trackGeo(new THREE.PlaneGeometry(3.8, 3.8));
+  const ultimateCircleGeo = trackGeo(new THREE.PlaneGeometry(2.15, 2.15));
   ultimateCircleGeo.rotateX(-Math.PI / 2);
   const ultimateCircleMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: pbr.apocalypseSealTexture,
       color: 0xe879f9,
       transparent: true,
+      alphaTest: 0.02,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -1095,7 +1673,7 @@ export function buildMorvanAAAHeroRig(
   ultimateCircleMesh.visible = false;
   root.add(ultimateCircleMesh);
 
-  const pillarGeo = trackGeo(new THREE.CylinderGeometry(0.72, 1.05, 3.1, 18, 1, true));
+  const pillarGeo = trackGeo(new THREE.CylinderGeometry(0.58, 0.85, 2.7, isMobileEco ? 12 : 18, 1, true));
   const pillarMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0x9333ea,
@@ -1107,12 +1685,12 @@ export function buildMorvanAAAHeroRig(
     })
   );
   const ultimatePillarMesh = new THREE.Mesh(pillarGeo, pillarMat);
-  ultimatePillarMesh.position.y = 1.55;
+  ultimatePillarMesh.position.y = 1.35;
   ultimatePillarMesh.visible = false;
   root.add(ultimatePillarMesh);
 
   // Run-Trail Violet Magic Particles
-  const BODY_MOTES = isMobileEco ? 14 : 24;
+  const BODY_MOTES = isMobileEco ? 12 : 20;
   const bMotePos = new Float32Array(BODY_MOTES * 3);
   const bMotePhase = new Float32Array(BODY_MOTES);
   for (let i = 0; i < BODY_MOTES; i++) {
@@ -1123,11 +1701,12 @@ export function buildMorvanAAAHeroRig(
   bMoteGeo.setAttribute('position', bMoteAttr);
   const bMoteMat = trackMat(
     new THREE.PointsMaterial({
-      size: 0.13,
+      size: 0.088,
       map: pbr.voidSparkSprite,
       color: 0xc084fc,
       transparent: true,
-      opacity: 0.85,
+      alphaTest: 0.03,
+      opacity: 0.72,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -1135,32 +1714,36 @@ export function buildMorvanAAAHeroRig(
   );
   root.add(new THREE.Points(bMoteGeo, bMoteMat));
 
-  // --- 11. PROTECTIVE SHIELD DOME (Combat Compatibility) ---
+  // --- 11. PROTECTIVE SHIELD DOME (Refined Smooth Aura + Orbital Ward Rings, zero faceted lines) ---
   const shieldDome = new THREE.Group();
-  shieldDome.position.y = 1.08;
+  shieldDome.position.y = 1.05;
   shieldDome.visible = false;
-  const domeGeo = trackGeo(new THREE.IcosahedronGeometry(1.24, 1));
-  const domeWireMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xc084fc,
-      transparent: true,
-      opacity: 0.34,
-      wireframe: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
+  const domeShellGeo = trackGeo(new THREE.SphereGeometry(0.95, isMobileEco ? 16 : 24, isMobileEco ? 12 : 18));
   const domeShellMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0x9333ea,
       transparent: true,
-      opacity: 0.1,
+      opacity: 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
   );
-  shieldDome.add(new THREE.Mesh(domeGeo, domeWireMat), new THREE.Mesh(domeGeo, domeShellMat));
+  const domeRingGeo = trackGeo(new THREE.TorusGeometry(0.95, 0.016, 8, isMobileEco ? 24 : 36));
+  const domeRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xd8b4fe,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const domeRingA = new THREE.Mesh(domeRingGeo, domeRingMat);
+  domeRingA.rotation.x = Math.PI * 0.35;
+  const domeRingB = new THREE.Mesh(domeRingGeo, domeRingMat);
+  domeRingB.rotation.y = Math.PI * 0.42;
+  shieldDome.add(new THREE.Mesh(domeShellGeo, domeShellMat), domeRingA, domeRingB);
   root.add(shieldDome);
 
   // --- Animation State ---
@@ -1230,14 +1813,20 @@ export function buildMorvanAAAHeroRig(
       heroRecoilZ = THREE.MathUtils.damp(heroRecoilZ, 0, 14, dt);
       heroRecoilPitch = THREE.MathUtils.damp(heroRecoilPitch, 0, 14, dt);
 
-      // Articulated Death Fall (Combat)
       if (player.hp <= 0) {
         rig.deathProgress = Math.min(1, rig.deathProgress + dt * 2.2);
         const ease = 1 - Math.pow(1 - rig.deathProgress, 2);
         bodyPivot.rotation.set(-ease * Math.PI * 0.48, ease * 0.25, ease * 0.18);
         bodyPivot.position.set(0, -ease * 0.44, 0);
+        torsoPivot.rotation.set(0, 0, 0);
         leftArm.rotation.set(-ease * 0.85, 0, -ease * 0.9);
         rightArm.rotation.set(-ease * 0.7, 0, ease * 0.95);
+        leftForearm.rotation.x = -ease * 0.2;
+        rightForearm.rotation.x = -ease * 0.2;
+        leftLeg.rotation.x = ease * 0.35;
+        rightLeg.rotation.x = -ease * 0.25;
+        leftLegRig.knee.rotation.x = ease * 0.25;
+        rightLegRig.knee.rotation.x = ease * 0.35;
         auraRing.visible = false;
         shieldDome.visible = false;
         ultimateCircleMesh.visible = false;
@@ -1271,29 +1860,34 @@ export function buildMorvanAAAHeroRig(
       const hover = Math.sin(elapsedSec * 2.2);
       const stride = Math.sin(phase) * (isShowcaseWalk ? 0.42 : 0.58) * animSpeedRatio;
 
-      // Default Mystical Hovering Idle / Walk / Run Poses
       let targetLeftLegX = isShowcaseRun ? 0.28 : stride;
       let targetRightLegX = isShowcaseRun ? 0.42 : -stride;
-      let targetLeftArmX = -0.35 - stride * 0.35 + hover * 0.08 * idleWeight;
-      let targetLeftArmY = 0.2 * idleWeight;
-      let targetLeftArmZ = -0.22 * idleWeight;
-      let targetRightArmX = -0.58 + stride * 0.28 - hover * 0.06 * idleWeight;
+      let targetLeftKneeX = isShowcaseRun ? 0.32 : (0.06 + Math.max(0, -Math.sin(phase)) * 0.45) * moveWeight + 0.06 * idleWeight;
+      let targetRightKneeX = isShowcaseRun ? 0.44 : (0.06 + Math.max(0, Math.sin(phase)) * 0.45) * moveWeight + 0.06 * idleWeight;
+
+      let targetLeftArmX = -0.52 * idleWeight + (-0.28 - stride * 0.35) * moveWeight + hover * 0.06 * idleWeight;
+      let targetLeftArmY = 0.26 * idleWeight;
+      let targetLeftArmZ = -0.2 * idleWeight;
+      let targetLeftForeX = -0.45 * idleWeight - 0.22 * moveWeight;
+
+      let targetRightArmX = -0.34 + stride * 0.28 - hover * 0.06 * idleWeight;
       let targetRightArmY = -0.1 * idleWeight;
-      let targetRightArmZ = 0.24 * idleWeight;
+      let targetRightArmZ = 0.2 * idleWeight;
+      let targetRightForeX = -0.32 * idleWeight - 0.16 * moveWeight;
+
       let targetWeaponRotX = 0.36;
       let targetWeaponRotZ = -0.14;
       let targetTorsoPitch =
-        (isShowcaseRun ? 0.28 : 0.1) * animSpeedRatio +
+        (isShowcaseRun ? 0.24 : 0.09) * animSpeedRatio +
         hover * 0.024 * idleWeight +
         heroRecoilPitch;
       let targetTorsoTwist = Math.sin(phase) * 0.1 * animSpeedRatio;
       let targetTorsoRoll = Math.cos(phase) * 0.04 * animSpeedRatio;
-      // Subtle arcane levitation during Idle & Run!
       let targetBodyY = isShowcaseRun
-        ? 0.2 + Math.sin(elapsedSec * 4.5) * 0.06
+        ? 0.16 + Math.sin(elapsedSec * 4.5) * 0.05
         : isShowcaseWalk
-          ? Math.abs(Math.sin(phase)) * 0.06
-          : (0.14 + hover * 0.055) * idleWeight + Math.abs(Math.sin(phase)) * 0.08 * moveWeight;
+          ? Math.abs(Math.sin(phase)) * 0.055
+          : (0.08 + hover * 0.04) * idleWeight + Math.abs(Math.sin(phase)) * 0.07 * moveWeight;
 
       let spellBoost = 0;
       let novaRingOp = 0;
@@ -1302,83 +1896,112 @@ export function buildMorvanAAAHeroRig(
       let novaDomeScale = 0.6;
       let ultimateCircleOp = 0;
       let ultimatePillarOp = 0;
+      let defendShieldActive = false;
 
-      // --- SPELL & ABILITY CHOREOGRAPHY ---
       const isShowcaseAttack = showcaseAction === 'attack' && player.swingAnimTimer <= 0;
+      const isDefend = showcaseAction === 'defend';
+      const isDamage = showcaseAction === 'damage';
       const isNova = showcaseAction === 'spell_nova';
       const isStorm = showcaseAction === 'spell_storm' || showcaseAction === 'skill';
       const isUltimate = showcaseAction === 'ultimate' || rig.specialSpinTimer > 0;
       const isVictory = showcaseAction === 'victory';
 
       if (player.swingAnimTimer > 0 || isShowcaseAttack) {
-        // Habilidade 1 — Orbe das Sombras (Hand & Staff Cast)
         const cycle = isShowcaseAttack ? 1.4 : 0.22;
         const p = isShowcaseAttack
           ? (actionElapsed % cycle) / cycle
           : 1 - player.swingAnimTimer / 0.22;
         const pulse = Math.sin(Math.min(1, p * 1.45) * Math.PI);
-        targetRightArmX = -1.35 - pulse * 0.35;
+        targetRightArmX = -1.12 - pulse * 0.35;
         targetRightArmY = -0.2 + pulse * 0.45;
-        targetLeftArmX = -1.42 - pulse * 0.25;
+        targetRightForeX = -0.34 + pulse * 0.14;
+        targetLeftArmX = -1.18 - pulse * 0.25;
         targetLeftArmZ = -0.15;
+        targetLeftForeX = -0.32 + pulse * 0.16;
         targetTorsoTwist = -0.28 * pulse;
         targetTorsoPitch = 0.12 * pulse;
         targetWeaponRotX = 0.55;
         spellBoost = 0.9 * pulse;
+      } else if (isDefend) {
+        const dPulse = Math.sin(elapsedSec * 4.0);
+        defendShieldActive = true;
+        targetBodyY = 0.12 + dPulse * 0.025;
+        targetTorsoPitch = 0.08;
+        targetTorsoTwist = -0.32;
+        targetRightArmX = -0.82;
+        targetRightArmY = 0.45;
+        targetRightArmZ = 0.16;
+        targetRightForeX = -0.45;
+        targetLeftArmX = -0.96;
+        targetLeftArmY = -0.24;
+        targetLeftArmZ = -0.32;
+        targetLeftForeX = -0.48;
+        targetLeftKneeX = 0.18;
+        targetRightKneeX = 0.24;
+        targetWeaponRotX = -0.22;
+        ultimateCircleOp = 0.44 + dPulse * 0.12;
+        spellBoost = 1.1;
       } else if (isNova) {
-        // Habilidade 2 — Explosão Arcana (Gather inward -> Explosive Outward Blast)
         const p = (actionElapsed % 1.8) / 1.8;
         if (p < 0.42) {
           const ch = p / 0.42;
-          targetBodyY = 0.18 + ch * 0.18;
-          targetLeftArmX = -1.15;
+          targetBodyY = 0.14 + ch * 0.16;
+          targetLeftArmX = -0.92;
           targetLeftArmY = 0.65 * ch;
-          targetRightArmX = -1.15;
+          targetLeftForeX = -0.38;
+          targetRightArmX = -0.92;
           targetRightArmY = -0.65 * ch;
+          targetRightForeX = -0.38;
           targetTorsoPitch = 0.18 * ch;
           spellBoost = ch * 1.1;
         } else {
           const ex = (p - 0.42) / 0.58;
           const burst = Math.pow(ex, 0.55);
-          targetBodyY = 0.36 - ex * 0.14;
-          targetLeftArmX = -1.35;
+          targetBodyY = 0.3 - ex * 0.14;
+          targetLeftArmX = -1.2;
           targetLeftArmZ = -1.15 * Math.sin(Math.min(1, ex * 1.4) * Math.PI * 0.5);
-          targetRightArmX = -1.35;
+          targetLeftForeX = -0.15;
+          targetRightArmX = -1.2;
           targetRightArmZ = 1.15 * Math.sin(Math.min(1, ex * 1.4) * Math.PI * 0.5);
+          targetRightForeX = -0.15;
           targetTorsoPitch = -0.18 * (1 - ex);
-          novaRingOp = Math.max(0, (1 - ex) * 0.95);
-          novaRingScale = 0.5 + burst * 2.8;
-          novaDomeOp = Math.max(0, (1 - ex * 1.35) * 0.52);
-          novaDomeScale = 0.8 + burst * 3.4;
+          novaRingOp = Math.max(0, (1 - ex) * 0.85);
+          novaRingScale = 0.45 + burst * 1.55;
+          novaDomeOp = Math.max(0, (1 - ex * 1.45) * 0.28);
+          novaDomeScale = 0.72 + burst * 1.35;
           spellBoost = Math.max(0.2, 1.5 - ex * 1.2);
         }
       } else if (isStorm) {
-        // Habilidade 3 — Tempestade Sombria (Channel Staff + Multi-Orb Swarm)
         const sPulse = Math.sin(elapsedSec * 4.2);
-        targetBodyY = 0.26 + sPulse * 0.06;
-        targetRightArmX = -2.05 + sPulse * 0.12;
+        targetBodyY = 0.2 + sPulse * 0.05;
+        targetRightArmX = -1.82 + sPulse * 0.12;
         targetRightArmZ = 0.45;
-        targetLeftArmX = -1.45;
+        targetRightForeX = -0.26;
+        targetLeftArmX = -1.25;
         targetLeftArmZ = -0.58;
+        targetLeftForeX = -0.34;
         targetTorsoPitch = -0.1;
         targetWeaponRotX = -0.12;
         ultimateCircleOp = 0.42 + sPulse * 0.12;
         spellBoost = 1.25;
       } else if (isUltimate) {
-        // Habilidade Suprema — Apocalipse do Oráculo (High Levitation + Huge Ground Seal + Meteor Orbs)
         const uCycle = 2.6;
         const p =
           rig.specialSpinTimer > 0
             ? 1 - rig.specialSpinTimer / 0.85
             : (actionElapsed % uCycle) / uCycle;
         const rise = Math.sin(Math.min(1, p * 1.25) * Math.PI * 0.5);
-        targetBodyY = 0.46 + rise * 0.24 + Math.sin(elapsedSec * 5.0) * 0.04;
+        targetBodyY = 0.38 + rise * 0.22 + Math.sin(elapsedSec * 5.0) * 0.04;
         targetLeftLegX = 0.22;
         targetRightLegX = 0.36;
-        targetRightArmX = -2.62;
+        targetLeftKneeX = 0.36;
+        targetRightKneeX = 0.48;
+        targetRightArmX = -2.35;
         targetRightArmZ = 0.24;
-        targetLeftArmX = -2.25;
+        targetRightForeX = -0.28;
+        targetLeftArmX = -2.02;
         targetLeftArmZ = -0.55;
+        targetLeftForeX = -0.25;
         targetTorsoPitch = -0.16;
         targetWeaponRotX = -0.32;
         ultimateCircleOp = 0.88 + Math.sin(elapsedSec * 8) * 0.12;
@@ -1387,85 +2010,114 @@ export function buildMorvanAAAHeroRig(
         novaRingScale = 0.8 + Math.max(0, p - 0.45) * 4.2;
         spellBoost = 1.6;
       } else if (isVictory) {
-        // Victory — Majestic Levitation Summoning the 3 Radiant Orbs Around Him
         const vPulse = Math.sin(elapsedSec * 2.8);
-        targetBodyY = 0.24 + vPulse * 0.045;
-        targetRightArmX = -1.95 + vPulse * 0.06;
+        targetBodyY = 0.18 + vPulse * 0.04;
+        targetRightArmX = -1.75 + vPulse * 0.06;
         targetRightArmZ = 0.42;
-        targetLeftArmX = -1.45;
+        targetRightForeX = -0.24;
+        targetLeftArmX = -1.24;
         targetLeftArmZ = -0.52;
+        targetLeftForeX = -0.32;
         targetTorsoPitch = -0.08;
         targetWeaponRotX = -0.15;
         ultimateCircleOp = 0.55 + vPulse * 0.14;
         spellBoost = 1.15;
+      } else if (isDamage) {
+        const dmgT = actionElapsed % 1.2;
+        if (dmgT < 0.08) heroFlashCountdown = 0.08;
+        const stagger = dmgT < 0.35 ? Math.sin((dmgT / 0.35) * Math.PI) : 0;
+        targetTorsoPitch = -0.28 * stagger;
+        targetTorsoTwist = -0.26 * stagger;
+        targetTorsoRoll = 0.14 * stagger;
+        targetRightArmZ = 0.2 + 0.44 * stagger;
+        targetLeftArmZ = -0.2 - 0.38 * stagger;
+        targetLeftKneeX = 0.24 * stagger;
+        targetRightKneeX = 0.24 * stagger;
       }
 
-      // Apply Framerate-Independent Damping to All Sorcerer Joints
       const jointLambda = isShowcaseAttack || isNova ? 20 : 13;
       leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, targetLeftLegX, 14, dt);
       rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, targetRightLegX, 14, dt);
+      leftLegRig.knee.rotation.x = THREE.MathUtils.damp(leftLegRig.knee.rotation.x, targetLeftKneeX, 14, dt);
+      rightLegRig.knee.rotation.x = THREE.MathUtils.damp(rightLegRig.knee.rotation.x, targetRightKneeX, 14, dt);
+
       leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, targetLeftArmX, jointLambda, dt);
       leftArm.rotation.y = THREE.MathUtils.damp(leftArm.rotation.y, targetLeftArmY, jointLambda, dt);
       leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, targetLeftArmZ, 14, dt);
+      leftForearm.rotation.x = THREE.MathUtils.damp(leftForearm.rotation.x, targetLeftForeX, jointLambda, dt);
+
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, targetRightArmX, jointLambda, dt);
       rightArm.rotation.y = THREE.MathUtils.damp(rightArm.rotation.y, targetRightArmY, jointLambda, dt);
       rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, targetRightArmZ, 14, dt);
+      rightForearm.rotation.x = THREE.MathUtils.damp(rightForearm.rotation.x, targetRightForeX, jointLambda, dt);
+
       weaponPivot.rotation.x = THREE.MathUtils.damp(weaponPivot.rotation.x, targetWeaponRotX, 16, dt);
       weaponPivot.rotation.z = THREE.MathUtils.damp(weaponPivot.rotation.z, targetWeaponRotZ, 16, dt);
 
       bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, targetBodyY, 12, dt);
       bodyPivot.position.z = heroRecoilZ;
-      bodyPivot.rotation.x = THREE.MathUtils.damp(bodyPivot.rotation.x, targetTorsoPitch, 14, dt);
-      bodyPivot.rotation.y = THREE.MathUtils.damp(bodyPivot.rotation.y, targetTorsoTwist, 14, dt);
-      bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, targetTorsoRoll, 14, dt);
+      bodyPivot.rotation.set(0, 0, 0);
+      torsoPivot.rotation.x = THREE.MathUtils.damp(torsoPivot.rotation.x, targetTorsoPitch, 14, dt);
+      torsoPivot.rotation.y = THREE.MathUtils.damp(torsoPivot.rotation.y, targetTorsoTwist, 14, dt);
+      torsoPivot.rotation.z = THREE.MathUtils.damp(torsoPivot.rotation.z, targetTorsoRoll, 14, dt);
 
       const targetHeadY =
-        -bodyPivot.rotation.y * 0.65 +
+        -torsoPivot.rotation.y * 0.65 +
         (showcaseAction === 'idle' ? Math.sin(elapsedSec * 1.15) * 0.1 : 0);
-      const targetHeadX = isUltimate ? -0.24 : -bodyPivot.rotation.x * 0.3 + hover * 0.03 * idleWeight;
+      const targetHeadX = isUltimate ? -0.24 : -torsoPivot.rotation.x * 0.3 + hover * 0.03 * idleWeight;
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, targetHeadY, 12, dt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, targetHeadX, 12, dt);
 
-      // 3-Segment Physical Shadow Cloak Wave
       const windAmp =
-        (isShowcaseRun ? 0.52 : 0.24 + animSpeedRatio * 0.26) * moveWeight +
-        (isUltimate || isStorm || isVictory ? 0.26 : 0.11) * idleWeight;
+        (isShowcaseRun ? 0.5 : 0.22 + animSpeedRatio * 0.25) * moveWeight +
+        (isUltimate || isStorm || isVictory ? 0.24 : 0.1) * idleWeight;
       const windSpeed = isShowcaseRun ? 7.6 : isUltimate ? 5.2 : 2.4;
       const w1 = Math.sin(elapsedSec * windSpeed);
-      const w2 = Math.sin(elapsedSec * windSpeed - 0.85);
-      const w3 = Math.sin(elapsedSec * windSpeed - 1.7);
 
-      capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.14 + windAmp + w1 * 0.08, 10, dt);
-      capeSeg1.rotation.z = THREE.MathUtils.damp(capeSeg1.rotation.z, Math.cos(elapsedSec * 1.5) * 0.04, 10, dt);
-      capeSeg2.rotation.x = THREE.MathUtils.damp(capeSeg2.rotation.x, 0.08 + windAmp * 0.58 + w2 * 0.12, 10, dt);
-      capeSeg2.rotation.z = THREE.MathUtils.damp(capeSeg2.rotation.z, Math.sin(elapsedSec * 1.8 - 0.6) * 0.055, 10, dt);
-      capeSeg3.rotation.x = THREE.MathUtils.damp(capeSeg3.rotation.x, 0.05 + windAmp * 0.45 + w3 * 0.16, 10, dt);
-      capeSeg3.rotation.z = THREE.MathUtils.damp(capeSeg3.rotation.z, Math.cos(elapsedSec * 2.1 - 1.2) * 0.065, 10, dt);
+      capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.14 + windAmp * 0.72 + w1 * 0.06, 10, dt);
+      capeSeg1.rotation.z = THREE.MathUtils.damp(capeSeg1.rotation.z, Math.cos(elapsedSec * 1.5) * 0.035, 10, dt);
 
-      frontVestment.rotation.x = -0.11 + Math.max(0, stride * 0.3) + Math.sin(elapsedSec * 2.2) * 0.03;
+      const cArr = capePosAttr.array as Float32Array;
+      for (let i = 0; i < capePosAttr.count; i++) {
+        const v = 1 - capeUvAttr.getY(i);
+        const u = capeUvAttr.getX(i) * 2 - 1;
+        const idx = i * 3;
+        cArr[idx] = capeRestPos[idx] + Math.sin(elapsedSec * (windSpeed * 0.65) - v * 2.2) * 0.024 * v;
+        cArr[idx + 1] = capeRestPos[idx + 1];
+        cArr[idx + 2] =
+          capeRestPos[idx + 2] +
+          Math.sin(elapsedSec * windSpeed - v * 3.8 + u * 0.85) * (0.04 + windAmp * 0.16) * v * v;
+      }
+      capePosAttr.needsUpdate = true;
+      if (!isMobileEco) {
+        capeSheetGeo.computeVertexNormals();
+      }
 
-      // Staff Floating Crystal, Gyro-Rings & Helical Energy Coil
+      frontVestment.rotation.x = -0.09 + Math.max(0, stride * 0.28) + Math.sin(elapsedSec * 2.2) * 0.025;
+
       staffCrystal.rotation.y = elapsedSec * (2.2 + spellBoost * 2.4);
-      staffCrystal.position.y = Math.sin(elapsedSec * 3.4) * 0.045;
+      staffCrystal.position.y = Math.sin(elapsedSec * 3.4) * 0.035;
       gyroA.rotation.y = elapsedSec * (2.6 + spellBoost * 2.0);
       gyroA.rotation.x = elapsedSec * 1.2;
       gyroB.rotation.z = -elapsedSec * (3.1 + spellBoost * 2.2);
-      staffCoilMat.opacity = Math.min(1, 0.62 + Math.sin(elapsedSec * 4.2) * 0.18 + spellBoost * 0.25);
+      staffCoilMat.opacity = Math.min(0.85, 0.52 + Math.sin(elapsedSec * 4.2) * 0.16 + spellBoost * 0.22);
 
-      // Left-Hand Magic Channeling Glow & Swirling Body Shadow Tendrils
-      leftHandAuraMat.opacity = Math.min(0.95, 0.3 + Math.sin(elapsedSec * 4.5) * 0.14 + spellBoost * 0.4);
-      leftHandAura.scale.setScalar(0.22 + spellBoost * 0.12 + Math.sin(elapsedSec * 6) * 0.03);
+      leftHandOrbGroup.position.y = -0.24 + Math.sin(elapsedSec * 3.8) * 0.026;
+      leftHandCore.rotation.y = elapsedSec * 2.4;
+      leftHandRing.rotation.x = elapsedSec * 2.8;
+      leftHandRing.rotation.y = -elapsedSec * 2.1;
+      leftHandAuraMat.opacity = Math.min(0.55, 0.22 + Math.sin(elapsedSec * 4.5) * 0.08 + spellBoost * 0.2);
+      leftHandOrbGroup.scale.setScalar(1.0 + spellBoost * 0.26 + Math.sin(elapsedSec * 6) * 0.05);
       bodyEnergyGroup.rotation.y = elapsedSec * (0.95 + spellBoost * 1.2);
-      tendrilMat.opacity = Math.min(0.72, 0.26 + spellBoost * 0.24 + Math.sin(elapsedSec * 3.2) * 0.06);
+      tendrilMat.opacity = Math.min(0.58, 0.22 + spellBoost * 0.2 + Math.sin(elapsedSec * 3.2) * 0.06);
 
-      // Glowing Robe Runes & Crystal Emissive Pulse
-      const glowPulse = 0.88 + Math.sin(elapsedSec * 3.1) * 0.16 + spellBoost * 0.5;
+      const glowPulse = 0.88 + Math.sin(elapsedSec * 3.1) * 0.14 + spellBoost * 0.28;
       crystalGlowMat.emissiveIntensity =
-        computeBloomEmissiveIntensity(violetGlowCol, 2.0, 2.5, 5.0) * glowPulse;
-      runicRobeMat.emissiveIntensity = 1.2 + Math.sin(elapsedSec * 2.8) * 0.35 + spellBoost * 0.8;
-      chestCrystal.scale.setScalar(1 + Math.sin(elapsedSec * 3.1) * 0.05);
+        computeBloomEmissiveIntensity(violetGlowCol, 0.8, 0.92, 1.4) * glowPulse;
+      runicRobeMat.emissiveIntensity = 0.68 + Math.sin(elapsedSec * 2.8) * 0.18 + spellBoost * 0.35;
+      const ccPulse = 1 + Math.sin(elapsedSec * 3.1) * 0.05;
+      chestCrystal.scale.set(0.95 * ccPulse, 0.85 * ccPulse, 0.85 * ccPulse);
 
-      // --- UPDATE THREE SIGNATURE SEEKING ORBS (+ STORM / ULTIMATE ORBS) ---
       for (let i = 0; i < seekingOrbs.length; i++) {
         const orb = seekingOrbs[i];
         const showOrb = !orb.isExtraStormOrb || isStorm || isUltimate;
@@ -1478,7 +2130,6 @@ export function buildMorvanAAAHeroRig(
         orb.explosionMesh.visible = false;
 
         if (isShowcaseAttack && i === 0) {
-          // Habilidade 1 — Orbe das Sombras: Orb 0 detaches, seeks forward in curve & explodes!
           const p = (actionElapsed % 1.4) / 1.4;
           if (p < 0.72) {
             const t = p / 0.72;
@@ -1490,7 +2141,6 @@ export function buildMorvanAAAHeroRig(
             orb.shell.visible = true;
             orb.ring.visible = true;
           } else {
-            // AOE Violet Explosion at target impact!
             const ex = (p - 0.72) / 0.28;
             orb.group.position.set(0, 1.35, 2.5);
             orb.core.visible = false;
@@ -1508,13 +2158,11 @@ export function buildMorvanAAAHeroRig(
         orb.ring.visible = true;
 
         if (isNova) {
-          // Habilidade 2 — Explosão Arcana: Orbs compress inward then sling outward
           const p = (actionElapsed % 1.8) / 1.8;
-          const r = p < 0.42 ? THREE.MathUtils.lerp(1.0, 0.36, p / 0.42) : THREE.MathUtils.lerp(0.36, 1.65, (p - 0.42) / 0.58);
+          const r = p < 0.42 ? THREE.MathUtils.lerp(0.95, 0.34, p / 0.42) : THREE.MathUtils.lerp(0.34, 1.55, (p - 0.42) / 0.58);
           const a = orb.basePhase + elapsedSec * 3.8;
           orb.group.position.set(Math.cos(a) * r, 1.25 + Math.sin(elapsedSec * 4 + i) * 0.16, Math.sin(a) * r);
         } else if (isStorm) {
-          // Habilidade 3 — Tempestade Sombria: Multiple seeking orbs spiral out and burst!
           const cycle = (actionElapsed * 0.85 + i * 0.21) % 1;
           const a = i * ((Math.PI * 2) / seekingOrbs.length) + cycle * Math.PI * 2.2;
           if (cycle < 0.78) {
@@ -1533,13 +2181,12 @@ export function buildMorvanAAAHeroRig(
             orb.explosionMat.opacity = (1 - ex) * 0.88;
           }
         } else if (isUltimate) {
-          // Habilidade Suprema — Apocalipse do Oráculo: Orbs summon high overhead and slam down into ground seal!
           const cycle = (actionElapsed * 0.72 + i * 0.18) % 1;
           const a = i * ((Math.PI * 2) / seekingOrbs.length) + elapsedSec * 0.9;
-          const r = 1.05 + (i % 2) * 0.55;
+          const r = 1.0 + (i % 2) * 0.5;
           if (cycle < 0.68) {
             const drop = Math.pow(cycle / 0.68, 1.6);
-            orb.group.position.set(Math.cos(a) * r, THREE.MathUtils.lerp(2.75, 0.22, drop), Math.sin(a) * r);
+            orb.group.position.set(Math.cos(a) * r, THREE.MathUtils.lerp(2.7, 0.22, drop), Math.sin(a) * r);
           } else {
             const ex = (cycle - 0.68) / 0.32;
             orb.group.position.set(Math.cos(a) * r, 0.24, Math.sin(a) * r);
@@ -1551,27 +2198,24 @@ export function buildMorvanAAAHeroRig(
             orb.explosionMat.opacity = (1 - ex) * 0.95;
           }
         } else if (isVictory) {
-          // Victory: The 3 signature orbs form a radiant elevated crown halo around Morvan!
           const a = orb.basePhase + elapsedSec * 2.3;
           orb.group.position.set(
-            Math.cos(a) * 1.05,
-            1.78 + Math.sin(elapsedSec * 3.0 + i * 2.1) * 0.14,
-            Math.sin(a) * 1.05
+            Math.cos(a) * 0.95,
+            1.72 + Math.sin(elapsedSec * 3.0 + i * 2.1) * 0.14,
+            Math.sin(a) * 0.95
           );
         } else {
-          // Idle / Walk / Run: Independent majestic 3-orb orbit around Morvan
           const speedMult = isShowcaseRun ? 2.4 : 1.15;
           const a = orb.basePhase + elapsedSec * speedMult;
-          const r = orb.baseRadius + Math.sin(elapsedSec * 1.9 + i * 1.7) * 0.12;
+          const r = orb.baseRadius + Math.sin(elapsedSec * 1.9 + i * 1.7) * 0.1;
           const y =
             bodyPivot.position.y +
             orb.baseHeight +
-            Math.sin(elapsedSec * 2.6 + i * 2.1) * 0.18;
+            Math.sin(elapsedSec * 2.6 + i * 2.1) * 0.16;
           orb.group.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
         }
       }
 
-      // --- UPDATE SPELL SHOCKWAVE & APOCALIPSE GROUND CIRCLE ---
       novaRingMesh.visible = novaRingOp > 0.02;
       if (novaRingMesh.visible) {
         novaRingMat.opacity = novaRingOp;
@@ -1594,14 +2238,13 @@ export function buildMorvanAAAHeroRig(
         ultimatePillarMesh.rotation.y = -elapsedSec * 1.8;
       }
 
-      // --- UPDATE PERMANENT STAFF & BODY MAGIC PARTICLES ---
       const sArr = sMoteAttr.array as Float32Array;
       for (let i = 0; i < STAFF_MOTES; i++) {
         const idx = i * 3;
         const a = sMotePhase[i] + elapsedSec * (2.4 + spellBoost * 1.6);
-        const r = 0.24 + (i % 3) * 0.08 + spellBoost * 0.08;
+        const r = 0.18 + (i % 3) * 0.06 + spellBoost * 0.06;
         sArr[idx] = Math.cos(a) * r;
-        sArr[idx + 1] = Math.sin(elapsedSec * 2.8 + i) * 0.26;
+        sArr[idx + 1] = Math.sin(elapsedSec * 2.8 + i) * 0.22;
         sArr[idx + 2] = Math.sin(a) * r;
       }
       sMoteAttr.needsUpdate = true;
@@ -1610,16 +2253,15 @@ export function buildMorvanAAAHeroRig(
       for (let i = 0; i < BODY_MOTES; i++) {
         const idx = i * 3;
         const a = bMotePhase[i] + elapsedSec * (isShowcaseRun ? 2.5 : 1.1 + spellBoost);
-        const r = 0.58 + (i % 4) * 0.16;
-        const y = ((elapsedSec * (0.45 + spellBoost * 0.4) + i / BODY_MOTES) % 1) * 2.15;
+        const r = 0.56 + (i % 4) * 0.08;
+        const y = ((elapsedSec * (0.45 + spellBoost * 0.4) + i / BODY_MOTES) % 1) * 1.85;
         bArr[idx] = Math.cos(a) * r;
         bArr[idx + 1] = y;
-        bArr[idx + 2] = Math.sin(a) * r - (isShowcaseRun ? 0.42 : 0);
+        bArr[idx + 2] = Math.sin(a) * r - (isShowcaseRun ? 0.36 : 0);
       }
       bMoteAttr.needsUpdate = true;
 
-      // Shield Dome (Combat)
-      const shieldOn = player.shieldTimer > 0 || player.invulnerableTimer > 0;
+      const shieldOn = defendShieldActive || player.shieldTimer > 0 || player.invulnerableTimer > 0;
       shieldDome.visible = shieldOn;
       if (shieldOn) {
         shieldDome.rotation.y = elapsedSec * 1.9;
@@ -1628,7 +2270,6 @@ export function buildMorvanAAAHeroRig(
       }
       auraRing.rotation.z = elapsedSec * 0.65;
 
-      // Crisp 80ms Emissive Hit Flash
       const flashActive = heroFlashCountdown > 0;
       const flashHex = heroFlashCountdown > 0.04 ? 0xffffff : 0xef4444;
       const flashInt = heroFlashCountdown > 0.04 ? 1.85 : 1.45;
@@ -1644,10 +2285,34 @@ export function buildMorvanAAAHeroRig(
       }
     },
     dispose: () => {
+      skinMaps.dispose();
+      hairMaps.dispose();
       ownedGeos.forEach((g) => g.dispose());
       ownedMats.forEach((m) => m.dispose());
+      ownedGeos.length = 0;
+      ownedMats.length = 0;
+      hitFlashMeshes.length = 0;
     },
   };
+
+  rig.applyLoadout = attachHeroEquipmentVisuals({
+    head,
+    torsoPivot,
+    leftForearm,
+    weaponPivot,
+    armorMats: [obsidianArmorMat],
+    trimMats: [violetTrimMat],
+    weaponGlowMats: [crystalGlowMat],
+    baseTrimHex: 0x9f67ff,
+    baseWeaponGlowHex: 0xc084fc,
+    helmStyle: 'sorcerer_horns',
+    helmScale: 1.0,
+    helmOffsetY: 0.05,
+    hasNativeShield: true,
+    trackGeo,
+    trackMat,
+    castShadows,
+  });
 
   return rig;
 }

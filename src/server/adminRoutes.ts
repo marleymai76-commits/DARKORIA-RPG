@@ -1,0 +1,493 @@
+import * as archiverNs from 'archiver';
+import type { Archiver } from 'archiver';
+import crypto from 'crypto';
+import type { Express, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import type { RealtimeAdminSnapshot } from '../multiplayer/realtimeServer.ts';
+
+export const PRIMARY_ADMIN_EMAIL = 'marleymai76@gmail.com';
+
+export interface AdminAuditEntry {
+  id: string;
+  timestamp: string;
+  adminEmail: string;
+  adminUid: string;
+  action: string;
+  target: string;
+  details: string;
+}
+
+export interface BannedPlayerRecord {
+  playerId: string;
+  reason: string;
+  bannedBy: string;
+  bannedAt: string;
+}
+
+export interface MutedPlayerRecord {
+  playerId: string;
+  untilMs: number;
+  reason: string;
+  mutedBy: string;
+  mutedAt: string;
+}
+
+interface PersistedAdminState {
+  auditLogs: AdminAuditEntry[];
+  bannedPlayers: BannedPlayerRecord[];
+  mutedPlayers: MutedPlayerRecord[];
+}
+
+export interface AdminRouteDeps {
+  projectRoot: string;
+  firebaseProjectId: string;
+  firestoreDatabaseId: string;
+  verifyFirebaseIdToken: (
+    idToken: string
+  ) => Promise<{ uid: string; email?: string; emailVerified?: boolean } | null>;
+  getRealtimeAdminSnapshot: () => RealtimeAdminSnapshot;
+  broadcastAnnouncement: (
+    text: string,
+    adminEmail: string
+  ) => { id: string; text: string; sentTo: number; timestamp: number };
+  kickClient: (target: { clientId?: string; playerId?: string; reason?: string }) => number;
+  deleteChatMessage: (messageId: string) => boolean;
+}
+
+const MAX_AUDIT_LOGS = 500;
+const SAFE_PLAYER_ID_RE = /^[a-zA-Z0-9_\-:.]{2,128}$/;
+
+// Explicit allowlist for source code backup ZIP (never includes node_modules, .git, dist, .env*, or secret keys)
+const BACKUP_ALLOWLIST: readonly string[] = [
+  'src',
+  'server.ts',
+  'firestore.rules',
+  'firebase-blueprint.json',
+  'firebase-applet-config.json',
+  'package.json',
+  'index.html',
+  'tsconfig.json',
+  'vite.config.ts',
+  'metadata.json',
+  'security_spec.md',
+  '.env.example',
+];
+
+const EXCLUDED_NAMES: ReadonlySet<string> = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.darkoria_admin_state.json',
+  '.darkoria_server_state.json',
+]);
+
+function isExcludedRelativePath(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/');
+  const parts = normalized.split('/');
+  for (const part of parts) {
+    if (!part) continue;
+    if (EXCLUDED_NAMES.has(part)) return true;
+    if (part.startsWith('.env') && part !== '.env.example') return true;
+    const lower = part.toLowerCase();
+    if (lower.endsWith('.pem') || lower.endsWith('.key') || lower.endsWith('.p12') || lower.endsWith('.jks')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sanitize(raw: unknown, maxLen: number, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  const clean = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+  return clean.length > 0 ? clean : fallback;
+}
+
+function formatDateTag(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+}
+
+export function createAdminController(deps: AdminRouteDeps) {
+  const stateFilePath = path.resolve(deps.projectRoot, '.darkoria_admin_state.json');
+  const adminDocCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+
+  let state: PersistedAdminState = {
+    auditLogs: [],
+    bannedPlayers: [],
+    mutedPlayers: [],
+  };
+
+  try {
+    if (fs.existsSync(stateFilePath)) {
+      const raw = JSON.parse(fs.readFileSync(stateFilePath, 'utf8')) as Partial<PersistedAdminState>;
+      if (Array.isArray(raw.auditLogs)) state.auditLogs = raw.auditLogs.slice(-MAX_AUDIT_LOGS);
+      if (Array.isArray(raw.bannedPlayers)) state.bannedPlayers = raw.bannedPlayers;
+      if (Array.isArray(raw.mutedPlayers)) state.mutedPlayers = raw.mutedPlayers;
+    }
+  } catch {
+    // Keep clean in-memory state if file is unreadable
+  }
+
+  function persistState(): void {
+    try {
+      const resolved = path.resolve(stateFilePath);
+      if (!resolved.startsWith(deps.projectRoot + path.sep)) return;
+      fs.writeFileSync(resolved, JSON.stringify(state, null, 2), 'utf8');
+    } catch {
+      // Ignore write errors on read-only containers
+    }
+  }
+
+  function recordAudit(
+    admin: { uid: string; email: string },
+    action: string,
+    target: string,
+    details: string
+  ): AdminAuditEntry {
+    const entry: AdminAuditEntry = {
+      id: `log_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      timestamp: new Date().toISOString(),
+      adminEmail: sanitize(admin.email, 120, PRIMARY_ADMIN_EMAIL),
+      adminUid: sanitize(admin.uid, 128),
+      action: sanitize(action, 80, 'UNKNOWN'),
+      target: sanitize(target, 120, '-'),
+      details: sanitize(details, 400, ''),
+    };
+    state.auditLogs.unshift(entry);
+    if (state.auditLogs.length > MAX_AUDIT_LOGS) {
+      state.auditLogs.length = MAX_AUDIT_LOGS;
+    }
+    persistState();
+    return entry;
+  }
+
+  function isPlayerBanned(playerId: string): { banned: boolean; reason?: string } | null {
+    const found = state.bannedPlayers.find((b) => b.playerId === playerId);
+    return found ? { banned: true, reason: found.reason } : null;
+  }
+
+  function isPlayerMuted(playerId: string): { muted: boolean; untilMs?: number } | null {
+    const now = Date.now();
+    const found = state.mutedPlayers.find((m) => m.playerId === playerId);
+    if (!found) return null;
+    if (found.untilMs <= now) {
+      state.mutedPlayers = state.mutedPlayers.filter((m) => m.playerId !== playerId);
+      persistState();
+      return null;
+    }
+    return { muted: true, untilMs: found.untilMs };
+  }
+
+  async function checkFirestoreAdminDoc(uid: string, idToken: string): Promise<boolean> {
+    if (!SAFE_PLAYER_ID_RE.test(uid)) return false;
+    const cached = adminDocCache.get(uid);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.allowed;
+    }
+    const dbId = encodeURIComponent(deps.firestoreDatabaseId || '(default)');
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(deps.firebaseProjectId)}/databases/${dbId}/documents/admins/${encodeURIComponent(uid)}`;
+    try {
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const allowed = res.status === 200;
+      adminDocCache.set(uid, { allowed, expiresAt: Date.now() + 60_000 });
+      return allowed;
+    } catch {
+      return false;
+    }
+  }
+
+  async function requireAdmin(
+    req: Request,
+    res: Response
+  ): Promise<{ uid: string; email: string } | null> {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      res.status(401).json({ ok: false, error: 'missing_token', message: 'Token de administrador ausente.' });
+      return null;
+    }
+
+    const decoded = await deps.verifyFirebaseIdToken(token);
+    if (!decoded || !decoded.emailVerified || !decoded.email) {
+      res.status(403).json({
+        ok: false,
+        error: 'forbidden',
+        message: 'Acesso negado: conta não verificada.',
+      });
+      return null;
+    }
+
+    const normalizedEmail = decoded.email.trim().toLowerCase();
+    let authorized = normalizedEmail === PRIMARY_ADMIN_EMAIL;
+    if (!authorized) {
+      authorized = await checkFirestoreAdminDoc(decoded.uid, token);
+    }
+
+    if (!authorized) {
+      res.status(403).json({
+        ok: false,
+        error: 'not_admin',
+        message: 'Acesso restrito exclusivamente ao administrador.',
+      });
+      return null;
+    }
+
+    return { uid: decoded.uid, email: normalizedEmail };
+  }
+
+  function addDirectoryToArchive(archive: Archiver, absDir: string, relBase: string): void {
+    const resolvedDir = path.resolve(absDir);
+    if (!resolvedDir.startsWith(deps.projectRoot + path.sep)) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(resolvedDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const relPath = path.posix.join(relBase, entry.name);
+      if (isExcludedRelativePath(relPath)) continue;
+      const fullPath = path.resolve(resolvedDir, entry.name);
+      if (!fullPath.startsWith(deps.projectRoot + path.sep)) continue;
+      if (entry.isDirectory()) {
+        addDirectoryToArchive(archive, fullPath, relPath);
+      } else if (entry.isFile()) {
+        archive.file(fullPath, { name: relPath });
+      }
+    }
+  }
+
+  function mountRoutes(app: Express): void {
+    app.get('/api/admin/me', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      res.json({
+        ok: true,
+        admin,
+        stats: deps.getRealtimeAdminSnapshot(),
+        banCount: state.bannedPlayers.length,
+        muteCount: state.mutedPlayers.filter((m) => m.untilMs > Date.now()).length,
+        auditCount: state.auditLogs.length,
+      });
+    });
+
+    app.get('/api/admin/backup/source', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const filename = `darkoria-full-source-${formatDateTag()}.zip`;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+
+      const createArchiver =
+        ((archiverNs as unknown as { default?: (fmt: string, opts?: Record<string, unknown>) => Archiver }).default) ??
+        (archiverNs as unknown as (fmt: string, opts?: Record<string, unknown>) => Archiver);
+      const archive = createArchiver('zip', { zlib: { level: 6 } });
+      archive.on('error', () => {
+        if (!res.headersSent) {
+          res.status(500).json({ ok: false, error: 'backup_failed' });
+        } else {
+          res.end();
+        }
+      });
+
+      archive.pipe(res);
+
+      for (const item of BACKUP_ALLOWLIST) {
+        if (isExcludedRelativePath(item)) continue;
+        const fullPath = path.resolve(deps.projectRoot, item);
+        if (!fullPath.startsWith(deps.projectRoot + path.sep)) continue;
+        if (!fs.existsSync(fullPath)) continue;
+        const stat = fs.lstatSync(fullPath);
+        if (stat.isSymbolicLink()) continue;
+        if (stat.isDirectory()) {
+          addDirectoryToArchive(archive, fullPath, item);
+        } else if (stat.isFile()) {
+          archive.file(fullPath, { name: item });
+        }
+      }
+
+      recordAudit(admin, 'BACKUP_SOURCE_ZIP', filename, 'Backup geral do código-fonte exportado.');
+      await archive.finalize();
+    });
+
+    app.get('/api/admin/server-snapshot', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const live = deps.getRealtimeAdminSnapshot();
+      recordAudit(
+        admin,
+        'BACKUP_SERVER_SNAPSHOT',
+        'server-state',
+        `Snapshot do servidor exportado (${live.onlineCount} online, ${state.bannedPlayers.length} bans).`
+      );
+      res.json({
+        ok: true,
+        exportedAt: new Date().toISOString(),
+        live,
+        bannedPlayers: state.bannedPlayers,
+        mutedPlayers: state.mutedPlayers.filter((m) => m.untilMs > Date.now()),
+        auditLogs: state.auditLogs,
+      });
+    });
+
+    app.get('/api/admin/live', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const now = Date.now();
+      state.mutedPlayers = state.mutedPlayers.filter((m) => m.untilMs > now);
+      res.json({
+        ok: true,
+        live: deps.getRealtimeAdminSnapshot(),
+        bannedPlayers: state.bannedPlayers,
+        mutedPlayers: state.mutedPlayers,
+      });
+    });
+
+    app.post('/api/admin/announce', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const text = sanitize(req.body?.text, 260, '');
+      if (!text) {
+        res.status(400).json({ ok: false, error: 'empty_announcement', message: 'Digite uma mensagem para o anúncio.' });
+        return;
+      }
+
+      const result = deps.broadcastAnnouncement(text, admin.email);
+      recordAudit(admin, 'GLOBAL_ANNOUNCEMENT', `online:${result.sentTo}`, text);
+      res.json({ ok: true, announcement: result });
+    });
+
+    app.post('/api/admin/moderate/kick', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const clientId = sanitize(req.body?.clientId, 80, '');
+      const playerId = sanitize(req.body?.playerId, 80, '');
+      const reason = sanitize(req.body?.reason, 140, 'Desconectado pela administração.');
+      if (!clientId && !playerId) {
+        res.status(400).json({ ok: false, error: 'missing_target' });
+        return;
+      }
+
+      const kicked = deps.kickClient({ clientId: clientId || undefined, playerId: playerId || undefined, reason });
+      recordAudit(admin, 'PLAYER_KICK', playerId || clientId, `${kicked} sessão(ões) desconectada(s). Motivo: ${reason}`);
+      res.json({ ok: true, kicked });
+    });
+
+    app.post('/api/admin/moderate/mute', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const playerId = sanitize(req.body?.playerId, 80, '');
+      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId)) {
+        res.status(400).json({ ok: false, error: 'invalid_player_id' });
+        return;
+      }
+      const unmute = Boolean(req.body?.unmute);
+      if (unmute) {
+        state.mutedPlayers = state.mutedPlayers.filter((m) => m.playerId !== playerId);
+        persistState();
+        recordAudit(admin, 'PLAYER_UNMUTE', playerId, 'Silenciamento removido.');
+        res.json({ ok: true, muted: false });
+        return;
+      }
+      const minutes = Math.max(1, Math.min(10080, Math.round(Number(req.body?.durationMinutes) || 30)));
+      const reason = sanitize(req.body?.reason, 140, 'Conduta imprópria no chat.');
+      const untilMs = Date.now() + minutes * 60_000;
+      state.mutedPlayers = state.mutedPlayers.filter((m) => m.playerId !== playerId);
+      state.mutedPlayers.push({
+        playerId,
+        untilMs,
+        reason,
+        mutedBy: admin.email,
+        mutedAt: new Date().toISOString(),
+      });
+      persistState();
+      recordAudit(admin, 'PLAYER_MUTE', playerId, `Silenciado por ${minutes} min. Motivo: ${reason}`);
+      res.json({ ok: true, muted: true, untilMs });
+    });
+
+    app.post('/api/admin/moderate/ban', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const playerId = sanitize(req.body?.playerId, 80, '');
+      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId)) {
+        res.status(400).json({ ok: false, error: 'invalid_player_id' });
+        return;
+      }
+      const unban = Boolean(req.body?.unban);
+      if (unban) {
+        state.bannedPlayers = state.bannedPlayers.filter((b) => b.playerId !== playerId);
+        persistState();
+        recordAudit(admin, 'PLAYER_UNBAN', playerId, 'Banimento removido.');
+        res.json({ ok: true, banned: false });
+        return;
+      }
+      const reason = sanitize(req.body?.reason, 140, 'Violação dos termos do jogo.');
+      state.bannedPlayers = state.bannedPlayers.filter((b) => b.playerId !== playerId);
+      state.bannedPlayers.push({
+        playerId,
+        reason,
+        bannedBy: admin.email,
+        bannedAt: new Date().toISOString(),
+      });
+      persistState();
+      const kicked = deps.kickClient({ playerId, reason: `Conta banida: ${reason}` });
+      recordAudit(admin, 'PLAYER_BAN', playerId, `Banido (${kicked} desconectado). Motivo: ${reason}`);
+      res.json({ ok: true, banned: true, kicked });
+    });
+
+    app.post('/api/admin/moderate/chat-delete', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const messageId = sanitize(req.body?.messageId, 120, '');
+      if (!messageId) {
+        res.status(400).json({ ok: false, error: 'missing_message_id' });
+        return;
+      }
+      const removed = deps.deleteChatMessage(messageId);
+      if (removed) {
+        recordAudit(admin, 'CHAT_DELETE', messageId, 'Mensagem removida do chat.');
+      }
+      res.json({ ok: true, removed });
+    });
+
+    app.post('/api/admin/audit', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const action = sanitize(req.body?.action, 80, 'ADMIN_ACTION');
+      const target = sanitize(req.body?.target, 120, '-');
+      const details = sanitize(req.body?.details, 400, '');
+      const entry = recordAudit(admin, action, target, details);
+      res.json({ ok: true, entry });
+    });
+
+    app.get('/api/admin/logs', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const limit = Math.max(1, Math.min(500, Math.round(Number(req.query.limit) || 150)));
+      res.json({ ok: true, logs: state.auditLogs.slice(0, limit) });
+    });
+  }
+
+  return {
+    mountRoutes,
+    isPlayerBanned,
+    isPlayerMuted,
+    recordAudit,
+  };
+}

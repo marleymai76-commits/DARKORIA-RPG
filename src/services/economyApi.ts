@@ -1,26 +1,50 @@
+import type { EndgameDragonChestReward } from '../data/battlePass';
 import type {
+  BattlePassState,
   DragonId,
   EnchantmentElement,
   EnemyCategory,
+  EquipmentItem,
+  HeroId,
   ItemRarity,
   MarketCurrency,
 } from '../types/game';
+import { getAuthHeaders, invalidateServerSession } from './clientAuth';
 
 export type EconomySyncStatus = 'server_synced' | 'local_offline';
 
+export interface ServerWalletBalances {
+  coins: number;
+  crystals: number;
+  essences: number;
+  fragments: number;
+}
+
 export interface EconomyApiResult {
   ok: boolean;
+  offline?: boolean;
   persistenceStatus: EconomySyncStatus;
   signature?: string;
   txId?: string;
   error?: string;
-  serverBalances?: {
-    coins: number;
-    crystals: number;
-    essences: number;
-    fragments: number;
-  };
+  hydratedSeed?: boolean;
+  serverBalances?: ServerWalletBalances;
+  bag?: Record<string, number>;
+  unlockedRecipes?: string[];
 }
+
+export type ProgressionClaimAction =
+  | 'hero_unlock'
+  | 'hero_upgrade'
+  | 'mission_daily'
+  | 'mission_weekly'
+  | 'achievement'
+  | 'five_dragons_mastery'
+  | 'bp_activate_premium'
+  | 'bp_buy_level'
+  | 'bp_claim_reward'
+  | 'bp_claim_bonus_chest'
+  | 'bp_claim_all';
 
 function makeIdempotencyKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -30,28 +54,58 @@ async function postEconomy<T extends EconomyApiResult>(
   path: string,
   body: Record<string, unknown>
 ): Promise<T> {
-  try {
+  const playerId = typeof body.playerId === 'string' ? body.playerId : '';
+  const executeFetch = async (retryOnUnauthorized: boolean): Promise<Response> => {
+    const authHeaders = playerId ? await getAuthHeaders(playerId) : {};
     const res = await fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
       body: JSON.stringify(body),
     });
-    const data = (await res.json()) as Record<string, unknown>;
+    if (res.status === 401 && retryOnUnauthorized && playerId) {
+      invalidateServerSession(playerId);
+      return executeFetch(false);
+    }
+    return res;
+  };
+
+  try {
+    const res = await executeFetch(true);
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.status >= 500) {
+      return {
+        ok: false,
+        offline: true,
+        persistenceStatus: 'local_offline',
+        error: typeof data.error === 'string' ? data.error : `http_${res.status}`,
+      } as T;
+    }
     if (!res.ok || !data.ok) {
       return {
         ok: false,
+        offline: false,
         persistenceStatus: 'server_synced',
         error: typeof data.error === 'string' ? data.error : `http_${res.status}`,
+        serverBalances: data.serverBalances as ServerWalletBalances | undefined,
+        bag: data.bag as Record<string, number> | undefined,
+        unlockedRecipes: Array.isArray(data.unlockedRecipes)
+          ? (data.unlockedRecipes as string[])
+          : undefined,
       } as T;
     }
     return {
       ...data,
       ok: true,
+      offline: false,
       persistenceStatus: 'server_synced',
     } as T;
   } catch {
     return {
-      ok: true,
+      ok: false,
+      offline: true,
       persistenceStatus: 'local_offline',
       error: 'offline_fallback',
     } as T;
@@ -155,10 +209,94 @@ export const economyApiService = {
     itemName: string;
     rarity: ItemRarity;
     currentLevel: number;
-  }): Promise<EconomyApiResult & { goldCost?: number }> {
+  }): Promise<EconomyApiResult & { goldCost?: number; maxLevel?: number }> {
     return postEconomy('/api/economy/upgrade', {
       ...payload,
       idempotencyKey: makeIdempotencyKey('upg'),
+    });
+  },
+
+  async ascendEquipment(payload: {
+    playerId: string;
+    instanceId: string;
+    itemName: string;
+    rarity: ItemRarity;
+    currentLevel: number;
+  }): Promise<
+    EconomyApiResult & {
+      nextRarity?: ItemRarity;
+      costs?: { coins: number; crystals: number; fragments: number };
+    }
+  > {
+    return postEconomy('/api/economy/ascend', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey('asc'),
+    });
+  },
+
+  async dismantleEquipment(payload: {
+    playerId: string;
+    mode: 'single' | 'bulk_lv1';
+    items: Array<{
+      instanceId: string;
+      itemName?: string;
+      rarity: ItemRarity;
+      level: number;
+      enchantTier?: number;
+      isEquipped?: boolean;
+      isQuestUnique?: boolean;
+    }>;
+  }): Promise<EconomyApiResult & { count?: number; totalGoldEarned?: number }> {
+    return postEconomy('/api/economy/dismantle', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey('dism'),
+    });
+  },
+
+  async openChest(payload: {
+    playerId: string;
+    tier: 'hunter' | 'arcane';
+    currentEquipmentCount: number;
+    maxEquipmentSlots: number;
+  }): Promise<EconomyApiResult & { rolledItem?: EquipmentItem }> {
+    return postEconomy('/api/economy/open-chest', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey('chest'),
+    });
+  },
+
+  async exchangeCrystals(payload: {
+    playerId: string;
+    crystalsCost: 10 | 25;
+  }): Promise<
+    EconomyApiResult & {
+      crystalsSpent?: number;
+      coinsGained?: number;
+    }
+  > {
+    return postEconomy('/api/economy/exchange', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey('exch'),
+    });
+  },
+
+  async useBagItem(payload: {
+    playerId: string;
+    bagItemId: string;
+    currentEquipmentCount: number;
+    maxEquipmentSlots: number;
+    activeEggId?: DragonId | null;
+    activeDragonId?: DragonId | null;
+  }): Promise<
+    EconomyApiResult & {
+      bagItemId?: string;
+      rolledItem?: EquipmentItem | null;
+      bonusFragments?: number;
+    }
+  > {
+    return postEconomy('/api/economy/bag-use', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey('bag'),
     });
   },
 
@@ -195,6 +333,33 @@ export const economyApiService = {
     });
   },
 
+  async claimProgression(payload: {
+    playerId: string;
+    action: ProgressionClaimAction;
+    payload?: Record<string, unknown>;
+  }): Promise<
+    EconomyApiResult & {
+      heroId?: HeroId;
+      unlockedHeroes?: HeroId[];
+      alreadyUnlocked?: boolean;
+      newLevel?: number;
+      goldCost?: number;
+      missionId?: string;
+      achievementId?: string;
+      battlePass?: BattlePassState;
+      rolledItems?: EquipmentItem[];
+      unlockedTitleId?: string;
+      chest?: EndgameDragonChestReward;
+      bonusChests?: EndgameDragonChestReward[];
+      claimedCount?: number;
+    }
+  > {
+    return postEconomy('/api/progression/claim', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey(`prog_${payload.action}`),
+    });
+  },
+
   async validateBossLoot(payload: {
     playerId: string;
     bossId: string;
@@ -213,6 +378,36 @@ export const economyApiService = {
     return postEconomy('/api/combat/validate-boss-loot', {
       ...payload,
       idempotencyKey: makeIdempotencyKey('bossloot'),
+    });
+  },
+
+  async recordMatchResult(payload: {
+    playerId: string;
+    victory: boolean;
+    bossDefeated: boolean;
+    kills: number;
+    durationPlayedSec: number;
+    rewards: {
+      coins: number;
+      crystals: number;
+      elementalEssence: number;
+      ancestralFragments?: number;
+      incubationGain?: number;
+      dragonXp?: number;
+    };
+    lootDrops?: Array<{
+      kind: 'equipment' | 'bag' | 'fragment' | 'essence';
+      itemId: string;
+      quantity: number;
+    }>;
+    overflowEquipmentCoins?: number;
+    activeDragonId?: DragonId | null;
+    incubatingEggIds?: DragonId[];
+    isCampaignStageCompletion?: boolean;
+  }): Promise<EconomyApiResult> {
+    return postEconomy('/api/combat/record-match', {
+      ...payload,
+      idempotencyKey: makeIdempotencyKey('match'),
     });
   },
 };

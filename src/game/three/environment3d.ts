@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { Obstacle } from '../engine';
-import { MapDefinition } from '../../types/game';
+import { CampaignChapterId, MapDefinition, MapId } from '../../types/game';
 import {
+  applyAnimatedWaterShader,
   applyAntiTilingGroundShader,
-  BIOME_PALETTES,
   computeBloomEmissiveIntensity,
   ProceduralTexturePack,
+  resolveBiomePaletteForScene,
   toWorldSize,
   toWorldX,
   toWorldZ,
@@ -19,12 +20,217 @@ export interface Environment3DHandle {
   dispose: () => void;
 }
 
+interface BiomeVisualSpec {
+  barkHex: number;
+  foliageA: number;
+  foliageB: number;
+  foliageC: number;
+  grassColors: [number, number, number];
+  metalHex: number;
+  stoneTintMul: number;
+  crystalRoughness: number;
+  crystalMetalness: number;
+  hasVolcanicFlames: boolean;
+  hasFrostSheen: boolean;
+  isShadowForest: boolean;
+  isCelestial: boolean;
+}
+
+const BIOME_VISUAL_SPECS: Record<MapId, BiomeVisualSpec> = {
+  cursed_forest: {
+    barkHex: 0x2b1d2e,
+    foliageA: 0x2a1447,
+    foliageB: 0x1e1b4b,
+    foliageC: 0x432070,
+    grassColors: [0x2d1f4d, 0x233834, 0x3a245e],
+    metalHex: 0x64748b,
+    stoneTintMul: 1.24,
+    crystalRoughness: 0.22,
+    crystalMetalness: 0.28,
+    hasVolcanicFlames: false,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+  shadow_forest: {
+    barkHex: 0x161022,
+    foliageA: 0x1a0b30,
+    foliageB: 0x120a24,
+    foliageC: 0x3b1363,
+    grassColors: [0x1c1233, 0x291547, 0x151b2c],
+    metalHex: 0x4c1d95,
+    stoneTintMul: 1.05,
+    crystalRoughness: 0.18,
+    crystalMetalness: 0.36,
+    hasVolcanicFlames: false,
+    hasFrostSheen: false,
+    isShadowForest: true,
+    isCelestial: false,
+  },
+  ancestral_forest: {
+    barkHex: 0x2e281d,
+    foliageA: 0x113d2c,
+    foliageB: 0x164e38,
+    foliageC: 0x1f6b47,
+    grassColors: [0x184730, 0x23593a, 0x1b3d28],
+    metalHex: 0xb45309,
+    stoneTintMul: 1.2,
+    crystalRoughness: 0.24,
+    crystalMetalness: 0.22,
+    hasVolcanicFlames: false,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+  eldoria_ruins: {
+    barkHex: 0x2b2432,
+    foliageA: 0x2b2140,
+    foliageB: 0x211b33,
+    foliageC: 0x3d2e56,
+    grassColors: [0x32332a, 0x2c2242, 0x403528],
+    metalHex: 0xd97706,
+    stoneTintMul: 1.25,
+    crystalRoughness: 0.24,
+    crystalMetalness: 0.34,
+    hasVolcanicFlames: false,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+  celestial_temple: {
+    barkHex: 0x3b3123,
+    foliageA: 0x3d3221,
+    foliageB: 0x4a3d27,
+    foliageC: 0x6b5632,
+    grassColors: [0x423822, 0x2f3b28, 0x574829],
+    metalHex: 0xfbbf24,
+    stoneTintMul: 1.48,
+    crystalRoughness: 0.16,
+    crystalMetalness: 0.48,
+    hasVolcanicFlames: false,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: true,
+  },
+  abyssal_cavern: {
+    barkHex: 0x1c2436,
+    foliageA: 0x162238,
+    foliageB: 0x1e2e4a,
+    foliageC: 0x263f63,
+    grassColors: [0x182b3f, 0x241e4a, 0x1a3842],
+    metalHex: 0x475569,
+    stoneTintMul: 1.22,
+    crystalRoughness: 0.16,
+    crystalMetalness: 0.38,
+    hasVolcanicFlames: false,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+  lost_volcano: {
+    barkHex: 0x241512,
+    foliageA: 0x2e1714,
+    foliageB: 0x3c1b15,
+    foliageC: 0x4a1f16,
+    grassColors: [0x331c17, 0x401e14, 0x291513],
+    metalHex: 0x7c2d12,
+    stoneTintMul: 1.18,
+    crystalRoughness: 0.28,
+    crystalMetalness: 0.3,
+    hasVolcanicFlames: true,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+  frozen_valley: {
+    barkHex: 0x1e344a,
+    foliageA: 0x1a3852,
+    foliageB: 0x244c6e,
+    foliageC: 0x336991,
+    grassColors: [0x1d3b54, 0x285272, 0x172c42],
+    metalHex: 0x94a3b8,
+    stoneTintMul: 1.38,
+    crystalRoughness: 0.12,
+    crystalMetalness: 0.24,
+    hasVolcanicFlames: false,
+    hasFrostSheen: true,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+  deep_dungeon: {
+    barkHex: 0x26151e,
+    foliageA: 0x2c141d,
+    foliageB: 0x201018,
+    foliageC: 0x3e1a27,
+    grassColors: [0x331c29, 0x281b30, 0x3d2224],
+    metalHex: 0x64748b,
+    stoneTintMul: 1.22,
+    crystalRoughness: 0.24,
+    crystalMetalness: 0.35,
+    hasVolcanicFlames: true,
+    hasFrostSheen: false,
+    isShadowForest: false,
+    isCelestial: false,
+  },
+};
+
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+function createOrganicBarkBumpTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const can = document.createElement('canvas');
+  can.width = size;
+  can.height = size;
+  const ctx = can.getContext('2d')!;
+  ctx.fillStyle = '#7e7e7e';
+  ctx.fillRect(0, 0, size, size);
+
+  const rand = seededRand(91421);
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const h = 14 + rand() * 34;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(32,32,32,0.52)' : 'rgba(216,216,216,0.36)';
+    ctx.fillRect(x, y, 1.8 + rand() * 1.4, h);
+  }
+  const tex = new THREE.CanvasTexture(can);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 4);
+  return tex;
+}
+
+function createOrganicLeafBumpTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const can = document.createElement('canvas');
+  can.width = size;
+  can.height = size;
+  const ctx = can.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  const rand = seededRand(44197);
+  for (let i = 0; i < 260; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const rx = 3 + rand() * 6;
+    const ry = 2 + rand() * 4;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(42,42,42,0.4)' : 'rgba(205,205,205,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(can);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
 }
 
 /**
@@ -51,14 +257,12 @@ function createTaperedTubeGeometry(
     curve.getPointAt(u, center);
     const N = frames.normals[i];
     const B = frames.binormals[i];
-    // Smooth organic bark taper with slight gnarl
     const radius = THREE.MathUtils.lerp(radiusStart, radiusEnd, Math.pow(u, 0.85));
 
     for (let j = 0; j <= radialSegments; j++) {
       const v = (j / radialSegments) * Math.PI * 2;
       const sin = Math.sin(v);
       const cos = -Math.cos(v);
-      // Slight radial gnarl for stylized twisted wood
       const gnarl = 1.0 + Math.sin(u * Math.PI * 3 + j * 1.7) * 0.08;
       const r = radius * gnarl;
       vertex.x = center.x + r * (cos * N.x + sin * B.x);
@@ -89,20 +293,23 @@ function createTaperedTubeGeometry(
 }
 
 /**
- * Builds a stylized organic faceted foliage/rock clump (non-spherical displaced polyhedron)
- * designed for crisp low-poly flatShading silhouettes under isometric lighting.
+ * Builds a smooth sculpted organic foliage/boulder volume (no low-poly flat triangles)
+ * with continuous vertex displacement and smooth vertex normals.
  */
-function createOrganicFacetedClump(radius: number, detail: number, seed: number, squashY = 0.72): THREE.BufferGeometry {
+function createOrganicSculptedClump(
+  radius: number,
+  detail: number,
+  seed: number,
+  squashY = 0.72
+): THREE.BufferGeometry {
   const geo = new THREE.IcosahedronGeometry(radius, detail);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    // Deterministic spatial wave displacement (keeps shared seam vertices welded cleanly)
     const n1 = Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7 - seed * 0.7);
     const n2 = Math.sin(v.z * 3.5 + seed * 1.3) * 0.5;
-    const scale = 0.84 + (n1 + n2) * 0.16;
-    // Slightly flatten bottom & puff outward organically
+    const scale = 0.86 + (n1 + n2) * 0.14;
     const yFactor = v.y < 0 ? squashY * 0.78 : squashY * 1.08;
     pos.setXYZ(i, v.x * scale, v.y * scale * yFactor, v.z * scale);
   }
@@ -131,11 +338,9 @@ function createGrassTuftGeometry(): THREE.BufferGeometry {
   for (const b of blades) {
     const ca = Math.cos(b.angle);
     const sa = Math.sin(b.angle);
-    // Side tangent perpendicular to lean direction
     const tx = -sa;
     const tz = ca;
 
-    // 5 vertices per curved tapered blade: base L/R, mid L/R, sharp tip
     const p0x = b.offX - tx * b.w * 0.5;
     const p0z = b.offZ - tz * b.w * 0.5;
     const p1x = b.offX + tx * b.w * 0.5;
@@ -179,7 +384,7 @@ function createGrassTuftGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Builds a single merged BufferGeometry containing a 3-shard faceted arcane crystal cluster
+ * Builds a single merged BufferGeometry containing a 3-shard sculpted arcane crystal cluster
  * so dozens of glowing clusters render in 1 InstancedMesh draw call.
  */
 function createArcaneCrystalClusterGeometry(): THREE.BufferGeometry {
@@ -200,7 +405,6 @@ function createArcaneCrystalClusterGeometry(): THREE.BufferGeometry {
     euler.set(sh.rx, 0, sh.rz);
     quat.setFromEuler(euler);
 
-    // Base ring (y = -0.05), shoulder ring (y = h * 0.68), sharp apex (y = h)
     const localPts: THREE.Vector3[] = [];
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
@@ -210,7 +414,7 @@ function createArcaneCrystalClusterGeometry(): THREE.BufferGeometry {
       const a = (i / segs) * Math.PI * 2;
       localPts.push(new THREE.Vector3(Math.cos(a) * sh.r, sh.h * 0.66, Math.sin(a) * sh.r));
     }
-    localPts.push(new THREE.Vector3(0, sh.h, 0)); // apex index = segs * 2
+    localPts.push(new THREE.Vector3(0, sh.h, 0));
 
     for (const p of localPts) {
       tmp.copy(p).applyQuaternion(quat);
@@ -224,10 +428,8 @@ function createArcaneCrystalClusterGeometry(): THREE.BufferGeometry {
       const b1 = vOffset + next;
       const s0 = vOffset + segs + i;
       const s1 = vOffset + segs + next;
-      // Side walls
       indices.push(b0, b1, s1);
       indices.push(b0, s1, s0);
-      // Faceted pyramid tip
       indices.push(s0, s1, apex);
     }
     vOffset += localPts.length;
@@ -240,21 +442,154 @@ function createArcaneCrystalClusterGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+/**
+ * Generates a sharp stratified craggy dark-fantasy mountain peak (replaces rounded horizon blobs).
+ */
+function createStratifiedMountainPeakGeo(isEco: boolean): THREE.BufferGeometry {
+  const segsR = isEco ? 10 : 14;
+  const segsH = isEco ? 6 : 9;
+  const geo = new THREE.ConeGeometry(5.6, 13.5, segsR, segsH);
+  geo.translate(0, 6.75, 0);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const hT = THREE.MathUtils.clamp(v.y / 13.5, 0, 1);
+    const ang = Math.atan2(v.z, v.x);
+    // Sharp angular ridge ribs + stratified rock shelves
+    const ridge = Math.abs(Math.sin(ang * 3.0 + hT * 1.4)) * 0.34;
+    const strata = Math.sin(hT * Math.PI * 7) * 0.08 * (1 - hT);
+    const radialScale = (1.0 + ridge + strata) * (1.0 - hT * 0.14);
+    v.x *= radialScale;
+    v.z *= radialScale * 0.88;
+    // Slight wind-carved peak shear
+    v.x += hT * hT * 0.85;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Beveled crenellated stone fortress curtain wall (ExtrudeGeometry, zero BoxGeometry).
+ */
+function createBattlementWallGeo(width: number, height: number, depth: number): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw, 0);
+  shape.lineTo(hw, 0);
+  shape.lineTo(hw, height);
+  // Crenellated merlons across top edge
+  const merlons = 5;
+  const step = width / merlons;
+  for (let m = merlons - 1; m >= 0; m--) {
+    const xR = -hw + (m + 1) * step;
+    const xL = -hw + m * step;
+    const gap = step * 0.34;
+    shape.lineTo(xR, height);
+    shape.lineTo(xR - gap * 0.5, height);
+    shape.lineTo(xR - gap * 0.5, height + 0.58);
+    shape.lineTo(xL + gap * 0.5, height + 0.58);
+    shape.lineTo(xL + gap * 0.5, height);
+  }
+  shape.lineTo(-hw, height);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: 1,
+    steps: 1,
+    bevelSize: 0.06,
+    bevelThickness: 0.06,
+  });
+  geo.translate(0, 0, -depth * 0.5);
+  return geo;
+}
+
+/**
+ * Pointed gothic cathedral arch & buttress pier silhouette (ExtrudeGeometry).
+ */
+function createGothicCathedralArchGeo(span: number, height: number, depth: number): THREE.BufferGeometry {
+  const hw = span * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw - 0.55, 0);
+  shape.lineTo(-hw + 0.15, 0);
+  shape.lineTo(-hw + 0.15, height * 0.62);
+  shape.quadraticCurveTo(-hw * 0.4, height * 0.94, 0, height);
+  shape.quadraticCurveTo(hw * 0.4, height * 0.94, hw - 0.15, height * 0.62);
+  shape.lineTo(hw - 0.15, 0);
+  shape.lineTo(hw + 0.55, 0);
+  shape.lineTo(hw + 0.68, height * 0.66);
+  shape.quadraticCurveTo(hw * 0.45, height * 1.12, 0, height * 1.18);
+  shape.quadraticCurveTo(-hw * 0.45, height * 1.12, -hw - 0.68, height * 0.66);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    steps: 1,
+    bevelSize: 0.07,
+    bevelThickness: 0.07,
+  });
+  geo.translate(0, 0, -depth * 0.5);
+  return geo;
+}
+
+/**
+ * Octagonal buttressed medieval watchtower body (LatheGeometry with cornice & battlements).
+ */
+function createMedievalBastionTowerGeo(): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(1.95, 0.0),
+    new THREE.Vector2(1.85, 0.7),
+    new THREE.Vector2(1.52, 1.3),
+    new THREE.Vector2(1.42, 5.2),
+    new THREE.Vector2(1.74, 5.55),
+    new THREE.Vector2(1.78, 6.25),
+    new THREE.Vector2(1.48, 6.25),
+    new THREE.Vector2(1.48, 5.7),
+    new THREE.Vector2(0.0, 5.7),
+  ];
+  return new THREE.LatheGeometry(pts, 8);
+}
+
+/**
+ * Steep gothic spire roof for medieval castle towers.
+ */
+function createGothicSpireRoofGeo(): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(1.86, 0.0),
+    new THREE.Vector2(1.42, 0.8),
+    new THREE.Vector2(0.84, 2.2),
+    new THREE.Vector2(0.26, 3.8),
+    new THREE.Vector2(0.0, 4.6),
+  ];
+  return new THREE.LatheGeometry(pts, 8);
+}
+
 export function buildEnvironment3D(
   map: MapDefinition,
   obstacles: Obstacle[],
   worldSizePx: number,
   textures: ProceduralTexturePack,
   castShadows: boolean,
-  quality: 'high' | 'balanced' | 'mobile_eco'
+  quality: 'high' | 'balanced' | 'mobile_eco',
+  chapterId?: CampaignChapterId | null
 ): Environment3DHandle {
   const group = new THREE.Group();
-  const palette = BIOME_PALETTES[map.id];
-  const arenaSize = worldSizePx * WORLD_SCALE; // 68.75m
+  const palette = resolveBiomePaletteForScene(map.id, chapterId);
+  const biomeSpec = BIOME_VISUAL_SPECS[map.id];
+  const arenaSize = worldSizePx * WORLD_SCALE;
   const halfArena = arenaSize * 0.5;
+  const isEco = quality === 'mobile_eco';
 
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
+  const disposableTextures: THREE.Texture[] = [];
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     disposableGeos.push(g);
     return g;
@@ -263,13 +598,19 @@ export function buildEnvironment3D(
     disposableMats.push(m);
     return m;
   };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    disposableTextures.push(t);
+    return t;
+  };
+
+  const barkBumpTex = trackTex(createOrganicBarkBumpTexture());
+  const leafBumpTex = trackTex(createOrganicLeafBumpTexture());
 
   // 1. Extended Ground Plane with High-Res Multi-Layer Procedural PBR Shader (zero squares / tiling)
-  const groundSize = 180;
+  const groundSize = 200;
   const groundGeo = trackGeo(new THREE.PlaneGeometry(groundSize, groundSize));
   groundGeo.rotateX(-Math.PI / 2);
 
-  // Non-integer organic scale footprint + world-space multi-layer FBM soil/trail/moss/crack shader
   const tileScale = groundSize / 9.2;
   textures.groundColor.repeat.set(tileScale, tileScale);
   textures.groundBump.repeat.set(tileScale, tileScale);
@@ -279,10 +620,10 @@ export function buildEnvironment3D(
     new THREE.MeshStandardMaterial({
       map: textures.groundColor,
       bumpMap: textures.groundBump,
-      bumpScale: 0.26,
+      bumpScale: 0.28,
       roughnessMap: textures.groundRoughness,
-      roughness: 0.9,
-      metalness: 0.08,
+      roughness: biomeSpec.hasFrostSheen ? 0.62 : 0.88,
+      metalness: biomeSpec.hasFrostSheen ? 0.14 : 0.08,
     })
   );
   const groundFissures = applyAntiTilingGroundShader(groundMat, palette);
@@ -314,11 +655,11 @@ export function buildEnvironment3D(
   daisRingGeo.rotateX(-Math.PI / 2);
   const daisRingMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(palette.stoneLight).multiplyScalar(1.15),
+      color: new THREE.Color(palette.stoneLight).multiplyScalar(biomeSpec.stoneTintMul),
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
       bumpScale: 0.12,
-      roughness: 0.72,
+      roughness: 0.7,
       metalness: 0.22,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -348,69 +689,70 @@ export function buildEnvironment3D(
   );
   group.add(new THREE.Line(borderGeo, borderMat));
 
-  // Shared PBR materials for biome architecture & stylized foliage
+  // Shared Smooth PBR Materials (zero flatShading — full bump/roughness micro-surface detail)
   const darkStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(map.obstaclePrimary).multiplyScalar(1.32),
+      color: new THREE.Color(map.obstaclePrimary).multiplyScalar(biomeSpec.stoneTintMul),
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
-      bumpScale: 0.16,
-      roughness: 0.84,
-      metalness: 0.12,
+      bumpScale: 0.18,
+      roughness: biomeSpec.hasFrostSheen ? 0.44 : 0.82,
+      metalness: biomeSpec.hasFrostSheen ? 0.18 : 0.14,
     })
   );
   const weatheredStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(palette.stoneLight).multiplyScalar(1.22),
+      color: new THREE.Color(palette.stoneLight).multiplyScalar(biomeSpec.stoneTintMul),
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
-      bumpScale: 0.15,
-      roughness: 0.78,
-      metalness: 0.14,
+      bumpScale: 0.16,
+      roughness: biomeSpec.isCelestial ? 0.48 : 0.74,
+      metalness: biomeSpec.isCelestial ? 0.26 : 0.16,
     })
   );
   const forgedMetalMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: map.obstacleStyle === 'ruins' ? 0xeab308 : 0x64748b,
+      color: biomeSpec.metalHex,
       bumpMap: textures.metalBrushedBump,
       bumpScale: 0.06,
-      roughness: 0.26,
+      roughness: 0.24,
       metalness: 0.88,
     })
   );
   const barkMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2c1e2a,
-      bumpMap: textures.stoneBump,
-      bumpScale: 0.2,
-      roughness: 0.92,
+      color: biomeSpec.barkHex,
+      bumpMap: barkBumpTex,
+      bumpScale: 0.16,
+      roughness: 0.88,
       metalness: 0.04,
-      flatShading: true,
     })
   );
-  // Stylized faceted canopy materials (soft flatShading in deep purple & indigo tones)
-  const foliageDeepPurpleMat = trackMat(
+  const foliageDeepMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2a1447,
-      roughness: 0.84,
-      metalness: 0.05,
-      flatShading: true,
-    })
-  );
-  const foliageIndigoMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x1e1b4b,
-      roughness: 0.86,
-      metalness: 0.06,
-      flatShading: true,
-    })
-  );
-  const foliageVioletHighlightMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x432070,
+      color: biomeSpec.foliageA,
+      bumpMap: leafBumpTex,
+      bumpScale: 0.11,
       roughness: 0.78,
+      metalness: 0.05,
+    })
+  );
+  const foliageMidMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: biomeSpec.foliageB,
+      bumpMap: leafBumpTex,
+      bumpScale: 0.11,
+      roughness: 0.8,
+      metalness: 0.05,
+    })
+  );
+  const foliageHighlightMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: biomeSpec.foliageC,
+      bumpMap: leafBumpTex,
+      bumpScale: 0.1,
+      roughness: 0.74,
       metalness: 0.06,
-      flatShading: true,
     })
   );
   const accentEmissiveCol = new THREE.Color(palette.accentNum).lerp(new THREE.Color(0xffffff), 0.12);
@@ -420,9 +762,8 @@ export function buildEnvironment3D(
       color: palette.accentNum,
       emissive: accentEmissiveCol,
       emissiveIntensity: accentBloomInt,
-      roughness: 0.18,
-      metalness: 0.28,
-      flatShading: true,
+      roughness: biomeSpec.crystalRoughness,
+      metalness: biomeSpec.crystalMetalness,
     })
   );
   const flameInnerMat = trackMat(
@@ -460,7 +801,7 @@ export function buildEnvironment3D(
   const groundLightPoolMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: textures.glowSpriteTexture,
-      color: map.obstacleStyle === 'dungeon' ? 0xf97316 : palette.accentNum,
+      color: biomeSpec.hasVolcanicFlames ? 0xf97316 : palette.accentNum,
       transparent: true,
       opacity: 0.28,
       blending: THREE.AdditiveBlending,
@@ -471,11 +812,10 @@ export function buildEnvironment3D(
     })
   );
 
-  // Sculpted reusable geometries
+  // Sculpted reusable geometries (high-resolution smooth organic forms)
   const shadowDiscGeo = trackGeo(new THREE.PlaneGeometry(2, 2));
   shadowDiscGeo.rotateX(-Math.PI / 2);
 
-  // Sculpted fluted pillar & broken ruin pillar via LatheGeometry
   const pillarLathePts = [
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(1.18, 0.0),
@@ -488,7 +828,7 @@ export function buildEnvironment3D(
     new THREE.Vector2(1.06, 3.35),
     new THREE.Vector2(0.0, 3.35),
   ];
-  const sculptedPillarGeo = trackGeo(new THREE.LatheGeometry(pillarLathePts, 10));
+  const sculptedPillarGeo = trackGeo(new THREE.LatheGeometry(pillarLathePts, isEco ? 12 : 18));
 
   const brokenPillarPts = [
     new THREE.Vector2(0.0, 0.0),
@@ -501,9 +841,8 @@ export function buildEnvironment3D(
     new THREE.Vector2(0.24, 2.18),
     new THREE.Vector2(0.0, 2.05),
   ];
-  const brokenPillarGeo = trackGeo(new THREE.LatheGeometry(brokenPillarPts, 9));
+  const brokenPillarGeo = trackGeo(new THREE.LatheGeometry(brokenPillarPts, isEco ? 10 : 14));
 
-  // Stylized Twisted Gnarled Tree Trunks (2 organic variants) + Arched Exposed Roots + Forked Branches
   const twistedTrunkGeoA = trackGeo(
     createTaperedTubeGeometry(
       [
@@ -513,10 +852,10 @@ export function buildEnvironment3D(
         new THREE.Vector3(0.12, 2.8, -0.1),
         new THREE.Vector3(0.04, 3.55, 0.02),
       ],
-      11,
+      12,
       0.56,
       0.16,
-      7
+      isEco ? 8 : 10
     )
   );
   const twistedTrunkGeoB = trackGeo(
@@ -528,14 +867,13 @@ export function buildEnvironment3D(
         new THREE.Vector3(-0.12, 2.9, 0.14),
         new THREE.Vector3(-0.04, 3.65, -0.02),
       ],
-      11,
+      12,
       0.58,
       0.17,
-      7
+      isEco ? 8 : 10
     )
   );
 
-  // Exposed arched root gripping and plunging into dark soil
   const exposedRootGeo = trackGeo(
     createTaperedTubeGeometry(
       [
@@ -547,11 +885,10 @@ export function buildEnvironment3D(
       8,
       0.24,
       0.06,
-      6
+      7
     )
   );
 
-  // Reaching forked upper bough supporting faceted foliage clusters
   const twistedBranchGeo = trackGeo(
     createTaperedTubeGeometry(
       [
@@ -563,15 +900,14 @@ export function buildEnvironment3D(
       7,
       0.18,
       0.06,
-      5
+      6
     )
   );
 
-  // Non-spherical faceted organic foliage clump geometries (2 distinct sculpted forms)
-  const foliageClumpGeoA = trackGeo(createOrganicFacetedClump(1.08, 1, 1.7, 0.68));
-  const foliageClumpGeoB = trackGeo(createOrganicFacetedClump(0.96, 1, 4.3, 0.74));
+  const clumpDetail = isEco ? 1 : 2;
+  const foliageClumpGeoA = trackGeo(createOrganicSculptedClump(1.08, clumpDetail, 1.7, 0.68));
+  const foliageClumpGeoB = trackGeo(createOrganicSculptedClump(0.96, clumpDetail, 4.3, 0.74));
 
-  // Sculpted gothic brazier urn via LatheGeometry
   const brazierPts = [
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(0.95, 0.0),
@@ -584,14 +920,16 @@ export function buildEnvironment3D(
     new THREE.Vector2(0.72, 1.22),
     new THREE.Vector2(0.0, 1.22),
   ];
-  const sculptedBrazierGeo = trackGeo(new THREE.LatheGeometry(brazierPts, 10));
+  const sculptedBrazierGeo = trackGeo(new THREE.LatheGeometry(brazierPts, isEco ? 12 : 16));
 
-  const rockGeo = trackGeo(createOrganicFacetedClump(1.0, 1, 2.9, 0.75));
+  const rockGeo = trackGeo(createOrganicSculptedClump(1.0, clumpDetail, 2.9, 0.75));
   const crystalGeo = trackGeo(new THREE.ConeGeometry(0.42, 1.9, 6));
-  const mushroomCapGeo = trackGeo(new THREE.SphereGeometry(0.32, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.58));
-  const mushroomStemGeo = trackGeo(new THREE.CylinderGeometry(0.07, 0.12, 0.32, 6));
-  const flameGeo = trackGeo(new THREE.ConeGeometry(0.46, 1.32, 7));
-  const ringCollarGeo = trackGeo(new THREE.TorusGeometry(0.84, 0.09, 6, 14));
+  const mushroomCapGeo = trackGeo(
+    new THREE.SphereGeometry(0.32, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)
+  );
+  const mushroomStemGeo = trackGeo(new THREE.CylinderGeometry(0.07, 0.12, 0.32, 8));
+  const flameGeo = trackGeo(new THREE.ConeGeometry(0.46, 1.32, 9));
+  const ringCollarGeo = trackGeo(new THREE.TorusGeometry(0.84, 0.09, 8, 18));
   ringCollarGeo.rotateX(Math.PI / 2);
 
   // Archway geometry for monumental perimeter gateways
@@ -602,7 +940,7 @@ export function buildEnvironment3D(
     new THREE.Vector3(2.4, 3.4, 0),
     new THREE.Vector3(2.6, 0, 0),
   ]);
-  const archTubeGeo = trackGeo(new THREE.TubeGeometry(archCurve, 18, 0.58, 7, false));
+  const archTubeGeo = trackGeo(new THREE.TubeGeometry(archCurve, 22, 0.58, 10, false));
 
   const animatedFlames: Array<{ mesh: THREE.Object3D; pool: THREE.Mesh; phase: number; baseY: number }> = [];
   const animatedCrystals: Array<{ mesh: THREE.Object3D; phase: number; baseY: number }> = [];
@@ -632,9 +970,9 @@ export function buildEnvironment3D(
   const xrayBaseMats: Record<string, THREE.MeshStandardMaterial> =
     map.obstacleStyle === 'forest'
       ? {
-          deepPurple: foliageDeepPurpleMat,
-          indigo: foliageIndigoMat,
-          violet: foliageVioletHighlightMat,
+          deepPurple: foliageDeepMat,
+          indigo: foliageMidMat,
+          violet: foliageHighlightMat,
         }
       : map.obstacleStyle === 'ruins'
         ? {
@@ -674,7 +1012,6 @@ export function buildEnvironment3D(
     prop.position.set(wx, 0, wz);
     prop.rotation.y = (idx * 1.73 + variant * 1.1) % (Math.PI * 2);
 
-    // Contact shadow
     const sh = new THREE.Mesh(shadowDiscGeo, shadowDecalMat);
     sh.position.y = 0.024;
     sh.scale.set(radiusM * 1.65, 1, radiusM * 1.65);
@@ -684,14 +1021,12 @@ export function buildEnvironment3D(
       const sc = Math.max(0.8, radiusM * 0.9);
       const heightVar = 0.92 + (variant % 3) * 0.14;
 
-      // 1. Twisted Gnarled Trunk
       const trunk = new THREE.Mesh(variant % 2 === 0 ? twistedTrunkGeoA : twistedTrunkGeoB, barkMat);
       trunk.scale.set(sc, sc * heightVar, sc);
       trunk.castShadow = castShadows;
       trunk.receiveShadow = true;
       prop.add(trunk);
 
-      // 2. 5 Exposed Arched Roots gripping the dark soil
       const rootCount = 5;
       for (let r = 0; r < rootCount; r++) {
         const root = new THREE.Mesh(exposedRootGeo, barkMat);
@@ -703,7 +1038,6 @@ export function buildEnvironment3D(
         prop.add(root);
       }
 
-      // 3. 3 Forking Twisted Limbs supporting the layered canopy
       for (let b = 0; b < 3; b++) {
         const br = new THREE.Mesh(twistedBranchGeo, barkMat);
         br.scale.set(sc * 0.95, sc * heightVar, sc * 0.95);
@@ -712,14 +1046,13 @@ export function buildEnvironment3D(
         prop.add(br);
       }
 
-      // 4. Multi-Cluster Faceted Organic Canopy (6 overlapping flatShading clusters in deep purple & indigo)
       const clusterSpecs = [
-        { x: 0.0, y: 3.72, z: 0.0, sx: 1.25, sy: 0.95, sz: 1.18, mat: foliageDeepPurpleMat, matKey: 'deepPurple', geo: foliageClumpGeoA },
-        { x: 0.92, y: 3.28, z: 0.32, sx: 0.92, sy: 0.78, sz: 0.88, mat: foliageIndigoMat, matKey: 'indigo', geo: foliageClumpGeoB },
-        { x: -0.88, y: 3.35, z: 0.48, sx: 0.96, sy: 0.8, sz: 0.9, mat: foliageVioletHighlightMat, matKey: 'violet', geo: foliageClumpGeoA },
-        { x: -0.25, y: 3.18, z: -0.92, sx: 0.95, sy: 0.76, sz: 0.92, mat: foliageIndigoMat, matKey: 'indigo', geo: foliageClumpGeoB },
-        { x: 0.56, y: 3.92, z: -0.45, sx: 0.78, sy: 0.72, sz: 0.75, mat: foliageVioletHighlightMat, matKey: 'violet', geo: foliageClumpGeoB },
-        { x: -0.42, y: 4.18, z: 0.15, sx: 0.72, sy: 0.68, sz: 0.7, mat: foliageDeepPurpleMat, matKey: 'deepPurple', geo: foliageClumpGeoA },
+        { x: 0.0, y: 3.72, z: 0.0, sx: 1.25, sy: 0.95, sz: 1.18, mat: foliageDeepMat, matKey: 'deepPurple', geo: foliageClumpGeoA },
+        { x: 0.92, y: 3.28, z: 0.32, sx: 0.92, sy: 0.78, sz: 0.88, mat: foliageMidMat, matKey: 'indigo', geo: foliageClumpGeoB },
+        { x: -0.88, y: 3.35, z: 0.48, sx: 0.96, sy: 0.8, sz: 0.9, mat: foliageHighlightMat, matKey: 'violet', geo: foliageClumpGeoA },
+        { x: -0.25, y: 3.18, z: -0.92, sx: 0.95, sy: 0.76, sz: 0.92, mat: foliageMidMat, matKey: 'indigo', geo: foliageClumpGeoB },
+        { x: 0.56, y: 3.92, z: -0.45, sx: 0.78, sy: 0.72, sz: 0.75, mat: foliageHighlightMat, matKey: 'violet', geo: foliageClumpGeoB },
+        { x: -0.42, y: 4.18, z: 0.15, sx: 0.72, sy: 0.68, sz: 0.7, mat: foliageDeepMat, matKey: 'deepPurple', geo: foliageClumpGeoA },
       ];
       const canopyMeshes: OccluderMeshRef[] = [];
       for (let c = 0; c < clusterSpecs.length; c++) {
@@ -743,20 +1076,33 @@ export function buildEnvironment3D(
         poolSlotIndex: -1,
       });
 
-      // Bioluminescent mushrooms tucked between exposed roots + soft ground glow pool
-      for (let m = 0; m < 3; m++) {
-        const ma = m * 2.05 + idx * 0.7;
-        const mx = Math.cos(ma) * (radiusM * 0.86);
-        const mz = Math.sin(ma) * (radiusM * 0.86);
-        const mScale = 0.72 + (m % 2) * 0.36;
-        const stem = new THREE.Mesh(mushroomStemGeo, weatheredStoneMat);
-        stem.scale.setScalar(mScale);
-        stem.position.set(mx, 0.16 * mScale, mz);
-        prop.add(stem);
-        const cap = new THREE.Mesh(mushroomCapGeo, glowAccentMat);
-        cap.scale.setScalar(mScale);
-        cap.position.set(mx, 0.28 * mScale, mz);
-        prop.add(cap);
+      if (biomeSpec.isShadowForest) {
+        // Shadow Forest: glowing obsidian rune shards nestled among gnarled dark roots
+        for (let m = 0; m < 3; m++) {
+          const ma = m * 2.08 + idx * 0.8;
+          const shard = new THREE.Mesh(crystalGeo, glowAccentMat);
+          const sScale = 0.28 + (m % 2) * 0.14;
+          shard.scale.set(sScale, sScale * 1.5, sScale);
+          shard.position.set(Math.cos(ma) * radiusM * 0.84, sScale * 0.6, Math.sin(ma) * radiusM * 0.84);
+          shard.rotation.set(0.18, ma, (m % 2 === 0 ? 1 : -1) * 0.22);
+          prop.add(shard);
+        }
+      } else {
+        // Cursed & Ancestral Forests: bioluminescent mushrooms & glowing spirit flora
+        for (let m = 0; m < 3; m++) {
+          const ma = m * 2.05 + idx * 0.7;
+          const mx = Math.cos(ma) * (radiusM * 0.86);
+          const mz = Math.sin(ma) * (radiusM * 0.86);
+          const mScale = 0.72 + (m % 2) * 0.36;
+          const stem = new THREE.Mesh(mushroomStemGeo, weatheredStoneMat);
+          stem.scale.setScalar(mScale);
+          stem.position.set(mx, 0.16 * mScale, mz);
+          prop.add(stem);
+          const cap = new THREE.Mesh(mushroomCapGeo, glowAccentMat);
+          cap.scale.setScalar(mScale);
+          cap.position.set(mx, 0.28 * mScale, mz);
+          prop.add(cap);
+        }
       }
 
       const glowPool = new THREE.Mesh(shadowDiscGeo, groundLightPoolMat);
@@ -766,7 +1112,7 @@ export function buildEnvironment3D(
     } else if (map.obstacleStyle === 'ruins') {
       const sc = Math.max(0.78, radiusM * 0.86);
       const pillar = new THREE.Mesh(
-        variant === 1 ? brokenPillarGeo : sculptedPillarGeo,
+        variant === 1 && !biomeSpec.isCelestial ? brokenPillarGeo : sculptedPillarGeo,
         weatheredStoneMat
       );
       pillar.scale.set(sc, sc * (0.95 + variant * 0.1), sc);
@@ -784,7 +1130,7 @@ export function buildEnvironment3D(
       prop.add(lowerRing);
       pillarMeshes.push({ mesh: lowerRing, opaqueMat: forgedMetalMat, matKey: 'metal' });
 
-      if (variant !== 1) {
+      if (variant !== 1 || biomeSpec.isCelestial) {
         const upperRing = new THREE.Mesh(ringCollarGeo, forgedMetalMat);
         upperRing.scale.setScalar(sc * 0.94);
         upperRing.position.y = 2.85 * sc;
@@ -792,9 +1138,20 @@ export function buildEnvironment3D(
         pillarMeshes.push({ mesh: upperRing, opaqueMat: forgedMetalMat, matKey: 'metal' });
       }
 
+      if (biomeSpec.isCelestial) {
+        // Celestial Temple: radiant floating solar halo + hovering golden prism above intact marble pillar
+        const solarHalo = new THREE.Mesh(ringCollarGeo, glowAccentMat);
+        solarHalo.scale.setScalar(sc * 0.65);
+        solarHalo.position.set(0, 3.85 * sc, 0);
+        solarHalo.rotation.x = Math.PI * 0.35;
+        prop.add(solarHalo);
+        animatedCrystals.push({ mesh: solarHalo, phase: idx * 0.7, baseY: solarHalo.position.y });
+        pillarMeshes.push({ mesh: solarHalo, opaqueMat: glowAccentMat, matKey: 'glow' });
+      }
+
       const rune = new THREE.Mesh(crystalGeo, glowAccentMat);
       rune.scale.set(0.32 * sc, 0.42 * sc, 0.32 * sc);
-      rune.position.set(0, (variant === 1 ? 2.45 : 3.75) * sc, 0);
+      rune.position.set(0, (variant === 1 && !biomeSpec.isCelestial ? 2.45 : 3.75) * sc, 0);
       prop.add(rune);
       animatedCrystals.push({ mesh: rune, phase: idx * 0.85, baseY: rune.position.y });
       pillarMeshes.push({ mesh: rune, opaqueMat: glowAccentMat, matKey: 'glow' });
@@ -802,7 +1159,7 @@ export function buildEnvironment3D(
       occluders.push({
         wx,
         wz,
-        centerY: (variant === 1 ? 1.55 : 2.15) * sc,
+        centerY: (variant === 1 && !biomeSpec.isCelestial ? 1.55 : 2.15) * sc,
         hitRadius: Math.max(1.55, 1.75 * sc),
         meshes: pillarMeshes,
         currentOpacity: 1.0,
@@ -830,21 +1187,53 @@ export function buildEnvironment3D(
       prop.add(sideRock);
       cavernMeshes.push({ mesh: sideRock, opaqueMat: weatheredStoneMat, matKey: 'stone' });
 
-      const count = variant === 0 ? 5 : 4;
-      for (let c = 0; c < count; c++) {
-        const ca = (c * Math.PI * 2) / count + idx * 0.35;
-        const h = radiusM * (0.95 + (c % 2) * 0.55);
-        const shard = new THREE.Mesh(crystalGeo, glowAccentMat);
-        shard.scale.set(radiusM * 0.48, h, radiusM * 0.48);
-        shard.position.set(
-          Math.cos(ca) * radiusM * 0.36,
-          radiusM * 0.45 + h * 0.45,
-          Math.sin(ca) * radiusM * 0.36
-        );
-        shard.rotation.set((c - 1.5) * 0.16, ca, (c % 2 === 0 ? 1 : -1) * 0.24);
-        prop.add(shard);
-        cavernMeshes.push({ mesh: shard, opaqueMat: glowAccentMat, matKey: 'glow' });
+      if (biomeSpec.hasVolcanicFlames) {
+        // Lost Volcano: glowing lava fissures & live flame eruption atop volcanic caldera crag
+        const magmaCore = new THREE.Mesh(rockGeo, glowAccentMat);
+        magmaCore.scale.set(radiusM * 0.52, radiusM * 0.24, radiusM * 0.52);
+        magmaCore.position.y = radiusM * 0.92;
+        prop.add(magmaCore);
+        cavernMeshes.push({ mesh: magmaCore, opaqueMat: glowAccentMat, matKey: 'glow' });
+
+        const flameGroup = new THREE.Group();
+        const fY = radiusM * 1.25;
+        flameGroup.position.y = fY;
+        const outer = new THREE.Mesh(flameGeo, flameOuterMat);
+        outer.scale.set(radiusM * 0.95, radiusM * 1.15, radiusM * 0.95);
+        const inner = new THREE.Mesh(flameGeo, flameInnerMat);
+        inner.scale.set(radiusM * 0.48, radiusM * 0.75, radiusM * 0.48);
+        flameGroup.add(outer, inner);
+        prop.add(flameGroup);
+
+        const glowPool = new THREE.Mesh(shadowDiscGeo, groundLightPoolMat);
+        glowPool.position.y = 0.032;
+        glowPool.scale.set(radiusM * 2.9, 1, radiusM * 2.9);
+        prop.add(glowPool);
+        animatedFlames.push({ mesh: flameGroup, pool: glowPool, phase: idx * 1.23, baseY: fY });
+      } else {
+        // Abyssal Cavern & Frozen Valley: towering faceted crystal / ice spire clusters
+        const count = biomeSpec.hasFrostSheen ? 6 : variant === 0 ? 5 : 4;
+        for (let c = 0; c < count; c++) {
+          const ca = (c * Math.PI * 2) / count + idx * 0.35;
+          const h = radiusM * ((biomeSpec.hasFrostSheen ? 1.18 : 0.95) + (c % 2) * 0.55);
+          const shard = new THREE.Mesh(crystalGeo, glowAccentMat);
+          shard.scale.set(radiusM * 0.48, h, radiusM * 0.48);
+          shard.position.set(
+            Math.cos(ca) * radiusM * 0.36,
+            radiusM * 0.45 + h * 0.45,
+            Math.sin(ca) * radiusM * 0.36
+          );
+          shard.rotation.set((c - 1.5) * 0.16, ca, (c % 2 === 0 ? 1 : -1) * 0.24);
+          prop.add(shard);
+          cavernMeshes.push({ mesh: shard, opaqueMat: glowAccentMat, matKey: 'glow' });
+        }
+
+        const glowPool = new THREE.Mesh(shadowDiscGeo, groundLightPoolMat);
+        glowPool.position.y = 0.032;
+        glowPool.scale.set(radiusM * 2.7, 1, radiusM * 2.7);
+        prop.add(glowPool);
       }
+
       occluders.push({
         wx,
         wz,
@@ -854,11 +1243,6 @@ export function buildEnvironment3D(
         currentOpacity: 1.0,
         poolSlotIndex: -1,
       });
-
-      const glowPool = new THREE.Mesh(shadowDiscGeo, groundLightPoolMat);
-      glowPool.position.y = 0.032;
-      glowPool.scale.set(radiusM * 2.7, 1, radiusM * 2.7);
-      prop.add(glowPool);
     } else {
       const sc = Math.max(0.8, radiusM * 0.9);
       const urn = new THREE.Mesh(sculptedBrazierGeo, darkStoneMat);
@@ -921,9 +1305,8 @@ export function buildEnvironment3D(
     group.add(createBiomeProp(toWorldX(obs.x), toWorldZ(obs.y), toWorldSize(obs.radius), obs.variant, idx));
   });
 
-  // Helper to verify cosmetic scatter avoids center spawn seal & obstacle interiors
   const isClearOfObstacles = (x: number, z: number, pad: number): boolean => {
-    if (x * x + z * z < 49) return false; // Keep central runic seal crisp & readable
+    if (x * x + z * z < 49) return false;
     for (let i = 0; i < obstacleCoords.length; i++) {
       const o = obstacleCoords[i];
       const dx = x - o.x;
@@ -958,7 +1341,7 @@ export function buildEnvironment3D(
 
   // 5. Layered Natural / Gothic Perimeter Framing
   const rand = seededRand(map.id.length * 7919 + 42);
-  const perimeterCount = quality === 'mobile_eco' ? 32 : 48;
+  const perimeterCount = isEco ? 32 : 48;
   for (let i = 0; i < perimeterCount; i++) {
     const side = i % 4;
     const t = ((Math.floor(i / 4) + 0.5) / (perimeterCount / 4)) * 2 - 1;
@@ -1006,22 +1389,21 @@ export function buildEnvironment3D(
   }
 
   // ============================================================================
-  // 6. HIGH-PERFORMANCE INSTANCEDMESH DEPTH LAYERS (4 Draw Calls -> 60 FPS Android)
+  // 6. HIGH-PERFORMANCE INSTANCEDMESH DEPTH LAYERS (Smooth PBR + Outer Horizon Ridge)
   // ============================================================================
   const dummy = new THREE.Object3D();
   const tintColor = new THREE.Color();
 
-  // 6A. InstancedMesh #1: Fractured / Broken Rocks (flatShading PBR)
-  const rockCount = quality === 'mobile_eco' ? 85 : quality === 'balanced' ? 140 : 195;
-  const brokenRockGeo = trackGeo(createOrganicFacetedClump(0.36, 0, 5.1, 0.62));
+  // 6A. InstancedMesh #1: Sculpted Boulders & Crags (smooth PBR, zero flatShading)
+  const rockCount = isEco ? 85 : quality === 'balanced' ? 140 : 195;
+  const brokenRockGeo = trackGeo(createOrganicSculptedClump(0.36, 1, 5.1, 0.62));
   const brokenRockMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       bumpMap: textures.stoneBump,
-      bumpScale: 0.12,
-      roughness: 0.86,
+      bumpScale: 0.14,
+      roughness: biomeSpec.hasFrostSheen ? 0.48 : 0.84,
       metalness: 0.12,
-      flatShading: true,
     })
   );
   const brokenRockMesh = new THREE.InstancedMesh(brokenRockGeo, brokenRockMat, rockCount);
@@ -1031,7 +1413,6 @@ export function buildEnvironment3D(
   for (let i = 0; i < rockCount; i++) {
     let rx = 0;
     let rz = 0;
-    // Cluster ~35% near obstacle bases for grounded natural transition, rest scattered organically
     if (i < rockCount * 0.35 && obstacleCoords.length > 0) {
       const o = obstacleCoords[i % obstacleCoords.length];
       const ang = rand() * Math.PI * 2;
@@ -1058,16 +1439,15 @@ export function buildEnvironment3D(
   group.add(brokenRockMesh);
 
   // 6B. InstancedMesh #2: Ancient Ruined Pillars (perimeter & background depth — never blocks combat)
-  const ruinPillarCount = quality === 'mobile_eco' ? 22 : quality === 'balanced' ? 32 : 42;
+  const ruinPillarCount = isEco ? 22 : quality === 'balanced' ? 32 : 42;
   const ruinPillarMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
-      bumpScale: 0.15,
-      roughness: 0.78,
+      bumpScale: 0.16,
+      roughness: 0.76,
       metalness: 0.16,
-      flatShading: true,
     })
   );
   const ruinPillarMesh = new THREE.InstancedMesh(brokenPillarGeo, ruinPillarMat, ruinPillarCount);
@@ -1076,7 +1456,6 @@ export function buildEnvironment3D(
 
   for (let i = 0; i < ruinPillarCount; i++) {
     const angle = (i / ruinPillarCount) * Math.PI * 2 + (rand() - 0.5) * 0.16;
-    // Place outside playable arena edge or in scenic corners so collision matches engine 100%
     const edgeDist = halfArena + 1.8 + rand() * 8.5;
     const rx = Math.cos(angle) * edgeDist;
     const rz = Math.sin(angle) * edgeDist;
@@ -1100,34 +1479,25 @@ export function buildEnvironment3D(
   ruinPillarMesh.computeBoundingSphere();
   group.add(ruinPillarMesh);
 
-  // 6C. InstancedMesh #3: Stylized Multi-Blade Grass Tufts (1 draw call for dense organic flora)
-  const grassCount = quality === 'mobile_eco' ? 180 : quality === 'balanced' ? 300 : 420;
+  // 6C. InstancedMesh #3: Stylized Multi-Blade Grass Tufts (1 draw call)
+  const grassCount = isEco ? 180 : quality === 'balanced' ? 300 : 420;
   const grassGeo = trackGeo(createGrassTuftGeometry());
   const grassMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.84,
+      roughness: 0.82,
       metalness: 0.04,
-      flatShading: true,
       side: THREE.DoubleSide,
     })
   );
   const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
   grassMesh.receiveShadow = true;
 
-  const grassPalette =
-    map.obstacleStyle === 'forest'
-      ? [new THREE.Color(0x2d1f4d), new THREE.Color(0x233834), new THREE.Color(0x3a245e)]
-      : map.obstacleStyle === 'ruins'
-        ? [new THREE.Color(0x32332a), new THREE.Color(0x2c2242), new THREE.Color(0x403528)]
-        : map.obstacleStyle === 'cavern'
-          ? [new THREE.Color(0x182b3f), new THREE.Color(0x241e4a), new THREE.Color(0x1a3842)]
-          : [new THREE.Color(0x331c29), new THREE.Color(0x281b30), new THREE.Color(0x3d2224)];
+  const grassPalette = biomeSpec.grassColors.map((hex) => new THREE.Color(hex));
 
   for (let i = 0; i < grassCount; i++) {
     let gx = 0;
     let gz = 0;
-    // Grow lushly around obstacle bases, stone path edges, and scenic periphery
     if (i < grassCount * 0.42 && obstacleCoords.length > 0) {
       const o = obstacleCoords[i % obstacleCoords.length];
       const ang = rand() * Math.PI * 2;
@@ -1159,8 +1529,8 @@ export function buildEnvironment3D(
   grassMesh.computeBoundingSphere();
   group.add(grassMesh);
 
-  // 6D. InstancedMesh #4: Arcane Glowing Crystal Clusters (calibrated HDR emissive self-glow -> blooms selectively above 0.85)
-  const crystalClusterCount = quality === 'mobile_eco' ? 34 : quality === 'balanced' ? 54 : 76;
+  // 6D. InstancedMesh #4: Arcane Glowing Crystal Clusters
+  const crystalClusterCount = isEco ? 34 : quality === 'balanced' ? 54 : 76;
   const crystalClusterGeo = trackGeo(createArcaneCrystalClusterGeometry());
   const crystalEmissiveCol = new THREE.Color(palette.accentNum).lerp(new THREE.Color(0xffffff), 0.16);
   const crystalBaseEmissiveInt = computeBloomEmissiveIntensity(crystalEmissiveCol, 1.38, 1.85, 3.8);
@@ -1169,9 +1539,8 @@ export function buildEnvironment3D(
       color: 0xffffff,
       emissive: crystalEmissiveCol,
       emissiveIntensity: crystalBaseEmissiveInt,
-      roughness: 0.18,
-      metalness: 0.32,
-      flatShading: true,
+      roughness: biomeSpec.crystalRoughness,
+      metalness: biomeSpec.crystalMetalness,
     })
   );
   const arcaneCrystalMesh = new THREE.InstancedMesh(crystalClusterGeo, arcaneCrystalMat, crystalClusterCount);
@@ -1182,7 +1551,6 @@ export function buildEnvironment3D(
   for (let i = 0; i < crystalClusterCount; i++) {
     let cx = 0;
     let cz = 0;
-    // Tuck ~55% beside obstacle roots/rocks, rest framing perimeter ruins
     if (i < crystalClusterCount * 0.55 && obstacleCoords.length > 0) {
       const o = obstacleCoords[i % obstacleCoords.length];
       const ang = rand() * Math.PI * 2;
@@ -1211,15 +1579,262 @@ export function buildEnvironment3D(
   arcaneCrystalMesh.computeBoundingSphere();
   group.add(arcaneCrystalMesh);
 
-  // 7. Atmospheric Floating Arcane Spores & Glowing Embers (THREE.Points — 1 single draw call, Android 60 FPS safe)
-  const moteCount = quality === 'mobile_eco' ? 60 : quality === 'balanced' ? 120 : 190;
+  // 6E. InstancedMesh #5: Stratified Craggy Dark-Fantasy Mountain Peaks & Horizon Ridge
+  const ridgeCount = isEco ? 28 : 44;
+  const ridgeGeo = trackGeo(createStratifiedMountainPeakGeo(isEco));
+  const ridgeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(palette.stoneDark).lerp(new THREE.Color(palette.fogColor), 0.25),
+      map: textures.stoneColor,
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.28,
+      roughness: biomeSpec.hasFrostSheen ? 0.52 : 0.9,
+      metalness: 0.08,
+    })
+  );
+  const horizonMesh = new THREE.InstancedMesh(ridgeGeo, ridgeMat, ridgeCount);
+  for (let i = 0; i < ridgeCount; i++) {
+    const ang = (i / ridgeCount) * Math.PI * 2 + (rand() - 0.5) * 0.08;
+    const dist = halfArena + 21 + rand() * 24;
+    const scX = 1.05 + rand() * 1.45;
+    const scY = 0.85 + rand() * 1.35;
+    dummy.position.set(Math.cos(ang) * dist, -0.35, Math.sin(ang) * dist);
+    dummy.rotation.set(0, rand() * Math.PI * 2, (rand() - 0.5) * 0.1);
+    dummy.scale.set(scX, scY, scX * (0.78 + rand() * 0.36));
+    dummy.updateMatrix();
+    horizonMesh.setMatrixAt(i, dummy.matrix);
+  }
+  horizonMesh.instanceMatrix.needsUpdate = true;
+  horizonMesh.computeBoundingSphere();
+  group.add(horizonMesh);
+
+  // 6F. Dense Outer Ancient Forest Ring (InstancedMesh trunks + canopies on natural/forest/ruin vistas)
+  const outerTreeCount = isEco ? 22 : quality === 'balanced' ? 38 : 54;
+  const outerTrunkMesh = new THREE.InstancedMesh(twistedTrunkGeoA, barkMat, outerTreeCount);
+  const outerCanopyMesh = new THREE.InstancedMesh(foliageClumpGeoA, foliageDeepMat, outerTreeCount);
+  outerTrunkMesh.receiveShadow = true;
+  outerCanopyMesh.receiveShadow = true;
+  for (let i = 0; i < outerTreeCount; i++) {
+    const ang = (i / outerTreeCount) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+    // Skip direct cardinal roadway lines so castle gates stay clear
+    const sinAbs = Math.abs(Math.sin(ang * 2));
+    const dist = halfArena + 9.5 + rand() * 11.5 + (sinAbs < 0.22 ? 4.5 : 0);
+    const tx = Math.cos(ang) * dist;
+    const tz = Math.sin(ang) * dist;
+    const sc = 1.05 + rand() * 0.85;
+    dummy.position.set(tx, 0, tz);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(sc, sc * (0.95 + rand() * 0.35), sc);
+    dummy.updateMatrix();
+    outerTrunkMesh.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tx, 3.6 * sc, tz);
+    dummy.scale.set(sc * 1.45, sc * 1.15, sc * 1.45);
+    dummy.updateMatrix();
+    outerCanopyMesh.setMatrixAt(i, dummy.matrix);
+  }
+  outerTrunkMesh.instanceMatrix.needsUpdate = true;
+  outerCanopyMesh.instanceMatrix.needsUpdate = true;
+  outerTrunkMesh.computeBoundingSphere();
+  outerCanopyMesh.computeBoundingSphere();
+  group.add(outerTrunkMesh, outerCanopyMesh);
+
+  // 6G. Medieval Castles, Buttressed Bastion Towers & Gothic Cathedral Ruins (Scenic Outer Perimeter)
+  const wallGeo = trackGeo(createBattlementWallGeo(8.2, 3.1, 0.85));
+  const gothicArchGeo = trackGeo(createGothicCathedralArchGeo(3.6, 4.4, 0.65));
+  const bastionTowerGeo = trackGeo(createMedievalBastionTowerGeo());
+  const spireRoofGeo = trackGeo(createGothicSpireRoofGeo());
+  const lancetGlowGeo = trackGeo(new THREE.CapsuleGeometry(0.18, 0.72, 4, 8));
+
+  const roofMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: biomeSpec.isCelestial ? 0x92400e : 0x161925,
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.14,
+      roughness: 0.42,
+      metalness: biomeSpec.isCelestial ? 0.65 : 0.38,
+    })
+  );
+
+  // 4 Corner Bastion Keeps / Gothic Ruins flanking the arena outside playable bounds
+  const cornerDist = halfArena + 9.2;
+  const cornerCoords = [
+    { x: -cornerDist, z: -cornerDist, ry: Math.PI * 0.25 },
+    { x: cornerDist, z: -cornerDist, ry: -Math.PI * 0.25 },
+    { x: -cornerDist, z: cornerDist, ry: Math.PI * 0.75 },
+    { x: cornerDist, z: cornerDist, ry: -Math.PI * 0.75 },
+  ];
+  for (let c = 0; c < cornerCoords.length; c++) {
+    const cc = cornerCoords[c];
+    const keep = new THREE.Group();
+    keep.position.set(cc.x, 0, cc.z);
+    keep.rotation.y = cc.ry;
+
+    const tower = new THREE.Mesh(bastionTowerGeo, weatheredStoneMat);
+    tower.castShadow = castShadows;
+    tower.receiveShadow = true;
+    keep.add(tower);
+
+    // Intact spire roof on castles/temples/frozen citadels; broken gothic arch wing on ruins/forests
+    if (c % 2 === 0 || biomeSpec.isCelestial || map.obstacleStyle === 'dungeon') {
+      const roof = new THREE.Mesh(spireRoofGeo, roofMat);
+      roof.position.y = 6.1;
+      roof.castShadow = castShadows;
+      keep.add(roof);
+    }
+
+    // Glowing gothic lancet embrasures facing the combat arena
+    for (let w = 0; w < 2; w++) {
+      const win = new THREE.Mesh(lancetGlowGeo, glowAccentMat);
+      win.position.set((w - 0.5) * 0.85, 3.6, 1.38);
+      keep.add(win);
+    }
+
+    // Flanking crenellated curtain walls & ruined gothic arches
+    for (const side of [-1, 1] as const) {
+      const wall = new THREE.Mesh(wallGeo, darkStoneMat);
+      wall.position.set(side * 5.3, 0, 0);
+      wall.rotation.y = side * 0.22;
+      wall.castShadow = castShadows;
+      wall.receiveShadow = true;
+      keep.add(wall);
+
+      const arch = new THREE.Mesh(gothicArchGeo, weatheredStoneMat);
+      arch.position.set(side * 9.8, 0, -0.4);
+      arch.rotation.y = side * 0.36;
+      keep.add(arch);
+    }
+    group.add(keep);
+  }
+
+  // 6H. Animated Fresnel-Reflective Water Moats & Scenic Pools (sunken stone-rimmed basin outside arena)
+  const isLavaBiome = map.id === 'lost_volcano' || map.id === 'deep_dungeon';
+  const moatInnerR = halfArena + 3.85;
+  const moatOuterR = halfArena + 7.65;
+  const waterGeo = trackGeo(new THREE.RingGeometry(moatInnerR, moatOuterR, isEco ? 36 : 56, 2));
+  waterGeo.rotateX(-Math.PI / 2);
+
+  const waterColor = isLavaBiome
+    ? 0xd93814
+    : biomeSpec.hasFrostSheen
+      ? 0x38bdf8
+      : new THREE.Color(palette.skyTint).lerp(new THREE.Color(0x0b1624), 0.52);
+  const waterEmissive = isLavaBiome ? new THREE.Color(0xf97316) : new THREE.Color(palette.accentNum);
+
+  let animatedWater: ReturnType<typeof applyAnimatedWaterShader> | null = null;
+  let waterMat: THREE.Material;
+  if (isEco) {
+    waterMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: waterColor,
+        normalMap: textures.waterNormalTexture,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughness: isLavaBiome ? 0.42 : 0.16,
+        metalness: isLavaBiome ? 0.1 : 0.24,
+        emissive: waterEmissive,
+        emissiveIntensity: isLavaBiome ? 1.15 : 0.2,
+        transparent: true,
+        opacity: isLavaBiome ? 0.96 : 0.88,
+      })
+    );
+  } else {
+    const physicalWaterMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: waterColor,
+        normalMap: textures.waterNormalTexture,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: isLavaBiome ? 0.36 : 0.08,
+        metalness: isLavaBiome ? 0.12 : 0.28,
+        clearcoat: isLavaBiome ? 0.2 : 0.95,
+        clearcoatRoughness: 0.08,
+        reflectivity: 0.92,
+        emissive: waterEmissive,
+        emissiveIntensity: isLavaBiome ? 1.25 : 0.22,
+        transparent: true,
+        opacity: isLavaBiome ? 0.96 : 0.88,
+      })
+    );
+    animatedWater = applyAnimatedWaterShader(physicalWaterMat, palette, isLavaBiome);
+    waterMat = physicalWaterMat;
+  }
+  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  waterMesh.position.y = 0.045;
+  waterMesh.receiveShadow = true;
+  group.add(waterMesh);
+
+  // Stone coping curb framing the inner edge of the moat (just outside arena border)
+  const moatRimGeo = trackGeo(new THREE.RingGeometry(moatInnerR - 0.38, moatInnerR + 0.12, isEco ? 36 : 56));
+  moatRimGeo.rotateX(-Math.PI / 2);
+  const moatRim = new THREE.Mesh(moatRimGeo, darkStoneMat);
+  moatRim.position.y = 0.055;
+  moatRim.receiveShadow = true;
+  group.add(moatRim);
+
+  // 6I. Volumetric Ground Mist Strata & Atmospheric God-Ray Light Shafts
+  const mistCount = isEco ? 22 : quality === 'balanced' ? 40 : 60;
+  const mistPos = new Float32Array(mistCount * 3);
+  const mistPhase = new Float32Array(mistCount);
+  for (let i = 0; i < mistCount; i++) {
+    const ang = (i / mistCount) * Math.PI * 2 + rand() * 0.2;
+    const dist = halfArena + 2.2 + rand() * 14;
+    mistPos[i * 3] = Math.cos(ang) * dist;
+    mistPos[i * 3 + 1] = 0.35 + rand() * 1.1;
+    mistPos[i * 3 + 2] = Math.sin(ang) * dist;
+    mistPhase[i] = rand() * Math.PI * 2;
+  }
+  const mistGeo = trackGeo(new THREE.BufferGeometry());
+  mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
+  const mistMat = trackMat(
+    new THREE.PointsMaterial({
+      color: new THREE.Color(palette.skyTint).lerp(new THREE.Color(palette.fogColor), 0.4),
+      map: textures.smokePuffTexture,
+      size: isEco ? 6.5 : 8.2,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      sizeAttenuation: true,
+    })
+  );
+  const mistPoints = new THREE.Points(mistGeo, mistMat);
+  mistPoints.frustumCulled = false;
+  group.add(mistPoints);
+
+  const shaftMeshes: THREE.Mesh[] = [];
+  if (!isEco) {
+    const shaftGeo = trackGeo(new THREE.ConeGeometry(4.2, 24, 14, 1, true));
+    const shaftMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: palette.keyLightColor,
+        transparent: true,
+        opacity: 0.042,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    const shaftLocations = [
+      { x: -12, z: -14, rz: 0.22 },
+      { x: 14, z: -10, rz: 0.18 },
+      { x: -8, z: 12, rz: 0.24 },
+    ];
+    for (const sl of shaftLocations) {
+      const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+      shaft.position.set(sl.x, 10.5, sl.z);
+      shaft.rotation.set(-0.22, 0, sl.rz);
+      group.add(shaft);
+      shaftMeshes.push(shaft);
+    }
+  }
+
+  // 7. Atmospheric Floating Arcane Spores & Glowing Embers (THREE.Points — 1 draw call)
+  const moteCount = isEco ? 60 : quality === 'balanced' ? 120 : 190;
   const motePositions = new Float32Array(moteCount * 3);
   const moteColors = new Float32Array(moteCount * 3);
   const moteSpeeds = new Float32Array(moteCount);
   const motePhases = new Float32Array(moteCount);
 
-  const sporeColorA = new THREE.Color(palette.accentNum).lerp(new THREE.Color(0xc084fc), 0.35);
-  const sporeColorB = new THREE.Color(0x38bdf8);
+  const sporeColorA = new THREE.Color(palette.particlePrimaryHex);
+  const sporeColorB = new THREE.Color(palette.particleSecondaryHex);
   const emberColorA = new THREE.Color(0xfb923c);
   const emberColorB = new THREE.Color(0xfde047);
   const tmpMoteCol = new THREE.Color();
@@ -1231,12 +1846,15 @@ export function buildEnvironment3D(
     moteSpeeds[i] = 0.32 + rand() * 0.88;
     motePhases[i] = rand() * Math.PI * 2;
 
-    // Mix glowing arcane spores (violet/cyan) and warm embers (amber/gold) per biome
-    const isEmber = map.obstacleStyle === 'dungeon' ? i % 3 !== 0 : i % 3 === 0;
-    if (isEmber) {
-      tmpMoteCol.copy(i % 2 === 0 ? emberColorA : emberColorB);
+    if (palette.chapterId) {
+      tmpMoteCol.copy(i % 3 === 0 ? sporeColorB : sporeColorA);
     } else {
-      tmpMoteCol.copy(i % 4 === 0 ? sporeColorB : sporeColorA);
+      const isEmber = biomeSpec.hasVolcanicFlames ? i % 3 !== 0 : i % 4 === 0;
+      if (isEmber && !biomeSpec.hasFrostSheen) {
+        tmpMoteCol.copy(i % 2 === 0 ? emberColorA : emberColorB);
+      } else {
+        tmpMoteCol.copy(i % 3 === 0 ? sporeColorB : sporeColorA);
+      }
     }
     const bright = 0.85 + rand() * 0.45;
     moteColors[i * 3] = tmpMoteCol.r * bright;
@@ -1250,7 +1868,7 @@ export function buildEnvironment3D(
     new THREE.PointsMaterial({
       vertexColors: true,
       map: textures.glowSpriteTexture,
-      size: quality === 'mobile_eco' ? 0.5 : 0.58,
+      size: isEco ? 0.5 : 0.58,
       transparent: true,
       opacity: 0.78,
       blending: THREE.AdditiveBlending,
@@ -1266,11 +1884,23 @@ export function buildEnvironment3D(
     group,
     update: (elapsedSec: number, dt: number) => {
       groundFissures.update(elapsedSec);
+      animatedWater?.update(elapsedSec);
+      textures.waterNormalTexture.offset.set(elapsedSec * 0.035, elapsedSec * 0.022);
+
+      // Drift volumetric ground mist softly around perimeter moats
+      const mistAttr = mistGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < mistCount; i++) {
+        const ph = mistPhase[i];
+        mistAttr.setY(i, 0.42 + Math.sin(elapsedSec * 0.65 + ph) * 0.24);
+      }
+      mistAttr.needsUpdate = true;
+      for (let s = 0; s < shaftMeshes.length; s++) {
+        shaftMeshes[s].rotation.z = 0.2 + Math.sin(elapsedSec * 0.35 + s) * 0.03;
+      }
 
       sealMesh.rotation.z = elapsedSec * 0.14;
       sealMat.opacity = 0.66 + Math.sin(elapsedSec * 2.2) * 0.15;
 
-      // Subtle living HDR pulse on instanced arcane crystal clusters (stays cleanly above 0.85 bloom threshold)
       arcaneCrystalMat.emissiveIntensity =
         crystalBaseEmissiveInt * (0.94 + Math.sin(elapsedSec * 2.6) * 0.16);
 
@@ -1291,13 +1921,23 @@ export function buildEnvironment3D(
 
       const posAttr = moteGeo.getAttribute('position') as THREE.BufferAttribute;
       const halfBound = (arenaSize + 6) * 0.5;
+      const driftMode = palette.particleDriftMode;
       for (let i = 0; i < moteCount; i++) {
         const ph = motePhases[i];
-        let y = posAttr.getY(i) + moteSpeeds[i] * dt;
-        let x = posAttr.getX(i) + Math.sin(elapsedSec * 0.95 + ph) * 0.34 * dt;
-        let z = posAttr.getZ(i) + Math.cos(elapsedSec * 0.8 + ph) * 0.28 * dt;
-        if (y > 6.8) {
-          y = 0.32;
+        let y = posAttr.getY(i);
+        let x = posAttr.getX(i);
+        let z = posAttr.getZ(i);
+        if (driftMode === 'snow') {
+          y -= moteSpeeds[i] * 0.85 * dt;
+          x += Math.sin(elapsedSec * 1.15 + ph) * 0.52 * dt;
+          z += Math.cos(elapsedSec * 0.9 + ph) * 0.42 * dt;
+          if (y < 0.25) y = 6.8;
+        } else {
+          const riseMult = driftMode === 'rise' ? 1.18 : 1.0;
+          y += moteSpeeds[i] * riseMult * dt;
+          x += Math.sin(elapsedSec * 0.95 + ph) * 0.34 * dt;
+          z += Math.cos(elapsedSec * 0.8 + ph) * 0.28 * dt;
+          if (y > 6.8) y = 0.32;
         }
         if (x > halfBound) x = -halfBound;
         else if (x < -halfBound) x = halfBound;
@@ -1326,7 +1966,6 @@ export function buildEnvironment3D(
         const occ = occluders[i];
         let isOccluding = false;
 
-        // Fast broadphase filter: obstacle must be near player laterally and toward camera (+Z)
         const dzPlayer = occ.wz - hz;
         if (
           dzPlayer > -0.65 &&
@@ -1360,7 +1999,6 @@ export function buildEnvironment3D(
           safeDt
         );
 
-        // Claim a pre-warmed transparent X-Ray slot if needed
         if (occ.poolSlotIndex === -1 && occ.currentOpacity < 0.995) {
           let freeIdx = -1;
           for (let s = 0; s < xrayPool.length; s++) {
@@ -1387,7 +2025,6 @@ export function buildEnvironment3D(
         if (occ.poolSlotIndex !== -1) {
           const slot = xrayPool[occ.poolSlotIndex];
           if (!isOccluding && occ.currentOpacity >= 0.992) {
-            // Fully restored -> swap back to shared opaque material (zero alpha blending overdraw)
             occ.currentOpacity = 1.0;
             for (let m = 0; m < occ.meshes.length; m++) {
               const ref = occ.meshes[m];
@@ -1407,6 +2044,7 @@ export function buildEnvironment3D(
     dispose: () => {
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
+      disposableTextures.forEach((t) => t.dispose());
     },
   };
 }

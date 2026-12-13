@@ -1,0 +1,1589 @@
+import React, { memo } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Compass,
+  Crown,
+  EyeOff,
+  Flame,
+  Map as MapIcon,
+  MessageSquare,
+  PackageOpen,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  ScrollText,
+  Shield,
+  Skull,
+  Sliders,
+  Sparkles,
+  Sword,
+  Swords,
+  Target,
+  Timer,
+  Users,
+  Wind,
+  X,
+  Zap,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { CAMPAIGN_DIFFICULTY_MAP } from '../data/campaign';
+import { RARITY_META } from '../data/equipment';
+import { ELITE_MODIFIER_META } from '../data/villains';
+import {
+  EconomyState,
+  HeroId,
+  HudSnapshot,
+} from '../types/game';
+import { ActiveMultiplayerMatch, WorldBossLiveState } from '../types/multiplayer';
+import type { WorldBossDefeatedNotice } from '../services/multiplayer';
+import { HeroAvatar } from './HeroAvatar';
+
+export function formatClock(sec: number): string {
+  const total = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export interface TopCombatHeaderProps {
+  heroId: HeroId;
+  heroName: string;
+  hp: number;
+  maxHp: number;
+  xp: number;
+  xpToNext: number;
+  level: number;
+  kills: number;
+  timeRemainingSec: number;
+  shieldActiveSec: number;
+  isSurvival?: boolean;
+  survivalWave?: number;
+  isOpenWorld?: boolean;
+  openWorldLevelRange?: string;
+  openWorldIsSafeZone?: boolean;
+  openWorldPlayersInMap?: number;
+  fps: number;
+  showFpsCounter: boolean;
+  hpPct: number;
+  xpPct: number;
+  delayedHpPct: number;
+  isLowHp: boolean;
+  isFinalSeconds: boolean;
+  isLandscape: boolean;
+  isTouch: boolean;
+  isCompactLandscape: boolean;
+  isMobilePortrait: boolean;
+  mapModalOpen: boolean;
+  hasMultiplayerMatch: boolean;
+  mpChatOpen: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onToggleMap: () => void;
+  onRotateToLandscape: () => void;
+  onToggleChat: () => void;
+  onTogglePause: () => void;
+}
+
+export const TopCombatHeader = memo(function TopCombatHeader({
+  heroId,
+  heroName,
+  hp,
+  maxHp,
+  xp,
+  xpToNext,
+  level,
+  kills,
+  timeRemainingSec,
+  shieldActiveSec,
+  isSurvival,
+  survivalWave,
+  isOpenWorld,
+  openWorldLevelRange,
+  openWorldIsSafeZone,
+  openWorldPlayersInMap,
+  fps,
+  showFpsCounter,
+  hpPct,
+  xpPct,
+  delayedHpPct,
+  isLowHp,
+  isFinalSeconds,
+  isLandscape,
+  isTouch,
+  isCompactLandscape,
+  isMobilePortrait,
+  mapModalOpen,
+  hasMultiplayerMatch,
+  mpChatOpen,
+  onZoomIn,
+  onZoomOut,
+  onToggleMap,
+  onRotateToLandscape,
+  onToggleChat,
+  onTogglePause,
+}: TopCombatHeaderProps) {
+  return (
+    <div className="w-full max-w-6xl mx-auto box-border flex items-center justify-between gap-1.5 sm:gap-3">
+      {/* Left: Ornate Hero Medallion + HP & XP Bars */}
+      <div
+        className={`darkoria-panel relative min-w-0 flex-1 box-border rounded-xl sm:rounded-2xl border transition-colors duration-200 ${
+          isLandscape
+            ? 'max-w-[225px] sm:max-w-[270px] p-1.5'
+            : 'max-w-[162px] sm:max-w-[250px] p-1.5'
+        } ${
+          isLowHp
+            ? 'border-red-500/65 shadow-[0_0_18px_rgba(220,38,38,0.24)]'
+            : shieldActiveSec > 0
+              ? 'border-amber-400/75 shadow-[0_0_18px_rgba(245,158,11,0.24)]'
+              : 'border-amber-500/30'
+        }`}
+      >
+        <div
+          className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/55 to-transparent"
+          aria-hidden="true"
+        />
+
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          {/* Hero Portrait with Forged Level Crest */}
+          <div className="relative shrink-0">
+            <HeroAvatar
+              heroId={heroId}
+              size="sm"
+              className={`rounded-xl border-2 shadow-inner ${
+                shieldActiveSec > 0
+                  ? 'border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
+                  : 'border-amber-500/55'
+              }`}
+            />
+            <div
+              className="absolute -bottom-1 -right-1 min-w-[18px] sm:min-w-[20px] h-[17px] sm:h-[19px] px-1 rounded-md bg-gradient-to-b from-amber-400 to-amber-700 border border-amber-200/80 shadow-md flex items-center justify-center"
+              title={`Nível ${level}`}
+            >
+              <span className="font-mono-num text-[9px] sm:text-[10px] font-extrabold text-[#120A1A] leading-none">
+                {level}
+              </span>
+            </div>
+          </div>
+
+          {/* Hero Name + HP + XP Bars */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-baseline justify-between gap-1 mb-0.5 sm:mb-1 leading-tight">
+              <span className="font-display text-[11px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate leading-tight">
+                {heroName}
+              </span>
+              <span
+                className={`font-mono-num text-[10px] sm:text-[11px] font-semibold shrink-0 leading-tight ${
+                  isLowHp ? 'text-red-300' : 'text-slate-200'
+                }`}
+              >
+                {hp}/{maxHp}
+              </span>
+            </div>
+
+            {/* HP Bar */}
+            <div className="relative h-2 sm:h-2.5 w-full rounded-md bg-[#090711] border border-white/10 overflow-hidden shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] mb-1">
+              <div
+                className="absolute inset-y-0 left-0 bg-amber-300/70 transition-[width] duration-300 ease-out"
+                style={{ width: `${delayedHpPct}%` }}
+              />
+              <div
+                className={`relative h-full transition-[width] duration-100 ${
+                  hpPct > 50
+                    ? 'bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400'
+                    : hpPct > 25
+                      ? 'bg-gradient-to-r from-amber-700 via-amber-500 to-yellow-400'
+                      : 'bg-gradient-to-r from-red-900 via-red-600 to-rose-500'
+                }`}
+                style={{ width: `${hpPct}%` }}
+              >
+                <div className="absolute inset-x-0 top-0 h-[35%] bg-white/20" />
+              </div>
+              <div
+                className="pointer-events-none absolute inset-0 flex justify-evenly"
+                aria-hidden="true"
+              >
+                <span className="w-px h-full bg-black/35" />
+                <span className="w-px h-full bg-black/35" />
+                <span className="w-px h-full bg-black/35" />
+              </div>
+            </div>
+
+            {/* Crystalline XP Bar */}
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="text-[8px] sm:text-[9px] font-bold tracking-wider text-sky-300/90 uppercase shrink-0">
+                XP
+              </span>
+              <div className="relative flex-1 min-w-[24px] h-1.5 sm:h-2 rounded-sm bg-[#090711] border border-sky-400/20 overflow-hidden shadow-[inset_0_1px_3px_rgba(0,0,0,0.85)]">
+                <div
+                  className="relative h-full bg-gradient-to-r from-blue-600 via-sky-400 to-purple-400 transition-[width] duration-150 overflow-hidden"
+                  style={{ width: `${xpPct}%` }}
+                >
+                  <div className="absolute inset-x-0 top-0 h-[40%] bg-white/25" />
+                  {xpPct > 6 && (
+                    <div className="animate-darkoria-sheen absolute inset-y-0 w-8 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                  )}
+                </div>
+              </div>
+              <span className="hidden sm:inline font-mono-num text-[9px] sm:text-[10px] text-sky-200/90 shrink-0">
+                {xp}/{xpToNext}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Center: Timer & Kill Counter (+ Survival Wave / Shield) */}
+      <div
+        className={`darkoria-panel relative shrink-0 box-border flex items-center gap-1.5 sm:gap-3 rounded-xl sm:rounded-2xl border px-2 sm:px-3.5 py-1.5 sm:py-2 ${
+          isFinalSeconds
+            ? 'border-red-500/60 shadow-[0_0_16px_rgba(239,68,68,0.24)]'
+            : 'border-amber-500/30'
+        }`}
+      >
+        <div
+          className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent"
+          aria-hidden="true"
+        />
+        {isOpenWorld ? (
+          <>
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              {openWorldIsSafeZone ? (
+                <Shield className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+              )}
+              <span
+                className={`font-mono-num text-[10px] sm:text-xs font-bold tracking-tight leading-none whitespace-nowrap ${
+                  openWorldIsSafeZone ? 'text-emerald-200' : 'text-amber-100'
+                }`}
+              >
+                {openWorldIsSafeZone
+                  ? 'Segura'
+                  : openWorldLevelRange
+                    ? `Nv. ${openWorldLevelRange}`
+                    : 'Zona'}
+              </span>
+            </div>
+
+            <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
+
+            <div className="flex items-center gap-1 sm:gap-1.5" title="Jogadores neste quadrante">
+              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
+              <span className="font-mono-num text-[11px] sm:text-sm font-bold text-sky-100 leading-none whitespace-nowrap">
+                {Math.max(1, openWorldPlayersInMap ?? 1)}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            {isSurvival && (
+              <>
+                <span className="font-display text-[9px] sm:text-xs font-extrabold tracking-wider text-orange-300 whitespace-nowrap">
+                  O{survivalWave ?? 1}
+                </span>
+                <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
+              </>
+            )}
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <Timer
+                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                  isFinalSeconds ? 'text-red-400' : 'text-amber-400'
+                }`}
+              />
+              <span
+                className={`font-mono-num text-[11px] sm:text-sm font-bold tracking-tight leading-none whitespace-nowrap ${
+                  isFinalSeconds ? 'text-red-200' : 'text-amber-100'
+                }`}
+              >
+                {formatClock(timeRemainingSec)}
+              </span>
+            </div>
+
+            <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
+
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <Skull className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
+              <span className="font-mono-num text-[11px] sm:text-sm font-bold text-slate-100 leading-none whitespace-nowrap">
+                {kills}
+              </span>
+            </div>
+          </>
+        )}
+
+        {shieldActiveSec > 0 && (
+          <>
+            <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
+            <div className="flex items-center gap-0.5 text-amber-300">
+              <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="font-mono-num text-[10px] sm:text-xs font-bold leading-none whitespace-nowrap">
+                {shieldActiveSec.toFixed(0)}s
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Right: Optional FPS + Desktop Zoom + Map + Compact Girar Tela + Chat + Pause */}
+      <div className="pointer-events-auto shrink-0 flex items-center gap-1 sm:gap-1.5">
+        {showFpsCounter && (
+          <div
+            className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
+              fps >= 48
+                ? 'border-emerald-400/50 text-emerald-300'
+                : fps >= 26
+                  ? 'border-amber-400/50 text-amber-300'
+                  : 'border-rose-400/50 text-rose-300'
+            }`}
+            aria-label={`Taxa de quadros: ${Math.round(fps)} FPS`}
+          >
+            {Math.round(fps)} FPS
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={onZoomIn}
+          className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+          aria-label="Aproximar câmera 3D"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onZoomOut}
+          className="hidden md:flex darkoria-panel w-10 h-10 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+          aria-label="Afastar câmera 3D"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleMap}
+          className={`darkoria-panel flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
+            isCompactLandscape || (isTouch && !isLandscape)
+              ? 'w-8 h-8'
+              : 'w-9 h-9 sm:w-10 sm:h-10'
+          } ${
+            mapModalOpen
+              ? 'border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
+              : 'border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200'
+          }`}
+          aria-label="Abrir Mapa Tático da Região"
+        >
+          <MapIcon className="w-4 h-4" />
+        </button>
+        {isMobilePortrait && (
+          <button
+            type="button"
+            onClick={onRotateToLandscape}
+            className="darkoria-panel w-8 h-8 flex items-center justify-center rounded-xl border border-amber-400/45 text-amber-200 hover:border-amber-300 active:scale-95 transition-all cursor-pointer"
+            title="Girar Tela para Modo Horizontal"
+            aria-label="Girar Tela para Modo Horizontal"
+          >
+            <RotateCw className="w-4 h-4" />
+          </button>
+        )}
+        {hasMultiplayerMatch && (
+          <button
+            type="button"
+            onClick={onToggleChat}
+            className={`darkoria-panel flex items-center justify-center rounded-xl border transition-all active:scale-95 cursor-pointer ${
+              isCompactLandscape || (isTouch && !isLandscape)
+                ? 'w-8 h-8'
+                : 'w-9 h-9 sm:w-10 sm:h-10'
+            } ${
+              mpChatOpen
+                ? 'border-sky-300 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
+                : 'border-sky-500/35 text-sky-200 hover:border-sky-300'
+            }`}
+            aria-label="Abrir Chat da Sala Multiplayer"
+          >
+            <MessageSquare className="w-4 h-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onTogglePause}
+          className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
+            isCompactLandscape || (isTouch && !isLandscape)
+              ? 'w-8 h-8'
+              : 'w-9 h-9 sm:w-10 sm:h-10'
+          }`}
+          aria-label="Pausar partida"
+        >
+          <Pause className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+});
+
+export interface BossAndRaidBannerProps {
+  activeMultiplayerMatch: ActiveMultiplayerMatch | null;
+  worldBoss: WorldBossLiveState | null;
+  remotePlayerCount: number;
+  wbVictoryBanner: WorldBossDefeatedNotice | null;
+  bossWarningSec: number;
+  bossActive: HudSnapshot['bossActive'];
+  bossHpPct: number;
+  delayedBossHpPct: number;
+  miniBossActive: HudSnapshot['miniBossActive'];
+  isLandscape: boolean;
+}
+
+export const BossAndRaidBanner = memo(function BossAndRaidBanner({
+  activeMultiplayerMatch,
+  worldBoss,
+  remotePlayerCount,
+  wbVictoryBanner,
+  bossWarningSec,
+  bossActive,
+  bossHpPct,
+  delayedBossHpPct,
+  miniBossActive,
+  isLandscape,
+}: BossAndRaidBannerProps) {
+  const hasBanner = Boolean(
+    activeMultiplayerMatch || bossWarningSec > 0 || bossActive || miniBossActive
+  );
+  if (!hasBanner) return null;
+
+  return (
+    <div
+      className={`w-full flex flex-col gap-1 ${
+        isLandscape ? 'max-w-[300px] lg:max-w-[380px] items-center' : 'max-w-[235px] sm:max-w-md items-start'
+      }`}
+    >
+      {activeMultiplayerMatch && (
+        <div className={`w-full flex flex-col gap-1 ${isLandscape ? 'items-center' : 'items-start'}`}>
+          {activeMultiplayerMatch.mode === 'world_boss' && worldBoss && (
+            <div className="relative w-full rounded-xl border border-fuchsia-400/70 bg-gradient-to-b from-[#230922]/94 to-[#110615]/94 px-2.5 py-1 shadow-[0_8px_20px_rgba(0,0,0,0.65)]">
+              <div className="flex items-center justify-between gap-2 text-[11px] mb-0.5">
+                <div className="flex items-center gap-1 min-w-0">
+                  <Crown className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span className="font-display font-bold text-fuchsia-100 truncate">
+                    {worldBoss.name}
+                  </span>
+                </div>
+                <span className="font-mono-num text-[10px] font-bold text-amber-200 shrink-0">
+                  {worldBoss.hp.toLocaleString('pt-BR')} /{' '}
+                  {worldBoss.maxHp.toLocaleString('pt-BR')}
+                </span>
+              </div>
+              <div className="relative h-1.5 w-full rounded bg-[#08040A] border border-fuchsia-400/30 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-fuchsia-700 via-rose-500 to-amber-400 transition-[width] duration-150"
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(100, (worldBoss.hp / Math.max(1, worldBoss.maxHp)) * 100)
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {activeMultiplayerMatch.mode !== 'world_boss' && (
+            <div className="w-fit rounded-lg border border-sky-400/50 bg-[#0E1326]/90 px-2 py-0.5 text-[9px] font-semibold text-sky-200 flex items-center gap-1">
+              <Swords className="w-3 h-3 text-sky-300 shrink-0" />
+              <span className="truncate max-w-[160px]">
+                {activeMultiplayerMatch.mode === 'pvp_arena'
+                  ? `PVP · ${activeMultiplayerMatch.roomName}`
+                  : `CO-OP · ${activeMultiplayerMatch.roomName}`}
+              </span>
+              <span className="text-amber-300 font-mono-num">
+                · {remotePlayerCount + 1}
+              </span>
+            </div>
+          )}
+
+          {wbVictoryBanner && (
+            <div className="w-full max-w-[260px] rounded-lg border border-amber-400/75 bg-[#231608]/95 px-2.5 py-1 text-[10px] text-amber-100">
+              Chefe Mundial derrotado: <strong>{wbVictoryBanner.bossName}</strong>
+            </div>
+          )}
+        </div>
+      )}
+
+      {bossWarningSec > 0 && !bossActive && (
+        <div className="w-fit max-w-[240px] rounded-lg border border-red-500/70 bg-[#230910]/92 px-2.5 py-0.5 shadow-md">
+          <div className="flex items-center gap-1 text-red-100 font-display text-[10px] font-bold tracking-wider">
+            <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
+            <span>CHEFE EM {Math.ceil(bossWarningSec)}S</span>
+          </div>
+        </div>
+      )}
+
+      {bossActive && (
+        <div className={`w-full flex flex-col gap-0.5 ${isLandscape ? 'items-center' : 'items-start'}`}>
+          <div
+            className={`relative w-full rounded-xl border bg-gradient-to-b from-[#200B18]/94 to-[#10060D]/94 px-2.5 py-1 overflow-hidden transition-colors duration-300 ${
+              bossActive.phase === 3
+                ? 'border-fuchsia-400/80 shadow-[0_6px_18px_rgba(192,38,211,0.28)]'
+                : bossActive.phase === 2
+                  ? 'border-amber-400/75 shadow-[0_6px_18px_rgba(245,158,11,0.24)]'
+                  : 'border-red-500/60 shadow-[0_6px_18px_rgba(220,38,38,0.22)]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5 mb-0.5">
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <Crown
+                  className={`w-3 h-3 shrink-0 ${
+                    bossActive.phase === 3
+                      ? 'text-fuchsia-300'
+                      : bossActive.phase === 2
+                        ? 'text-amber-300'
+                        : 'text-amber-400'
+                  }`}
+                />
+                <span className="font-display text-[10px] sm:text-xs font-bold text-red-100 truncate">
+                  {bossActive.name}
+                </span>
+                <span
+                  className={`font-display text-[8px] font-bold uppercase px-1 py-0 rounded border whitespace-nowrap ${
+                    bossActive.phase === 3
+                      ? 'bg-fuchsia-950/90 border-fuchsia-400/70 text-fuchsia-200'
+                      : bossActive.phase === 2
+                        ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                        : 'bg-red-950/85 border-red-400/50 text-red-200'
+                  }`}
+                >
+                  F{bossActive.phase === 1 ? 'I' : bossActive.phase === 2 ? 'II' : 'III'}
+                </span>
+                {bossActive.modifiers &&
+                  bossActive.modifiers.slice(0, 2).map((mod) => {
+                    const meta = ELITE_MODIFIER_META[mod];
+                    return (
+                      <span
+                        key={mod}
+                        className="hidden lg:inline text-[8px] font-bold uppercase px-1 py-0 rounded border whitespace-nowrap"
+                        style={{
+                          borderColor: `${meta.color}88`,
+                          color: meta.color,
+                          backgroundColor: 'rgba(12, 8, 22, 0.85)',
+                        }}
+                        title={meta.description}
+                      >
+                        {meta.shortTag}
+                      </span>
+                    );
+                  })}
+              </div>
+              <span className="font-mono-num text-[10px] text-amber-200 font-semibold shrink-0 whitespace-nowrap">
+                {bossActive.hp}/{bossActive.maxHp}
+              </span>
+            </div>
+
+            {bossActive.shieldHp !== undefined &&
+              bossActive.shieldMaxHp !== undefined &&
+              bossActive.shieldHp > 0 &&
+              bossActive.shieldMaxHp > 0 && (
+                <div className="mb-0.5 flex items-center gap-1.5">
+                  <span className="font-display text-[8px] font-bold uppercase text-amber-300 whitespace-nowrap">
+                    ESCUDO {bossActive.shieldHp}
+                  </span>
+                  <div className="relative h-1 flex-1 rounded bg-[#140E05] border border-amber-400/45 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-500 to-amber-100 transition-[width] duration-150"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, (bossActive.shieldHp / bossActive.shieldMaxHp) * 100)
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+            <div className="relative h-2 w-full rounded bg-[#08040A] border border-red-400/25 overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-amber-300/75 transition-[width] duration-300 ease-out"
+                style={{ width: `${delayedBossHpPct}%` }}
+              />
+              <div
+                className={`relative h-full transition-[width] duration-100 overflow-hidden ${
+                  bossActive.phase === 3
+                    ? 'bg-gradient-to-r from-fuchsia-900 via-rose-600 to-amber-400'
+                    : bossActive.phase === 2
+                      ? 'bg-gradient-to-r from-red-900 via-orange-600 to-amber-400'
+                      : 'bg-gradient-to-r from-red-900 via-red-600 to-amber-500'
+                }`}
+                style={{ width: `${bossHpPct}%` }}
+              />
+            </div>
+          </div>
+
+          {bossActive.phaseBannerTimerSec > 0 && bossActive.phase > 1 && (
+            <div
+              className={`w-fit rounded-md border px-2 py-0.5 text-[9px] font-display font-bold uppercase ${
+                bossActive.phase === 3
+                  ? 'border-fuchsia-400/80 bg-[#23071E]/95 text-fuchsia-100'
+                  : 'border-amber-400/80 bg-[#261108]/95 text-amber-100'
+              }`}
+            >
+              FASE {bossActive.phase} · {bossActive.phaseName}
+            </div>
+          )}
+        </div>
+      )}
+
+      {miniBossActive && (
+        <div className="w-full rounded-lg border border-orange-500/60 bg-[#1B0E07]/92 px-2 py-1 shadow-md">
+          <div className="flex items-center justify-between gap-1.5 mb-0.5">
+            <div className="flex items-center gap-1 min-w-0">
+              <Skull className="w-3 h-3 text-orange-400 shrink-0" />
+              <span className="font-display text-[10px] font-bold text-orange-100 truncate">
+                {miniBossActive.name}
+              </span>
+            </div>
+            <span className="font-mono-num text-[10px] font-semibold text-orange-200 whitespace-nowrap">
+              {miniBossActive.hp}/{miniBossActive.maxHp}
+            </span>
+          </div>
+          <div className="relative h-1.5 w-full rounded bg-[#0A0504] border border-orange-400/30 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-orange-800 via-orange-500 to-amber-300 transition-[width] duration-100"
+              style={{
+                width: `${Math.max(
+                  0,
+                  Math.min(100, (miniBossActive.hp / Math.max(1, miniBossActive.maxHp)) * 100)
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+
+export interface TopNoticeToastBannerProps {
+  latestLootBanner?: HudSnapshot['latestLootBanner'];
+  campaignNotice?: string | null;
+  campaignNoticeTimerSec?: number;
+  expeditionNotice?: string | null;
+  expeditionNoticeTimerSec?: number;
+  worldNotice: string | null;
+  worldNoticeTimerSec: number;
+  autoLevelNotice: HudSnapshot['autoLevelNotice'];
+  worldEvent: HudSnapshot['openWorld']['worldEvent'];
+}
+
+export const TopNoticeToastBanner = memo(function TopNoticeToastBanner({
+  latestLootBanner,
+  campaignNotice,
+  campaignNoticeTimerSec = 0,
+  expeditionNotice,
+  expeditionNoticeTimerSec = 0,
+  worldNotice,
+  worldNoticeTimerSec,
+  autoLevelNotice,
+  worldEvent,
+}: TopNoticeToastBannerProps) {
+  const hasNotice = Boolean(
+    latestLootBanner ||
+      (campaignNotice && campaignNoticeTimerSec > 0) ||
+      (expeditionNotice && expeditionNoticeTimerSec > 0) ||
+      (worldNotice && worldNoticeTimerSec > 0) ||
+      (autoLevelNotice && autoLevelNotice.timerSec > 0) ||
+      worldEvent
+  );
+  if (!hasNotice) return null;
+
+  return (
+    <div className="pointer-events-none flex flex-col items-center gap-1 max-w-[calc(100vw-24px)] sm:max-w-[420px] w-full px-1">
+      {latestLootBanner ? (
+        <div
+          className="rounded-lg border px-2.5 py-1 flex flex-wrap items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.65)] max-w-full"
+          style={{
+            borderColor: `${RARITY_META[latestLootBanner.rarity].color}99`,
+            backgroundColor: 'rgba(12, 8, 22, 0.90)',
+          }}
+        >
+          <Sparkles
+            className="w-3 h-3 shrink-0"
+            style={{ color: RARITY_META[latestLootBanner.rarity].color }}
+          />
+          <span
+            className="font-display text-[9px] font-bold uppercase tracking-wider shrink-0"
+            style={{ color: RARITY_META[latestLootBanner.rarity].color }}
+          >
+            {RARITY_META[latestLootBanner.rarity].label}
+          </span>
+          <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-amber-50 text-center leading-snug break-words">
+            {latestLootBanner.name}
+          </span>
+        </div>
+      ) : campaignNotice && campaignNoticeTimerSec > 0 ? (
+        <div className="rounded-lg border border-amber-400/50 bg-[#150E24]/90 px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
+          {campaignNotice}
+        </div>
+      ) : expeditionNotice && expeditionNoticeTimerSec > 0 ? (
+        <div className="rounded-lg border border-amber-400/50 bg-[#150E24]/90 px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
+          {expeditionNotice}
+        </div>
+      ) : worldNotice && worldNoticeTimerSec > 0 ? (
+        <div className="rounded-lg border border-purple-400/50 bg-[#120B20]/92 px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
+          {worldNotice}
+        </div>
+      ) : autoLevelNotice && autoLevelNotice.timerSec > 0 ? (
+        <div
+          className="rounded-lg border bg-[#120B20]/90 px-2.5 py-1 flex items-center justify-center gap-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full"
+          style={{ borderColor: `${autoLevelNotice.accentColor}88` }}
+        >
+          <Sparkles
+            className="w-2.5 h-2.5 shrink-0"
+            style={{ color: autoLevelNotice.accentColor }}
+          />
+          <span>
+            Nv.{autoLevelNotice.level}: {autoLevelNotice.summary}
+          </span>
+        </div>
+      ) : worldEvent ? (
+        <div
+          className="rounded-lg border bg-[#170F24]/90 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-center leading-snug shadow-md max-w-full"
+          style={{
+            borderColor: `${worldEvent.accentColor}88`,
+            color: worldEvent.accentColor,
+          }}
+        >
+          {worldEvent.title} · {Math.ceil(worldEvent.remainingSec)}s
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+export interface StageObjectiveAndBuffsPanelProps {
+  campaignStage: HudSnapshot['campaignStage'];
+  expedition: HudSnapshot['expedition'];
+  isSurvival?: boolean;
+  survivalWave?: number;
+  chestsOpened: number;
+  chestsTotal: number;
+  npc: HudSnapshot['openWorld']['npc'];
+  portal: HudSnapshot['openWorld']['portal'];
+  activePotionBuffs: EconomyState['activePotionBuffs'];
+  companion: HudSnapshot['companion'];
+  playerDebuffs: HudSnapshot['playerDebuffs'];
+  rotateToast: string | null;
+  onTriggerDragonCommand: () => void;
+  onTriggerDragonSkill: (slot: 1 | 2 | 3) => void;
+}
+
+export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsPanel({
+  campaignStage,
+  expedition,
+  isSurvival,
+  survivalWave,
+  chestsOpened,
+  chestsTotal,
+  npc,
+  portal,
+  activePotionBuffs,
+  companion,
+  playerDebuffs,
+  rotateToast,
+  onTriggerDragonCommand,
+  onTriggerDragonSkill,
+}: StageObjectiveAndBuffsPanelProps) {
+  return (
+    <>
+      {/* Compact Objective / Stage Line + Micro Badges */}
+      {campaignStage ? (
+        <div className="darkoria-panel rounded-lg border border-amber-400/45 px-2 py-1 max-w-[230px] sm:max-w-[300px] flex flex-col gap-0.5">
+          <div className="flex items-center gap-1 min-w-0">
+            <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+            <span className="font-display text-[10px] font-bold text-amber-100 truncate leading-tight">
+              {campaignStage.objectiveCompleted
+                ? `${campaignStage.stageName} ✓`
+                : `${campaignStage.objectiveLabel} (${campaignStage.objectiveProgress}/${campaignStage.objectiveTarget})`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[9px] leading-none">
+            <span
+              className="px-1 py-0.5 rounded bg-black/55 border font-bold uppercase"
+              style={{
+                borderColor: `${CAMPAIGN_DIFFICULTY_MAP[campaignStage.difficulty].accentColor}66`,
+                color: CAMPAIGN_DIFFICULTY_MAP[campaignStage.difficulty].accentColor,
+              }}
+            >
+              {CAMPAIGN_DIFFICULTY_MAP[campaignStage.difficulty].shortLabel}
+            </span>
+            <span className="px-1 py-0.5 rounded bg-black/45 border border-amber-500/25 text-amber-200 font-semibold">
+              Baús {chestsOpened}/{chestsTotal}
+            </span>
+            <span
+              className={`px-1 py-0.5 rounded border font-semibold ${
+                campaignStage.sideQuestCompleted
+                  ? 'bg-emerald-950/75 border-emerald-400/50 text-emerald-200'
+                  : 'bg-black/45 border-white/15 text-slate-300'
+              }`}
+            >
+              Sec.{' '}
+              {campaignStage.sideQuestCompleted
+                ? '✓'
+                : `${campaignStage.sideQuestProgress}/${campaignStage.sideQuestTarget}`}
+            </span>
+            {campaignStage.protectNpcMaxHp !== undefined &&
+              campaignStage.protectNpcHp !== undefined && (
+                <span className="px-1 py-0.5 rounded bg-emerald-950/75 border border-emerald-400/45 font-mono-num font-bold text-emerald-200">
+                  Aliado {Math.max(0, Math.ceil(campaignStage.protectNpcHp))}
+                </span>
+              )}
+          </div>
+        </div>
+      ) : expedition ? (
+        <div className="darkoria-panel rounded-lg border border-amber-500/35 px-2 py-0.5 max-w-[230px] sm:max-w-[300px] flex items-center gap-1.5">
+          <Compass className="w-3 h-3 text-amber-400 shrink-0" />
+          <span className="font-display text-[10px] font-bold text-amber-100 truncate">
+            {expedition.eggCollectedThisMatch
+              ? `${expedition.eggName} Recuperado!`
+              : expedition.eggManifested
+                ? 'Toque no Ovo no Altar!'
+                : expedition.guardianSpawned
+                  ? 'Derrote o Guardião!'
+                  : expedition.dungeonUnlocked
+                    ? 'Altar Revelado'
+                    : `Pistas ${expedition.cluesFound}/${expedition.cluesTotal} · Baús ${chestsOpened}/${chestsTotal}`}
+          </span>
+        </div>
+      ) : (
+        <div className="darkoria-panel rounded-lg border border-amber-500/30 px-2 py-0.5 max-w-[230px] sm:max-w-[300px] flex items-center gap-1.5 text-[10px] text-amber-100">
+          {isSurvival ? (
+            <>
+              <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+              <span className="font-display font-bold text-orange-200 truncate">
+                Onda {survivalWave ?? 1} · Baús {chestsOpened}/{chestsTotal}
+              </span>
+            </>
+          ) : (
+            <>
+              <PackageOpen className="w-3 h-3 text-amber-400 shrink-0" />
+              <span className="font-semibold truncate">
+                Baús {chestsOpened}/{chestsTotal}
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Compact Single-Line Strip for Active Potion Buffs, NPC Quest & Portal */}
+      {((activePotionBuffs.heal ?? 0) > 0 ||
+        (activePotionBuffs.strength ?? 0) > 0 ||
+        (activePotionBuffs.speed ?? 0) > 0 ||
+        (activePotionBuffs.resistance ?? 0) > 0 ||
+        (activePotionBuffs.mana ?? 0) > 0 ||
+        (npc && npc.quest.status !== 'available') ||
+        (portal?.engaged && !portal.cleared)) && (
+        <div className="max-w-[230px] sm:max-w-sm flex flex-wrap items-center gap-1">
+          {(activePotionBuffs.heal ?? 0) > 0 && (
+            <span className="darkoria-panel rounded border border-rose-400/35 px-1.5 py-0.5 text-[9px] font-semibold text-rose-200 whitespace-nowrap leading-none">
+              +15%HP
+            </span>
+          )}
+          {(activePotionBuffs.strength ?? 0) > 0 && (
+            <span className="darkoria-panel rounded border border-rose-500/35 px-1.5 py-0.5 text-[9px] font-semibold text-rose-300 whitespace-nowrap leading-none">
+              +{12 * Math.min(5, activePotionBuffs.strength!)}%ATQ
+            </span>
+          )}
+          {(activePotionBuffs.speed ?? 0) > 0 && (
+            <span className="darkoria-panel rounded border border-amber-400/35 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200 whitespace-nowrap leading-none">
+              +10%VEL
+            </span>
+          )}
+          {(activePotionBuffs.resistance ?? 0) > 0 && (
+            <span className="darkoria-panel rounded border border-emerald-400/35 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200 whitespace-nowrap leading-none">
+              +15%DEF
+            </span>
+          )}
+          {(activePotionBuffs.mana ?? 0) > 0 && (
+            <span className="darkoria-panel rounded border border-sky-400/35 px-1.5 py-0.5 text-[9px] font-semibold text-sky-200 whitespace-nowrap leading-none">
+              -15%CD
+            </span>
+          )}
+          {npc && npc.quest.status === 'active' && (
+            <span className="darkoria-panel inline-flex items-center gap-1 rounded border border-emerald-400/45 px-1.5 py-0.5 text-[9px] text-emerald-100 whitespace-nowrap leading-none">
+              <ScrollText className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+              <span className="truncate max-w-[125px]">
+                {npc.quest.progress}/{npc.quest.target}
+              </span>
+            </span>
+          )}
+          {npc && npc.quest.status === 'completed' && (
+            <span className="darkoria-panel inline-flex items-center gap-1 rounded border border-emerald-500/35 px-1.5 py-0.5 text-[9px] text-emerald-200 whitespace-nowrap leading-none">
+              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+              Missão ✓
+            </span>
+          )}
+          {portal?.engaged && !portal.cleared && (
+            <span className="darkoria-panel inline-flex items-center gap-1 rounded border border-purple-400/55 px-1.5 py-0.5 text-[9px] text-purple-100 whitespace-nowrap leading-none">
+              <Sparkles className="w-2.5 h-2.5 text-purple-300 shrink-0" />
+              Fenda {portal.remainingEnemies}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Compact Companion Dragon Command & Buff Strip */}
+      {companion && (
+        <div className="pointer-events-auto max-w-[238px] sm:max-w-sm flex flex-col items-start gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (companion.commandReady) {
+                onTriggerDragonCommand();
+              }
+            }}
+            className={`darkoria-panel rounded-md border px-2 py-0.5 text-[9px] sm:text-[10px] flex items-center gap-1 leading-tight transition-all ${
+              companion.commandReady
+                ? 'cursor-pointer shadow-[0_0_10px_rgba(251,191,36,0.3)] hover:brightness-110'
+                : 'cursor-default opacity-90'
+            }`}
+            style={{
+              borderColor: companion.commandReady
+                ? '#FBBF24'
+                : `${companion.accentColor}77`,
+            }}
+            title={`${companion.synergyName} — Clique ou pressione V quando pronto para Comando Dracônico (+35%)`}
+          >
+            <Flame
+              className="w-2.5 h-2.5 shrink-0"
+              style={{ color: companion.accentColor }}
+            />
+            <span className="font-display font-bold text-slate-100 whitespace-nowrap">
+              {companion.name}
+            </span>
+            <span
+              className={`font-mono-num font-bold whitespace-nowrap ${
+                companion.commandReady ? 'text-amber-300' : 'text-slate-300'
+              }`}
+            >
+              {companion.commandReady
+                ? '[V]'
+                : `${companion.skillCooldown.toFixed(0)}s`}
+            </span>
+            {companion.stealthActiveSec > 0 && (
+              <span className="flex items-center gap-0.5 text-purple-300 font-semibold whitespace-nowrap">
+                <EyeOff className="w-2.5 h-2.5" />
+                {companion.stealthActiveSec.toFixed(0)}s
+              </span>
+            )}
+            {(companion.frenzySec ?? 0) > 0 && (
+              <span className="rounded border border-amber-300/75 bg-purple-950/90 px-1 py-0.5 text-[8px] font-display font-extrabold tracking-wider text-amber-200 whitespace-nowrap leading-none">
+                FRENESI 2X · {(companion.frenzySec ?? 0).toFixed(1)}s
+              </span>
+            )}
+          </button>
+
+          {companion.skills && companion.skills.length > 0 && (
+            <div className="flex items-center gap-1 flex-nowrap max-w-full overflow-x-auto no-scrollbar">
+              {companion.skills.map((sk) => (
+                <button
+                  key={sk.id}
+                  type="button"
+                  disabled={!sk.ready}
+                  onClick={() => {
+                    if (sk.ready) {
+                      onTriggerDragonSkill(sk.slot);
+                    }
+                  }}
+                  title={
+                    sk.unlocked
+                      ? `${sk.name} — Toque para ativar (+35% Vínculo)`
+                      : `${sk.name} — Desbloqueia no Nível ${sk.unlockLevel}`
+                  }
+                  className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[8.5px] sm:text-[9px] font-display font-bold flex items-center gap-1 leading-none transition-all ${
+                    sk.ready
+                      ? 'bg-[#19122B]/95 text-amber-100 cursor-pointer hover:brightness-110'
+                      : sk.unlocked
+                        ? 'bg-black/70 text-slate-300 border-white/15 cursor-default'
+                        : 'bg-black/60 text-slate-400 border-white/10 opacity-75 cursor-not-allowed'
+                  }`}
+                  style={{
+                    borderColor: sk.ready ? sk.accentColor : undefined,
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: sk.ready
+                        ? sk.accentColor
+                        : sk.unlocked
+                          ? '#64748B'
+                          : '#334155',
+                    }}
+                  />
+                  <span className="whitespace-nowrap">{sk.shortLabel}</span>
+                  {!sk.unlocked ? (
+                    <span className="font-mono-num text-[7.5px] text-slate-400">
+                      Nv.{sk.unlockLevel}
+                    </span>
+                  ) : !sk.ready ? (
+                    <span className="font-mono-num text-[7.5px] text-slate-300">
+                      {sk.cooldown.toFixed(0)}s
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Compact Elemental Debuffs on Hero */}
+      {playerDebuffs &&
+        (playerDebuffs.slowSec > 0 ||
+          playerDebuffs.poisonSec > 0 ||
+          playerDebuffs.burnSec > 0) && (
+          <div className="flex flex-wrap items-center gap-1 max-w-[230px]">
+            {playerDebuffs.slowSec > 0 && (
+              <span className="rounded border border-sky-400/60 bg-sky-950/90 px-1.5 py-0.5 text-[9px] font-bold text-sky-200 leading-none">
+                ❄ {playerDebuffs.slowSec.toFixed(0)}s
+              </span>
+            )}
+            {playerDebuffs.poisonSec > 0 && (
+              <span className="rounded border border-lime-400/60 bg-lime-950/90 px-1.5 py-0.5 text-[9px] font-bold text-lime-200 leading-none">
+                ☠ {playerDebuffs.poisonSec.toFixed(0)}s
+              </span>
+            )}
+            {playerDebuffs.burnSec > 0 && (
+              <span className="rounded border border-orange-400/60 bg-orange-950/90 px-1.5 py-0.5 text-[9px] font-bold text-orange-200 leading-none">
+                🔥 {playerDebuffs.burnSec.toFixed(0)}s
+              </span>
+            )}
+          </div>
+        )}
+
+      {/* Non-blocking Rotate Hint Toast */}
+      {rotateToast && (
+        <div className="rounded-md border border-amber-400/55 bg-[#140D24]/95 px-2 py-0.5 text-[10px] font-medium text-amber-100 max-w-[230px]">
+          {rotateToast}
+        </div>
+      )}
+    </>
+  );
+});
+
+export interface ActionControlsClusterProps {
+  heroId: HeroId;
+  heroAccentColor: string;
+  isCompactLandscape: boolean;
+  skills: HudSnapshot['skills'];
+  dodge: HudSnapshot['dodge'];
+  basicStep: number;
+  onTriggerSkill: (slot: 1 | 2 | 3 | 4) => void;
+  onTriggerDodge: () => void;
+  onBasicAttackStart: () => void;
+  onBasicAttackEnd: () => void;
+}
+
+export const ActionControlsCluster = memo(function ActionControlsCluster({
+  heroId,
+  heroAccentColor,
+  isCompactLandscape,
+  skills,
+  dodge,
+  basicStep,
+  onTriggerSkill,
+  onTriggerDodge,
+  onBasicAttackStart,
+  onBasicAttackEnd,
+}: ActionControlsClusterProps) {
+  const skill1 = skills[0];
+  const skill2 = skills[1];
+  const skill3 = skills[2];
+  const ultimateSkill = skills[3];
+
+  const ultimateChargePct = Math.max(0, Math.min(100, Math.round(ultimateSkill?.chargePct ?? 0)));
+  const ultimateReady =
+    Boolean(ultimateSkill) && ultimateChargePct >= 100 && ultimateSkill.cooldown <= 0.05;
+  const dodgeMaxCharges = Math.max(1, dodge.maxCharges ?? 2);
+  const dodgeCharges =
+    typeof dodge.charges === 'number'
+      ? Math.max(0, Math.min(dodgeMaxCharges, dodge.charges))
+      : dodge.cooldown <= 0.05
+        ? dodgeMaxCharges
+        : 0;
+  const dodgeChargeCd = Math.max(0, dodge.chargeCooldown ?? dodge.cooldown);
+  const dodgeReady = dodgeCharges > 0;
+  const dodgePct =
+    dodgeCharges >= dodgeMaxCharges || dodgeChargeCd <= 0.05
+      ? 100
+      : Math.max(
+          0,
+          Math.min(100, (1 - dodgeChargeCd / Math.max(0.1, dodge.maxCooldown)) * 100)
+        );
+
+  const BasicAttackIcon =
+    heroId === 'kael'
+      ? Sword
+      : heroId === 'lunara'
+        ? Target
+        : heroId === 'morvan'
+          ? Sparkles
+          : heroId === 'ryker'
+            ? Zap
+            : Shield;
+
+  const getSkillIcon = (slot: 1 | 2 | 3) => {
+    if (slot === 1) return Swords;
+    if (slot === 2) return heroId === 'kael' || heroId === 'theron' ? Shield : Sparkles;
+    return Flame;
+  };
+
+  return (
+    <div
+      className={`pointer-events-none fixed z-40 box-border select-none origin-bottom-right transition-transform duration-150 ${
+        isCompactLandscape ? 'scale-[0.80]' : 'scale-100'
+      }`}
+      style={{
+        position: 'fixed',
+        right: isCompactLandscape
+          ? 'max(10px, calc(10px + env(safe-area-inset-right, 0px)))'
+          : 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
+        bottom: isCompactLandscape
+          ? 'max(8px, calc(8px + env(safe-area-inset-bottom, 0px)))'
+          : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
+        width: '184px',
+        height: '232px',
+      }}
+    >
+      {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor */}
+      {ultimateSkill && (
+        <div
+          className="pointer-events-auto absolute"
+          style={{ right: '6px', bottom: '164px' }}
+        >
+          <div className="relative flex items-center justify-center">
+            {ultimateReady && (
+              <>
+                <div
+                  className="pointer-events-none animate-darkoria-halo absolute -inset-2.5 rounded-full"
+                  style={{
+                    background: `radial-gradient(circle, ${ultimateSkill.color}66 0%, rgba(245, 158, 11, 0.25) 52%, transparent 76%)`,
+                  }}
+                  aria-hidden="true"
+                />
+                <svg
+                  className="pointer-events-none animate-darkoria-spin absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)]"
+                  viewBox="0 0 120 120"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="55"
+                    fill="none"
+                    stroke="#FDE68A"
+                    strokeOpacity="0.72"
+                    strokeWidth="2"
+                    strokeDasharray="12 8 3 8"
+                  />
+                </svg>
+              </>
+            )}
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                onTriggerSkill(4);
+              }}
+              disabled={!ultimateReady}
+              className={`relative z-10 w-[58px] h-[58px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+                ultimateReady
+                  ? 'border-amber-200 text-white'
+                  : 'border-amber-500/35 bg-[#120D1F]/94 text-slate-300 shadow-[inset_0_4px_10px_rgba(0,0,0,0.85)]'
+              }`}
+              style={
+                ultimateReady
+                  ? {
+                      background: `radial-gradient(circle at 30% 25%, #FDE68A 0%, ${ultimateSkill.color} 52%, #4C1D95 100%)`,
+                      boxShadow: `0 0 18px ${ultimateSkill.color}99, inset 0 2px 6px rgba(255,255,255,0.3)`,
+                    }
+                  : undefined
+              }
+              aria-label={`Suprema: ${ultimateSkill.name}`}
+            >
+              <svg
+                className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                viewBox="0 0 100 100"
+              >
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="44"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="5"
+                />
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="44"
+                  fill="none"
+                  stroke={ultimateReady ? '#FEF08A' : ultimateSkill.color}
+                  strokeWidth="5"
+                  strokeDasharray={`${2 * Math.PI * 44}`}
+                  strokeDashoffset={`${2 * Math.PI * 44 * (1 - ultimateChargePct / 100)}`}
+                  strokeLinecap="round"
+                />
+              </svg>
+              {ultimateReady ? (
+                <div className="relative z-10 flex flex-col items-center">
+                  <Crown className="w-5 h-5 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]" />
+                  <span className="font-display text-[8px] font-black tracking-wider text-amber-50 leading-none mt-0.5">
+                    SUPREMA
+                  </span>
+                </div>
+              ) : (
+                <div className="relative z-10 flex flex-col items-center">
+                  <Crown className="w-3.5 h-3.5 text-amber-300/55 mb-0.5" />
+                  <span className="font-mono-num text-[11px] font-bold text-amber-200 leading-none">
+                    {ultimateSkill.cooldown > 0.1
+                      ? `${ultimateSkill.cooldown.toFixed(0)}s`
+                      : `${ultimateChargePct}%`}
+                  </span>
+                </div>
+              )}
+            </button>
+            <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 w-4 h-4 rounded bg-[#0A0812] border border-amber-400/55 items-center justify-center font-mono-num text-[9px] font-bold text-amber-200">
+              4
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Active Skills 1, 2, 3 in Crescent Arc */}
+      {([
+        { skill: skill1, slot: 1 as const, right: 126, bottom: 64, keyHint: '1' },
+        { skill: skill2, slot: 2 as const, right: 76, bottom: 112, keyHint: '2' },
+        { skill: skill3, slot: 3 as const, right: 4, bottom: 92, keyHint: '3' },
+      ]).map(({ skill, slot, right, bottom, keyHint }) => {
+        if (!skill) return null;
+        const isReady = skill.cooldown <= 0.05;
+        const pct = isReady
+          ? 100
+          : Math.max(0, Math.min(100, (1 - skill.cooldown / Math.max(0.1, skill.maxCooldown)) * 100));
+        const IconComp = getSkillIcon(slot);
+        const sizeClass = slot === 3 ? 'w-[52px] h-[52px]' : 'w-[50px] h-[50px]';
+
+        return (
+          <div
+            key={skill.id}
+            className="pointer-events-auto absolute"
+            style={{ right: `${right}px`, bottom: `${bottom}px` }}
+          >
+            <div className="relative">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  onTriggerSkill(slot);
+                }}
+                disabled={!isReady}
+                className={`relative ${sizeClass} rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+                  isReady
+                    ? 'text-white'
+                    : 'border-slate-600/45 bg-[#100C1C]/94 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
+                }`}
+                style={
+                  isReady
+                    ? {
+                        borderColor: `${skill.color}dd`,
+                        background: `radial-gradient(circle at 30% 25%, ${skill.color}cc 0%, #24123D 72%, #110A1E 100%)`,
+                        boxShadow: `0 0 12px ${skill.color}66, inset 0 1px 4px rgba(255,255,255,0.22)`,
+                      }
+                    : undefined
+                }
+                aria-label={`Habilidade ${slot}: ${skill.name}`}
+              >
+                <svg
+                  className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                  viewBox="0 0 100 100"
+                >
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="44"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.1)"
+                    strokeWidth="5"
+                  />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="44"
+                    fill="none"
+                    stroke={isReady ? '#FDE68A' : skill.color}
+                    strokeWidth="5"
+                    strokeDasharray={`${2 * Math.PI * 44}`}
+                    strokeDashoffset={`${2 * Math.PI * 44 * (1 - pct / 100)}`}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                {isReady ? (
+                  <div className="relative z-10 flex flex-col items-center px-1">
+                    <IconComp className="w-4 h-4 text-amber-50 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
+                    <span className="font-display text-[8px] font-bold tracking-wide text-amber-50 leading-none mt-0.5 whitespace-nowrap">
+                      {skill.shortLabel}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="relative z-10 font-mono-num text-xs font-bold text-purple-200 leading-none">
+                    {skill.cooldown.toFixed(1)}s
+                  </span>
+                )}
+              </button>
+              <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 w-4 h-4 rounded bg-[#0A0812] border border-purple-400/50 items-center justify-center font-mono-num text-[9px] font-bold text-slate-200">
+                {keyHint}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Tactical Dodge / Esquiva Button — Left of Basic Attack */}
+      <div
+        className="pointer-events-auto absolute"
+        style={{ right: '88px', bottom: '2px' }}
+      >
+        <div className="relative">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onTriggerDodge();
+            }}
+            disabled={!dodgeReady}
+            className={`relative w-[50px] h-[50px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+              dodge.active
+                ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_16px_rgba(56,189,248,0.85)]'
+                : dodgeReady
+                  ? 'border-sky-300/85 text-sky-50'
+                  : 'border-slate-600/45 bg-[#0E111E]/94 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
+            }`}
+            style={
+              dodgeReady && !dodge.active
+                ? {
+                    background: 'radial-gradient(circle at 30% 25%, #0284C7 0%, #1E293B 72%, #0B1120 100%)',
+                    boxShadow: '0 0 12px rgba(56, 189, 248, 0.45), inset 0 1px 4px rgba(255,255,255,0.2)',
+                  }
+                : undefined
+            }
+            aria-label="Esquiva tática"
+          >
+            <svg
+              className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+              viewBox="0 0 100 100"
+            >
+              <circle
+                cx="50"
+                cy="50"
+                r="44"
+                fill="none"
+                stroke="rgba(255,255,255,0.1)"
+                strokeWidth="5"
+              />
+              <circle
+                cx="50"
+                cy="50"
+                r="44"
+                fill="none"
+                stroke={dodgeReady ? '#7DD3FC' : '#38BDF8'}
+                strokeWidth="5"
+                strokeDasharray={`${2 * Math.PI * 44}`}
+                strokeDashoffset={`${2 * Math.PI * 44 * (1 - dodgePct / 100)}`}
+                strokeLinecap="round"
+              />
+            </svg>
+            {dodgeReady ? (
+              <div className="relative z-10 flex flex-col items-center">
+                <Wind className="w-4 h-4 text-sky-100" />
+                <span className="font-display text-[8px] font-bold tracking-wide text-sky-100 leading-none mt-0.5">
+                  ESQUIVA
+                </span>
+              </div>
+            ) : (
+              <span className="relative z-10 font-mono-num text-xs font-bold text-sky-200 leading-none">
+                {dodgeChargeCd.toFixed(1)}s
+              </span>
+            )}
+          </button>
+          <div
+            className="pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 z-20 px-1 py-0.5 rounded bg-[#0A0812]/95 border border-sky-400/55 flex items-center gap-1"
+            aria-label={`Cargas de esquiva: ${dodgeCharges} de ${dodgeMaxCharges}`}
+          >
+            {Array.from({ length: dodgeMaxCharges }).map((_, idx) => (
+              <span
+                key={idx}
+                className={`w-2 h-1.5 rounded-xs border ${
+                  idx < dodgeCharges
+                    ? 'bg-cyan-300 border-cyan-100 shadow-[0_0_4px_rgba(103,232,249,0.8)]'
+                    : 'bg-slate-800 border-slate-500/50'
+                }`}
+              />
+            ))}
+            {dodgeCharges < dodgeMaxCharges && dodgeReady && dodgeChargeCd > 0.05 && (
+              <span className="font-mono-num text-[8px] font-bold text-sky-200 leading-none">
+                {dodgeChargeCd.toFixed(1)}
+              </span>
+            )}
+          </div>
+          <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 px-1 h-4 rounded bg-[#0A0812] border border-sky-400/50 items-center justify-center font-mono-num text-[8px] font-bold text-sky-200">
+            SHF
+          </span>
+        </div>
+      </div>
+
+      {/* Basic Attack Button — Primary Bottom-Right Thumb Anchor with 3-Hit Combo Indicator */}
+      <div
+        className="pointer-events-auto absolute"
+        style={{ right: '0px', bottom: '0px' }}
+      >
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            onBasicAttackStart();
+          }}
+          onPointerUp={onBasicAttackEnd}
+          onPointerLeave={onBasicAttackEnd}
+          onPointerCancel={onBasicAttackEnd}
+          className={`relative w-[72px] h-[72px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+            basicStep === 3
+              ? 'border-amber-200 text-white'
+              : 'border-amber-400/80 text-amber-50'
+          }`}
+          style={{
+            background:
+              basicStep === 3
+                ? `radial-gradient(circle at 30% 24%, #FBBF24 0%, ${heroAccentColor} 58%, #220B2B 100%)`
+                : `radial-gradient(circle at 30% 24%, ${heroAccentColor} 0%, #581C87 68%, #150A24 100%)`,
+            boxShadow:
+              basicStep === 3
+                ? `0 0 20px rgba(251, 191, 36, 0.72), inset 0 2px 6px rgba(255,255,255,0.28)`
+                : `0 0 14px ${heroAccentColor}77, inset 0 2px 5px rgba(255,255,255,0.2)`,
+          }}
+          aria-label="Ataque básico (segurar para combo de 3 golpes)"
+        >
+          <BasicAttackIcon className="w-6 h-6 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
+          <span className="font-display text-[9px] font-extrabold tracking-wider text-amber-50 leading-none mt-0.5">
+            {basicStep === 3 ? 'FINAL!' : 'ATAQUE'}
+          </span>
+          <div className="flex items-center gap-1 mt-1" aria-hidden="true">
+            {[1, 2, 3].map((step) => (
+              <span
+                key={step}
+                className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                  step <= basicStep
+                    ? step === 3
+                      ? 'bg-amber-200 shadow-[0_0_5px_#FDE68A]'
+                      : 'bg-amber-300'
+                    : 'bg-white/25'
+                }`}
+              />
+            ))}
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+});
+
+export interface PauseOverlayModalProps {
+  mapName: string;
+  level: number;
+  kills: number;
+  hasMultiplayerMatch: boolean;
+  hasOpenSettings: boolean;
+  hasExitToMultiplayer: boolean;
+  onResume: () => void;
+  onOpenSettings?: () => void;
+  onRestartMatch: () => void;
+  onReturnToMultiplayer?: () => void;
+  onExitToMenu: () => void;
+}
+
+export const PauseOverlayModal = memo(function PauseOverlayModal({
+  mapName,
+  level,
+  kills,
+  hasMultiplayerMatch,
+  hasOpenSettings,
+  hasExitToMultiplayer,
+  onResume,
+  onOpenSettings,
+  onRestartMatch,
+  onReturnToMultiplayer,
+  onExitToMenu,
+}: PauseOverlayModalProps) {
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4">
+      <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-sm border border-amber-500/35 rounded-2xl p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]">
+        <div
+          className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/65 to-transparent"
+          aria-hidden="true"
+        />
+        <Shield className="w-10 h-10 text-amber-400 mx-auto mb-2 drop-shadow-[0_0_12px_rgba(245,158,11,0.4)]" />
+        <h2 className="font-display text-2xl font-bold text-amber-100">Partida Pausada</h2>
+        <p className="text-sm text-slate-300 mt-1">
+          {mapName} · Nível {level} · {kills} abates
+        </p>
+
+        <div className="mt-6 flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={onResume}
+            className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-[#0B0912] font-bold shadow-[0_0_18px_rgba(245,158,11,0.3)] transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Play className="w-4 h-4" />
+            <span>Continuar Caçada</span>
+          </button>
+          {hasOpenSettings && onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-amber-400/35 text-amber-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Sliders className="w-4 h-4 text-amber-300" />
+              <span>Configurações (Áudio & FPS)</span>
+            </button>
+          )}
+          {!hasMultiplayerMatch && (
+            <button
+              type="button"
+              onClick={onRestartMatch}
+              className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-purple-500/35 text-slate-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reiniciar Partida</span>
+            </button>
+          )}
+          {hasMultiplayerMatch && hasExitToMultiplayer && onReturnToMultiplayer && (
+            <button
+              type="button"
+              onClick={onReturnToMultiplayer}
+              className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-sky-950/75 hover:bg-sky-900/80 border border-sky-400/45 text-sky-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Swords className="w-4 h-4" />
+              <span>Voltar ao Hub Multiplayer</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onExitToMenu}
+            className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-red-950/65 hover:bg-red-900/75 border border-red-500/40 text-red-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <X className="w-4 h-4" />
+            <span>Sair para o Menu</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});

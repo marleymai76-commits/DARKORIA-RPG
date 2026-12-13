@@ -1,19 +1,132 @@
 import type {
   BossId,
+  CampaignDifficulty,
   DragonId,
   EliteModifierId,
   EnemyCategory,
+  HeroId,
   ItemRarity,
   MapId,
   MatchLootDrop,
   MonsterTypeId,
-} from '../types/game';
+} from '../types/game.ts';
+import { HERO_MAP, HERO_RARITY_META } from './heroes.ts';
 
 /**
  * Pure TypeScript Villain Categories, 7 Combinable Elite Modifiers,
- * Regional Mini-Bosses, 5 Dragon Egg Guardian Mechanics & Authoritative Loot Tables.
+ * Regional Mini-Bosses, 5 Dragon Egg Guardian Mechanics, Dynamic Scaling & Authoritative Loot Tables.
  * Zero DOM or asset imports so BOTH server.ts and client engine share the exact source of truth.
  */
+
+export interface DynamicHeroPowerInput {
+  heroId: HeroId;
+  heroLevel: number;
+  equippedPowerPct?: number;
+  activeDragonLevel?: number;
+}
+
+export interface DynamicEnemyScalingInput {
+  heroEffectivePower: number;
+  chapterNumber: number;
+  difficulty: CampaignDifficulty;
+  progressRatio: number;
+}
+
+export interface DynamicEnemyScalingResult {
+  heroEffectivePower: number;
+  chapterBaselinePower: number;
+  excessRatio: number;
+  hpMult: number;
+  damageMult: number;
+  aggressionMult: number;
+  eliteChanceBonus: number;
+  maxModifiers: number;
+}
+
+export function calculateDynamicHeroPower(input: DynamicHeroPowerInput): number {
+  const heroDef = HERO_MAP[input.heroId];
+  const rarityMult =
+    heroDef?.rarityPowerMultiplier ??
+    HERO_RARITY_META[heroDef?.rarity ?? 'comum'].powerMultiplier;
+  const levelFactor = 1 + Math.max(0, (input.heroLevel || 1) - 1) * 0.14;
+  const gearFactor = 1 + Math.max(0, Math.min(4.0, input.equippedPowerPct ?? 0));
+  const dragonLevel = input.activeDragonLevel ?? 0;
+  const dragonFactor =
+    dragonLevel > 0 ? 1 + 0.12 + Math.max(0, dragonLevel - 1) * 0.03 : 1.0;
+
+  return Math.round(100 * rarityMult * levelFactor * gearFactor * dragonFactor);
+}
+
+const DIFFICULTY_REACTIVE_HP_BOOST: Record<CampaignDifficulty, number> = {
+  normal: 1.0,
+  dificil: 1.05,
+  lendaria: 1.1,
+  pesadelo: 1.16,
+};
+
+const DIFFICULTY_REACTIVE_DMG_BOOST: Record<CampaignDifficulty, number> = {
+  normal: 1.0,
+  dificil: 1.04,
+  lendaria: 1.08,
+  pesadelo: 1.12,
+};
+
+const DIFFICULTY_AGGRESSION_MULT: Record<CampaignDifficulty, number> = {
+  normal: 1.0,
+  dificil: 1.08,
+  lendaria: 1.16,
+  pesadelo: 1.24,
+};
+
+export function calculateDynamicEnemyScaling(
+  input: DynamicEnemyScalingInput
+): DynamicEnemyScalingResult {
+  const chapter = Math.max(1, Math.min(10, Math.round(input.chapterNumber || 1)));
+  const chapterBaselinePower = 95 + (chapter - 1) * 34;
+  const heroEffectivePower = Math.max(1, input.heroEffectivePower || 100);
+  const excessRatio = Math.max(
+    0,
+    (heroEffectivePower - chapterBaselinePower) / Math.max(1, chapterBaselinePower)
+  );
+  const progress = Math.max(0, Math.min(1.6, input.progressRatio || 0));
+
+  // Monstros absorvem 65% do poder excedente do herói -> jogador mantém ~35% de vantagem real
+  const reactiveHp = 1 + excessRatio * 0.65;
+  const reactiveDmg = 1 + excessRatio * 0.55;
+
+  const diffHpBoost = DIFFICULTY_REACTIVE_HP_BOOST[input.difficulty] ?? 1.0;
+  const diffDmgBoost = DIFFICULTY_REACTIVE_DMG_BOOST[input.difficulty] ?? 1.0;
+  const diffAggro = DIFFICULTY_AGGRESSION_MULT[input.difficulty] ?? 1.0;
+
+  const hpMult = +Math.min(4.2, reactiveHp * diffHpBoost * (1 + progress * 0.16)).toFixed(3);
+  const damageMult = +Math.min(3.4, reactiveDmg * diffDmgBoost * (1 + progress * 0.1)).toFixed(3);
+  const aggressionMult = +Math.min(
+    1.45,
+    (1 + Math.min(0.22, excessRatio * 0.14)) * diffAggro
+  ).toFixed(3);
+
+  const diffEliteBonus =
+    input.difficulty === 'pesadelo'
+      ? 0.06
+      : input.difficulty === 'lendaria'
+        ? 0.04
+        : input.difficulty === 'dificil'
+          ? 0.02
+          : 0;
+  const eliteChanceBonus = +Math.min(0.18, excessRatio * 0.08 + diffEliteBonus).toFixed(3);
+  const maxModifiers = input.difficulty === 'pesadelo' || excessRatio >= 1.1 ? 3 : 2;
+
+  return {
+    heroEffectivePower,
+    chapterBaselinePower,
+    excessRatio: +excessRatio.toFixed(3),
+    hpMult,
+    damageMult,
+    aggressionMult,
+    eliteChanceBonus,
+    maxModifiers,
+  };
+}
 
 export interface EnemyCategoryMeta {
   id: EnemyCategory;
@@ -388,6 +501,13 @@ export const BOSS_CATEGORY_BY_ID: Record<BossId, EnemyCategory> = {
   umbrax: 'chefe_masmorra',
   thornax: 'chefe_masmorra',
   solaris: 'chefe_lendario',
+  goblin_king: 'chefe_masmorra',
+  infernal_guardian: 'chefe_lendario',
+  giant_king: 'chefe_masmorra',
+  soul_lord: 'chefe_masmorra',
+  ancient_colossus: 'chefe_masmorra',
+  fallen_angel: 'chefe_lendario',
+  azrak: 'chefe_lendario',
 };
 
 // Pure-TS Loot Table references (matching EQUIPMENT_CATALOG templateIds & MARKET_CATALOG bag IDs)
@@ -427,10 +547,12 @@ const EQUIPMENT_LOOT_BY_RARITY: Record<ItemRarity, ReadonlyArray<{ templateId: s
   mitico: [
     { templateId: 'wpn_solaris_dawnblade', name: 'Alvorada de Solaris' },
     { templateId: 'arm_dragonscale_cuirass', name: 'Peitoral de Escamas Ancestrais' },
+    { templateId: 'rel_celestial_dragon_heart', name: 'Coração Celestial dos Dragões' },
   ],
   ancestral: [
     { templateId: 'wpn_azrak_bane', name: 'Ruína de Azrak (Ancestral)' },
     { templateId: 'arm_eternal_sovereign', name: 'Égide do Soberano Ancestral' },
+    { templateId: 'rel_azrak_eternal_crown', name: 'Coroa Eterna de Azrak' },
   ],
 };
 
@@ -465,8 +587,10 @@ export function rollVillainLoot(params: {
   sourceName: string;
   rewardMultiplier?: number;
   eggId?: DragonId;
+  difficulty?: CampaignDifficulty;
 }): MatchLootDrop[] {
-  const { category, sourceName, rewardMultiplier = 1, eggId } = params;
+  const { category, sourceName, rewardMultiplier = 1, eggId, difficulty } = params;
+  const isNightmare = difficulty === 'pesadelo';
   const drops: MatchLootDrop[] = [];
   const luckBoost = Math.max(0, (rewardMultiplier - 1) * 0.35);
 
@@ -486,13 +610,19 @@ export function rollVillainLoot(params: {
       sourceName,
       sourceCategory: category,
     });
-    // 45% equipment drop (Incomum -> Épico)
-    if (Math.random() < Math.min(0.75, 0.45 + luckBoost * 0.4)) {
-      const rarity = pickWeightedRarity([
-        { rarity: 'incomum', weight: 42 },
-        { rarity: 'raro', weight: 42 },
-        { rarity: 'epico', weight: 16 + luckBoost * 15 },
-      ]);
+    // 45% equipment drop (higher rarity in Nightmare)
+    if (Math.random() < Math.min(0.8, (isNightmare ? 0.6 : 0.45) + luckBoost * 0.4)) {
+      const rarity = isNightmare
+        ? pickWeightedRarity([
+            { rarity: 'epico', weight: 46 },
+            { rarity: 'lendario', weight: 38 },
+            { rarity: 'mitico', weight: 16 },
+          ])
+        : pickWeightedRarity([
+            { rarity: 'incomum', weight: 42 },
+            { rarity: 'raro', weight: 42 },
+            { rarity: 'epico', weight: 16 + luckBoost * 15 },
+          ]);
       const pool = EQUIPMENT_LOOT_BY_RARITY[rarity];
       const eq = pool[Math.floor(Math.random() * pool.length)];
       drops.push({
@@ -518,17 +648,24 @@ export function rollVillainLoot(params: {
       itemId: giveAlloy ? 'spc_runic_alloy' : 'spc_enchant_stone',
       name: giveAlloy ? 'Liga de Forja Rúnica' : 'Pedra de Encantamento Rúnico',
       rarity: 'epico',
-      quantity: 1,
+      quantity: isNightmare ? 2 : 1,
       sourceName,
       sourceCategory: category,
     });
 
-    // Guaranteed equipment (Raro -> Lendário)
-    const eqRarity = pickWeightedRarity([
-      { rarity: 'raro', weight: 46 },
-      { rarity: 'epico', weight: 40 },
-      { rarity: 'lendario', weight: 14 + luckBoost * 16 },
-    ]);
+    // Guaranteed equipment (Raro -> Lendário, or Épico -> Ancestral in Pesadelo)
+    const eqRarity = isNightmare
+      ? pickWeightedRarity([
+          { rarity: 'epico', weight: 18 },
+          { rarity: 'lendario', weight: 44 },
+          { rarity: 'mitico', weight: 28 },
+          { rarity: 'ancestral', weight: 10 },
+        ])
+      : pickWeightedRarity([
+          { rarity: 'raro', weight: 46 },
+          { rarity: 'epico', weight: 40 },
+          { rarity: 'lendario', weight: 14 + luckBoost * 16 },
+        ]);
     const pool = EQUIPMENT_LOOT_BY_RARITY[eqRarity];
     const eq = pool[Math.floor(Math.random() * pool.length)];
     drops.push({
@@ -548,7 +685,7 @@ export function rollVillainLoot(params: {
       itemId: 'ancestral_fragments',
       name: 'Fragmento Ancestral',
       rarity: 'epico',
-      quantity: 1,
+      quantity: isNightmare ? 2 : 1,
       sourceName,
       sourceCategory: category,
     });
@@ -565,7 +702,7 @@ export function rollVillainLoot(params: {
         itemId: ess.itemId,
         name: ess.name,
         rarity: ess.rarity,
-        quantity: 2,
+        quantity: isNightmare ? 3 : 2,
         sourceName,
         sourceCategory: category,
       });
@@ -576,7 +713,7 @@ export function rollVillainLoot(params: {
         itemId: 'mat_boss_core',
         name: 'Núcleo de Chefe Sombrio',
         rarity: 'lendario',
-        quantity: 1,
+        quantity: isNightmare ? 2 : 1,
         sourceName,
         sourceCategory: category,
       });
@@ -588,17 +725,22 @@ export function rollVillainLoot(params: {
       itemId: 'spc_enchant_stone',
       name: 'Pedra de Encantamento Rúnico',
       rarity: 'epico',
-      quantity: 1,
+      quantity: isNightmare ? 2 : 1,
       sourceName,
       sourceCategory: category,
     });
 
-    const eqRarity = pickWeightedRarity([
-      { rarity: 'epico', weight: 52 },
-      { rarity: 'lendario', weight: 35 + luckBoost * 15 },
-      { rarity: 'mitico', weight: 11 + luckBoost * 10 },
-      { rarity: 'ancestral', weight: 2 + luckBoost * 5 },
-    ]);
+    const eqRarity = isNightmare
+      ? pickWeightedRarity([
+          { rarity: 'mitico', weight: 62 },
+          { rarity: 'ancestral', weight: 38 },
+        ])
+      : pickWeightedRarity([
+          { rarity: 'epico', weight: 52 },
+          { rarity: 'lendario', weight: 35 + luckBoost * 15 },
+          { rarity: 'mitico', weight: 11 + luckBoost * 10 },
+          { rarity: 'ancestral', weight: 2 + luckBoost * 5 },
+        ]);
     const pool = EQUIPMENT_LOOT_BY_RARITY[eqRarity];
     const eq = pool[Math.floor(Math.random() * pool.length)];
     drops.push({
@@ -614,14 +756,14 @@ export function rollVillainLoot(params: {
     return drops;
   }
 
-  // chefe_lendario: Guaranteed Boss Core + Runic Alloy + High-Tier Equipment (Épico -> Ancestral)
+  // chefe_lendario: Guaranteed Boss Core + Runic Alloy + High-Tier Equipment (Mítico/Ancestral in Pesadelo)
   drops.push({
     id: uid('loot'),
     kind: 'bag',
     itemId: 'mat_boss_core',
     name: 'Núcleo de Chefe Sombrio',
     rarity: 'lendario',
-    quantity: 1,
+    quantity: isNightmare ? 2 : 1,
     sourceName,
     sourceCategory: category,
   });
@@ -631,17 +773,22 @@ export function rollVillainLoot(params: {
     itemId: 'spc_runic_alloy',
     name: 'Liga de Forja Rúnica',
     rarity: 'epico',
-    quantity: 1,
+    quantity: isNightmare ? 2 : 1,
     sourceName,
     sourceCategory: category,
   });
 
-  const legendEqRarity = pickWeightedRarity([
-    { rarity: 'epico', weight: 32 },
-    { rarity: 'lendario', weight: 42 },
-    { rarity: 'mitico', weight: 20 + luckBoost * 14 },
-    { rarity: 'ancestral', weight: 6 + luckBoost * 10 },
-  ]);
+  const legendEqRarity = isNightmare
+    ? pickWeightedRarity([
+        { rarity: 'mitico', weight: 52 },
+        { rarity: 'ancestral', weight: 48 },
+      ])
+    : pickWeightedRarity([
+        { rarity: 'epico', weight: 32 },
+        { rarity: 'lendario', weight: 42 },
+        { rarity: 'mitico', weight: 20 + luckBoost * 14 },
+        { rarity: 'ancestral', weight: 6 + luckBoost * 10 },
+      ]);
   const legendPool = EQUIPMENT_LOOT_BY_RARITY[legendEqRarity];
   const legendEq = legendPool[Math.floor(Math.random() * legendPool.length)];
   drops.push({
@@ -661,12 +808,32 @@ export function rollVillainLoot(params: {
     itemId: 'ancestral_fragments',
     name: 'Fragmento Ancestral',
     rarity: 'lendario',
-    quantity: 2,
+    quantity: isNightmare ? 4 : 2,
     sourceName,
     sourceCategory: category,
   });
 
   return drops;
+}
+
+export function rollNightmareStageEquipment(
+  sourceName: string,
+  isFinalAzrakStage = false
+): MatchLootDrop {
+  const rarity: ItemRarity =
+    Math.random() < (isFinalAzrakStage ? 0.55 : 0.36) ? 'ancestral' : 'mitico';
+  const pool = EQUIPMENT_LOOT_BY_RARITY[rarity];
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  return {
+    id: uid('loot'),
+    kind: 'equipment',
+    itemId: chosen.templateId,
+    name: chosen.name,
+    rarity,
+    quantity: 1,
+    sourceName,
+    sourceCategory: 'chefe_lendario',
+  };
 }
 
 export function getLootRarityColor(rarity: ItemRarity): string {
