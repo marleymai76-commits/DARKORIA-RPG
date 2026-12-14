@@ -383,6 +383,10 @@ service cloud.firestore {
               'profileData',
               'updatedAt'
             ])
+            // Protege contra regressão ou saltos absurdos de nível/poder em uma única sincronização
+            && incoming().accountLevel >= existing().accountLevel
+            && incoming().accountLevel <= existing().accountLevel + 10
+            && incoming().powerScore <= existing().powerScore + 500000
           )
         );
 
@@ -430,6 +434,12 @@ service cloud.firestore {
               'bestSurvivalKills',
               'updatedAt'
             ])
+            // Protege o ranking público contra saltos irreais em uma única atualização
+            && incoming().accountLevel >= existing().accountLevel
+            && incoming().accountLevel <= existing().accountLevel + 10
+            && incoming().powerScore <= existing().powerScore + 500000
+            && incoming().dragonCount >= existing().dragonCount
+            && incoming().dragonCount <= existing().dragonCount + 1
           )
         );
 
@@ -672,7 +682,9 @@ service cloud.firestore {
         && incoming().status == 'pending'
         && incoming().rewardsGranted == false
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        // Bloqueia criação de pedidos simulados em BRL por clientes comuns
+        && (isAdmin() || !(incoming().currency == 'BRL' && incoming().provider == 'simulation'));
 
       allow update: if isVerifiedUser()
         && isValidId(orderId)
@@ -689,21 +701,21 @@ service cloud.firestore {
         // Nunca permite reverter ou resgatar novamente um pedido já entregue
         && existing().status != 'delivered'
         && existing().rewardsGranted == false
+        // Segurança: somente administrador verificado ou webhook/backend confiável pode aprovar ou entregar pedidos
+        && isAdmin()
         && (
-          // Transição 1: pending -> paid (admin ou compras de moeda interna / teste)
+          // Transição 1: pending -> paid
           (
             existing().status == 'pending'
             && incoming().status == 'paid'
             && incoming().rewardsGranted == false
-            && (isAdmin() || (existing().uid == request.auth.uid && (existing().currency != 'BRL' || existing().provider == 'simulation')))
           )
           ||
-          // Transição 2: paid -> delivered (dono ou admin, marca rewardsGranted = true)
+          // Transição 2: paid -> delivered (marca rewardsGranted = true)
           (
             existing().status == 'paid'
             && incoming().status == 'delivered'
             && incoming().rewardsGranted == true
-            && (isAdmin() || existing().uid == request.auth.uid)
           )
         );
 

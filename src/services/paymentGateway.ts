@@ -40,11 +40,7 @@ function getConfiguredProvider(): PaymentProviderId {
 export function isLocalTestEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host.endsWith('.run.app')
-  );
+  return host === 'localhost' || host === '127.0.0.1';
 }
 
 const simulationGateway: PaymentGatewayAdapter = {
@@ -103,9 +99,10 @@ function createExternalWebhookGateway(
         return {
           ok: true,
           provider,
-          approvedImmediately: true,
+          // Requer validação no servidor antes da entrega dos cristais/itens
+          approvedImmediately: false,
           externalRef: res.orderId ?? res.purchaseToken,
-          message: 'Pagamento confirmado pela Google Play.',
+          message: 'Recibo enviado para validação no servidor.',
         };
       }
 
@@ -146,16 +143,6 @@ function createExternalWebhookGateway(
               : 'Pedido criado e aguardando confirmação do pagamento.',
           };
         }
-      }
-
-      if (req.isAdminOrLocalTest) {
-        return {
-          ok: true,
-          provider,
-          approvedImmediately: true,
-          externalRef: `TEST-${provider.toUpperCase()}-${req.orderId}`,
-          message: `[Teste/Admin] Pedido aprovado localmente (${provider}).`,
-        };
       }
 
       return {

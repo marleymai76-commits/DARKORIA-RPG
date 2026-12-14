@@ -44,6 +44,7 @@ import {
 import { VfxManager3D } from './vfx3d';
 import { isSoftwareWebGL } from './webglCapability';
 import { WorldTransitions3D } from './worldTransitions3d';
+import { buildMapLandmarks3D, MapLandmarks3DHandle } from './mapLandmarks3d';
 
 export interface DarkoriaScene3DOptions {
   monitor?: GraphicsIntegrityMonitor;
@@ -77,6 +78,7 @@ export class DarkoriaScene3D {
   private readonly expedition3D: ExpeditionObjects3D | null = null;
   private readonly openWorld3D: OpenWorldObjects3D;
   private readonly worldTransitions3D: WorldTransitions3D | null = null;
+  private readonly mapLandmarks3D: MapLandmarks3DHandle | null = null;
   private readonly modelFactory: ModelFactory3D;
   private readonly heroRig: HeroRig3D;
   private readonly weaponAuraGroups: THREE.Group[] = [];
@@ -392,7 +394,7 @@ export class DarkoriaScene3D {
       palette
     );
 
-    // Build 3D Biome Environment (anti-tiling terrain, sculpted landmarks & atmospheric motes)
+    // Build 3D Biome Environment (per-map PBR surface, sculpted landmarks & atmospheric motes)
     this.env3D = buildEnvironment3D(
       engine.map,
       engine.obstacles,
@@ -400,9 +402,14 @@ export class DarkoriaScene3D {
       this.textures,
       castShadows,
       quality,
-      chapterId
+      chapterId,
+      options?.worldTile ?? null
     );
     this.scene.add(this.env3D.group);
+    if (!this.env3D.diagnostics.usedFallback) {
+      this.hemiLight.color.lerp(new THREE.Color(this.env3D.diagnostics.accentColorHex), 0.18);
+      this.keyLight.color.lerp(new THREE.Color(this.env3D.diagnostics.accentColorHex), 0.14);
+    }
 
     // Build Sculpted 3D Hero, Optional 3D Companion Dragon & Campaign Expedition Objects
     this.modelFactory = new ModelFactory3D(
@@ -523,6 +530,21 @@ export class DarkoriaScene3D {
     if (options?.worldTile) {
       this.worldTransitions3D = new WorldTransitions3D(options.worldTile, engine.worldSize);
       this.scene.add(this.worldTransitions3D.group);
+      this.mapLandmarks3D = buildMapLandmarks3D(
+        options.worldTile,
+        engine.worldSize,
+        this.textures,
+        quality === 'mobile_eco'
+      );
+      if (this.mapLandmarks3D) {
+        this.scene.add(this.mapLandmarks3D.group);
+        if (this.scene.fog) {
+          this.scene.fog.color.lerp(
+            new THREE.Color(this.mapLandmarks3D.artSpec.fogTintHex),
+            this.mapLandmarks3D.artSpec.fogBlend
+          );
+        }
+      }
     }
 
     // Build 3D Combat VFX Manager
@@ -1159,6 +1181,9 @@ export class DarkoriaScene3D {
     if (this.worldTransitions3D && !frozen) {
       this.worldTransitions3D.update(elapsed, engine);
     }
+    if (this.mapLandmarks3D && !frozen) {
+      this.mapLandmarks3D.update(elapsed, simDt);
+    }
 
     // 2. Sync & Animate Sculpted 3D Hero Rig & Optional Flying Companion Dragon
     const px = safeFinite(toWorldX(safeFinite(engine.player.x, engine.worldSize * 0.5)), 0);
@@ -1536,7 +1561,7 @@ export class DarkoriaScene3D {
     try {
       if (useComposer && this.composer) {
         this.composer.render();
-        if (this.renderFrameCount <= 12 || this.checkGlErrorNextFrame || this.renderFrameCount % 30 === 0) {
+        if (this.renderFrameCount <= 6 || this.checkGlErrorNextFrame || this.renderFrameCount % 120 === 0) {
           this.checkGlErrorNextFrame = false;
           const glErr = gl.getError();
           if (glErr !== gl.NO_ERROR) {
@@ -1549,15 +1574,14 @@ export class DarkoriaScene3D {
         this.renderer.render(this.scene, this.camera);
       }
 
-      // Sonda esparsa de baixo custo para detectar quadro 100% preto silencioso (FBO/Bloom/Shader corrompido)
+      // Sonda esparsa de baixo custo para detectar quadro 100% preto silencioso sem travar GPUs mobile (Adreno/Mali)
       const shouldProbeBlackFrame =
         !this.isSoftwareGl &&
         !this.blackFrameRecoveryAttempted &&
         (this.renderFrameCount === 2 ||
           this.renderFrameCount === 10 ||
           this.renderFrameCount === 30 ||
-          this.renderFrameCount === 60 ||
-          this.renderFrameCount % 90 === 10);
+          this.renderFrameCount % 300 === 10);
 
       if (shouldProbeBlackFrame) {
         const drawingW = gl.drawingBufferWidth || Math.round(this.width * this.cachedTargetDpr);
@@ -1585,7 +1609,7 @@ export class DarkoriaScene3D {
 
       this.integrityMonitor.resetConsecutiveErrors();
       this.rebuildRequested = false;
-      if (this.renderFrameCount % 90 === 45) {
+      if (this.renderFrameCount % 300 === 150) {
         this.blackFrameRecoveryAttempted = false;
       }
     } catch (err) {
@@ -2403,6 +2427,19 @@ export class DarkoriaScene3D {
     return recovered;
   }
 
+  public getMapVisualDiagnostics() {
+    const spec = this.mapLandmarks3D?.artSpec ?? null;
+    return {
+      ...this.env3D.diagnostics,
+      monument: spec?.monument ?? null,
+      envProps: spec?.envProps ?? [],
+      weather: spec?.weather ?? null,
+      elevationScale: spec?.elevationScale ?? 1.0,
+      soundscapeHint: spec?.soundscapeHint ?? null,
+      objectCount: this.scene.children.length,
+    };
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -2447,6 +2484,9 @@ export class DarkoriaScene3D {
     this.openWorld3D.dispose();
     if (this.worldTransitions3D) {
       this.worldTransitions3D.dispose();
+    }
+    if (this.mapLandmarks3D) {
+      this.mapLandmarks3D.dispose();
     }
     this.modelFactory.dispose(true);
     this.vfx.dispose();

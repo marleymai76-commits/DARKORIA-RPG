@@ -199,6 +199,9 @@ class DarkoriaAudioEngine {
         if (document.hidden) {
           this.pauseBgmScheduler();
         } else if (this.desiredTrack && this.bgmEnabled && this.bgmVolume > 0.01) {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
           this.startBgmScheduler(this.desiredTrack);
         }
       });

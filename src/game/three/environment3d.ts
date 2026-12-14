@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Obstacle } from '../engine';
-import { CampaignChapterId, MapDefinition, MapId } from '../../types/game';
+import { CampaignChapterId, MapDefinition, MapId, WorldMapTile } from '../../types/game';
+import { getWorldMapArtSpec, MapRegionArtId } from '../../data/worldMapArt';
 import {
   applyAnimatedWaterShader,
   applyAntiTilingGroundShader,
@@ -13,8 +14,20 @@ import {
   WORLD_SCALE,
 } from './materials';
 
+export interface EnvironmentVisualDiagnostics {
+  worldTileId: string | null;
+  mapId: MapId;
+  artTitle: string;
+  region: MapRegionArtId | 'legacy_fallback';
+  groundColorHex: string;
+  foliageColorHex: string;
+  accentColorHex: string;
+  usedFallback: boolean;
+}
+
 export interface Environment3DHandle {
   group: THREE.Group;
+  diagnostics: EnvironmentVisualDiagnostics;
   update: (elapsedSec: number, dt: number) => void;
   updateOcclusion: (cameraPos: THREE.Vector3, playerX: number, playerZ: number, dt: number) => void;
   dispose: () => void;
@@ -571,6 +584,106 @@ function createGothicSpireRoofGeo(): THREE.BufferGeometry {
   return new THREE.LatheGeometry(pts, 8);
 }
 
+function hashMapId(id: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+interface RegionSurfaceOverride {
+  groundHex: number;
+  groundRoughness: number;
+  groundMetalness: number;
+  groundBumpScale: number;
+  barkHex: number;
+  foliageA: number;
+  foliageB: number;
+  foliageC: number;
+  accentHex: number;
+}
+
+const REGION_SURFACE_OVERRIDES: Record<MapRegionArtId, RegionSurfaceOverride> = {
+  hub: {
+    groundHex: 0x7b7288,
+    groundRoughness: 0.78,
+    groundMetalness: 0.14,
+    groundBumpScale: 0.26,
+    barkHex: 0x3b2c22,
+    foliageA: 0x2a3b2e,
+    foliageB: 0x364f3b,
+    foliageC: 0x4b6b4f,
+    accentHex: 0xf59e0b,
+  },
+  ignar: {
+    groundHex: 0x5c2f24,
+    groundRoughness: 0.86,
+    groundMetalness: 0.12,
+    groundBumpScale: 0.34,
+    barkHex: 0x1e1310,
+    foliageA: 0x4a1912,
+    foliageB: 0x6b2114,
+    foliageC: 0x9a3412,
+    accentHex: 0xf97316,
+  },
+  glacius: {
+    groundHex: 0xcbe3f2,
+    groundRoughness: 0.42,
+    groundMetalness: 0.18,
+    groundBumpScale: 0.18,
+    barkHex: 0x2d3f50,
+    foliageA: 0x1f4e6b,
+    foliageB: 0x2e7196,
+    foliageC: 0x58a6cc,
+    accentHex: 0x38bdf8,
+  },
+  sylvara: {
+    groundHex: 0x366647,
+    groundRoughness: 0.88,
+    groundMetalness: 0.04,
+    groundBumpScale: 0.24,
+    barkHex: 0x473322,
+    foliageA: 0x114d31,
+    foliageB: 0x1a6e42,
+    foliageC: 0x2e9458,
+    accentHex: 0x34d399,
+  },
+  noxar: {
+    groundHex: 0x2a3836,
+    groundRoughness: 0.82,
+    groundMetalness: 0.09,
+    groundBumpScale: 0.3,
+    barkHex: 0x201d26,
+    foliageA: 0x192b28,
+    foliageB: 0x243d38,
+    foliageC: 0x3b425c,
+    accentHex: 0x10b981,
+  },
+  aetherion: {
+    groundHex: 0xd8cbb2,
+    groundRoughness: 0.48,
+    groundMetalness: 0.2,
+    groundBumpScale: 0.16,
+    barkHex: 0x6b5638,
+    foliageA: 0x7d6836,
+    foliageB: 0xa68942,
+    foliageC: 0xd4b259,
+    accentHex: 0xfbbf24,
+  },
+};
+
+function varyColor(hex: number, seed: number, hueAmt = 0.035, lightAmt = 0.06): THREE.Color {
+  const col = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  col.getHSL(hsl);
+  const dh = (((seed & 0xff) / 255) - 0.5) * 2 * hueAmt;
+  const dl = ((((seed >> 8) & 0xff) / 255) - 0.5) * 2 * lightAmt;
+  col.setHSL((hsl.h + dh + 1) % 1, hsl.s, Math.max(0.08, Math.min(0.92, hsl.l + dl)));
+  return col;
+}
+
 export function buildEnvironment3D(
   map: MapDefinition,
   obstacles: Obstacle[],
@@ -578,11 +691,76 @@ export function buildEnvironment3D(
   textures: ProceduralTexturePack,
   castShadows: boolean,
   quality: 'high' | 'balanced' | 'mobile_eco',
-  chapterId?: CampaignChapterId | null
+  chapterId?: CampaignChapterId | null,
+  worldTile?: WorldMapTile | null
 ): Environment3DHandle {
   const group = new THREE.Group();
-  const palette = resolveBiomePaletteForScene(map.id, chapterId);
-  const biomeSpec = BIOME_VISUAL_SPECS[map.id];
+  const basePalette = resolveBiomePaletteForScene(map.id, chapterId);
+  const artSpec = getWorldMapArtSpec(worldTile?.id);
+  const regionOverride = artSpec ? REGION_SURFACE_OVERRIDES[artSpec.region] : null;
+  const mapSeed = worldTile?.id ? hashMapId(worldTile.id) : hashMapId(map.id);
+
+  // Build effective biome visual spec and palette driven by the specific world tile
+  const effectiveGroundCol = regionOverride
+    ? varyColor(regionOverride.groundHex, mapSeed, 0.03, 0.055)
+    : new THREE.Color(0xffffff);
+  const effectiveBarkCol = regionOverride
+    ? varyColor(regionOverride.barkHex, mapSeed >> 2, 0.02, 0.04)
+    : new THREE.Color(BIOME_VISUAL_SPECS[map.id].barkHex);
+  const effectiveFoliageA = regionOverride
+    ? varyColor(regionOverride.foliageA, mapSeed >> 3, 0.035, 0.05)
+    : new THREE.Color(BIOME_VISUAL_SPECS[map.id].foliageA);
+  const effectiveFoliageB = regionOverride
+    ? varyColor(regionOverride.foliageB, mapSeed >> 4, 0.035, 0.05)
+    : new THREE.Color(BIOME_VISUAL_SPECS[map.id].foliageB);
+  const effectiveFoliageC = regionOverride
+    ? varyColor(regionOverride.foliageC, mapSeed >> 5, 0.035, 0.05)
+    : new THREE.Color(BIOME_VISUAL_SPECS[map.id].foliageC);
+  const effectiveAccentHex = artSpec?.accentHex ?? basePalette.accentNum;
+
+  const palette = artSpec
+    ? {
+        ...basePalette,
+        accentNum: effectiveAccentHex,
+        secondaryNum: artSpec.secondaryHex,
+        crackGlow: artSpec.region === 'ignar'
+          ? '#fb923c'
+          : artSpec.region === 'glacius'
+            ? '#7dd3fc'
+            : artSpec.region === 'sylvara'
+              ? '#4ade80'
+              : artSpec.region === 'aetherion'
+                ? '#fde047'
+                : basePalette.crackGlow,
+      }
+    : basePalette;
+
+  const baseBiomeSpec = BIOME_VISUAL_SPECS[map.id];
+  const biomeSpec: BiomeVisualSpec = regionOverride
+    ? {
+        ...baseBiomeSpec,
+        barkHex: effectiveBarkCol.getHex(),
+        foliageA: effectiveFoliageA.getHex(),
+        foliageB: effectiveFoliageB.getHex(),
+        foliageC: effectiveFoliageC.getHex(),
+        hasVolcanicFlames: artSpec!.region === 'ignar',
+        hasFrostSheen: artSpec!.region === 'glacius',
+        isShadowForest: artSpec!.region === 'noxar',
+        isCelestial: artSpec!.region === 'aetherion',
+      }
+    : baseBiomeSpec;
+
+  const diagnostics: EnvironmentVisualDiagnostics = {
+    worldTileId: worldTile?.id ?? null,
+    mapId: map.id,
+    artTitle: artSpec?.artTitle ?? map.name,
+    region: artSpec?.region ?? 'legacy_fallback',
+    groundColorHex: `#${effectiveGroundCol.getHexString()}`,
+    foliageColorHex: `#${effectiveFoliageB.getHexString()}`,
+    accentColorHex: `#${new THREE.Color(effectiveAccentHex).getHexString()}`,
+    usedFallback: !artSpec,
+  };
+
   const arenaSize = worldSizePx * WORLD_SCALE;
   const halfArena = arenaSize * 0.5;
   const isEco = quality === 'mobile_eco';
@@ -606,7 +784,7 @@ export function buildEnvironment3D(
   const barkBumpTex = trackTex(createOrganicBarkBumpTexture());
   const leafBumpTex = trackTex(createOrganicLeafBumpTexture());
 
-  // 1. Extended Ground Plane with High-Res Multi-Layer Procedural PBR Shader (zero squares / tiling)
+  // 1. Extended Ground Plane with Per-Map PBR Color, Roughness & Anti-Tiling Shader
   const groundSize = 200;
   const groundGeo = trackGeo(new THREE.PlaneGeometry(groundSize, groundSize));
   groundGeo.rotateX(-Math.PI / 2);
@@ -618,12 +796,21 @@ export function buildEnvironment3D(
 
   const groundMat = trackMat(
     new THREE.MeshStandardMaterial({
+      color: effectiveGroundCol,
       map: textures.groundColor,
       bumpMap: textures.groundBump,
-      bumpScale: 0.28,
+      bumpScale: regionOverride ? regionOverride.groundBumpScale : 0.28,
       roughnessMap: textures.groundRoughness,
-      roughness: biomeSpec.hasFrostSheen ? 0.62 : 0.88,
-      metalness: biomeSpec.hasFrostSheen ? 0.14 : 0.08,
+      roughness: regionOverride
+        ? regionOverride.groundRoughness
+        : biomeSpec.hasFrostSheen
+          ? 0.62
+          : 0.88,
+      metalness: regionOverride
+        ? regionOverride.groundMetalness
+        : biomeSpec.hasFrostSheen
+          ? 0.14
+          : 0.08,
     })
   );
   const groundFissures = applyAntiTilingGroundShader(groundMat, palette);
@@ -1892,6 +2079,7 @@ export function buildEnvironment3D(
 
   return {
     group,
+    diagnostics,
     update: (elapsedSec: number, dt: number) => {
       groundFissures.update(elapsedSec);
       animatedWater?.update(elapsedSec);

@@ -306,10 +306,10 @@ export function MyDragonsScreen({
                 audioEngine.playUiClick();
                 setActiveTab('dragons');
               }}
-              className={`min-h-[40px] px-3 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[42px] px-3 rounded-xl border text-[11px] sm:text-xs font-display font-bold tracking-wide uppercase flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                 activeTab === 'dragons'
-                  ? 'bg-gradient-to-r from-amber-500/25 to-purple-600/25 border-amber-400 text-amber-100'
-                  : 'bg-[#130F21] border-purple-500/25 text-slate-300 hover:border-amber-400/40'
+                  ? 'bg-gradient-to-r from-[#2D184A] via-[#3A1E44] to-[#4A2B14] border-amber-300/90 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(253,230,138,0.3)]'
+                  : 'bg-gradient-to-b from-[#171124] to-[#0E0A17] border-amber-500/25 text-slate-300 hover:border-amber-400/55 hover:text-amber-100'
               }`}
             >
               <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -322,16 +322,16 @@ export function MyDragonsScreen({
                 audioEngine.playUiClick();
                 setActiveTab('eggs');
               }}
-              className={`relative min-h-[40px] px-3 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`relative min-h-[42px] px-3 rounded-xl border text-[11px] sm:text-xs font-display font-bold tracking-wide uppercase flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                 activeTab === 'eggs'
-                  ? 'bg-gradient-to-r from-amber-500/25 to-purple-600/25 border-amber-400 text-amber-100'
-                  : 'bg-[#130F21] border-purple-500/25 text-slate-300 hover:border-amber-400/40'
+                  ? 'bg-gradient-to-r from-[#2D184A] via-[#3A1E44] to-[#4A2B14] border-amber-300/90 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(253,230,138,0.3)]'
+                  : 'bg-gradient-to-b from-[#171124] to-[#0E0A17] border-amber-500/25 text-slate-300 hover:border-amber-400/55 hover:text-amber-100'
               }`}
             >
               <Egg className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="truncate">Ovos &amp; Incubação ({foundEggsCount}/5)</span>
               {readyEggActionsCount > 0 && (
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
               )}
             </button>
 
@@ -341,10 +341,10 @@ export function MyDragonsScreen({
                 audioEngine.playUiClick();
                 setActiveTab('clues');
               }}
-              className={`min-h-[40px] px-3 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[42px] px-3 rounded-xl border text-[11px] sm:text-xs font-display font-bold tracking-wide uppercase flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                 activeTab === 'clues'
-                  ? 'bg-gradient-to-r from-amber-500/25 to-purple-600/25 border-amber-400 text-amber-100'
-                  : 'bg-[#130F21] border-purple-500/25 text-slate-300 hover:border-amber-400/40'
+                  ? 'bg-gradient-to-r from-[#2D184A] via-[#3A1E44] to-[#4A2B14] border-amber-300/90 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(253,230,138,0.3)]'
+                  : 'bg-gradient-to-b from-[#171124] to-[#0E0A17] border-amber-500/25 text-slate-300 hover:border-amber-400/55 hover:text-amber-100'
               }`}
             >
               <Compass className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -357,16 +357,16 @@ export function MyDragonsScreen({
                 audioEngine.playUiClick();
                 setActiveTab('achievements');
               }}
-              className={`relative min-h-[40px] px-3 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`relative min-h-[42px] px-3 rounded-xl border text-[11px] sm:text-xs font-display font-bold tracking-wide uppercase flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                 activeTab === 'achievements'
-                  ? 'bg-gradient-to-r from-amber-500/25 to-purple-600/25 border-amber-400 text-amber-100'
-                  : 'bg-[#130F21] border-purple-500/25 text-slate-300 hover:border-amber-400/40'
+                  ? 'bg-gradient-to-r from-[#2D184A] via-[#3A1E44] to-[#4A2B14] border-amber-300/90 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(253,230,138,0.3)]'
+                  : 'bg-gradient-to-b from-[#171124] to-[#0E0A17] border-amber-500/25 text-slate-300 hover:border-amber-400/55 hover:text-amber-100'
               }`}
             >
               <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="truncate">Conquistas ({dragonAchievements.filter((a) => profile.claimedAchievements.includes(a.id)).length}/{dragonAchievements.length})</span>
               {claimableDragonAchCount > 0 && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
               )}
             </button>
           </nav>
@@ -1361,54 +1361,72 @@ export function MyDragonsScreen({
           {(() => {
             const scrollsOwned = Math.max(0, profile.economy?.bag?.[TRACKING_SCROLL_ITEM_ID] ?? 0);
             return (
-              <div className="rounded-2xl border border-sky-500/35 bg-[#120E1E] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <h2 className="font-display text-lg font-bold text-amber-200 flex items-center gap-2">
-                    <Compass className="w-5 h-5 text-sky-400" />
-                    <span>Diário de Pistas — 25 Mapas do Mundo Aberto</span>
-                  </h2>
-                  <p className="text-xs text-slate-300">
-                    Os ninhos emitem aura e partículas a menos de 25m e não aparecem no minimapa por padrão. Use um{' '}
-                    <strong className="text-sky-200">Pergaminho de Rastreio</strong> para revelar temporariamente a direção aproximada quando estiver no mapa correto.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <span className="px-3 py-1.5 rounded-lg bg-[#0A0812] border border-sky-400/35 text-xs font-mono-num font-bold text-sky-200">
-                    Pergaminhos: {scrollsOwned}
-                  </span>
-                  {onBuyTrackingScroll && (
-                    <button
-                      type="button"
-                      disabled={profile.coins < TRACKING_SCROLL_GOLD_PRICE}
-                      onClick={() => {
-                        audioEngine.playUiClick();
-                        onBuyTrackingScroll();
-                      }}
-                      className="min-h-[38px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/45 text-amber-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Coins className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Comprar ({TRACKING_SCROLL_GOLD_PRICE})</span>
-                    </button>
-                  )}
-                  {onUseTrackingScroll && (
-                    <button
-                      type="button"
-                      disabled={scrollsOwned < 1}
-                      onClick={() => {
-                        audioEngine.playIncubatePulse();
-                        onUseTrackingScroll();
-                      }}
-                      className="min-h-[38px] px-3 rounded-lg bg-sky-600/80 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      Ativar Bússola
-                    </button>
-                  )}
+              <div className="relative rounded-2xl border border-amber-400/45 bg-gradient-to-b from-[#1A122B] via-[#120C1F] to-[#0C0815] shadow-[0_16px_38px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(253,230,138,0.18)] p-4 sm:p-5 overflow-hidden">
+                <div
+                  className="pointer-events-none absolute inset-x-8 top-0 h-[2px] bg-gradient-to-r from-transparent via-amber-300/75 to-transparent"
+                  aria-hidden="true"
+                />
+                <span className="pointer-events-none absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-amber-300/60 rounded-tl" aria-hidden="true" />
+                <span className="pointer-events-none absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-amber-300/60 rounded-tr" aria-hidden="true" />
+                <span className="pointer-events-none absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-amber-400/45 rounded-bl" aria-hidden="true" />
+                <span className="pointer-events-none absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-amber-400/45 rounded-br" aria-hidden="true" />
+
+                <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-gradient-to-b from-sky-400/20 to-[#11182B] border border-sky-400/55 shadow-[0_0_18px_rgba(56,189,248,0.22)] flex items-center justify-center shrink-0">
+                      <Compass className="w-5 h-5 text-sky-300" />
+                    </div>
+                    <div className="space-y-1">
+                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-200 to-amber-500">
+                        Diário de Pistas — 25 Mapas do Mundo Aberto
+                      </h2>
+                      <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed max-w-2xl">
+                        Os ninhos emitem aura e partículas a menos de 25m e não aparecem no minimapa por padrão. Use um{' '}
+                        <strong className="text-sky-200">Pergaminho de Rastreio</strong> para revelar temporariamente a direção aproximada quando estiver no mapa correto.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0A0812] border border-sky-400/40 text-xs font-mono-num font-bold text-sky-200 inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span>Pergaminhos: {scrollsOwned}</span>
+                    </span>
+                    {onBuyTrackingScroll && (
+                      <button
+                        type="button"
+                        disabled={profile.coins < TRACKING_SCROLL_GOLD_PRICE}
+                        onClick={() => {
+                          audioEngine.playUiClick();
+                          onBuyTrackingScroll();
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-lg bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 disabled:opacity-40 border border-amber-200/80 text-[#140B1F] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[0_0_16px_rgba(245,158,11,0.28)] cursor-pointer disabled:cursor-not-allowed transition-all"
+                      >
+                        <Coins className="w-3.5 h-3.5 shrink-0" />
+                        <span>Comprar ({TRACKING_SCROLL_GOLD_PRICE})</span>
+                      </button>
+                    )}
+                    {onUseTrackingScroll && (
+                      <button
+                        type="button"
+                        disabled={scrollsOwned < 1}
+                        onClick={() => {
+                          audioEngine.playIncubatePulse();
+                          onUseTrackingScroll();
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-lg bg-gradient-to-b from-sky-500 to-sky-700 hover:brightness-110 disabled:opacity-40 border border-sky-300/60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-[0_0_14px_rgba(56,189,248,0.25)] cursor-pointer disabled:cursor-not-allowed transition-all"
+                      >
+                        <Compass className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ativar Bússola</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
           })()}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {HIDDEN_WORLD_EGG_LIST.map((clue) => {
               const eggState = profile.campaign.eggs[clue.dragonId];
               const dragonState = profile.campaign.dragons[clue.dragonId];
@@ -1421,58 +1439,106 @@ export function MyDragonsScreen({
               return (
                 <div
                   key={clue.dragonId}
-                  className="rounded-2xl border p-4 bg-[#110D1C] space-y-2.5"
-                  style={{ borderColor: `${clue.primaryColor}55` }}
+                  className="relative rounded-2xl border p-4 sm:p-5 bg-gradient-to-b from-[#171124] via-[#100C1C] to-[#0B0813] space-y-3 overflow-hidden shadow-[0_12px_28px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                  style={{
+                    borderColor: `${clue.primaryColor}70`,
+                    boxShadow: `0 12px 28px rgba(0,0,0,0.58), inset 0 0 28px ${clue.primaryColor}12`,
+                  }}
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  {/* Subtle elemental fissure glow in background */}
+                  <div
+                    className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full opacity-20"
+                    style={{
+                      background: `radial-gradient(circle, ${clue.glowColor} 0%, ${clue.primaryColor}33 45%, transparent 72%)`,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-x-6 top-0 h-px opacity-75"
+                    style={{
+                      background: `linear-gradient(90deg, transparent 0%, ${clue.glowColor} 50%, transparent 100%)`,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l rounded-tl opacity-65"
+                    style={{ borderColor: clue.glowColor }}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r rounded-tr opacity-65"
+                    style={{ borderColor: clue.glowColor }}
+                    aria-hidden="true"
+                  />
+
+                  <div className="relative flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border shrink-0"
+                        className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0"
                         style={{
-                          color: clue.rarityColor,
-                          borderColor: `${clue.rarityColor}80`,
-                          backgroundColor: `${clue.primaryColor}24`,
+                          borderColor: `${clue.primaryColor}80`,
+                          backgroundColor: `${clue.primaryColor}20`,
                         }}
                       >
-                        {clue.rarityLabel}
+                        <Egg className="w-4 h-4" style={{ color: clue.glowColor }} />
                       </span>
-                      <h3 className="font-display text-sm font-bold text-amber-100 truncate">
-                        {clue.name}
-                      </h3>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border shrink-0 leading-none"
+                            style={{
+                              color: clue.rarityColor,
+                              borderColor: `${clue.rarityColor}80`,
+                              backgroundColor: `${clue.primaryColor}24`,
+                            }}
+                          >
+                            {clue.rarityLabel}
+                          </span>
+                          <h3 className="font-display text-sm sm:text-[15px] font-bold text-amber-100 truncate">
+                            {clue.name}
+                          </h3>
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-semibold" style={{ color: clue.glowColor }}>
+                          {clue.mapRangeLabel} · {clue.mechanicLabel}
+                        </div>
+                      </div>
                     </div>
+
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 border ${
                         isHatched
-                          ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-500/40'
+                          ? 'bg-emerald-950/75 text-emerald-300 border-emerald-500/45'
                           : isFound
-                            ? 'bg-amber-950/70 text-amber-300 border border-amber-500/40'
-                            : 'bg-slate-900 text-slate-300 border border-white/15'
+                            ? 'bg-amber-950/75 text-amber-300 border-amber-500/45'
+                            : 'bg-[#0C0915] text-slate-300 border-white/15'
                       }`}
                     >
                       {isHatched ? 'Desperto' : isFound ? 'No Santuário' : 'Escondido'}
                     </span>
                   </div>
 
-                  <div className="text-[11px] font-semibold" style={{ color: clue.glowColor }}>
-                    {clue.mapRangeLabel} · {clue.mechanicLabel}
+                  {/* High-contrast clue reading box */}
+                  <div className="relative rounded-xl bg-[#090612]/90 border border-white/10 p-3 space-y-2">
+                    <p className="text-xs text-slate-200 leading-relaxed">
+                      {clue.narrativeClue}
+                    </p>
+
+                    {!isHatched && !isFound && (
+                      <div className="pt-2 border-t border-white/10 text-[11px] text-slate-300 flex items-center gap-1.5">
+                        <Swords className="w-3.5 h-3.5 shrink-0" style={{ color: clue.glowColor }} />
+                        <span>
+                          Emboscada do ninho: <strong className="text-amber-100">{clue.guardianName}</strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    {clue.narrativeClue}
-                  </p>
-
                   {lockedByDragons && (
-                    <div className="rounded-lg bg-rose-950/40 border border-rose-500/35 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-center gap-1.5">
+                    <div className="relative rounded-lg bg-rose-950/45 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-center gap-1.5">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         Acesso selado: desperte {clue.requiredAwakenedOthers} outros dragões ({awakenedOthers}/{clue.requiredAwakenedOthers}).
                       </span>
-                    </div>
-                  )}
-
-                  {!isHatched && !isFound && (
-                    <div className="text-[10px] text-slate-400">
-                      Emboscada do ninho: <strong className="text-slate-200">{clue.guardianName}</strong>
                     </div>
                   )}
                 </div>

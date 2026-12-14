@@ -341,13 +341,27 @@ export async function purchaseStorePackage(
           nextState: current,
         };
       }
-    }
-  } catch {
-    // Allow graceful offline simulation in browser preview only
-    if (source === 'google_play') {
+    } else {
+      const errData = await res.json().catch(() => ({}));
       return {
         ok: false,
-        message: 'Não foi possível validar o recibo no servidor. Tente novamente.',
+        message: errData?.message ?? 'Compra não autorizada pelo servidor.',
+        crystalsGranted: 0,
+        coinsGranted: 0,
+        guaranteedArcaneChests: 0,
+        bonusApplied: false,
+        serverVerified: false,
+        nextState: current,
+      };
+    }
+  } catch {
+    const isLocalDev =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (source === 'google_play' || !isLocalDev) {
+      return {
+        ok: false,
+        message: 'Não foi possível validar o pagamento no servidor. Tente novamente.',
         crystalsGranted: 0,
         coinsGranted: 0,
         guaranteedArcaneChests: 0,
@@ -463,9 +477,27 @@ export async function watchRewardedAd(
     if (res.ok) {
       const data = await res.json();
       serverVerified = Boolean(data?.ok);
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      return {
+        ok: false,
+        message: errData?.message ?? 'Recompensa de vídeo recusada pelo servidor.',
+        serverVerified: false,
+        nextState: current,
+      };
     }
   } catch {
-    // preview fallback
+    const isLocalDev =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (!isLocalDev) {
+      return {
+        ok: false,
+        message: 'Não foi possível validar o vídeo no servidor.',
+        serverVerified: false,
+        nextState: current,
+      };
+    }
   }
 
   const nextState: LocalMonetizationState = {

@@ -353,6 +353,7 @@ function serializeServerStateSnapshot() {
     campaignLedger,
     economyLedger,
     progressionLedger: Object.fromEntries(accountProgressionLedger.entries()),
+    idempotencyKeys: Array.from(economyIdempotencyCache).slice(-20000),
   };
 }
 
@@ -521,6 +522,14 @@ function loadServerStateSync(): void {
         });
       }
     }
+
+    if (Array.isArray(raw.idempotencyKeys)) {
+      for (const k of raw.idempotencyKeys.slice(-20000)) {
+        if (typeof k === 'string' && k.length >= 6 && k.length <= 96) {
+          economyIdempotencyCache.add(k);
+        }
+      }
+    }
   } catch (err) {
     console.error('[server] Failed to load persisted server state:', err);
   }
@@ -618,10 +627,12 @@ function claimIdempotencyKey(key: unknown): { ok: true; key: string } | { ok: fa
   if (economyIdempotencyCache.has(key)) {
     return { ok: false, error: 'duplicate_transaction' };
   }
-  if (economyIdempotencyCache.size > 20000) {
-    economyIdempotencyCache.clear();
+  if (economyIdempotencyCache.size >= 20000) {
+    const oldest = economyIdempotencyCache.values().next().value;
+    if (oldest !== undefined) economyIdempotencyCache.delete(oldest);
   }
   economyIdempotencyCache.add(key);
+  schedulePersistState();
   return { ok: true, key };
 }
 
@@ -1022,7 +1033,7 @@ async function startServer() {
   });
 
   adminController.mountRoutes(app);
-  registerMonetizationRoutes(app);
+  registerMonetizationRoutes(app, { verifyFirebaseIdToken });
 
   // Authoritative session issuance & cryptographic Firebase ID token binding
   app.post('/api/auth/session', async (req, res) => {
@@ -3497,15 +3508,20 @@ async function startServer() {
       return;
     }
 
-    // Battle Pass monotonic level sync from authorized gameplay + claims
+    // Battle Pass bounded monotonic level sync (prevents jumping directly to max/bonus level)
     const syncClientBpLevel = () => {
+      const maxJump = process.env.NODE_ENV === 'production' ? 1 : 2;
       const clientLvl = Math.floor(Number(args.clientBpLevel) || 0);
       if (clientLvl > prog.battlePass.level) {
-        prog.battlePass.level = Math.min(BATTLE_PASS_MAX_LEVEL, clientLvl);
+        prog.battlePass.level = Math.min(
+          BATTLE_PASS_MAX_LEVEL,
+          Math.min(clientLvl, prog.battlePass.level + maxJump)
+        );
       }
       const clientBonus = Math.floor(Number(args.clientBpBonusLevel) || 0);
-      if (prog.battlePass.level >= BATTLE_PASS_MAX_LEVEL && clientBonus > (prog.battlePass.bonusLevel ?? 0)) {
-        prog.battlePass.bonusLevel = Math.min(500, clientBonus);
+      const currentBonus = prog.battlePass.bonusLevel ?? 0;
+      if (prog.battlePass.level >= BATTLE_PASS_MAX_LEVEL && clientBonus > currentBonus) {
+        prog.battlePass.bonusLevel = Math.min(500, Math.min(clientBonus, currentBonus + 1));
       }
     };
 
@@ -3552,32 +3568,8 @@ async function startServer() {
         }
       } else if (reward.kind === 'hero_unlock' && reward.heroId) {
         grantHeroFromBp(reward.heroId, reward.duplicateCrystals);
-      } else if (reward.kind === 'dragon_unlock' && reward.dragonId) {
-        const eggLedger = getOrCreateAccountLedger(playerId);
-        const now = Date.now();
-        if (!eggLedger.has(reward.dragonId)) {
-          const regionId = findRegionForDragonId(reward.dragonId);
-          eggLedger.set(reward.dragonId, {
-            eggId: reward.dragonId,
-            regionId,
-            ownerPlayerId: playerId,
-            discoveredAt: now,
-            signature: computeOwnershipSignature(playerId, reward.dragonId, regionId, now),
-          });
-        }
-        const incLedger = getOrCreateIncubationLedger(playerId);
-        if (!incLedger.has(reward.dragonId)) {
-          incLedger.set(reward.dragonId, {
-            eggId: reward.dragonId,
-            status: 'found',
-            incubationProgress: 0,
-            incubationRequired: DRAGON_INCUBATION_REQUIRED[reward.dragonId],
-            isIncubating: false,
-            ownerPlayerId: playerId,
-            updatedAt: now,
-            signature: computeIncubationSignature(playerId, reward.dragonId, 0, now),
-          });
-        }
+      } else if (reward.kind === 'dragon_unlock') {
+        // Segurança: Ovos de Dragão são exclusivos da exploração dos 25 mapas do mundo aberto.
         if (reward.unlockHeroId) {
           grantHeroFromBp(reward.unlockHeroId, reward.duplicateCrystals);
         }

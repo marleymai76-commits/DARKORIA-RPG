@@ -1,0 +1,713 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && (
+          request.auth.token.email == 'marleymai76@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHeroId(heroId) {
+      return heroId is string && heroId.size() <= 16 && heroId in ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap: used on both create & update) ---
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'playerName',
+          'email',
+          'accountLevel',
+          'powerScore',
+          'guildId',
+          'profileData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'playerName',
+          'email',
+          'accountLevel',
+          'powerScore',
+          'guildId',
+          'profileData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.playerName is string
+        && data.playerName.size() >= 1
+        && data.playerName.size() <= 40
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.accountLevel is int
+        && data.accountLevel >= 1
+        && data.accountLevel <= 999
+        && data.powerScore is int
+        && data.powerScore >= 0
+        && data.powerScore <= 10000000
+        && data.guildId is string
+        && data.guildId.size() <= 64
+        && (data.guildId == '' || isValidId(data.guildId))
+        && data.profileData is map
+        && data.profileData.keys().size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'playerName',
+          'titleName',
+          'heroId',
+          'accountLevel',
+          'powerScore',
+          'bossesDefeated',
+          'totalKills',
+          'dragonCount',
+          'guildTag',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'playerName',
+          'titleName',
+          'heroId',
+          'accountLevel',
+          'powerScore',
+          'bossesDefeated',
+          'totalKills',
+          'dragonCount',
+          'guildTag',
+          'bestSurvivalSec',
+          'bestSurvivalKills',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.playerName is string
+        && data.playerName.size() >= 1
+        && data.playerName.size() <= 40
+        && data.titleName is string
+        && data.titleName.size() <= 50
+        && isValidHeroId(data.heroId)
+        && data.accountLevel is int
+        && data.accountLevel >= 1
+        && data.accountLevel <= 999
+        && data.powerScore is int
+        && data.powerScore >= 0
+        && data.powerScore <= 10000000
+        && data.bossesDefeated is int
+        && data.bossesDefeated >= 0
+        && data.bossesDefeated <= 1000000
+        && data.totalKills is int
+        && data.totalKills >= 0
+        && data.totalKills <= 100000000
+        && data.dragonCount is int
+        && data.dragonCount >= 0
+        && data.dragonCount <= 5
+        && data.guildTag is string
+        && data.guildTag.size() <= 6
+        && (!('bestSurvivalSec' in data) || (data.bestSurvivalSec is int && data.bestSurvivalSec >= 0 && data.bestSurvivalSec <= 10000000))
+        && (!('bestSurvivalKills' in data) || (data.bestSurvivalKills is int && data.bestSurvivalKills >= 0 && data.bestSurvivalKills <= 100000000))
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuild(data, guildId) {
+      return data.keys().hasAll([
+          'guildId',
+          'name',
+          'tag',
+          'description',
+          'leaderUid',
+          'leaderName',
+          'memberCount',
+          'totalPower',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'guildId',
+          'name',
+          'tag',
+          'description',
+          'leaderUid',
+          'leaderName',
+          'memberCount',
+          'totalPower',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.guildId is string
+        && data.guildId == guildId
+        && data.guildId.size() >= 1
+        && data.guildId.size() <= 64
+        && isValidId(data.guildId)
+        && data.name is string
+        && data.name.size() >= 3
+        && data.name.size() <= 32
+        && data.tag is string
+        && data.tag.size() >= 2
+        && data.tag.size() <= 5
+        && data.tag.matches('^[A-Z0-9]+$')
+        && data.description is string
+        && data.description.size() <= 180
+        && data.leaderUid is string
+        && isValidId(data.leaderUid)
+        && data.leaderName is string
+        && data.leaderName.size() >= 1
+        && data.leaderName.size() <= 40
+        && data.memberCount is int
+        && data.memberCount >= 1
+        && data.memberCount <= 50
+        && data.totalPower is int
+        && data.totalPower >= 0
+        && data.totalPower <= 500000000
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuildMember(data, guildId, memberId) {
+      return data.keys().hasAll([
+          'uid',
+          'guildId',
+          'playerName',
+          'heroId',
+          'role',
+          'accountLevel',
+          'powerScore',
+          'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'guildId',
+          'playerName',
+          'heroId',
+          'role',
+          'accountLevel',
+          'powerScore',
+          'joinedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == memberId
+        && data.uid == request.auth.uid
+        && data.guildId is string
+        && data.guildId == guildId
+        && data.guildId.size() <= 64
+        && isValidId(data.guildId)
+        && data.playerName is string
+        && data.playerName.size() >= 1
+        && data.playerName.size() <= 40
+        && isValidHeroId(data.heroId)
+        && data.role is string
+        && data.role.size() <= 12
+        && data.role in ['leader', 'member']
+        && data.accountLevel is int
+        && data.accountLevel >= 1
+        && data.accountLevel <= 999
+        && data.powerScore is int
+        && data.powerScore >= 0
+        && data.powerScore <= 10000000
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidWorldBossHistory(data, entryId) {
+      return data.keys().hasAll([
+          'entryId',
+          'bossName',
+          'regionName',
+          'reporterUid',
+          'topContributorName',
+          'totalDamage',
+          'participantCount',
+          'isPublic',
+          'defeatedAt'
+        ])
+        && data.keys().hasOnly([
+          'entryId',
+          'bossName',
+          'regionName',
+          'reporterUid',
+          'topContributorName',
+          'totalDamage',
+          'participantCount',
+          'isPublic',
+          'defeatedAt'
+        ])
+        && data.entryId is string
+        && data.entryId == entryId
+        && data.entryId.size() >= 1
+        && data.entryId.size() <= 80
+        && isValidId(data.entryId)
+        && data.bossName is string
+        && data.bossName.size() >= 1
+        && data.bossName.size() <= 64
+        && data.regionName is string
+        && data.regionName.size() >= 1
+        && data.regionName.size() <= 64
+        && data.reporterUid is string
+        && isValidId(data.reporterUid)
+        && data.reporterUid == request.auth.uid
+        && data.topContributorName is string
+        && data.topContributorName.size() >= 1
+        && data.topContributorName.size() <= 40
+        && data.totalDamage is int
+        && data.totalDamage >= 1
+        && data.totalDamage <= 1000000000
+        && data.participantCount is int
+        && data.participantCount >= 1
+        && data.participantCount <= 50
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.defeatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'grantedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == adminId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.role is string
+        && data.role.size() <= 12
+        && data.role == 'admin'
+        && data.grantedAt is timestamp;
+    }
+
+    // 0. Trusted Administrator Roster
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId)
+        && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming(), adminId)
+        && incoming().grantedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().grantedAt == existing().grantedAt;
+
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // 1. Private User Cloud Saves (Strict PII Isolation — owner or verified admin only)
+    match /users/{userId} {
+      allow get: if isValidId(userId)
+        && (
+          isAdmin()
+          || (isVerifiedUser() && request.auth.uid == userId)
+        );
+
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'playerName',
+              'accountLevel',
+              'powerScore',
+              'guildId',
+              'profileData',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Public Global Leaderboard (Zero PII — Split Collection)
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId)
+        && (
+          isAdmin()
+          || (resource == null && isVerifiedUser() && request.auth.uid == userId)
+          || (resource != null && existing().isPublic == true)
+        );
+
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'playerName',
+              'titleName',
+              'heroId',
+              'accountLevel',
+              'powerScore',
+              'bossesDefeated',
+              'totalKills',
+              'dragonCount',
+              'guildTag',
+              'bestSurvivalSec',
+              'bestSurvivalKills',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId)
+        && (
+          isAdmin()
+          || (isVerifiedUser() && existing().uid == request.auth.uid)
+        );
+    }
+
+    // 3. Persistent Player Guilds (Atomic Subcollection Membership)
+    match /guilds/{guildId} {
+      allow get: if isValidId(guildId)
+        && (
+          isAdmin()
+          || (resource == null && isVerifiedUser())
+          || (resource != null && existing().isPublic == true)
+        );
+
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(guildId)
+        && isValidGuild(incoming(), guildId)
+        && incoming().leaderUid == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/guilds/$(guildId)/members/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(guildId)
+        && isValidGuild(incoming(), guildId)
+        && incoming().guildId == existing().guildId
+        && incoming().leaderUid == existing().leaderUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Action: Leader updates guild description
+            (
+              existing().leaderUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'updatedAt'])
+            )
+            ||
+            // Action: Verified hunter joins guild atomically with member subdoc creation
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalPower', 'updatedAt'])
+              && incoming().memberCount == existing().memberCount + 1
+              && incoming().totalPower >= existing().totalPower
+              && incoming().totalPower <= existing().totalPower + 10000000
+              && !exists(/databases/$(database)/documents/guilds/$(guildId)/members/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/guilds/$(guildId)/members/$(request.auth.uid))
+            )
+            ||
+            // Action: Existing member leaves guild atomically with member subdoc deletion
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalPower', 'updatedAt'])
+              && incoming().memberCount == existing().memberCount - 1
+              && incoming().totalPower <= existing().totalPower
+              && incoming().totalPower >= 0
+              && existing().leaderUid != request.auth.uid
+              && exists(/databases/$(database)/documents/guilds/$(guildId)/members/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/guilds/$(guildId)/members/$(request.auth.uid))
+            )
+          )
+        );
+
+      allow delete: if isValidId(guildId)
+        && (
+          isAdmin()
+          || (
+            isVerifiedUser()
+            && existing().leaderUid == request.auth.uid
+            && existing().memberCount <= 1
+            && !existsAfter(/databases/$(database)/documents/guilds/$(guildId)/members/$(request.auth.uid))
+          )
+        );
+
+      // Guild Membership Subcollection (Master Gate + Atomic Parent Sync)
+      match /members/{memberId} {
+        allow get: if isValidId(guildId)
+          && isValidId(memberId)
+          && exists(/databases/$(database)/documents/guilds/$(guildId));
+
+        allow list: if existing().guildId == guildId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(guildId)
+          && isValidId(memberId)
+          && isValidGuildMember(incoming(), guildId, memberId)
+          && incoming().joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/guilds/$(guildId))
+          && (
+            (
+              incoming().role == 'leader'
+              && !exists(/databases/$(database)/documents/guilds/$(guildId))
+              && getAfter(/databases/$(database)/documents/guilds/$(guildId)).data.leaderUid == request.auth.uid
+            )
+            ||
+            (
+              incoming().role == 'member'
+              && exists(/databases/$(database)/documents/guilds/$(guildId))
+              && get(/databases/$(database)/documents/guilds/$(guildId)).data.leaderUid != request.auth.uid
+              && getAfter(/databases/$(database)/documents/guilds/$(guildId)).data.memberCount
+                == get(/databases/$(database)/documents/guilds/$(guildId)).data.memberCount + 1
+            )
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(guildId)
+          && isValidId(memberId)
+          && isValidGuildMember(incoming(), guildId, memberId)
+          && incoming().uid == existing().uid
+          && incoming().guildId == existing().guildId
+          && incoming().role == existing().role
+          && incoming().joinedAt == existing().joinedAt
+          && exists(/databases/$(database)/documents/guilds/$(guildId))
+          && (
+            isAdmin()
+            || (
+              existing().uid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'playerName',
+                'heroId',
+                'accountLevel',
+                'powerScore'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(guildId)
+          && isValidId(memberId)
+          && (
+            isAdmin()
+            || (
+              isVerifiedUser()
+              && existing().uid == request.auth.uid
+              && (
+                !existsAfter(/databases/$(database)/documents/guilds/$(guildId))
+                || (
+                  exists(/databases/$(database)/documents/guilds/$(guildId))
+                  && getAfter(/databases/$(database)/documents/guilds/$(guildId)).data.memberCount
+                    == get(/databases/$(database)/documents/guilds/$(guildId)).data.memberCount - 1
+                )
+              )
+            )
+          );
+      }
+    }
+
+    // 4. World Boss Hall of Fame (Immutable for players; admin moderation delete permitted)
+    match /worldBossHistory/{entryId} {
+      allow get: if isValidId(entryId)
+        && (
+          isAdmin()
+          || (resource == null && isVerifiedUser())
+          || (resource != null && existing().isPublic == true)
+        );
+
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidWorldBossHistory(incoming(), entryId)
+        && incoming().defeatedAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // 5. Store Orders & Fulfillment Ledger (strict owner/admin isolation, no double-claim)
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'orderId',
+          'uid',
+          'productId',
+          'category',
+          'currency',
+          'amount',
+          'provider',
+          'status',
+          'rewardsGranted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId',
+          'uid',
+          'productId',
+          'category',
+          'currency',
+          'amount',
+          'provider',
+          'status',
+          'rewardsGranted',
+          'externalRef',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.orderId is string
+        && isValidId(data.orderId)
+        && data.orderId == orderId
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.productId is string
+        && data.productId.size() >= 1
+        && data.productId.size() <= 64
+        && data.category is string
+        && data.category in ['chest', 'bundle', 'season_pass']
+        && data.currency is string
+        && data.currency in ['BRL', 'COINS', 'CRYSTALS']
+        && data.amount is number
+        && data.amount >= 0
+        && data.amount <= 1000000
+        && data.provider is string
+        && data.provider in ['simulation', 'pix', 'mercadopago', 'stripe', 'google_play']
+        && data.status is string
+        && data.status in ['pending', 'paid', 'delivered']
+        && data.rewardsGranted is bool
+        && (!('externalRef' in data) || (data.externalRef is string && data.externalRef.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser()
+        && isValidId(orderId)
+        && (isAdmin() || resource == null || existing().uid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (isAdmin() || existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().rewardsGranted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().orderId == existing().orderId
+        && incoming().uid == existing().uid
+        && incoming().productId == existing().productId
+        && incoming().category == existing().category
+        && incoming().currency == existing().currency
+        && incoming().amount == existing().amount
+        && incoming().provider == existing().provider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        // Nunca permite reverter ou resgatar novamente um pedido já entregue
+        && existing().status != 'delivered'
+        && existing().rewardsGranted == false
+        && (
+          // Transição 1: pending -> paid (admin ou compras de moeda interna / teste)
+          (
+            existing().status == 'pending'
+            && incoming().status == 'paid'
+            && incoming().rewardsGranted == false
+            && (isAdmin() || (existing().uid == request.auth.uid && (existing().currency != 'BRL' || existing().provider == 'simulation')))
+          )
+          ||
+          // Transição 2: paid -> delivered (dono ou admin, marca rewardsGranted = true)
+          (
+            existing().status == 'paid'
+            && incoming().status == 'delivered'
+            && incoming().rewardsGranted == true
+            && (isAdmin() || existing().uid == request.auth.uid)
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+  }
+}
