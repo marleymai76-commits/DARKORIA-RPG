@@ -41,6 +41,13 @@ import {
   WORLD_MAP_BY_COORDS,
 } from '../data/worldMap';
 import {
+  ALL_SIDE_QUEST_IDS,
+  computePermanentExplorationBuffs,
+  createDefaultPermanentBuffs,
+  createDefaultSideQuests,
+  WORLD_SIDE_QUEST_CHAINS,
+} from '../data/worldQuestsAndEvents';
+import {
   createEmptySkillTrees,
   createWeeklyMissions,
   getHeroSkillTreeBonuses,
@@ -72,10 +79,12 @@ import {
   MarketTransaction,
   MatchResult,
   PlayerProfile,
+  WorldExplorationState,
+  WorldSideQuestId,
 } from '../types/game';
 
 const STORAGE_KEY = 'darkoria_player_profile_v1';
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 export const DEFAULT_MAX_EQUIPMENT_SLOTS = 120;
 
 /**
@@ -235,6 +244,7 @@ export function createDefaultProfile(): PlayerProfile {
     currentCoords: getDefaultWorldCoords(),
     unlockedZaaps: getDefaultUnlockedZaaps(),
     discoveredMaps: getDefaultDiscoveredMaps(),
+    worldExploration: createDefaultWorldExplorationState(),
     unlockedHeroes: ['kael'],
     heroLevels: {
       kael: 1,
@@ -666,6 +676,19 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         }
       }
       return Array.from(base);
+    })(),
+    worldExploration: (() => {
+      const safeCoords = clampWorldCoords(raw.currentCoords);
+      const fallbackDiscovered = new Set<string>(getDefaultDiscoveredMaps());
+      fallbackDiscovered.add(getWorldCoordsKey(safeCoords));
+      if (Array.isArray(raw.discoveredMaps)) {
+        for (const key of raw.discoveredMaps) {
+          if (typeof key === 'string' && key in WORLD_MAP_BY_COORDS) {
+            fallbackDiscovered.add(key);
+          }
+        }
+      }
+      return normalizeWorldExplorationState(raw.worldExploration, Array.from(fallbackDiscovered));
     })(),
     unlockedHeroes: unlocked,
     heroLevels: {
@@ -1183,14 +1206,267 @@ export function getCombinedHeroCombatStats(
     armorPct += 0.10;
   }
 
+  // Apply Open World Permanent Exploration Buffs (from 5 Dragon Side Quest Chains)
+  let flatMaxHpBonus = 0;
+  const expBuffs = profile.worldExploration?.permanentExplorationBuffs;
+  if (expBuffs) {
+    damagePct += expBuffs.damagePct ?? 0;
+    attackSpeedPct += expBuffs.attackSpeedPct ?? 0;
+    moveSpeedPct += expBuffs.moveSpeedPct ?? 0;
+    critChancePct += expBuffs.critChancePct ?? 0;
+    armorPct += expBuffs.armorPct ?? 0;
+    flatMaxHpBonus += expBuffs.flatMaxHp ?? 0;
+    const allPct = expBuffs.allBaseStatsPct ?? 0;
+    if (allPct > 0) {
+      damagePct += allPct;
+      maxHpPct += allPct;
+      attackSpeedPct += allPct;
+      moveSpeedPct += allPct;
+      critChancePct += allPct;
+      armorPct += allPct;
+    }
+  }
+
+  // Apply Active 15-min Altar Blessing if not expired
+  const blessing = profile.worldExploration?.activeBlessing;
+  if (blessing && blessing.expiresAt > Date.now()) {
+    if (blessing.id === 'speed') moveSpeedPct += 0.20;
+    if (blessing.id === 'crit') critChancePct += 0.15;
+  }
+
   return {
-    maxHp: Math.round(base.maxHp * (1 + maxHpPct)),
+    maxHp: Math.round(base.maxHp * (1 + maxHpPct) + flatMaxHpBonus),
     damage: Math.round(base.damage * (1 + damagePct)),
     attackSpeed: +(base.attackSpeed * (1 + attackSpeedPct)).toFixed(2),
     moveSpeed: Math.round(base.moveSpeed * (1 + moveSpeedPct)),
     range: base.range,
     critChance: Math.min(0.85, +(base.critChance + critChancePct).toFixed(3)),
     armor: Math.min(0.65, +(base.armor + armorPct).toFixed(3)),
+  };
+}
+
+export function createDefaultWorldExplorationState(
+  initialDiscovered?: string[]
+): WorldExplorationState {
+  const discovered = new Set<string>(getDefaultDiscoveredMaps());
+  if (Array.isArray(initialDiscovered)) {
+    for (const k of initialDiscovered) {
+      if (typeof k === 'string' && k in WORLD_MAP_BY_COORDS) discovered.add(k);
+    }
+  }
+  return {
+    discoveredSectors: Array.from(discovered),
+    completedPois: [],
+    sideQuests: createDefaultSideQuests(),
+    permanentExplorationBuffs: createDefaultPermanentBuffs(),
+    activeBlessing: null,
+    activeTrackedQuestId: 'ignar_torin_ashes',
+    compassTargetCoords: { x: 2, y: -1 },
+    dynamicEventsCompleted: 0,
+  };
+}
+
+export function normalizeWorldExplorationState(
+  raw: Partial<WorldExplorationState> | undefined,
+  fallbackDiscovered?: string[]
+): WorldExplorationState {
+  const base = createDefaultWorldExplorationState(fallbackDiscovered);
+  if (!raw || typeof raw !== 'object') return base;
+
+  const discovered = new Set<string>(base.discoveredSectors);
+  if (Array.isArray(raw.discoveredSectors)) {
+    for (const k of raw.discoveredSectors) {
+      if (typeof k === 'string' && k in WORLD_MAP_BY_COORDS) discovered.add(k);
+    }
+  }
+
+  const completedPois = Array.isArray(raw.completedPois)
+    ? Array.from(new Set(raw.completedPois.filter((v): v is string => typeof v === 'string')))
+    : [];
+
+  const sideQuests = createDefaultSideQuests();
+  if (raw.sideQuests && typeof raw.sideQuests === 'object') {
+    for (const id of ALL_SIDE_QUEST_IDS) {
+      const rq = raw.sideQuests[id];
+      if (!rq || typeof rq !== 'object') continue;
+      const doneStages = Array.isArray(rq.completedStages)
+        ? Array.from(
+            new Set(
+              rq.completedStages.filter(
+                (n): n is number => Number.isInteger(n) && n >= 0 && n <= 2
+              )
+            )
+          ).sort((a, b) => a - b)
+        : [];
+      const completed = doneStages.length >= 3 || Boolean(rq.completed);
+      sideQuests[id] = {
+        questId: id,
+        dragonId: WORLD_SIDE_QUEST_CHAINS[id].dragonId,
+        completedStages: doneStages,
+        currentStage: completed ? 3 : Math.min(2, Math.max(0, Math.floor(Number(rq.currentStage) || doneStages.length))),
+        completed,
+        stageObjectiveProgress: Math.max(0, Math.floor(Number(rq.stageObjectiveProgress) || 0)),
+      };
+    }
+  }
+
+  const blessing =
+    raw.activeBlessing &&
+    typeof raw.activeBlessing === 'object' &&
+    typeof raw.activeBlessing.expiresAt === 'number' &&
+    raw.activeBlessing.expiresAt > Date.now()
+      ? raw.activeBlessing
+      : null;
+
+  return {
+    discoveredSectors: Array.from(discovered),
+    completedPois,
+    sideQuests,
+    permanentExplorationBuffs: computePermanentExplorationBuffs(sideQuests),
+    activeBlessing: blessing,
+    activeTrackedQuestId:
+      typeof raw.activeTrackedQuestId === 'string' && raw.activeTrackedQuestId in WORLD_SIDE_QUEST_CHAINS
+        ? (raw.activeTrackedQuestId as WorldSideQuestId)
+        : base.activeTrackedQuestId,
+    compassTargetCoords:
+      raw.compassTargetCoords && typeof raw.compassTargetCoords.x === 'number'
+        ? clampWorldCoords(raw.compassTargetCoords)
+        : null,
+    dynamicEventsCompleted: Math.max(0, Math.floor(Number(raw.dynamicEventsCompleted) || 0)),
+  };
+}
+
+export function completeSideQuestStage(
+  profile: PlayerProfile,
+  questId: WorldSideQuestId,
+  stageIndex: 0 | 1 | 2
+): {
+  profile: PlayerProfile;
+  clueUnlocked: number | null;
+  dungeonUnlocked: boolean;
+  rewardLabel: string;
+} {
+  const chain = WORLD_SIDE_QUEST_CHAINS[questId];
+  const stage = chain.stages[stageIndex];
+  const exploration = normalizeWorldExplorationState(profile.worldExploration, profile.discoveredMaps);
+  const current = exploration.sideQuests[questId];
+  if (current.completedStages.includes(stageIndex)) {
+    return {
+      profile,
+      clueUnlocked: null,
+      dungeonUnlocked: Boolean(profile.campaign.eggs[chain.dragonId]?.dungeonUnlocked),
+      rewardLabel: stage.rewardLabel,
+    };
+  }
+
+  const nextCompletedStages = [...current.completedStages, stageIndex].sort((a, b) => a - b);
+  const isChainDone = nextCompletedStages.length >= 3;
+  const nextSideQuests = {
+    ...exploration.sideQuests,
+    [questId]: {
+      ...current,
+      completedStages: nextCompletedStages,
+      currentStage: isChainDone ? 3 : Math.min(2, stageIndex + 1),
+      completed: isChainDone,
+      stageObjectiveProgress: 0,
+    },
+  };
+
+  const poiKey = `quest_${questId}_${stageIndex}`;
+  const nextPois = exploration.completedPois.includes(poiKey)
+    ? exploration.completedPois
+    : [...exploration.completedPois, poiKey];
+  const nextBuffs = computePermanentExplorationBuffs(nextSideQuests);
+
+  // Feed official dragon egg clues & unlock guardian dungeon when 3 clues are found
+  const prevEgg = profile.campaign.eggs[chain.dragonId];
+  const clueIdx = stage.clueIndex;
+  const nextClues = prevEgg.cluesFound.includes(clueIdx)
+    ? prevEgg.cluesFound
+    : [...prevEgg.cluesFound, clueIdx].sort((a, b) => a - b);
+  const dungeonNowUnlocked = prevEgg.dungeonUnlocked || nextClues.length >= 3;
+
+  const nextJournal = appendJournalEntryUnique(profile.campaign.journal, {
+    id: `journal_sq_${questId}_${stageIndex}`,
+    title: stage.journalTitle,
+    text: stage.journalBody,
+    category: 'pista',
+    eggId: chain.dragonId,
+    timestamp: Date.now(),
+  });
+
+  const nextTracked = isChainDone
+    ? (ALL_SIDE_QUEST_IDS.find((id) => !nextSideQuests[id].completed) ?? null)
+    : questId;
+
+  const nextProfile: PlayerProfile = {
+    ...profile,
+    worldExploration: {
+      ...exploration,
+      completedPois: nextPois,
+      sideQuests: nextSideQuests,
+      permanentExplorationBuffs: nextBuffs,
+      activeTrackedQuestId: nextTracked,
+      compassTargetCoords: nextTracked
+        ? WORLD_SIDE_QUEST_CHAINS[nextTracked].stages[
+            Math.min(2, nextSideQuests[nextTracked].currentStage) as 0 | 1 | 2
+          ].targetCoords
+        : null,
+    },
+    campaign: {
+      ...profile.campaign,
+      eggs: {
+        ...profile.campaign.eggs,
+        [chain.dragonId]: {
+          ...prevEgg,
+          cluesFound: nextClues,
+          dungeonUnlocked: dungeonNowUnlocked,
+        },
+      },
+      journal: nextJournal,
+    },
+  };
+
+  return {
+    profile: nextProfile,
+    clueUnlocked: clueIdx,
+    dungeonUnlocked: dungeonNowUnlocked && !prevEgg.dungeonUnlocked,
+    rewardLabel: stage.rewardLabel,
+  };
+}
+
+export function applyAltarBlessing(
+  profile: PlayerProfile,
+  id: 'speed' | 'crit' | 'xp'
+): PlayerProfile {
+  const exploration = normalizeWorldExplorationState(profile.worldExploration, profile.discoveredMaps);
+  const labels = {
+    speed: '+20% Velocidade de Movimento (15 min)',
+    crit: '+15% Chance de Crítico (15 min)',
+    xp: '+25% Ganho de XP (15 min)',
+  } as const;
+  const nextJournal = appendJournalEntryUnique(profile.campaign.journal, {
+    id: `journal_altar_${id}_${Math.floor(Date.now() / 60000)}`,
+    title: 'Juramento Selado no Altar',
+    text: `Você ofereceu materiais antigos e recebeu: ${labels[id]}.`,
+    category: 'historia',
+    timestamp: Date.now(),
+  });
+  return {
+    ...profile,
+    worldExploration: {
+      ...exploration,
+      activeBlessing: {
+        id,
+        label: labels[id],
+        expiresAt: Date.now() + 15 * 60 * 1000,
+      },
+      dynamicEventsCompleted: exploration.dynamicEventsCompleted + 1,
+    },
+    campaign: {
+      ...profile.campaign,
+      journal: nextJournal,
+    },
   };
 }
 

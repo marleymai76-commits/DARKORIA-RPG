@@ -6,7 +6,9 @@ import {
   WORLD_BIOME_META,
   WORLD_GRID_MAX,
   WORLD_GRID_MIN,
+  WORLD_MAP_TILES,
 } from '../data/worldMap';
+import { getQuestsInSector } from '../data/worldQuestsAndEvents';
 import { WorldCoords, WorldMapTile } from '../types/game';
 
 interface WorldMapModalProps {
@@ -87,10 +89,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
             <Compass className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold tracking-wide text-amber-200 truncate">
-                Mapa Mundial · Darkoria 5x5
+                Mapa Mundial · Darkoria 7x7
               </h2>
               <p className="text-[10px] sm:text-xs text-zinc-400 truncate">
-                Posição atual [{currentCoords.x}, {currentCoords.y}] · {discoveredSet.size}/25 zonas descobertas
+                Posição atual [{currentCoords.x}, {currentCoords.y}] · {discoveredSet.size}/{WORLD_MAP_TILES.length} zonas descobertas
               </p>
             </div>
           </div>
@@ -105,7 +107,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   : 'bg-zinc-900/70 border-zinc-700/70 text-zinc-300 hover:bg-zinc-800'
               }`}
             >
-              Mundo 5x5
+              Mundo 7x7
             </button>
             <button
               type="button"
@@ -136,9 +138,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           </div>
         ) : (
           <div className="p-2.5 sm:p-4 overflow-y-auto flex-1 grid grid-cols-1 md:grid-cols-[1fr_270px] gap-3">
-            {/* 5x5 Grid */}
+            {/* 7x7 Grid */}
             <div className="flex flex-col gap-1.5 min-w-0">
-              <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
                 {GRID_ROWS.map((y) =>
                   GRID_COLS.map((x) => {
                     const tile = getWorldTileByCoords(x, y);
@@ -149,13 +151,15 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     const isSelected = key === selectedTileKey;
                     const hasUnlockedZaap = tile.hasZaap && zaapSet.has(key);
                     const biome = WORLD_BIOME_META[tile.biome];
+                    const sectorQuests = getQuestsInSector(tile.coords);
 
                     return (
                       <button
                         key={key}
                         type="button"
                         onClick={() => setSelectedKey(key)}
-                        className={`relative min-h-[54px] sm:min-h-[68px] p-1 sm:p-1.5 rounded-lg border text-left flex flex-col justify-between transition cursor-pointer ${
+                        title={`${tile.name} (${biome.shortLabel} · Nv.${tile.levelRange[0]}-${tile.levelRange[1]})${sectorQuests.length ? ' · Missão/Pista' : ''}`}
+                        className={`relative min-h-[42px] sm:min-h-[54px] p-0.5 sm:p-1 rounded-md border text-left flex flex-col justify-between transition cursor-pointer ${
                           isSelected
                             ? 'ring-2 ring-amber-400 border-amber-300 z-10'
                             : isCurrent

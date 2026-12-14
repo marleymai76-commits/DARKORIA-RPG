@@ -20,7 +20,7 @@ import { PlayerProfile } from '../types/game';
 describe('Persistência, Normalização de Save e Economia/Equipamentos', () => {
   it('mantém retrocompatibilidade e corrige saves v1, parciais ou corrompidos', () => {
     const emptyNorm = normalizeProfile(null);
-    expect(emptyNorm.schemaVersion).toBe(3);
+    expect(emptyNorm.schemaVersion).toBe(4);
     expect(emptyNorm.selectedHeroId).toBe('kael');
 
     const starter = createDefaultProfile();
@@ -50,7 +50,7 @@ describe('Persistência, Normalização de Save e Economia/Equipamentos', () => 
     };
 
     const normalized = normalizeProfile(legacyV1);
-    expect(normalized.schemaVersion).toBe(3);
+    expect(normalized.schemaVersion).toBe(4);
     expect(normalized.unlockedHeroes).toContain('kael');
     expect(normalized.selectedHeroId).toBe('kael');
     expect(normalized.selectedMapId).toBe('cursed_forest');

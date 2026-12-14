@@ -834,6 +834,71 @@ export interface PlayerProfile {
   campaign: CampaignState;
   economy?: EconomyState;
   battlePass?: BattlePassState;
+  worldExploration?: WorldExplorationState;
+}
+
+export type WorldSideQuestId =
+  | 'ignar_torin_ashes'
+  | 'glacius_sentinel_lament'
+  | 'noxar_veil_whispers'
+  | 'sylvara_memory_roots'
+  | 'aetherion_last_oath';
+
+export type DynamicSectorEventType =
+  | 'fenda_arcana'
+  | 'altar_juramentos'
+  | 'mercador_errante'
+  | 'bau_enigma';
+
+export type BiomeHazardKind =
+  | 'magma_fissure'
+  | 'blizzard'
+  | 'ambush_wraiths'
+  | 'healing_spores'
+  | 'shield_crystals';
+
+export interface PermanentExplorationBuffs {
+  damagePct: number;
+  critDamagePct: number;
+  attackSpeedPct: number;
+  blizzardImmunity: boolean;
+  eggEnergyReductionPct: number;
+  armorPct: number;
+  fogVisionPct: number;
+  critChancePct: number;
+  moveSpeedPct: number;
+  outOfCombatRegenPct: number;
+  materialDropPct: number;
+  flatMaxHp: number;
+  elementalEssencePct: number;
+  elementalDamagePct: number;
+  allBaseStatsPct: number;
+}
+
+export interface WorldSideQuestProgress {
+  questId: WorldSideQuestId;
+  dragonId: DragonId;
+  currentStage: number; // 0, 1, 2 (or 3 when completed)
+  completedStages: number[]; // indices 0, 1, 2
+  completed: boolean;
+  stageObjectiveProgress: number; // e.g., kills / cores / totems for current stage
+}
+
+export interface ActiveBlessingBuff {
+  id: 'speed' | 'crit' | 'xp';
+  label: string;
+  expiresAt: number; // epoch ms
+}
+
+export interface WorldExplorationState {
+  discoveredSectors: string[]; // "x,y" keys across 7x7 grid (-3..3)
+  completedPois: string[];
+  sideQuests: Record<WorldSideQuestId, WorldSideQuestProgress>;
+  permanentExplorationBuffs: PermanentExplorationBuffs;
+  activeBlessing?: ActiveBlessingBuff | null;
+  activeTrackedQuestId?: WorldSideQuestId | null;
+  compassTargetCoords?: WorldCoords | null;
+  dynamicEventsCompleted: number;
 }
 
 /**

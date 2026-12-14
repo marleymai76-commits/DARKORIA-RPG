@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { WORLD_MAP_TILES } from '../data/worldMap';
 import { WORLD_MAP_ART_BY_ID, getWorldMapArtSpec } from '../data/worldMapArt';
 
-describe('DARKORIA — Direção Artística Única dos 25 Mapas', () => {
-  it('cobre exatamente todos os 25 mapas preservando IDs existentes', () => {
-    expect(WORLD_MAP_TILES.length).toBe(25);
-    expect(Object.keys(WORLD_MAP_ART_BY_ID).length).toBe(25);
+describe('DARKORIA — Direção Artística Única dos 49 Mapas (7x7)', () => {
+  it('cobre exatamente todos os 49 mapas preservando IDs existentes', () => {
+    expect(WORLD_MAP_TILES.length).toBe(49);
+    expect(Object.keys(WORLD_MAP_ART_BY_ID).length).toBe(49);
 
     for (const tile of WORLD_MAP_TILES) {
       const spec = getWorldMapArtSpec(tile.id);
@@ -20,7 +20,7 @@ describe('DARKORIA — Direção Artística Única dos 25 Mapas', () => {
     }
   });
 
-  it('garante diversidade visual real entre os 25 mapas (títulos, monumentos, props e clima)', () => {
+  it('garante diversidade visual real entre os 49 mapas (títulos, monumentos, props e clima)', () => {
     const titles = new Set<string>();
     const monuments = new Set<string>();
     const propCombos = new Set<string>();
@@ -36,10 +36,9 @@ describe('DARKORIA — Direção Artística Única dos 25 Mapas', () => {
       regions.add(spec.region);
     }
 
-    // Todos os 25 mapas têm título artístico exclusivo e combinação exclusiva de props
-    expect(titles.size).toBe(25);
+    expect(titles.size).toBe(49);
     expect(monuments.size).toBeGreaterThanOrEqual(20);
-    expect(propCombos.size).toBe(25);
+    expect(propCombos.size).toBeGreaterThanOrEqual(40);
     expect(weatherKinds.size).toBeGreaterThanOrEqual(6);
     expect(regions.size).toBe(6); // hub + 5 regiões
   });

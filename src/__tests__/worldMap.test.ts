@@ -13,13 +13,13 @@ import { getHeroEffectiveStats } from '../data/heroes';
 import { DarkoriaEngine } from '../game/engine';
 import { createDefaultProfile, normalizeProfile } from '../services/storage';
 
-describe('DARKORIA Open World 5x5 Grid (Phase 1)', () => {
-  it('defines a complete 5x5 grid of 25 interconnected tiles with bidirectional neighbors', () => {
-    expect(WORLD_MAP_TILES).toHaveLength(25);
-    expect(Object.keys(WORLD_MAP_BY_COORDS)).toHaveLength(25);
+describe('DARKORIA Open World 7x7 Grid (Expanded)', () => {
+  it('defines a complete 7x7 grid of 49 interconnected tiles with bidirectional neighbors', () => {
+    expect(WORLD_MAP_TILES).toHaveLength(49);
+    expect(Object.keys(WORLD_MAP_BY_COORDS)).toHaveLength(49);
 
-    for (let x = -2; x <= 2; x++) {
-      for (let y = -2; y <= 2; y++) {
+    for (let x = -3; x <= 3; x++) {
+      for (let y = -3; y <= 3; y++) {
         const tile = getWorldTileByCoords(x, y);
         expect(tile).toBeTruthy();
         if (!tile) continue;
@@ -100,11 +100,11 @@ describe('DARKORIA Open World 5x5 Grid (Phase 1)', () => {
     });
 
     expect(normalized.selectedGameMode).toBe('open_world');
-    expect(normalized.currentCoords).toEqual({ x: 2, y: -2 });
+    expect(normalized.currentCoords).toEqual({ x: 3, y: -3 });
     expect(normalized.unlockedZaaps).toEqual(['0,0', '0,2']);
     expect(normalized.discoveredMaps).toContain('0,0');
     expect(normalized.discoveredMaps).toContain('1,0');
-    expect(normalized.discoveredMaps).toContain('2,-2');
+    expect(normalized.discoveredMaps).toContain('3,-3');
     expect(normalized.discoveredMaps).not.toContain('invalid_key');
   });
 

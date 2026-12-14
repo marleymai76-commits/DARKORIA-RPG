@@ -15,6 +15,12 @@ import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { getDefaultWorldCoords, getWorldCoordsKey, getWorldTileByCoords, getWorldTileById } from '../data/worldMap';
+import {
+  DynamicSectorEventDef,
+  getActiveTrackedObjective,
+  getSectorBiomeHazard,
+  rollDynamicSectorEvent,
+} from '../data/worldQuestsAndEvents';
 import { DarkoriaEngine } from '../game/engine';
 import { renderFallbackMinimap } from '../game/renderer';
 import { DarkoriaScene3D } from '../game/three/DarkoriaScene3D';
@@ -33,12 +39,15 @@ import {
   WorldBossDefeatedNotice,
 } from '../services/multiplayer';
 import {
+  applyAltarBlessing,
+  completeSideQuestStage,
   getActivePotionCooldownMultiplier,
   getCombinedHeroCombatStats,
   getEquippedWeaponEnchantment,
   getHeroEquippedPowerPct,
   getHeroLoadoutPassives,
   normalizeEconomyState,
+  playerRepository,
 } from '../services/storage';
 import {
   CampaignDifficulty,
@@ -63,6 +72,7 @@ import {
   TopCombatHeader,
   TopNoticeToastBanner,
 } from './GameplayHudPanels';
+import { OpenWorldTrackerHUD } from './OpenWorldTrackerHUD';
 import { VirtualJoystick } from './VirtualJoystick';
 import { WorldMapModal } from './WorldMapModal';
 import { BlacksmithTorinModal } from './BlacksmithTorinModal';
@@ -90,6 +100,7 @@ interface GameplayScreenProps {
   onExitToMultiplayer?: () => void;
   onOpenSettings?: () => void;
   onUpdateSettings?: (patch: Partial<GameSettings>) => void;
+  onUpdateProfile?: (nextProfile: PlayerProfile) => void;
   onRestartMatch: () => void;
   openWorldTile?: WorldMapTile | null;
   openWorldInitialSpawn?: { x: number; y: number; facingAngle?: number } | null;
@@ -120,6 +131,7 @@ export function GameplayScreen({
   onExitToMultiplayer,
   onOpenSettings,
   onUpdateSettings,
+  onUpdateProfile,
   onRestartMatch,
   openWorldTile = null,
   openWorldInitialSpawn = null,
@@ -277,6 +289,40 @@ export function GameplayScreen({
   const mapModalOpenRef = useRef(false);
   const [graphicsSnap, setGraphicsSnap] = useState<GraphicsDiagnosticsSnapshot | null>(null);
   const manualRecoverSceneRef = useRef<(() => void) | null>(null);
+  const [sectorEvent, setSectorEvent] = useState<DynamicSectorEventDef | null>(null);
+  const [sectorEventTimer, setSectorEventTimer] = useState(0);
+  const [explorationToast, setExplorationToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openWorldTile) {
+      setSectorEvent(null);
+      setSectorEventTimer(0);
+      return;
+    }
+    const rolled = rollDynamicSectorEvent(openWorldTile);
+    setSectorEvent(rolled);
+    setSectorEventTimer(rolled ? rolled.durationSec : 0);
+  }, [openWorldTile?.id]);
+
+  useEffect(() => {
+    if (!sectorEvent || sectorEventTimer <= 0) return;
+    const id = window.setInterval(() => {
+      setSectorEventTimer((prev) => {
+        if (prev <= 1) {
+          setSectorEvent(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sectorEvent, sectorEventTimer > 0]);
+
+  useEffect(() => {
+    if (!explorationToast) return;
+    const id = window.setTimeout(() => setExplorationToast(null), 4500);
+    return () => window.clearTimeout(id);
+  }, [explorationToast]);
 
   // Live Multiplayer HUD State (World Boss Raid, PvP Result, Quick Party Chat)
   const [rtSnap, setRtSnap] = useState<RealtimeSnapshot>(() => multiplayerService.getSnapshot());
@@ -2041,6 +2087,59 @@ export function GameplayScreen({
             guildChat={rtSnapshot.guildChat}
             onSend={(channel, text) => multiplayerService.sendWorldChat(channel, text)}
           />
+        </div>
+      )}
+
+      {/* Open World 7x7: Discreet Side Quest / Clue Compass Tracker & Dynamic Sector Event HUD */}
+      {openWorldTile && (
+        <OpenWorldTrackerHUD
+          trackedObjective={getActiveTrackedObjective(profile, openWorldTile.coords)}
+          biomeHazard={getSectorBiomeHazard(openWorldTile)}
+          activeEvent={sectorEvent}
+          eventTimerSec={sectorEventTimer}
+          activeBlessing={profile.worldExploration?.activeBlessing}
+          blizzardImmune={Boolean(profile.worldExploration?.permanentExplorationBuffs?.blizzardImmunity)}
+          onOpenWorldMap={() => setMapModalOpen(true)}
+          onOpenQuestAction={() => {
+            const obj = getActiveTrackedObjective(profile, openWorldTile.coords);
+            if (!obj || !obj.inCurrentSector) return;
+            const res = completeSideQuestStage(profile, obj.questId, obj.stageIndex);
+            playerRepository.saveProfile(res.profile);
+            onUpdateProfile?.(res.profile);
+            setExplorationToast(
+              res.dungeonUnlocked
+                ? `Masmorra desbloqueada! ${res.rewardLabel}`
+                : `Pista ${((res.clueUnlocked ?? 0) + 1)} descoberta! ${res.rewardLabel}`
+            );
+          }}
+          onInteractEvent={() => {
+            if (!sectorEvent) return;
+            if (sectorEvent.type === 'altar_juramentos') {
+              const updated = applyAltarBlessing(profile, 'crit');
+              playerRepository.saveProfile(updated);
+              onUpdateProfile?.(updated);
+              setExplorationToast('Altar dos Juramentos: +15% Crítico por 15 min!');
+              setSectorEvent(null);
+            } else if (sectorEvent.type === 'fenda_arcana') {
+              setExplorationToast('Fenda Arcana ativada! Próxima pista marcada na bússola.');
+              setSectorEvent(null);
+            } else if (sectorEvent.type === 'mercador_errante') {
+              setNpcModalOpen(true);
+            } else {
+              setExplorationToast('Baú Selado: derrote o Guardião em até 35s!');
+              setSectorEvent(null);
+            }
+          }}
+        />
+      )}
+
+      {/* Open World Clue / Permanent Buff Notification Toast */}
+      {explorationToast && (
+        <div
+          role="status"
+          className="pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-20 sm:bottom-24 z-50 px-4 py-2 rounded-xl border border-amber-400/70 bg-[#120d22]/95 text-amber-100 text-xs sm:text-sm font-semibold shadow-2xl max-w-[90vw] text-center"
+        >
+          {explorationToast}
         </div>
       )}
 
