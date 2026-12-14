@@ -218,6 +218,7 @@ export class DarkoriaScene3D {
     });
     const castShadows =
       !this.isSoftwareGl &&
+      !this.isMobileDevice &&
       this.userShadowsEnabled &&
       quality !== 'mobile_eco';
     const chapterId = engine.campaignStageDef?.chapterId ?? null;
@@ -270,10 +271,10 @@ export class DarkoriaScene3D {
     domEl.addEventListener('webglcontextlost', this.handleContextLost);
     domEl.addEventListener('webglcontextrestored', this.handleContextRestored);
 
-    // Scene & biome-coherent clamped FogExp2 (preserves mid-range combat contrast)
+    // Scene & biome-coherent soft FogExp2 (hides horizon cutoff while preserving combat contrast)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(this.fallbackBgHex);
-    const clampedFogDensity = Math.min(0.0128, Math.max(0.0092, palette.fogDensity * 0.78));
+    const clampedFogDensity = Math.min(0.0155, Math.max(0.0108, palette.fogDensity * 0.92));
     this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, clampedFogDensity);
 
     // Studio IBL reflections for realistic metallic armor, weapons & wet ground sheen
@@ -808,6 +809,7 @@ export class DarkoriaScene3D {
 
       const castShadows =
         !this.isSoftwareGl &&
+        !this.isMobileDevice &&
         this.userShadowsEnabled &&
         this.quality !== 'mobile_eco' &&
         this.adaptiveScaler.getState().allowDynamicShadows;
@@ -1213,12 +1215,35 @@ export class DarkoriaScene3D {
           mote.rotation.y = elapsed * 4.0 + m;
         }
       }
-      if (
-        !frozen &&
-        this.weaponSwingSparkHex &&
-        engine.player.swingAnimTimer > this.prevSwingAnimTimer + 0.04
-      ) {
-        this.vfx.spawnWeaponEnchantSpark(px, pz, engine.player.swingAngle, this.weaponSwingSparkHex);
+    }
+    if (
+      !frozen &&
+      engine.player.swingAnimTimer > this.prevSwingAnimTimer + 0.04
+    ) {
+      const heroId = engine.hero.id;
+      const swingFxColor =
+        this.weaponSwingSparkHex ??
+        (heroId === 'kael'
+          ? '#38BDF8'
+          : heroId === 'morvan'
+            ? '#C084FC'
+            : engine.hero.accentColor);
+      this.vfx.spawnWeaponEnchantSpark(px, pz, engine.player.swingAngle, swingFxColor);
+      if (heroId === 'kael' || heroId === 'morvan') {
+        const reach = heroId === 'kael' ? 1.55 : 1.75;
+        const fxX = px + Math.cos(engine.player.swingAngle) * reach;
+        const fxZ = pz + Math.sin(engine.player.swingAngle) * reach;
+        const secColor = heroId === 'kael' ? '#F59E0B' : '#A855F7';
+        this.vfx.spawnBurst3D(
+          fxX,
+          1.28,
+          fxZ,
+          secColor,
+          this.quality === 'mobile_eco' ? 3 : 5,
+          heroId === 'kael' ? 4.8 : 4.2,
+          heroId === 'kael' ? 0.68 : 0.78,
+          heroId === 'kael' ? 2.4 : 1.4
+        );
       }
     }
     this.prevSwingAnimTimer = engine.player.swingAnimTimer;
@@ -2088,7 +2113,7 @@ export class DarkoriaScene3D {
       ctx.restore();
     });
 
-    // 3. Projected 3D Floating Damage Numbers & Skill Callouts (compact & legible)
+    // 3. Projected 3D Floating Damage Numbers & Skill Callouts (normal white, crit yellow/red larger)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const visibleFloating =
@@ -2097,21 +2122,31 @@ export class DarkoriaScene3D {
         : engine.floatingTexts;
     for (const ft of visibleFloating) {
       const progress = 1 - ft.life / Math.max(0.01, ft.maxLife);
-      const liftY = 1.6 + progress * 1.25;
+      const isCritPop = ft.scale >= 1.3;
+      const popEase =
+        progress < 0.22
+          ? 0.72 + (progress / 0.22) * (isCritPop ? 0.52 : 0.34)
+          : (isCritPop ? 1.24 : 1.06) - ((progress - 0.22) / 0.78) * 0.18;
+      const liftY = 1.65 + progress * (isCritPop ? 1.65 : 1.25);
       _projVec.set(toWorldX(ft.x), liftY, toWorldZ(ft.y));
       _projVec.project(this.camera);
       if (_projVec.z > 1) continue;
 
       const sx = (_projVec.x * 0.5 + 0.5) * width;
       const sy = (-_projVec.y * 0.5 + 0.5) * height;
-      const alpha = Math.max(0, Math.min(0.92, (ft.life / ft.maxLife) * 1.35));
-      const fontSize = Math.round(10.5 * Math.min(1.18, ft.scale));
+      const alpha = Math.max(0, Math.min(1, (ft.life / ft.maxLife) * 1.45));
+      const fontSize = Math.round(12 * Math.min(1.85, ft.scale) * popEase);
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = 'rgba(7, 5, 14, 0.88)';
+      ctx.font = `${isCritPop ? 800 : 700} ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      if (isCritPop) {
+        ctx.lineWidth = 4.2;
+        ctx.strokeStyle = 'rgba(127, 29, 29, 0.72)';
+        ctx.strokeText(ft.text, sx, sy);
+      }
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = 'rgba(7, 5, 14, 0.92)';
       ctx.strokeText(ft.text, sx, sy);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, sx, sy);

@@ -814,6 +814,8 @@ export default function App() {
       multiplayerService.leaveRoom();
     }
     setActiveMultiplayerMatch(null);
+    setOpenWorldActive(false);
+    setOpenWorldInitialSpawn(null);
     setActiveCampaignStageConfig({
       stageId,
       difficulty: safeDiff,

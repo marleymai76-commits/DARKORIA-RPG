@@ -1782,8 +1782,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
         baseScaleZ * hitXZ * phaseScale * entranceScale
       );
 
-      const flashHex = flashTimer80ms > 0.04 ? 0xffffff : 0xef4444;
-      const flashIntensity = flashTimer80ms > 0.04 ? 2.1 : 1.65;
+      const flashHex = flashTimer80ms > 0.025 ? 0xffffff : 0xfca5a5;
+      const flashIntensity = flashTimer80ms > 0.025 ? 2.65 : 1.75;
       const phaseEmissiveBoost =
         e.bossEntranceTimer && e.bossEntranceTimer > 0
           ? 1.6

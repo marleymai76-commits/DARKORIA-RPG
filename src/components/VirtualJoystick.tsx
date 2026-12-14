@@ -10,7 +10,9 @@ const MAX_RADIUS = 48;
 export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) {
   const zoneRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
+  const originRef = useRef({ x: 96, y: 0 });
   const [active, setActive] = useState(false);
+  const [pegged, setPegged] = useState(false);
   const [origin, setOrigin] = useState({ x: 96, y: 0 });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
@@ -24,6 +26,7 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
     const ky = dist > 0.5 ? Math.sin(angle) * clamped : 0;
 
     setKnob({ x: kx, y: ky });
+    setPegged(dist >= MAX_RADIUS - 1);
     const normX = dist > 4 ? kx / MAX_RADIUS : 0;
     const normY = dist > 4 ? ky / MAX_RADIUS : 0;
     onVectorChange(normX, normY);
@@ -44,7 +47,9 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
         ? { x: fixedBaseX, y: fixedBaseY }
         : { x: e.clientX, y: e.clientY };
 
-    setOrigin({ x: base.x - rect.left, y: base.y - rect.top });
+    const localOrigin = { x: base.x - rect.left, y: base.y - rect.top };
+    originRef.current = localOrigin;
+    setOrigin(localOrigin);
     setActive(true);
     updateFromClient(e.clientX, e.clientY, base);
   };
@@ -53,7 +58,7 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
     if (pointerIdRef.current !== e.pointerId) return;
     const rect = zoneRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const base = { x: rect.left + origin.x, y: rect.top + origin.y };
+    const base = { x: rect.left + originRef.current.x, y: rect.top + originRef.current.y };
     updateFromClient(e.clientX, e.clientY, base);
   };
 
@@ -61,6 +66,7 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
     if (pointerIdRef.current !== e.pointerId) return;
     pointerIdRef.current = null;
     setActive(false);
+    setPegged(false);
     setKnob({ x: 0, y: 0 });
     onVectorChange(0, 0);
   };
@@ -72,7 +78,8 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
-      className="game-surface absolute left-0 bottom-0 w-1/2 h-[58%] z-20"
+      onLostPointerCapture={handlePointerUpOrCancel}
+      className="game-surface touch-none select-none absolute left-0 bottom-0 w-1/2 h-[58%] z-20"
       aria-label="Controle direcional virtual"
     >
       {/* Visual joystick ring — always visible in fixed mode, or positioned at touch point in dynamic mode */}
@@ -93,10 +100,14 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
             ? 'radial-gradient(circle, rgba(20, 14, 34, 0.72) 48%, rgba(126, 34, 206, 0.22) 82%, rgba(245, 158, 11, 0.18) 100%)'
             : 'radial-gradient(circle, rgba(14, 11, 24, 0.58) 55%, rgba(88, 28, 135, 0.16) 100%)',
           boxShadow: active
-            ? 'inset 0 2px 10px rgba(0, 0, 0, 0.75), 0 0 18px rgba(245, 158, 11, 0.24)'
+            ? pegged
+              ? 'inset 0 2px 10px rgba(0, 0, 0, 0.78), 0 0 22px rgba(251, 191, 36, 0.38)'
+              : 'inset 0 2px 10px rgba(0, 0, 0, 0.75), 0 0 18px rgba(245, 158, 11, 0.24)'
             : 'inset 0 2px 8px rgba(0, 0, 0, 0.65)',
           border: active
-            ? '2px solid rgba(251, 191, 36, 0.72)'
+            ? pegged
+              ? '2px solid rgba(253, 224, 71, 0.92)'
+              : '2px solid rgba(251, 191, 36, 0.72)'
             : '1.5px solid rgba(168, 85, 247, 0.4)',
         }}
       >

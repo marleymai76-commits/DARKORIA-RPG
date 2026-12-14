@@ -1141,8 +1141,8 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         bottom: isCompactLandscape
           ? 'max(8px, calc(8px + env(safe-area-inset-bottom, 0px)))'
           : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
-        width: '184px',
-        height: '232px',
+        width: '196px',
+        height: '238px',
       }}
     >
       {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor */}
@@ -1250,11 +1250,11 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         </div>
       )}
 
-      {/* Active Skills 1, 2, 3 in Compact Crescent Arc (Icon-Only, ~20% Smaller) */}
+      {/* Active Skills 1, 2, 3 in Ergonomic Radial Arc around Primary Attack */}
       {([
-        { skill: skill1, slot: 1 as const, right: 112, bottom: 58, keyHint: '1' },
-        { skill: skill2, slot: 2 as const, right: 68, bottom: 100, keyHint: '2' },
-        { skill: skill3, slot: 3 as const, right: 8, bottom: 86, keyHint: '3' },
+        { skill: skill1, slot: 1 as const, right: 118, bottom: 60, keyHint: '1' },
+        { skill: skill2, slot: 2 as const, right: 78, bottom: 110, keyHint: '2' },
+        { skill: skill3, slot: 3 as const, right: 14, bottom: 102, keyHint: '3' },
       ]).map(({ skill, slot, right, bottom, keyHint }) => {
         if (!skill) return null;
         const isReady = skill.cooldown <= 0.05;
@@ -1262,7 +1262,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
           ? 100
           : Math.max(0, Math.min(100, (1 - skill.cooldown / Math.max(0.1, skill.maxCooldown)) * 100));
         const IconComp = getSkillIcon(slot);
-        const sizeClass = slot === 3 ? 'w-[42px] h-[42px]' : 'w-[40px] h-[40px]';
+        const sizeClass = slot === 3 ? 'w-[46px] h-[46px]' : 'w-[44px] h-[44px]';
 
         return (
           <div
@@ -1318,10 +1318,19 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                     strokeLinecap="round"
                   />
                 </svg>
+                {!isReady && (
+                  <span
+                    className="pointer-events-none absolute inset-0 rounded-full"
+                    style={{
+                      background: `conic-gradient(rgba(7, 5, 14, 0.78) ${(100 - pct) * 3.6}deg, transparent ${(100 - pct) * 3.6}deg)`,
+                    }}
+                    aria-hidden="true"
+                  />
+                )}
                 {isReady ? (
                   <IconComp className="relative z-10 w-4 h-4 text-amber-50 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
                 ) : (
-                  <span className="relative z-10 font-mono-num text-[11px] font-bold text-purple-200 leading-none">
+                  <span className="relative z-10 font-mono-num text-[11px] font-extrabold text-amber-100 leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                     {skill.cooldown.toFixed(1)}s
                   </span>
                 )}
@@ -1337,7 +1346,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
       {/* Tactical Dodge / Esquiva Button — Left of Basic Attack */}
       <div
         className="pointer-events-auto absolute"
-        style={{ right: '88px', bottom: '2px' }}
+        style={{ right: '92px', bottom: '6px' }}
       >
         <div className="relative">
           <button
@@ -1347,7 +1356,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               onTriggerDodge();
             }}
             disabled={!dodgeReady}
-            className={`relative w-[40px] h-[40px] rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+            className={`relative w-[44px] h-[44px] rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
               dodge.active
                 ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_14px_rgba(56,189,248,0.85)]'
                 : dodgeReady
@@ -1388,10 +1397,19 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                 strokeLinecap="round"
               />
             </svg>
+            {!dodgeReady && (
+              <span
+                className="pointer-events-none absolute inset-0 rounded-full"
+                style={{
+                  background: `conic-gradient(rgba(7, 5, 14, 0.78) ${(100 - dodgePct) * 3.6}deg, transparent ${(100 - dodgePct) * 3.6}deg)`,
+                }}
+                aria-hidden="true"
+              />
+            )}
             {dodgeReady ? (
               <Wind className="relative z-10 w-4 h-4 text-sky-100" />
             ) : (
-              <span className="relative z-10 font-mono-num text-[11px] font-bold text-sky-200 leading-none">
+              <span className="relative z-10 font-mono-num text-[11px] font-extrabold text-sky-100 leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                 {dodgeChargeCd.toFixed(1)}s
               </span>
             )}

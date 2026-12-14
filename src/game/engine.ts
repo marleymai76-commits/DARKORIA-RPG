@@ -6256,7 +6256,7 @@ export class DarkoriaEngine {
     }
 
     enemy.hp -= finalAmount;
-    enemy.hitFlashTimer = 0.11;
+    enemy.hitFlashTimer = isCrit ? 0.13 : 0.105;
     this.damageDealt += finalAmount;
     if (isCrit) {
       this.critHits++;
@@ -6278,17 +6278,23 @@ export class DarkoriaEngine {
     }
 
     audioEngine.playHit(isCrit);
+    if (isCrit && isHeroDirectHit) {
+      this.triggerShake(0.11, 5.8);
+    } else if (isHeroDirectHit && (enemy.kind === 'boss' || finalAmount >= this.player.damage * 1.45)) {
+      this.triggerShake(0.08, 3.0);
+    }
     if (this.settings.showDamageNumbers) {
+      const isHeavyCrit = isCrit && finalAmount >= this.player.damage * 1.85;
       this.addFloatingText(
-        enemy.x + (Math.random() - 0.5) * 18,
-        enemy.y - enemy.radius - 6,
+        enemy.x + (Math.random() - 0.5) * 20,
+        enemy.y - enemy.radius - (isCrit ? 12 : 6),
         isCrit ? `${finalAmount}!` : `${finalAmount}`,
-        isCrit ? '#FDE047' : '#F8FAFC',
-        isCrit ? 1.15 : 0.92
+        isHeavyCrit ? '#FF5E5B' : isCrit ? '#FDE047' : '#FFFFFF',
+        isHeavyCrit ? 1.56 : isCrit ? 1.38 : 1.0
       );
     }
 
-    this.spawnBurst(enemy.x, enemy.y, enemy.accentColor, isCrit ? 7 : 4);
+    this.spawnBurst(enemy.x, enemy.y, enemy.accentColor, isCrit ? 8 : 4);
 
     // Theron (Épico) Passive — Esmagamento Rúnico: every 3rd direct hit stuns 1.15s + AoE shockwave
     if (isHeroDirectHit && this.hero.id === 'theron' && !this.theronShockwaveLock) {
@@ -7113,15 +7119,16 @@ export class DarkoriaEngine {
     scale = 1
   ): void {
     if (this.floatingTexts.length > 35) this.floatingTexts.shift();
+    const isBigPop = scale >= 1.3;
     this.floatingTexts.push({
       x,
       y,
-      vy: -44,
+      vy: isBigPop ? -58 : -44,
       text,
       color,
       scale,
-      life: 0.72,
-      maxLife: 0.72,
+      life: isBigPop ? 0.84 : 0.72,
+      maxLife: isBigPop ? 0.84 : 0.72,
     });
   }
 

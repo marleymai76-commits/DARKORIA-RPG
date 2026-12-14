@@ -180,6 +180,10 @@ export function MainMenu({
       onOpenSettings();
       return;
     }
+    if (target === 'campaign' && onStartOpenWorld) {
+      onStartOpenWorld();
+      return;
+    }
     onNavigate(target);
   };
 
@@ -192,6 +196,10 @@ export function MainMenu({
     audioEngine.playEpicStart();
     if (isLegendComplete && onStartFinalChallenge) {
       onStartFinalChallenge();
+      return;
+    }
+    if (onStartOpenWorld) {
+      onStartOpenWorld();
       return;
     }
     onNavigate('campaign');
