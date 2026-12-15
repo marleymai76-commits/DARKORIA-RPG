@@ -127,6 +127,12 @@ export function createDefaultCampaignState(playerId: string): CampaignState {
     journal: createInitialJournalEntries(),
     fiveDragonsMasteryClaimed: false,
     narrative: createDefaultNarrativeCampaignState(),
+    regionalQuestsClaimed: [],
+    regionalQuestProgress: {},
+    heroOriginStagesClaimed: {},
+    discoveredLoreIds: ['lore_zaap_central'],
+    codexUnlockedAt: { lore_zaap_central: Date.now() },
+    ruptureArcStagesClaimed: {},
   };
 }
 
@@ -521,6 +527,32 @@ function normalizeCampaignState(
       allFiveDragonsAwakened && !normalizedNarrative.nightmareUnlocked
         ? { ...normalizedNarrative, nightmareUnlocked: true }
         : normalizedNarrative,
+    regionalQuestsClaimed: Array.isArray(rawCampaign.regionalQuestsClaimed)
+      ? rawCampaign.regionalQuestsClaimed.filter((id): id is string => typeof id === 'string')
+      : [],
+    regionalQuestProgress:
+      rawCampaign.regionalQuestProgress && typeof rawCampaign.regionalQuestProgress === 'object'
+        ? { ...rawCampaign.regionalQuestProgress }
+        : {},
+    heroOriginStagesClaimed:
+      rawCampaign.heroOriginStagesClaimed && typeof rawCampaign.heroOriginStagesClaimed === 'object'
+        ? { ...rawCampaign.heroOriginStagesClaimed }
+        : {},
+    discoveredLoreIds: Array.isArray(rawCampaign.discoveredLoreIds)
+      ? Array.from(
+          new Set(
+            rawCampaign.discoveredLoreIds.filter((id): id is string => typeof id === 'string')
+          )
+        )
+      : ['lore_zaap_central'],
+    codexUnlockedAt:
+      rawCampaign.codexUnlockedAt && typeof rawCampaign.codexUnlockedAt === 'object'
+        ? { ...rawCampaign.codexUnlockedAt }
+        : {},
+    ruptureArcStagesClaimed:
+      rawCampaign.ruptureArcStagesClaimed && typeof rawCampaign.ruptureArcStagesClaimed === 'object'
+        ? { ...rawCampaign.ruptureArcStagesClaimed }
+        : {},
   };
 }
 

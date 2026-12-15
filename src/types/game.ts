@@ -684,6 +684,12 @@ export interface CampaignState {
   journal: JournalEntry[];
   fiveDragonsMasteryClaimed?: boolean; // Phase 1 Completion Milestone: +10% all attributes & "Senhor dos Cinco Dragões" title
   narrative?: NarrativeCampaignState;
+  regionalQuestsClaimed?: string[];
+  regionalQuestProgress?: Record<string, number>;
+  heroOriginStagesClaimed?: Partial<Record<HeroId, number>>;
+  discoveredLoreIds?: string[];
+  codexUnlockedAt?: Record<string, number>;
+  ruptureArcStagesClaimed?: Partial<Record<'ato_1' | 'ato_2' | 'ato_3' | 'ato_4' | 'ato_5', number>>;
 }
 
 export interface GameSettings {

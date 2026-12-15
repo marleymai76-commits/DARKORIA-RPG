@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Navigation2,
   ScrollText,
@@ -20,6 +22,7 @@ interface OpenWorldTrackerHUDProps {
   eventTimerSec: number;
   activeBlessing?: ActiveBlessingBuff | null;
   blizzardImmune?: boolean;
+  isInCombat?: boolean;
   onOpenQuestAction?: () => void;
   onInteractEvent?: () => void;
   onOpenWorldMap?: () => void;
@@ -32,71 +35,117 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
   eventTimerSec,
   activeBlessing,
   blizzardImmune,
+  isInCombat = false,
   onOpenQuestAction,
   onInteractEvent,
   onOpenWorldMap,
 }) => {
+  const [questExpanded, setQuestExpanded] = useState(false);
+  const [eventExpanded, setEventExpanded] = useState(false);
+
   const hasBlessing = Boolean(activeBlessing && activeBlessing.expiresAt > Date.now());
   const blessingMinsLeft = hasBlessing
     ? Math.max(1, Math.ceil((activeBlessing!.expiresAt - Date.now()) / 60000))
     : 0;
 
+  if (!trackedObjective && !biomeHazard && !activeEvent && !hasBlessing) {
+    return null;
+  }
+
+  const showQuestCompact = isInCombat && !questExpanded;
+  const showEventCompact = isInCombat && !eventExpanded;
+
   return (
-    <div className="pointer-events-none fixed left-2 sm:left-3 top-[74px] sm:top-[84px] z-30 flex flex-col gap-1.5 max-w-[235px] sm:max-w-[270px]">
+    <div className="pointer-events-none flex flex-col gap-[6px] w-full max-w-full">
       {/* Active Side Quest / Clue Compass Tracker */}
       {trackedObjective && (
-        <button
-          type="button"
-          onClick={trackedObjective.inCurrentSector ? onOpenQuestAction : onOpenWorldMap}
-          className="pointer-events-auto text-left rounded-lg border border-amber-500/40 bg-[#0b0914]/88 hover:bg-[#131024]/95 px-2.5 py-1.5 shadow-lg transition cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="w-6 h-6 rounded-full border flex items-center justify-center shrink-0"
-              style={{
-                borderColor: `${trackedObjective.accentColor}99`,
-                background: `${trackedObjective.accentColor}22`,
-              }}
-              aria-hidden="true"
-            >
-              {trackedObjective.inCurrentSector ? (
-                <Sparkles
-                  className="w-3.5 h-3.5"
-                  style={{ color: trackedObjective.accentColor }}
-                />
-              ) : (
-                <Navigation2
-                  className="w-3.5 h-3.5 transition-transform duration-300"
-                  style={{
-                    color: trackedObjective.accentColor,
-                    transform: `rotate(${trackedObjective.bearingDeg}deg)`,
-                  }}
-                />
-              )}
+        showQuestCompact ? (
+          <button
+            type="button"
+            onClick={() => setQuestExpanded(true)}
+            className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-[#0b0914]/88 hover:bg-[#131024]/95 px-2 py-1 text-left shadow-md transition cursor-pointer w-fit max-w-full"
+            aria-label="Expandir pista ou missão ativa"
+          >
+            <ChevronRight className="w-3 h-3 text-amber-300 shrink-0" />
+            <Sparkles
+              className="w-3 h-3 shrink-0"
+              style={{ color: trackedObjective.accentColor }}
+            />
+            <span className="text-[10px] font-bold text-amber-200 truncate">
+              {trackedObjective.questTitle}
             </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
-                  {trackedObjective.questTitle}
+            <span className="font-mono-num text-[9px] text-zinc-400 shrink-0">
+              {trackedObjective.inCurrentSector
+                ? 'AQUI'
+                : `${trackedObjective.distance}s`}
+            </span>
+          </button>
+        ) : (
+          <div className="pointer-events-auto rounded-lg border border-amber-500/40 bg-[#0b0914]/90 shadow-lg w-full max-w-full overflow-hidden">
+            <div className="flex items-start gap-1.5 px-2 py-1.5">
+              <button
+                type="button"
+                onClick={trackedObjective.inCurrentSector ? onOpenQuestAction : onOpenWorldMap}
+                className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
+              >
+                <span
+                  className="w-5 h-5 rounded-full border flex items-center justify-center shrink-0"
+                  style={{
+                    borderColor: `${trackedObjective.accentColor}99`,
+                    background: `${trackedObjective.accentColor}22`,
+                  }}
+                  aria-hidden="true"
+                >
+                  {trackedObjective.inCurrentSector ? (
+                    <Sparkles
+                      className="w-3 h-3"
+                      style={{ color: trackedObjective.accentColor }}
+                    />
+                  ) : (
+                    <Navigation2
+                      className="w-3 h-3 transition-transform duration-300"
+                      style={{
+                        color: trackedObjective.accentColor,
+                        transform: `rotate(${trackedObjective.bearingDeg}deg)`,
+                      }}
+                    />
+                  )}
                 </span>
-                <span className="font-mono-num text-[9px] text-zinc-400 shrink-0">
-                  {trackedObjective.inCurrentSector
-                    ? 'AQUI'
-                    : `${trackedObjective.distance}s`}
-                </span>
-              </div>
-              <p className="text-[10px] text-zinc-200 leading-tight line-clamp-2">
-                {trackedObjective.objectiveLabel}
-              </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
+                      {trackedObjective.questTitle}
+                    </span>
+                    <span className="font-mono-num text-[9px] text-zinc-400 shrink-0">
+                      {trackedObjective.inCurrentSector
+                        ? 'AQUI'
+                        : `${trackedObjective.distance}s`}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-zinc-200 leading-tight line-clamp-2">
+                    {trackedObjective.objectiveLabel}
+                  </p>
+                </div>
+              </button>
+              {isInCombat && (
+                <button
+                  type="button"
+                  onClick={() => setQuestExpanded(false)}
+                  className="shrink-0 p-0.5 text-zinc-400 hover:text-amber-200 cursor-pointer"
+                  aria-label="Recolher pista"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
-        </button>
+        )
       )}
 
       {/* Active Biome Environmental Mechanic Chip */}
       {biomeHazard && (
         <div
-          className="flex items-center gap-1.5 rounded-lg border bg-[#0b0914]/82 px-2 py-1 text-[10px]"
+          className="flex items-center gap-1.5 rounded-lg border bg-[#0b0914]/84 px-2 py-1 text-[10px] w-fit max-w-full"
           style={{ borderColor: `${biomeHazard.accentColor}55` }}
         >
           <AlertTriangle
@@ -110,32 +159,67 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
         </div>
       )}
 
-      {/* Active Dynamic Sector Event Banner */}
+      {/* Active Dynamic Sector Event Banner (e.g., Fenda Arcana Instável) */}
       {activeEvent && (
-        <button
-          type="button"
-          onClick={onInteractEvent}
-          className="pointer-events-auto text-left rounded-lg border px-2.5 py-1.5 bg-[#120d22]/92 hover:bg-[#1a1330] shadow-lg transition cursor-pointer"
-          style={{ borderColor: `${activeEvent.accentColor}88` }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-[10px] font-bold text-amber-100 truncate">
-              <Compass className="w-3 h-3 shrink-0" style={{ color: activeEvent.accentColor }} />
+        showEventCompact ? (
+          <button
+            type="button"
+            onClick={() => setEventExpanded(true)}
+            className="pointer-events-auto flex items-center gap-1.5 rounded-lg border px-2 py-1 bg-[#120d22]/90 hover:bg-[#1a1330] text-left shadow-md transition cursor-pointer w-fit max-w-full"
+            style={{ borderColor: `${activeEvent.accentColor}88` }}
+            aria-label="Expandir evento do setor"
+          >
+            <ChevronRight className="w-3 h-3 text-amber-200 shrink-0" />
+            <Compass className="w-3 h-3 shrink-0" style={{ color: activeEvent.accentColor }} />
+            <span className="text-[10px] font-bold text-amber-100 truncate">
               {activeEvent.title}
             </span>
             <span className="font-mono-num text-[10px] font-bold text-amber-300 shrink-0">
               {Math.max(0, Math.ceil(eventTimerSec))}s
             </span>
+          </button>
+        ) : (
+          <div
+            className="pointer-events-auto rounded-lg border bg-[#120d22]/92 shadow-lg w-full max-w-full overflow-hidden"
+            style={{ borderColor: `${activeEvent.accentColor}88` }}
+          >
+            <div className="flex items-start gap-1.5 px-2.5 py-1.5">
+              <button
+                type="button"
+                onClick={onInteractEvent}
+                className="flex-1 min-w-0 text-left cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 text-[10px] font-bold text-amber-100 truncate">
+                    <Compass className="w-3 h-3 shrink-0" style={{ color: activeEvent.accentColor }} />
+                    {activeEvent.title}
+                  </span>
+                  <span className="font-mono-num text-[10px] font-bold text-amber-300 shrink-0">
+                    {Math.max(0, Math.ceil(eventTimerSec))}s
+                  </span>
+                </div>
+                <p className="text-[9.5px] text-zinc-300 leading-tight mt-0.5 line-clamp-2">
+                  {activeEvent.actionLabel} · {activeEvent.rewardSummary}
+                </p>
+              </button>
+              {isInCombat && (
+                <button
+                  type="button"
+                  onClick={() => setEventExpanded(false)}
+                  className="shrink-0 p-0.5 text-zinc-400 hover:text-amber-200 cursor-pointer"
+                  aria-label="Recolher evento"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-          <p className="text-[9.5px] text-zinc-300 leading-tight mt-0.5 line-clamp-2">
-            {activeEvent.actionLabel} · {activeEvent.rewardSummary}
-          </p>
-        </button>
+        )
       )}
 
       {/* Active 15-min Altar Blessing */}
       {hasBlessing && (
-        <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-950/55 px-2 py-1 text-[10px] text-amber-100">
+        <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-950/55 px-2 py-1 text-[10px] text-amber-100 w-fit max-w-full">
           <ScrollText className="w-3 h-3 text-amber-300 shrink-0" />
           <span className="truncate">
             {activeBlessing!.label} · {blessingMinsLeft}m

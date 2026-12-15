@@ -5,11 +5,14 @@ import {
   Compass,
   Crown,
   Flame,
+  Lock,
   ScrollText,
   Shield,
   Sparkles,
 } from 'lucide-react';
+import { CAMPAIGN_CHAPTERS, isChapterCompleted } from '../data/campaign';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
+import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion';
 import { audioEngine } from '../services/audio';
 import { JournalEntry, PlayerProfile } from '../types/game';
 
@@ -18,6 +21,7 @@ interface AdventureJournalScreenProps {
   onBack: () => void;
 }
 
+type JournalTab = 'chronicles' | 'chapters' | 'fragments';
 type CategoryFilter = 'all' | JournalEntry['category'];
 
 const CATEGORY_META: Record<
@@ -49,8 +53,10 @@ export function AdventureJournalScreen({
   profile,
   onBack,
 }: AdventureJournalScreenProps) {
+  const [tab, setTab] = useState<JournalTab>('chronicles');
   const [filter, setFilter] = useState<CategoryFilter>('all');
 
+  const discoveredIds = profile.campaign.discoveredLoreIds ?? [];
   const entries = profile.campaign.journal.filter((entry) =>
     filter === 'all' ? true : entry.category === filter
   );
@@ -88,124 +94,268 @@ export function AdventureJournalScreen({
             </button>
             <div className="min-w-0">
               <h1 className="font-display text-xl sm:text-2xl font-bold text-amber-200 truncate">
-                Diário de Aventuras
+                Códice &amp; Diário de Darkoria
               </h1>
               <p className="text-xs text-slate-400 truncate">
-                Registro automático de pistas, masmorras secretas, ovos recuperados e dragões despertos
+                Capítulos da história, registros de aventura e fragmentos descobertos nos 49 setores
               </p>
             </div>
           </div>
           <BookOpen className="w-5 h-5 text-amber-400 shrink-0" />
         </div>
+
+        {/* Codex Tabs */}
+        <div className="max-w-5xl mx-auto mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('chronicles');
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'chronicles'
+                ? 'bg-amber-500 border-amber-300 text-[#0B0812]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
+            }`}
+          >
+            Crônicas &amp; Registro
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('chapters');
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'chapters'
+                ? 'bg-purple-500 border-purple-300 text-white'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
+            }`}
+          >
+            Capítulos (7)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('fragments');
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'fragments'
+                ? 'bg-sky-500 border-sky-300 text-[#071019]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
+            }`}
+          >
+            Fragmentos de Lore ({discoveredIds.length}/{CODEX_LORE_FRAGMENTS.length})
+          </button>
+        </div>
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
         {/* Progress Summary Row */}
-        <section className="grid grid-cols-3 gap-3">
-          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
+        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3">
             <div className="text-[11px] text-slate-400">Pistas Decifradas</div>
-            <div className="font-mono-num text-xl font-bold text-sky-300 mt-0.5">
+            <div className="font-mono-num text-lg sm:text-xl font-bold text-sky-300 mt-0.5">
               {totalCluesFound} / 15
             </div>
           </div>
-          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3">
             <div className="text-[11px] text-slate-400">Ovos Recuperados</div>
-            <div className="font-mono-num text-xl font-bold text-amber-300 mt-0.5">
+            <div className="font-mono-num text-lg sm:text-xl font-bold text-amber-300 mt-0.5">
               {eggsFound} / 5
             </div>
           </div>
-          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3.5">
+          <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3">
             <div className="text-[11px] text-slate-400">Dragões Despertos</div>
-            <div className="font-mono-num text-xl font-bold text-emerald-300 mt-0.5">
+            <div className="font-mono-num text-lg sm:text-xl font-bold text-emerald-300 mt-0.5">
               {dragonsHatched} / 5
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#120F1D] border border-sky-500/25 p-3">
+            <div className="text-[11px] text-slate-400">Fragmentos de Lore</div>
+            <div className="font-mono-num text-lg sm:text-xl font-bold text-purple-300 mt-0.5">
+              {discoveredIds.length} / {CODEX_LORE_FRAGMENTS.length}
             </div>
           </div>
         </section>
 
-        {/* Category Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[#120F1D] border border-purple-500/25 rounded-xl">
-          {(
-            ['all', 'historia', 'pista', 'masmorra', 'guardiao', 'ovo', 'dragao'] as CategoryFilter[]
-          ).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => {
-                audioEngine.playUiClick();
-                setFilter(cat);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                filter === cat
-                  ? 'bg-amber-500 text-[#0B0812]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {cat === 'all' ? 'Todos' : CATEGORY_META[cat].label}
-            </button>
-          ))}
-        </div>
-
-        {/* Chronicle Entries */}
-        <section className="space-y-3">
-          {entries.length === 0 ? (
-            <div className="rounded-2xl bg-[#120F1D] border border-purple-500/20 p-8 text-center text-sm text-slate-400">
-              Nenhum registro nesta categoria ainda. Explore as regiões no Mapa do Mundo para registrar novas descobertas.
+        {tab === 'chronicles' && (
+          <>
+            {/* Category Filter Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[#120F1D] border border-purple-500/25 rounded-xl">
+              {(
+                ['all', 'historia', 'pista', 'masmorra', 'guardiao', 'ovo', 'dragao'] as CategoryFilter[]
+              ).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setFilter(cat);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    filter === cat
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {cat === 'all' ? 'Todos' : CATEGORY_META[cat].label}
+                </button>
+              ))}
             </div>
-          ) : (
-            entries.map((entry) => {
-              const meta = CATEGORY_META[entry.category];
-              const eggDef = entry.eggId ? DRAGON_EGG_MAP[entry.eggId] : null;
-              const EntryIcon =
-                entry.category === 'pista'
-                  ? Compass
-                  : entry.category === 'masmorra'
-                    ? Shield
-                    : entry.category === 'guardiao'
-                      ? Crown
-                      : entry.category === 'ovo'
-                        ? Sparkles
-                        : entry.category === 'dragao'
-                          ? Flame
-                          : ScrollText;
 
+            {/* Chronicle Entries */}
+            <section className="space-y-3">
+              {entries.length === 0 ? (
+                <div className="rounded-2xl bg-[#120F1D] border border-purple-500/20 p-8 text-center text-sm text-slate-400">
+                  Nenhum registro nesta categoria ainda. Explore as regiões no Mapa 7×7 para registrar novas descobertas.
+                </div>
+              ) : (
+                entries.map((entry) => {
+                  const meta = CATEGORY_META[entry.category];
+                  const eggDef = entry.eggId ? DRAGON_EGG_MAP[entry.eggId] : null;
+                  const EntryIcon =
+                    entry.category === 'pista'
+                      ? Compass
+                      : entry.category === 'masmorra'
+                        ? Shield
+                        : entry.category === 'guardiao'
+                          ? Crown
+                          : entry.category === 'ovo'
+                            ? Sparkles
+                            : entry.category === 'dragao'
+                              ? Flame
+                              : ScrollText;
+
+                  return (
+                    <article
+                      key={entry.id}
+                      className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-4 flex items-start gap-3.5"
+                    >
+                      <div
+                        className="w-10 h-10 rounded-xl bg-[#1A152B] border border-amber-500/30 flex items-center justify-center shrink-0"
+                        style={
+                          eggDef
+                            ? { borderColor: `${eggDef.primaryColor}88`, color: eggDef.glowColor }
+                            : undefined
+                        }
+                      >
+                        <EntryIcon className="w-5 h-5" />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className={`font-bold uppercase tracking-wider ${meta.colorClass}`}>
+                            {meta.label}
+                            {eggDef ? ` · ${eggDef.regionName}` : ''}
+                          </span>
+                          <span className="font-mono-num text-slate-500">
+                            {formatDate(entry.timestamp)}
+                          </span>
+                        </div>
+                        <h2 className="font-display text-base font-bold text-amber-100 mt-1">
+                          {entry.title}
+                        </h2>
+                        <p className="text-sm text-slate-300 leading-relaxed mt-1">
+                          {entry.text}
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </section>
+          </>
+        )}
+
+        {tab === 'chapters' && (
+          <section className="space-y-3">
+            {CAMPAIGN_CHAPTERS.map((chapter) => {
+              const narrative = profile.campaign.narrative;
+              const completed = narrative ? isChapterCompleted(narrative, chapter.id) : false;
+              const dlg = CHAPTER_NARRATIVES[chapter.id];
               return (
                 <article
-                  key={entry.id}
-                  className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-4 flex items-start gap-3.5"
+                  key={chapter.id}
+                  className="rounded-2xl bg-[#120F1D] border p-4 space-y-2"
+                  style={{ borderColor: `${chapter.accentColor}55` }}
                 >
-                  <div
-                    className="w-10 h-10 rounded-xl bg-[#1A152B] border border-amber-500/30 flex items-center justify-center shrink-0"
-                    style={
-                      eggDef
-                        ? { borderColor: `${eggDef.primaryColor}88`, color: eggDef.glowColor }
-                        : undefined
-                    }
-                  >
-                    <EntryIcon className="w-5 h-5" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider"
+                      style={{ color: chapter.accentColor }}
+                    >
+                      {chapter.regionLabel}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md border ${
+                        completed
+                          ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
+                          : 'bg-black/40 border-white/15 text-slate-300'
+                      }`}
+                    >
+                      {completed ? 'Concluído ✓' : 'Em andamento'}
+                    </span>
                   </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className={`font-bold uppercase tracking-wider ${meta.colorClass}`}>
-                        {meta.label}
-                        {eggDef ? ` · ${eggDef.regionName}` : ''}
-                      </span>
-                      <span className="font-mono-num text-slate-500">
-                        {formatDate(entry.timestamp)}
-                      </span>
+                  <h2 className="font-display text-lg font-bold text-amber-100">
+                    {chapter.title}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {chapter.loreSummary}
+                  </p>
+                  {dlg && (
+                    <div className="rounded-xl bg-[#0B0814] border border-white/10 p-3 space-y-1.5 text-xs">
+                      <div className="font-bold text-amber-300">{dlg.introSpeaker}</div>
+                      <p className="italic text-slate-200">“{dlg.introText}”</p>
+                      <div className="text-rose-300/90 pt-1 border-t border-white/10">
+                        <strong>Chefe:</strong> {dlg.preBossLine}
+                      </div>
+                      {completed && (
+                        <div className="text-emerald-300 pt-1 border-t border-white/10">
+                          <strong>{dlg.aftermathTitle}:</strong> {dlg.aftermathText}
+                        </div>
+                      )}
                     </div>
-                    <h2 className="font-display text-base font-bold text-amber-100 mt-1">
-                      {entry.title}
-                    </h2>
-                    <p className="text-sm text-slate-300 leading-relaxed mt-1">
-                      {entry.text}
-                    </p>
-                  </div>
+                  )}
                 </article>
               );
-            })
-          )}
-        </section>
+            })}
+          </section>
+        )}
+
+        {tab === 'fragments' && (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {CODEX_LORE_FRAGMENTS.map((frag) => {
+              const found = discoveredIds.includes(frag.id);
+              return (
+                <article
+                  key={frag.id}
+                  className={`rounded-2xl border p-4 space-y-2 ${
+                    found
+                      ? 'bg-[#120F1D]'
+                      : 'bg-[#0C0915] border-white/10 opacity-75'
+                  }`}
+                  style={found ? { borderColor: `${frag.accentColor}66` } : undefined}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                    <span style={{ color: found ? frag.accentColor : '#94A3B8' }}>
+                      {frag.regionLabel}
+                      {frag.coords ? ` · (${frag.coords.x}, ${frag.coords.y})` : ''}
+                    </span>
+                    {!found && <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                  </div>
+                  <h2 className="font-display text-base font-bold text-amber-100">
+                    {found ? frag.title : 'Fragmento Desconhecido'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {found ? frag.text : frag.hint}
+                  </p>
+                </article>
+              );
+            })}
+          </section>
+        )}
       </main>
     </div>
   );

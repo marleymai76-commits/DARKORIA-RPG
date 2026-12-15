@@ -32,11 +32,23 @@ import {
 import { CAMPAIGN_LORE, DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import { BOSS_MAP } from '../data/enemies';
 import { MAP_LOOKUP } from '../data/maps';
+import {
+  AZRAK_RUPTURE_ACTS,
+  CHAPTER_NARRATIVES,
+  HERO_ORIGIN_ARCS,
+  REGIONAL_SIDE_QUESTS,
+  claimHeroOriginStage,
+  claimRegionalQuest,
+  claimRuptureActStage,
+} from '../data/storyExpansion';
 import { audioEngine } from '../services/audio';
+import { playerRepository } from '../services/storage';
 import {
   CampaignChapterId,
   CampaignDifficulty,
   CampaignRegionId,
+  DragonId,
+  HeroId,
   PlayerProfile,
   ScreenId,
 } from '../types/game';
@@ -48,11 +60,18 @@ interface CampaignScreenProps {
   onStartCampaignCoop?: (stageId: string, difficulty: CampaignDifficulty) => void;
   onClaimChapterReward?: (chapterId: CampaignChapterId) => void;
   onClaimFiveDragonsMastery: () => void;
+  onUpdateProfile?: (next: PlayerProfile) => void;
   onNavigate: (screen: ScreenId) => void;
   onBack: () => void;
 }
 
-type CampaignTab = 'narrative' | 'expeditions';
+type CampaignTab =
+  | 'narrative'
+  | 'rupture_arc'
+  | 'expeditions'
+  | 'side_quests'
+  | 'hero_origins'
+  | 'chronicles';
 
 function formatStageClock(sec: number): string {
   const s = Math.max(0, Math.round(sec));
@@ -68,11 +87,20 @@ export function CampaignScreen({
   onStartCampaignCoop,
   onClaimChapterReward,
   onClaimFiveDragonsMastery,
+  onUpdateProfile,
   onNavigate,
   onBack,
 }: CampaignScreenProps) {
   const [tab, setTab] = useState<CampaignTab>('narrative');
+  const [questRegionFilter, setQuestRegionFilter] = useState<'all' | DragonId>('all');
+  const [selectedOriginHero, setSelectedOriginHero] = useState<HeroId>(profile.selectedHeroId);
+  const [storyFeedback, setStoryFeedback] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const regionalClaimed = profile.campaign.regionalQuestsClaimed ?? [];
+  const activeOriginArc =
+    HERO_ORIGIN_ARCS.find((a) => a.heroId === selectedOriginHero) ?? HERO_ORIGIN_ARCS[0];
+  const originClaimedCount = profile.campaign.heroOriginStagesClaimed?.[activeOriginArc.heroId] ?? 0;
 
   const narrative = normalizeNarrativeCampaignState(profile.campaign.narrative);
   const [selectedChapterId, setSelectedChapterId] = useState<CampaignChapterId>(
@@ -158,6 +186,17 @@ export function CampaignScreen({
               type="button"
               onClick={() => {
                 audioEngine.playUiClick();
+                onNavigate('journal');
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#1A152B] hover:bg-[#231D3A] border border-sky-500/35 text-sky-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-4 h-4 text-sky-300" />
+              <span>Códice / Diário</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
                 onNavigate('treasures');
               }}
               className="min-h-[40px] px-3.5 rounded-xl bg-[#1A152B] hover:bg-[#231D3A] border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -202,8 +241,74 @@ export function CampaignScreen({
             }`}
           >
             <Compass className="w-3.5 h-3.5" />
-            <span>Expedições Livres (5 Dragões)</span>
+            <span>Expedições Livres</span>
             <span className="font-mono-num text-[11px] opacity-85">{foundCount}/5</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('side_quests');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'side_quests'
+                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 border-emerald-300 text-[#07120E] shadow-[0_0_18px_rgba(16,185,129,0.28)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-emerald-400/50'
+            }`}
+          >
+            <Swords className="w-3.5 h-3.5" />
+            <span>Secundárias &amp; Contratos</span>
+            <span className="font-mono-num text-[11px] opacity-85">
+              {regionalClaimed.length}/{REGIONAL_SIDE_QUESTS.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('hero_origins');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'hero_origins'
+                ? 'bg-gradient-to-r from-sky-500 to-indigo-500 border-sky-300 text-white shadow-[0_0_18px_rgba(56,189,248,0.28)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-sky-400/50'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Origem dos Heróis</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('rupture_arc');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'rupture_arc'
+                ? 'bg-gradient-to-r from-rose-600 to-amber-500 border-amber-300 text-white shadow-[0_0_18px_rgba(244,63,94,0.3)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-rose-400/50'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>Arco da Ruptura (5 Atos)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('chronicles');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'chronicles'
+                ? 'bg-gradient-to-r from-amber-600 to-yellow-500 border-amber-200 text-[#0B0812] shadow-[0_0_18px_rgba(251,191,36,0.28)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-amber-400/50'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Crônicas</span>
           </button>
         </div>
       </header>
@@ -627,6 +732,25 @@ export function CampaignScreen({
                   <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                     {activeChapter.loreSummary}
                   </p>
+                  {CHAPTER_NARRATIVES[activeChapter.id] && (
+                    <div className="mt-2 rounded-xl border border-amber-500/25 bg-[#0D0A18]/90 p-3 space-y-1.5 text-xs">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        {CHAPTER_NARRATIVES[activeChapter.id].introSpeaker}
+                      </div>
+                      <p className="italic text-slate-200 leading-relaxed">
+                        “{CHAPTER_NARRATIVES[activeChapter.id].introText}”
+                      </p>
+                      <div className="text-[11px] text-rose-300/90 pt-1 border-t border-white/10">
+                        <strong>Antes do chefe:</strong> {CHAPTER_NARRATIVES[activeChapter.id].preBossLine}
+                      </div>
+                      {activeChapterCompleted && (
+                        <div className="text-[11px] text-emerald-300 pt-1 border-t border-white/10">
+                          <strong>{CHAPTER_NARRATIVES[activeChapter.id].aftermathTitle}:</strong>{' '}
+                          {CHAPTER_NARRATIVES[activeChapter.id].aftermathText}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Chapter Dragon Egg / Milestone Box */}
@@ -1178,6 +1302,490 @@ export function CampaignScreen({
               </div>
             </section>
           </>
+        )}
+
+        {tab === 'side_quests' && (
+          <section className="space-y-4">
+            <div className="rounded-2xl border border-emerald-500/30 bg-[#120F1D] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-emerald-200">
+                  Missões Secundárias &amp; Contratos Regionais
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  3 contratos exclusivos em cada região elemental (15 no total) com coordenadas da grade 7×7 e recompensas reais.
+                </p>
+              </div>
+              <div className="font-mono-num text-sm font-bold text-amber-300 shrink-0">
+                {regionalClaimed.length} / {REGIONAL_SIDE_QUESTS.length} concluídas
+              </div>
+            </div>
+
+            {storyFeedback && (
+              <div className="rounded-xl border border-amber-400/50 bg-amber-950/40 px-3.5 py-2 text-xs font-semibold text-amber-100">
+                {storyFeedback}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'ignar', 'glacius', 'sylvara', 'noxar', 'aetherion'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setQuestRegionFilter(r);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold uppercase tracking-wide cursor-pointer ${
+                    questRegionFilter === r
+                      ? 'bg-emerald-500 border-emerald-300 text-[#07120E]'
+                      : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-emerald-400/50'
+                  }`}
+                >
+                  {r === 'all' ? 'Todas (15)' : r}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {REGIONAL_SIDE_QUESTS.filter((q) =>
+                questRegionFilter === 'all' ? true : q.dragonId === questRegionFilter
+              ).map((quest) => {
+                const isClaimed = regionalClaimed.includes(quest.id);
+                return (
+                  <article
+                    key={quest.id}
+                    className="rounded-2xl border bg-[#120F1D] p-4 flex flex-col justify-between gap-3"
+                    style={{ borderColor: isClaimed ? 'rgba(16,185,129,0.5)' : `${quest.accentColor}55` }}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                        <span style={{ color: quest.accentColor }}>{quest.regionLabel}</span>
+                        <span className="font-mono-num text-slate-400">
+                          ({quest.targetCoords.x}, {quest.targetCoords.y})
+                        </span>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-amber-100">
+                        {quest.title}
+                      </h3>
+                      <p className="text-[11px] italic text-slate-300 leading-relaxed">
+                        {quest.dialogueIntro}
+                      </p>
+                      <div className="rounded-lg bg-[#0B0814] border border-white/10 px-2.5 py-2 text-[11px] text-slate-200">
+                        <strong className="text-amber-300">Objetivo:</strong> {quest.objectiveLabel}
+                      </div>
+                      <div className="text-[11px] text-emerald-300/95 font-medium">
+                        Recompensa: {quest.rewards.coins} Ouro · {quest.rewards.crystals} Diamantes ·{' '}
+                        {quest.rewards.xp} XP
+                        {quest.rewards.itemLabel ? ` · ${quest.rewards.itemLabel}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playUiClick();
+                          onNavigate('world_map');
+                        }}
+                        className="flex-1 min-h-[36px] rounded-xl bg-[#1A152B] hover:bg-[#231D3A] border border-purple-500/35 text-xs font-semibold text-slate-100 cursor-pointer"
+                      >
+                        Mapa 7×7
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isClaimed}
+                        onClick={() => {
+                          const res = claimRegionalQuest(profile, quest.id);
+                          if (!res.claimed) return;
+                          audioEngine.playUiClick();
+                          playerRepository.saveProfile(res.profile);
+                          onUpdateProfile?.(res.profile);
+                          setStoryFeedback(
+                            `Contrato concluído: ${quest.title}! (+${quest.rewards.coins} Ouro, +${quest.rewards.crystals} Diamantes)`
+                          );
+                        }}
+                        className={`flex-1 min-h-[36px] rounded-xl text-xs font-bold cursor-pointer ${
+                          isClaimed
+                            ? 'bg-emerald-950/60 border border-emerald-400/40 text-emerald-300 cursor-default'
+                            : 'bg-gradient-to-r from-amber-500 to-orange-400 text-[#0B0812] hover:brightness-110'
+                        }`}
+                      >
+                        {isClaimed ? 'Resgatada ✓' : 'Resgatar'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {tab === 'hero_origins' && (
+          <section className="space-y-4">
+            <div className="rounded-2xl border border-sky-500/30 bg-[#120F1D] p-4 sm:p-5">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-sky-200">
+                Missões de Origem dos 5 Heróis
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Descubra o vínculo de Kael, Lunara, Morvan, Ryker e Theron com os dragões ancestrais em arcos pessoais de 3 etapas.
+              </p>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {HERO_ORIGIN_ARCS.map((arc) => {
+                  const done = profile.campaign.heroOriginStagesClaimed?.[arc.heroId] ?? 0;
+                  return (
+                    <button
+                      key={arc.heroId}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        setSelectedOriginHero(arc.heroId);
+                        setStoryFeedback(null);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold flex items-center gap-2 cursor-pointer ${
+                        selectedOriginHero === arc.heroId
+                          ? 'bg-[#1D1633] text-white'
+                          : 'bg-[#0C0916] border-purple-500/25 text-slate-300 hover:text-white'
+                      }`}
+                      style={
+                        selectedOriginHero === arc.heroId
+                          ? { borderColor: arc.accentColor }
+                          : undefined
+                      }
+                    >
+                      <span>{arc.heroName}</span>
+                      <span className="font-mono-num text-[10px] opacity-80">{done}/3</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {storyFeedback && (
+              <div className="rounded-xl border border-amber-400/50 bg-amber-950/40 px-3.5 py-2 text-xs font-semibold text-amber-100">
+                {storyFeedback}
+              </div>
+            )}
+
+            <div
+              className="rounded-2xl border bg-[#120F1D] p-4 sm:p-5 space-y-4"
+              style={{ borderColor: `${activeOriginArc.accentColor}66` }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div
+                    className="text-[10px] font-bold uppercase tracking-wider"
+                    style={{ color: activeOriginArc.accentColor }}
+                  >
+                    {activeOriginArc.heroName} · Dragão ligado: {activeOriginArc.linkedDragonId.toUpperCase()}
+                  </div>
+                  <h3 className="font-display text-xl font-bold text-amber-100">
+                    {activeOriginArc.arcTitle}
+                  </h3>
+                </div>
+                <span className="rounded-lg border border-amber-400/40 bg-amber-950/40 px-3 py-1 text-xs font-semibold text-amber-200">
+                  Maestria: {activeOriginArc.masteryTitle}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                {activeOriginArc.stages.map((stage) => {
+                  const completed = stage.stageIndex < originClaimedCount;
+                  const unlocked = stage.stageIndex === originClaimedCount;
+                  return (
+                    <article
+                      key={stage.stageIndex}
+                      className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                        completed
+                          ? 'bg-emerald-950/20 border-emerald-400/45'
+                          : unlocked
+                            ? 'bg-[#171229] border-amber-400/55'
+                            : 'bg-[#0C0915] border-white/10 opacity-75'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Etapa {stage.stageIndex + 1} / 3
+                        </div>
+                        <h4 className="font-display text-base font-bold text-amber-100">
+                          {stage.title}
+                        </h4>
+                        <p className="text-xs italic text-slate-300 leading-relaxed">
+                          {stage.dialogue}
+                        </p>
+                        <div className="text-[11px] text-sky-200 pt-1">
+                          {stage.objectiveLabel}
+                        </div>
+                        <div className="text-[11px] text-emerald-300 font-medium">
+                          +{stage.coins} Ouro · +{stage.crystals} Diamantes · +{stage.xp} XP
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          const res = claimHeroOriginStage(
+                            profile,
+                            activeOriginArc.heroId,
+                            stage.stageIndex
+                          );
+                          if (!res.claimed) return;
+                          audioEngine.playUiClick();
+                          playerRepository.saveProfile(res.profile);
+                          onUpdateProfile?.(res.profile);
+                          setStoryFeedback(
+                            res.masteryUnlocked
+                              ? `Arco completo! Maestria desbloqueada: ${activeOriginArc.masteryTitle}!`
+                              : `Etapa concluída: ${stage.title}!`
+                          );
+                        }}
+                        className={`w-full min-h-[38px] rounded-xl text-xs font-bold cursor-pointer ${
+                          completed
+                            ? 'bg-emerald-950/70 border border-emerald-400/40 text-emerald-300 cursor-default'
+                            : unlocked
+                              ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white hover:brightness-110'
+                              : 'bg-black/40 border border-white/10 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {completed
+                          ? 'Concluída ✓'
+                          : unlocked
+                            ? 'Concluir Etapa'
+                            : 'Bloqueada'}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {tab === 'rupture_arc' && (
+          <section className="space-y-4">
+            <div className="rounded-2xl border border-rose-500/35 bg-gradient-to-br from-[#1C0D1B] via-[#120D1E] to-[#191128] p-4 sm:p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                Arco Narrativo Completo · 5 Atos · 15 Etapas
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-amber-100 mt-0.5">
+                O Arco da Ruptura de Azrak
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                Atravesse as 5 regiões elementais de Darkoria (Ignar, Glacius, Sylvara, Noxar e Aetherion) até o trono partido de Azrak.
+              </p>
+            </div>
+
+            {storyFeedback && (
+              <div className="rounded-xl border border-amber-400/50 bg-amber-950/40 px-3.5 py-2 text-xs font-semibold text-amber-100">
+                {storyFeedback}
+              </div>
+            )}
+
+            <div className="space-y-4">
+              {AZRAK_RUPTURE_ACTS.map((act) => {
+                const claimedCount = profile.campaign.ruptureArcStagesClaimed?.[act.id] ?? 0;
+                const actDone = claimedCount >= 3;
+                return (
+                  <article
+                    key={act.id}
+                    className="rounded-2xl border bg-[#120F1D] p-4 sm:p-5 space-y-3.5"
+                    style={{ borderColor: actDone ? 'rgba(16,185,129,0.55)' : `${act.accentColor}66` }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div
+                          className="text-[10px] font-bold uppercase tracking-wider"
+                          style={{ color: act.accentColor }}
+                        >
+                          {act.actNumber} · {act.regionLabel}
+                        </div>
+                        <h3 className="font-display text-lg sm:text-xl font-bold text-amber-100">
+                          {act.title}
+                        </h3>
+                      </div>
+                      <span
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                          actDone
+                            ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-300'
+                            : 'bg-black/40 border-white/15 text-amber-200'
+                        }`}
+                      >
+                        {actDone ? 'Ato Concluído ✓' : `${claimedCount}/3 Etapas`}
+                      </span>
+                    </div>
+
+                    {/* Narrative Prologue & Boss Dialogues */}
+                    <div className="rounded-xl border border-white/10 bg-[#0B0814] p-3 space-y-1.5 text-xs">
+                      <p className="text-slate-200 leading-relaxed">{act.prologue}</p>
+                      <div className="text-rose-300/95 italic pt-1 border-t border-white/10">
+                        <strong className="not-italic">Antes de {act.bossName}:</strong> {act.preBossDialogue}
+                      </div>
+                      {actDone && (
+                        <div className="text-emerald-300 italic pt-1 border-t border-white/10">
+                          <strong className="not-italic">Desfecho:</strong> {act.postBossDialogue}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-amber-300 pt-1">
+                        <strong>Recompensa do Ato:</strong> {act.eggRewardLabel}
+                      </div>
+                    </div>
+
+                    {/* 3 Act Stages */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {act.stages.map((stage) => {
+                        const completed = stage.stageIndex < claimedCount;
+                        const unlocked = stage.stageIndex === claimedCount;
+                        return (
+                          <div
+                            key={stage.stageIndex}
+                            className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
+                              completed
+                                ? 'bg-emerald-950/20 border-emerald-400/40'
+                                : unlocked
+                                  ? 'bg-[#171229] border-amber-400/55'
+                                  : 'bg-[#0C0915] border-white/10 opacity-75'
+                            }`}
+                          >
+                            <div className="space-y-1">
+                              <div className="font-display text-sm font-bold text-amber-100">
+                                {stage.title}
+                              </div>
+                              <p className="text-[11px] text-slate-300 leading-snug">
+                                {stage.objectiveLabel}
+                              </p>
+                              <div className="text-[11px] text-emerald-300 font-medium pt-0.5">
+                                +{stage.coins} Ouro · +{stage.crystals} Diam. · +{stage.xp} XP · +
+                                {stage.storyFragments} Frag.
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={!unlocked}
+                              onClick={() => {
+                                const res = claimRuptureActStage(
+                                  profile,
+                                  act.id,
+                                  stage.stageIndex
+                                );
+                                if (!res.claimed) return;
+                                audioEngine.playUiClick();
+                                playerRepository.saveProfile(res.profile);
+                                onUpdateProfile?.(res.profile);
+                                setStoryFeedback(
+                                  res.actCompleted
+                                    ? `${act.actNumber} concluído! Fragmento de história adicionado às Crônicas.`
+                                    : `Etapa concluída: ${stage.title}!`
+                                );
+                              }}
+                              className={`w-full min-h-[36px] rounded-xl text-xs font-bold cursor-pointer ${
+                                completed
+                                  ? 'bg-emerald-950/70 border border-emerald-400/40 text-emerald-300 cursor-default'
+                                  : unlocked
+                                    ? 'bg-gradient-to-r from-amber-500 to-orange-400 text-[#0B0812] hover:brightness-110'
+                                    : 'bg-black/40 border border-white/10 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              {completed
+                                ? 'Concluída ✓'
+                                : unlocked
+                                  ? stage.isBoss
+                                    ? 'Concluir Chefe'
+                                    : 'Concluir Etapa'
+                                  : 'Bloqueada'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {tab === 'chronicles' && (
+          <section className="space-y-4">
+            <div className="rounded-2xl border border-amber-500/30 bg-[#120F1D] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-amber-200">
+                  Crônicas de Darkoria
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Releia os atos da Ruptura de Azrak e capítulos da campanha já desbloqueados.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onNavigate('journal');
+                }}
+                className="min-h-[38px] px-4 rounded-xl bg-[#1A152B] hover:bg-[#231D3A] border border-sky-500/35 text-xs font-bold text-sky-200 cursor-pointer"
+              >
+                Abrir Códice Completo
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {AZRAK_RUPTURE_ACTS.map((act) => {
+                const count = profile.campaign.ruptureArcStagesClaimed?.[act.id] ?? 0;
+                const unlocked = count > 0;
+                return (
+                  <article
+                    key={act.id}
+                    className={`rounded-2xl border p-4 space-y-1.5 ${
+                      unlocked ? 'bg-[#120F1D]' : 'bg-[#0C0915] border-white/10 opacity-70'
+                    }`}
+                    style={unlocked ? { borderColor: `${act.accentColor}66` } : undefined}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                      <span style={{ color: unlocked ? act.accentColor : '#94A3B8' }}>
+                        {act.actNumber} · {act.regionLabel}
+                      </span>
+                      <span className="text-slate-400">
+                        {count >= 3 ? 'Completo ✓' : unlocked ? `${count}/3 lido` : 'Bloqueado'}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-amber-100">
+                      {unlocked ? act.title : 'Capítulo ainda não desbloqueado'}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      {unlocked
+                        ? `${act.prologue} ${count >= 3 ? act.postBossDialogue : ''}`
+                        : `Avance pelo ${act.actNumber} na aba Arco da Ruptura para revelar esta crônica.`}
+                    </p>
+                  </article>
+                );
+              })}
+
+              {CAMPAIGN_CHAPTERS.map((ch) => {
+                const dlg = CHAPTER_NARRATIVES[ch.id];
+                const completed = isChapterCompleted(narrative, ch.id);
+                return (
+                  <article
+                    key={ch.id}
+                    className="rounded-2xl border border-purple-500/25 bg-[#120F1D] p-4 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                      <span style={{ color: ch.accentColor }}>{ch.regionLabel}</span>
+                      <span className={completed ? 'text-emerald-300' : 'text-slate-400'}>
+                        {completed ? 'Concluído ✓' : 'Capítulo'}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-amber-100">{ch.title}</h3>
+                    {dlg && (
+                      <p className="text-xs sm:text-sm italic text-slate-300 leading-relaxed">
+                        “{dlg.introText}” — <span className="not-italic text-amber-300">{dlg.introSpeaker}</span>
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
         )}
       </main>
     </div>

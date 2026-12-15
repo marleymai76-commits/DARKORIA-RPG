@@ -77,6 +77,7 @@ import { VirtualJoystick } from './VirtualJoystick';
 import { WorldMapModal } from './WorldMapModal';
 import { BlacksmithTorinModal } from './BlacksmithTorinModal';
 import { FloatingWorldChat } from './FloatingWorldChat';
+import { getLoreFragmentForCoords, unlockLoreFragment } from '../data/storyExpansion';
 
 interface GameplayScreenProps {
   profile: PlayerProfile;
@@ -304,6 +305,16 @@ export function GameplayScreen({
     const rolled = rollDynamicSectorEvent(openWorldTile);
     setSectorEvent(rolled);
     setSectorEventTimer(rolled ? rolled.durationSec : 0);
+
+    const loreHit = getLoreFragmentForCoords(openWorldTile.coords);
+    if (loreHit) {
+      const res = unlockLoreFragment(profile, loreHit.id);
+      if (res.unlocked) {
+        playerRepository.saveProfile(res.profile);
+        onUpdateProfile?.(res.profile);
+        setExplorationToast(`Códice descoberto: ${loreHit.title}`);
+      }
+    }
   }, [openWorldTile?.id]);
 
   useEffect(() => {
@@ -1855,10 +1866,10 @@ export function GameplayScreen({
 
         {/* Below Row 1: Dynamic 2-Column (Portrait) or 3-Column (Landscape) Flex Layout */}
         <div className="w-full max-w-6xl mx-auto flex items-start justify-between gap-2">
-          {/* Left Column (Objective, Buffs, Dragon — plus Boss Bars in Portrait) */}
+          {/* Single Left Vertical HUD Stack (Objective, Dragon, Pistas, Biome Hazard, Events, Combate Rúnico — max 62vw so it never hits Minimap) */}
           <div
-            className={`min-w-0 flex flex-col items-start gap-1 ${
-              isLandscape ? 'shrink-0 w-[184px] sm:w-[228px]' : 'flex-1 max-w-[232px]'
+            className={`pointer-events-none min-w-0 flex flex-col items-start gap-[6px] max-w-[62vw] ${
+              isLandscape ? 'shrink-0 w-[192px] sm:w-[238px]' : 'flex-1'
             }`}
           >
             <StageObjectiveAndBuffsPanel
@@ -1877,6 +1888,76 @@ export function GameplayScreen({
               onTriggerDragonCommand={handleTriggerDragonCommand}
               onTriggerDragonSkill={handleTriggerDragonSkill}
             />
+
+            {/* Open World 7x7: Stacked Pistas, Biome Hazard (e.g. Fissuras de Magma), Dynamic Event (e.g. Fenda Arcana) & Blessing */}
+            {openWorldTile && (
+              <OpenWorldTrackerHUD
+                trackedObjective={getActiveTrackedObjective(profile, openWorldTile.coords)}
+                biomeHazard={getSectorBiomeHazard(openWorldTile)}
+                activeEvent={sectorEvent}
+                eventTimerSec={sectorEventTimer}
+                activeBlessing={profile.worldExploration?.activeBlessing}
+                blizzardImmune={Boolean(profile.worldExploration?.permanentExplorationBuffs?.blizzardImmunity)}
+                isInCombat={Boolean(
+                  engineRef.current?.openWorldPhase === 'battle' ||
+                    hud.bossActive ||
+                    hud.miniBossActive
+                )}
+                onOpenWorldMap={() => setMapModalOpen(true)}
+                onOpenQuestAction={() => {
+                  const obj = getActiveTrackedObjective(profile, openWorldTile.coords);
+                  if (!obj || !obj.inCurrentSector) return;
+                  const res = completeSideQuestStage(profile, obj.questId, obj.stageIndex);
+                  playerRepository.saveProfile(res.profile);
+                  onUpdateProfile?.(res.profile);
+                  setExplorationToast(
+                    res.dungeonUnlocked
+                      ? `Masmorra desbloqueada! ${res.rewardLabel}`
+                      : `Pista ${(res.clueUnlocked ?? 0) + 1} descoberta! ${res.rewardLabel}`
+                  );
+                }}
+                onInteractEvent={() => {
+                  if (!sectorEvent) return;
+                  if (sectorEvent.type === 'altar_juramentos') {
+                    const updated = applyAltarBlessing(profile, 'crit');
+                    playerRepository.saveProfile(updated);
+                    onUpdateProfile?.(updated);
+                    setExplorationToast('Altar dos Juramentos: +15% Crítico por 15 min!');
+                    setSectorEvent(null);
+                  } else if (sectorEvent.type === 'fenda_arcana') {
+                    const echoRes = unlockLoreFragment(profile, 'lore_runic_echo');
+                    if (echoRes.unlocked) {
+                      playerRepository.saveProfile(echoRes.profile);
+                      onUpdateProfile?.(echoRes.profile);
+                      setExplorationToast('Fenda selada! Fragmento do Códice descoberto: Eco das Hordas Rúnicas');
+                    } else {
+                      setExplorationToast('Fenda Arcana ativada! Próxima pista marcada na bússola.');
+                    }
+                    setSectorEvent(null);
+                  } else if (sectorEvent.type === 'mercador_errante') {
+                    setNpcModalOpen(true);
+                  } else {
+                    setExplorationToast('Baú Selado: derrote o Guardião em até 35s!');
+                    setSectorEvent(null);
+                  }
+                }}
+              />
+            )}
+
+            {/* Open World Phase 2: Combate Rúnico Banner stacked cleanly in the same column */}
+            {openWorldTile &&
+              engineRef.current?.openWorldPhase === 'battle' &&
+              engineRef.current.activeBattleRing && (
+                <div className="pointer-events-none rounded-lg bg-[#160b26]/92 border border-purple-400/60 px-2.5 py-1 shadow-lg w-fit max-w-full">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300 truncate">
+                    Combate Rúnico · {engineRef.current.activeBattleRing.groupName}
+                  </div>
+                  <div className="text-[10.5px] font-mono font-bold text-amber-200 leading-tight">
+                    Nv. {engineRef.current.activeBattleRing.totalLevel} ·{' '}
+                    {engineRef.current.activeBattleRing.remainingEnemies} restante(s)
+                  </div>
+                </div>
+              )}
 
             {/* Boss / World Boss / Mini-Boss stacked in Left Column only during Portrait */}
             {!isLandscape && (
@@ -2126,49 +2207,6 @@ export function GameplayScreen({
         </div>
       )}
 
-      {/* Open World 7x7: Discreet Side Quest / Clue Compass Tracker & Dynamic Sector Event HUD */}
-      {openWorldTile && (
-        <OpenWorldTrackerHUD
-          trackedObjective={getActiveTrackedObjective(profile, openWorldTile.coords)}
-          biomeHazard={getSectorBiomeHazard(openWorldTile)}
-          activeEvent={sectorEvent}
-          eventTimerSec={sectorEventTimer}
-          activeBlessing={profile.worldExploration?.activeBlessing}
-          blizzardImmune={Boolean(profile.worldExploration?.permanentExplorationBuffs?.blizzardImmunity)}
-          onOpenWorldMap={() => setMapModalOpen(true)}
-          onOpenQuestAction={() => {
-            const obj = getActiveTrackedObjective(profile, openWorldTile.coords);
-            if (!obj || !obj.inCurrentSector) return;
-            const res = completeSideQuestStage(profile, obj.questId, obj.stageIndex);
-            playerRepository.saveProfile(res.profile);
-            onUpdateProfile?.(res.profile);
-            setExplorationToast(
-              res.dungeonUnlocked
-                ? `Masmorra desbloqueada! ${res.rewardLabel}`
-                : `Pista ${((res.clueUnlocked ?? 0) + 1)} descoberta! ${res.rewardLabel}`
-            );
-          }}
-          onInteractEvent={() => {
-            if (!sectorEvent) return;
-            if (sectorEvent.type === 'altar_juramentos') {
-              const updated = applyAltarBlessing(profile, 'crit');
-              playerRepository.saveProfile(updated);
-              onUpdateProfile?.(updated);
-              setExplorationToast('Altar dos Juramentos: +15% Crítico por 15 min!');
-              setSectorEvent(null);
-            } else if (sectorEvent.type === 'fenda_arcana') {
-              setExplorationToast('Fenda Arcana ativada! Próxima pista marcada na bússola.');
-              setSectorEvent(null);
-            } else if (sectorEvent.type === 'mercador_errante') {
-              setNpcModalOpen(true);
-            } else {
-              setExplorationToast('Baú Selado: derrote o Guardião em até 35s!');
-              setSectorEvent(null);
-            }
-          }}
-        />
-      )}
-
       {/* Open World Clue / Permanent Buff Notification Toast */}
       {explorationToast && (
         <div
@@ -2179,28 +2217,13 @@ export function GameplayScreen({
         </div>
       )}
 
-      {/* Open World Phase 2: Battle Ring Banner & Contextual Proximity Button */}
+      {/* Open World Phase 2: Contextual Proximity Button */}
       {openWorldTile && engineRef.current && (() => {
         const eng = engineRef.current;
         const nearest = eng.getNearestOpenWorldInteractable();
 
         return (
           <>
-            {eng.openWorldPhase === 'battle' && eng.activeBattleRing && (
-              <div
-                className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 rounded-lg bg-[#160b26]/92 border border-purple-400/60 px-3 py-1 text-center shadow-lg max-w-[calc(100vw-24px)] ${
-                  isLandscape ? 'top-14' : 'top-[152px] sm:top-[164px]'
-                }`}
-              >
-                <div className="text-[10px] font-bold uppercase tracking-widest text-purple-300 break-words">
-                  Combate Rúnico · {eng.activeBattleRing.groupName}
-                </div>
-                <div className="text-[11px] font-mono font-bold text-amber-200">
-                  Nv. {eng.activeBattleRing.totalLevel} · {eng.activeBattleRing.remainingEnemies} restante(s)
-                </div>
-              </div>
-            )}
-
             {nearest && eng.openWorldPhase === 'exploration' && !hud.isPaused && (
               <div className="pointer-events-auto absolute bottom-[122px] left-1/2 -translate-x-1/2 z-20">
                 <button

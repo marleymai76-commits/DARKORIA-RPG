@@ -4480,6 +4480,7 @@ export default function App() {
           onStartCampaignCoop={handleStartCampaignCoop}
           onClaimChapterReward={handleClaimChapterReward}
           onClaimFiveDragonsMastery={handleClaimFiveDragonsMastery}
+          onUpdateProfile={setProfile}
           onNavigate={setScreen}
           onBack={() => setScreen('menu')}
         />

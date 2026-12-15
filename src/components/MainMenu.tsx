@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Backpack,
+  BookOpen,
   ChevronRight,
   Cloud,
   Coins,
@@ -285,6 +286,13 @@ export function MainMenu({
       accentClass: 'text-emerald-300',
       hoverBorder: 'hover:border-emerald-400/75',
       badgeCount: claimableMissionsCount,
+    },
+    {
+      id: 'journal',
+      label: 'CÓDICE',
+      icon: BookOpen,
+      accentClass: 'text-sky-300',
+      hoverBorder: 'hover:border-sky-400/75',
     },
     {
       id: 'settings',
