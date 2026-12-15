@@ -1167,23 +1167,24 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   };
 
   const sideProp = swapped ? 'left' : 'right';
-  const sideBase = isCompactLandscape ? 10 : 12;
+  const sideBase = isCompactLandscape ? 14 : 16;
   const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
-  const bottomBase = isCompactLandscape ? 8 : 16;
+  const bottomBase = isCompactLandscape ? 18 : 28;
   const bottomOffset = bottomBase - offsetY;
 
   return (
     <div
-      className={`pointer-events-none fixed z-40 box-border select-none transition-opacity duration-150 ${
+      className={`pointer-events-none fixed z-40 box-border select-none overflow-visible transition-opacity duration-150 ${
         swapped ? 'origin-bottom-left' : 'origin-bottom-right'
       }`}
       style={{
         position: 'fixed',
-        [sideProp]: `max(6px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
-        bottom: `max(6px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
+        [sideProp]: `max(12px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
+        bottom: `max(28px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         width: '204px',
         height: '240px',
-        opacity: clampedOpacity,
+        opacity: Math.max(0.82, clampedOpacity),
         transform: `scale(${clampedScale})`,
       }}
     >
@@ -1338,19 +1339,23 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                   onTriggerSkill(slot);
                 }}
                 disabled={!isReady}
-                className={`relative ${sizeClass} rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+                className={`relative ${sizeClass} rounded-full flex items-center justify-center transition-transform active:scale-92 cursor-pointer overflow-hidden ${
                   isReady
                     ? 'text-white'
-                    : 'border-slate-600/45 bg-[#100C1C]/90 text-slate-400 shadow-[inset_0_3px_9px_rgba(0,0,0,0.85)]'
+                    : 'text-slate-300'
                 }`}
                 style={
                   isReady
                     ? {
-                        borderColor: `${skill.color}dd`,
-                        background: `radial-gradient(circle at 30% 25%, ${skill.color}bb 0%, #24123D 74%, #110A1E 100%)`,
-                        boxShadow: `0 0 10px ${skill.color}55, inset 0 1px 3px rgba(255,255,255,0.2)`,
+                        border: '1.5px solid rgba(212, 175, 55, 0.75)',
+                        background: `radial-gradient(circle at 30% 25%, ${skill.color}bb 0%, rgba(10, 8, 16, 0.85) 74%, rgba(10, 8, 16, 0.92) 100%)`,
+                        boxShadow: `0 4px 12px rgba(0, 0, 0, 0.85), 0 0 10px ${skill.color}44`,
                       }
-                    : undefined
+                    : {
+                        border: '1.5px solid rgba(212, 175, 55, 0.45)',
+                        background: 'rgba(10, 8, 16, 0.78)',
+                        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.85)',
+                      }
                 }
                 aria-label={`Habilidade ${slot}: ${skill.name}`}
               >
@@ -1535,9 +1540,9 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
             style={
               !defending
                 ? {
-                    background:
-                      'radial-gradient(circle at 30% 25%, #1D4ED8 0%, #1E293B 72%, #0B1120 100%)',
-                    boxShadow: '0 0 10px rgba(59, 130, 246, 0.35)',
+                    border: '1.5px solid rgba(212, 175, 55, 0.65)',
+                    background: 'rgba(10, 8, 16, 0.78)',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.85)',
                   }
                 : undefined
             }

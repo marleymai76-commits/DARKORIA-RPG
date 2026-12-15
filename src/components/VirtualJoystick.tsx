@@ -56,8 +56,8 @@ export function VirtualJoystick({
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerIdRef.current = e.pointerId;
 
-    const fixedBaseX = side === 'right' ? rect.right - 86 : rect.left + 86;
-    const fixedBaseY = rect.bottom - 90;
+    const fixedBaseX = side === 'right' ? rect.right - 82 : rect.left + 82;
+    const fixedBaseY = rect.bottom - 94;
     const base =
       mode === 'fixed'
         ? { x: fixedBaseX, y: fixedBaseY }
@@ -87,7 +87,7 @@ export function VirtualJoystick({
     onVectorChange(0, 0);
   };
 
-  const baseIdleOpacity = active ? 1 : mode === 'fixed' ? 0.78 * clampedOpacity : 0.48 * clampedOpacity;
+  const baseIdleOpacity = active ? 1 : Math.max(0.82, clampedOpacity);
 
   return (
     <div
@@ -97,34 +97,37 @@ export function VirtualJoystick({
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
       onLostPointerCapture={handlePointerUpOrCancel}
-      className={`game-surface touch-none select-none absolute bottom-0 w-1/2 h-[58%] z-20 ${
+      className={`game-surface touch-none select-none overflow-visible fixed bottom-0 w-1/2 h-[54%] z-40 ${
         side === 'right' ? 'right-0' : 'left-0'
       }`}
+      style={{
+        paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))',
+      }}
       aria-label="Controle direcional virtual"
     >
-      {/* Visual joystick ring — always visible in fixed mode, or positioned at touch point in dynamic mode */}
+      {/* Visual joystick ring — high-contrast dark fill + crisp gold border, never clipped */}
       <div
         className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150"
         style={{
           width: 116,
           height: 116,
-          left: active ? origin.x : side === 'right' ? 'calc(100% - 86px)' : 86,
-          top: active ? origin.y : 'calc(100% - 90px)',
+          left: active ? origin.x : side === 'right' ? 'calc(100% - 82px)' : 82,
+          top: active ? origin.y : 'calc(100% - (94px + env(safe-area-inset-bottom, 0px)))',
           opacity: baseIdleOpacity,
           transform: `translate(-50%, -50%) scale(${clampedScale})`,
           background: active
-            ? 'radial-gradient(circle, rgba(20, 14, 34, 0.72) 48%, rgba(126, 34, 206, 0.22) 82%, rgba(245, 158, 11, 0.18) 100%)'
-            : 'radial-gradient(circle, rgba(14, 11, 24, 0.58) 55%, rgba(88, 28, 135, 0.16) 100%)',
+            ? 'rgba(10, 8, 16, 0.86)'
+            : 'rgba(10, 8, 16, 0.78)',
           boxShadow: active
             ? pegged
-              ? 'inset 0 2px 10px rgba(0, 0, 0, 0.78), 0 0 22px rgba(251, 191, 36, 0.38)'
-              : 'inset 0 2px 10px rgba(0, 0, 0, 0.75), 0 0 18px rgba(245, 158, 11, 0.24)'
-            : 'inset 0 2px 8px rgba(0, 0, 0, 0.65)',
+              ? '0 4px 14px rgba(0, 0, 0, 0.9), 0 0 22px rgba(251, 191, 36, 0.45), inset 0 2px 10px rgba(0, 0, 0, 0.75)'
+              : '0 4px 14px rgba(0, 0, 0, 0.88), 0 0 16px rgba(212, 175, 55, 0.3), inset 0 2px 10px rgba(0, 0, 0, 0.72)'
+            : '0 4px 12px rgba(0, 0, 0, 0.85), inset 0 2px 8px rgba(0, 0, 0, 0.65)',
           border: active
             ? pegged
-              ? '2px solid rgba(253, 224, 71, 0.92)'
-              : '2px solid rgba(251, 191, 36, 0.72)'
-            : '1.5px solid rgba(168, 85, 247, 0.4)',
+              ? '2px solid rgba(253, 224, 71, 0.95)'
+              : '2px solid rgba(212, 175, 55, 0.88)'
+            : '1.5px solid rgba(212, 175, 55, 0.65)',
         }}
       >
         {/* Ornate compass ticks & inner groove */}
