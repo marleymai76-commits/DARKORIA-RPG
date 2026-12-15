@@ -310,6 +310,13 @@ export function createDefaultProfile(): PlayerProfile {
       tipsAndEventsEnabled: true,
       showTips: true,
       showEvents: true,
+      controlMode: 'two_hand',
+      controlSensitivity: 1.0,
+      hudButtonScale: 1.0,
+      hudOpacity: 0.92,
+      swapControlSides: false,
+      actionClusterOffsetX: 0,
+      actionClusterOffsetY: 0,
     },
     campaign: createDefaultCampaignState(playerId),
     economy: createDefaultEconomyState(),
@@ -758,6 +765,29 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           : fallback.settings.bgmVolume,
       joystickMode:
         raw.settings?.joystickMode === 'fixed' ? 'fixed' : 'dynamic',
+      controlMode:
+        raw.settings?.controlMode === 'one_hand' ? 'one_hand' : 'two_hand',
+      controlSensitivity:
+        typeof raw.settings?.controlSensitivity === 'number'
+          ? Math.max(0.6, Math.min(1.6, Number(raw.settings.controlSensitivity.toFixed(2))))
+          : 1.0,
+      hudButtonScale:
+        typeof raw.settings?.hudButtonScale === 'number'
+          ? Math.max(0.75, Math.min(1.25, Number(raw.settings.hudButtonScale.toFixed(2))))
+          : 1.0,
+      hudOpacity:
+        typeof raw.settings?.hudOpacity === 'number'
+          ? Math.max(0.45, Math.min(1.0, Number(raw.settings.hudOpacity.toFixed(2))))
+          : 0.92,
+      swapControlSides: Boolean(raw.settings?.swapControlSides),
+      actionClusterOffsetX:
+        typeof raw.settings?.actionClusterOffsetX === 'number'
+          ? Math.max(-80, Math.min(80, Math.round(raw.settings.actionClusterOffsetX)))
+          : 0,
+      actionClusterOffsetY:
+        typeof raw.settings?.actionClusterOffsetY === 'number'
+          ? Math.max(-60, Math.min(60, Math.round(raw.settings.actionClusterOffsetY)))
+          : 0,
       showDamageNumbers:
         typeof raw.settings?.showDamageNumbers === 'boolean'
           ? raw.settings.showDamageNumbers

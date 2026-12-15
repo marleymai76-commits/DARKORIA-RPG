@@ -698,23 +698,24 @@ export function buildEnvironment3D(
   const basePalette = resolveBiomePaletteForScene(map.id, chapterId);
   const artSpec = getWorldMapArtSpec(worldTile?.id);
   const regionOverride = artSpec ? REGION_SURFACE_OVERRIDES[artSpec.region] : null;
-  const mapSeed = worldTile?.id ? hashMapId(worldTile.id) : hashMapId(map.id);
+  const coordSalt = worldTile ? (worldTile.coords.x + 7) * 73856093 ^ (worldTile.coords.y + 7) * 19349663 : 0;
+  const mapSeed = (worldTile?.id ? hashMapId(worldTile.id) : hashMapId(map.id)) ^ coordSalt;
 
   // Build effective biome visual spec and palette driven by the specific world tile
   const effectiveGroundCol = regionOverride
-    ? varyColor(regionOverride.groundHex, mapSeed, 0.03, 0.055)
-    : new THREE.Color(0xffffff);
+    ? varyColor(regionOverride.groundHex, mapSeed, 0.055, 0.085)
+    : varyColor(0xffffff, mapSeed, 0.02, 0.03);
   const effectiveBarkCol = regionOverride
-    ? varyColor(regionOverride.barkHex, mapSeed >> 2, 0.02, 0.04)
+    ? varyColor(regionOverride.barkHex, mapSeed >> 2, 0.04, 0.06)
     : new THREE.Color(BIOME_VISUAL_SPECS[map.id].barkHex);
   const effectiveFoliageA = regionOverride
-    ? varyColor(regionOverride.foliageA, mapSeed >> 3, 0.035, 0.05)
+    ? varyColor(regionOverride.foliageA, mapSeed >> 3, 0.065, 0.085)
     : new THREE.Color(BIOME_VISUAL_SPECS[map.id].foliageA);
   const effectiveFoliageB = regionOverride
-    ? varyColor(regionOverride.foliageB, mapSeed >> 4, 0.035, 0.05)
+    ? varyColor(regionOverride.foliageB, mapSeed >> 4, 0.065, 0.085)
     : new THREE.Color(BIOME_VISUAL_SPECS[map.id].foliageB);
   const effectiveFoliageC = regionOverride
-    ? varyColor(regionOverride.foliageC, mapSeed >> 5, 0.035, 0.05)
+    ? varyColor(regionOverride.foliageC, mapSeed >> 5, 0.065, 0.085)
     : new THREE.Color(BIOME_VISUAL_SPECS[map.id].foliageC);
   const effectiveAccentHex = artSpec?.accentHex ?? basePalette.accentNum;
 

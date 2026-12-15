@@ -705,6 +705,13 @@ export interface GameSettings {
   tipsAndEventsEnabled?: boolean;
   showTips?: boolean;
   showEvents?: boolean;
+  controlMode?: 'two_hand' | 'one_hand';
+  controlSensitivity?: number; // 0.6..1.6
+  hudButtonScale?: number; // 0.75..1.25
+  hudOpacity?: number; // 0.45..1.0
+  swapControlSides?: boolean;
+  actionClusterOffsetX?: number; // -80..80 px
+  actionClusterOffsetY?: number; // -60..60 px
 }
 
 export interface BattlePassState {
@@ -916,6 +923,9 @@ export interface NetworkInputCommand {
   castSkillIndex?: 1 | 2 | 3 | 4 | null;
   commandDragon?: boolean;
   commandDragonSkill?: DragonSkillSlot | null;
+  aimX?: number; // -1..1 independent right-hand aim direction
+  aimY?: number; // -1..1
+  defend?: boolean; // tactical defense/guard posture when supported
 }
 
 export interface ExpeditionHudState {

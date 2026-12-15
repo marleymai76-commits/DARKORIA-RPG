@@ -202,6 +202,8 @@ export function GameplayScreen({
   const keysRef = useRef<Set<string>>(new Set());
   const specialQueuedRef = useRef(false);
   const basicAttackHeldRef = useRef(false);
+  const aimVecRef = useRef({ x: 0, y: 0 });
+  const defendHeldRef = useRef(false);
   const dodgeQueuedRef = useRef(false);
   const skillQueuedRef = useRef<1 | 2 | 3 | 4 | null>(null);
   const dragonCommandQueuedRef = useRef(false);
@@ -426,6 +428,8 @@ export function GameplayScreen({
     const scheduleOrientationSync = (resetTouchInputs: boolean) => {
       if (resetTouchInputs) {
         basicAttackHeldRef.current = false;
+        aimVecRef.current = { x: 0, y: 0 };
+        defendHeldRef.current = false;
         joystickVecRef.current = { x: 0, y: 0 };
       }
       if (rafId) {
@@ -1067,6 +1071,8 @@ export function GameplayScreen({
       if (document.hidden) {
         keysRef.current.clear();
         basicAttackHeldRef.current = false;
+        aimVecRef.current = { x: 0, y: 0 };
+        defendHeldRef.current = false;
         joystickVecRef.current = { x: 0, y: 0 };
         if (
           !activeMultiplayerMatchRef.current &&
@@ -1185,8 +1191,11 @@ export function GameplayScreen({
             playerId: profile.playerId,
             moveX,
             moveY,
+            aimX: aimVecRef.current.x,
+            aimY: aimVecRef.current.y,
             castSpecial,
             basicAttack: basicAttackHeldRef.current,
+            defend: defendHeldRef.current,
             dodge,
             castSkillIndex,
             commandDragon,
@@ -1678,6 +1687,18 @@ export function GameplayScreen({
     basicAttackHeldRef.current = false;
   }, []);
 
+  const handleAimVectorChange = useCallback((x: number, y: number) => {
+    aimVecRef.current = { x, y };
+  }, []);
+
+  const handleDefendStart = useCallback(() => {
+    defendHeldRef.current = true;
+  }, []);
+
+  const handleDefendEnd = useCallback(() => {
+    defendHeldRef.current = false;
+  }, []);
+
   const handleJoystickVectorChange = useCallback((x: number, y: number) => {
     joystickVecRef.current = { x, y };
   }, []);
@@ -2047,13 +2068,17 @@ export function GameplayScreen({
           </div>
         )}
 
-      {/* Left Thumb Virtual Joystick */}
+      {/* Left Thumb Virtual Joystick (or right when sides are swapped) */}
       <VirtualJoystick
         mode={profile.settings.joystickMode}
+        side={profile.settings.swapControlSides ? 'right' : 'left'}
+        sensitivity={profile.settings.controlSensitivity ?? 1}
+        opacity={profile.settings.hudOpacity ?? 0.92}
+        scale={profile.settings.hudButtonScale ?? 1}
         onVectorChange={handleJoystickVectorChange}
       />
 
-      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Dynamically Scaled & Anchored for Portrait vs Compact Landscape */}
+      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Dual-Hand & One-Hand modes with custom scale/opacity/swap/offset */}
       <ActionControlsCluster
         heroId={hero.id}
         heroAccentColor={hero.accentColor}
@@ -2061,10 +2086,21 @@ export function GameplayScreen({
         skills={hud.skills}
         dodge={hud.dodge}
         basicStep={hud.combo.basicStep}
+        controlMode={profile.settings.controlMode ?? 'two_hand'}
+        hudButtonScale={profile.settings.hudButtonScale ?? 1}
+        hudOpacity={profile.settings.hudOpacity ?? 0.92}
+        swapped={Boolean(profile.settings.swapControlSides)}
+        offsetX={profile.settings.actionClusterOffsetX ?? 0}
+        offsetY={profile.settings.actionClusterOffsetY ?? 0}
+        sensitivity={profile.settings.controlSensitivity ?? 1}
+        supportsDefense={hero.id === 'kael' || hero.id === 'theron'}
         onTriggerSkill={handleTriggerSkill}
         onTriggerDodge={handleTriggerDodge}
         onBasicAttackStart={handleBasicAttackStart}
         onBasicAttackEnd={handleBasicAttackEnd}
+        onAimVectorChange={handleAimVectorChange}
+        onTriggerDefendStart={handleDefendStart}
+        onTriggerDefendEnd={handleDefendEnd}
       />
 
       {/* Open World Phase 3: Compact Circular Floating Chat Above Virtual Joystick */}

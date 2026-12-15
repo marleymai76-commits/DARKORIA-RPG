@@ -3,11 +3,22 @@ import React, { useRef, useState } from 'react';
 interface VirtualJoystickProps {
   mode: 'dynamic' | 'fixed';
   onVectorChange: (x: number, y: number) => void;
+  side?: 'left' | 'right';
+  sensitivity?: number;
+  opacity?: number;
+  scale?: number;
 }
 
 const MAX_RADIUS = 48;
 
-export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) {
+export function VirtualJoystick({
+  mode,
+  onVectorChange,
+  side = 'left',
+  sensitivity = 1,
+  opacity = 0.92,
+  scale = 1,
+}: VirtualJoystickProps) {
   const zoneRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const originRef = useRef({ x: 96, y: 0 });
@@ -15,6 +26,10 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
   const [pegged, setPegged] = useState(false);
   const [origin, setOrigin] = useState({ x: 96, y: 0 });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
+
+  const clampedSensitivity = Math.max(0.6, Math.min(1.6, sensitivity));
+  const clampedOpacity = Math.max(0.45, Math.min(1, opacity));
+  const clampedScale = Math.max(0.75, Math.min(1.25, scale));
 
   const updateFromClient = (clientX: number, clientY: number, base: { x: number; y: number }) => {
     const dx = clientX - base.x;
@@ -27,8 +42,9 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
 
     setKnob({ x: kx, y: ky });
     setPegged(dist >= MAX_RADIUS - 1);
-    const normX = dist > 4 ? kx / MAX_RADIUS : 0;
-    const normY = dist > 4 ? ky / MAX_RADIUS : 0;
+    const mag = dist > 4 ? Math.min(1, (clamped / MAX_RADIUS) * clampedSensitivity) : 0;
+    const normX = mag > 0 ? Math.cos(angle) * mag : 0;
+    const normY = mag > 0 ? Math.sin(angle) * mag : 0;
     onVectorChange(normX, normY);
   };
 
@@ -40,7 +56,7 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerIdRef.current = e.pointerId;
 
-    const fixedBaseX = rect.left + 86;
+    const fixedBaseX = side === 'right' ? rect.right - 86 : rect.left + 86;
     const fixedBaseY = rect.bottom - 90;
     const base =
       mode === 'fixed'
@@ -71,6 +87,8 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
     onVectorChange(0, 0);
   };
 
+  const baseIdleOpacity = active ? 1 : mode === 'fixed' ? 0.78 * clampedOpacity : 0.48 * clampedOpacity;
+
   return (
     <div
       ref={zoneRef}
@@ -79,23 +97,21 @@ export function VirtualJoystick({ mode, onVectorChange }: VirtualJoystickProps) 
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
       onLostPointerCapture={handlePointerUpOrCancel}
-      className="game-surface touch-none select-none absolute left-0 bottom-0 w-1/2 h-[58%] z-20"
+      className={`game-surface touch-none select-none absolute bottom-0 w-1/2 h-[58%] z-20 ${
+        side === 'right' ? 'right-0' : 'left-0'
+      }`}
       aria-label="Controle direcional virtual"
     >
       {/* Visual joystick ring — always visible in fixed mode, or positioned at touch point in dynamic mode */}
       <div
-        className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150 ${
-          active
-            ? 'opacity-100'
-            : mode === 'fixed'
-              ? 'opacity-78'
-              : 'opacity-45'
-        }`}
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150"
         style={{
           width: 116,
           height: 116,
-          left: active ? origin.x : 86,
+          left: active ? origin.x : side === 'right' ? 'calc(100% - 86px)' : 86,
           top: active ? origin.y : 'calc(100% - 90px)',
+          opacity: baseIdleOpacity,
+          transform: `translate(-50%, -50%) scale(${clampedScale})`,
           background: active
             ? 'radial-gradient(circle, rgba(20, 14, 34, 0.72) 48%, rgba(126, 34, 206, 0.22) 82%, rgba(245, 158, 11, 0.18) 100%)'
             : 'radial-gradient(circle, rgba(14, 11, 24, 0.58) 55%, rgba(88, 28, 135, 0.16) 100%)',

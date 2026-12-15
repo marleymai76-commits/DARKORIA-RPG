@@ -403,6 +403,197 @@ export function SettingsModal({
             </div>
           </div>
 
+          {/* Mobile Controls Configuration (Duas Mãos / Uma Mão) */}
+          <div className="rounded-xl border border-amber-500/25 bg-[#0C0916]/90 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-amber-200 text-sm">Controles Mobile</div>
+                <div className="text-[11px] text-slate-400">
+                  Preferências salvas individualmente para esta conta
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    controlMode: 'two_hand',
+                    controlSensitivity: 1.0,
+                    hudButtonScale: 1.0,
+                    hudOpacity: 0.92,
+                    swapControlSides: false,
+                    actionClusterOffsetX: 0,
+                    actionClusterOffsetY: 0,
+                  })
+                }
+                className="px-2 py-1 rounded-lg border border-white/10 bg-[#141024] text-[10px] font-semibold text-slate-300 hover:text-amber-200 cursor-pointer"
+              >
+                Resetar
+              </button>
+            </div>
+
+            {/* Modo: Duas Mãos vs Uma Mão */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-medium text-slate-200">Esquema de Controle</div>
+                <div className="text-[11px] text-slate-400">
+                  Duas Mãos: movimento à esq. + mira/ataque à dir.
+                </div>
+              </div>
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#080610] border border-purple-500/25 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ controlMode: 'two_hand' })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                    (settings.controlMode ?? 'two_hand') === 'two_hand'
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  Duas Mãos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ controlMode: 'one_hand' })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                    settings.controlMode === 'one_hand'
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  Uma Mão
+                </button>
+              </div>
+            </div>
+
+            {/* Sensibilidade dos Controles */}
+            <label className="block space-y-1">
+              <div className="flex justify-between text-xs text-slate-300">
+                <span>Sensibilidade dos Controles</span>
+                <span className="font-mono-num text-amber-300">
+                  {Math.round((settings.controlSensitivity ?? 1.0) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.05}
+                value={settings.controlSensitivity ?? 1.0}
+                onChange={(e) =>
+                  onUpdateSettings({ controlSensitivity: Number(e.target.value) })
+                }
+                className="w-full accent-amber-400"
+              />
+            </label>
+
+            {/* Tamanho dos Botões */}
+            <label className="block space-y-1">
+              <div className="flex justify-between text-xs text-slate-300">
+                <span>Tamanho dos Botões</span>
+                <span className="font-mono-num text-amber-300">
+                  {Math.round((settings.hudButtonScale ?? 1.0) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.75}
+                max={1.25}
+                step={0.05}
+                value={settings.hudButtonScale ?? 1.0}
+                onChange={(e) =>
+                  onUpdateSettings({ hudButtonScale: Number(e.target.value) })
+                }
+                className="w-full accent-amber-400"
+              />
+            </label>
+
+            {/* Opacidade do HUD */}
+            <label className="block space-y-1">
+              <div className="flex justify-between text-xs text-slate-300">
+                <span>Opacidade dos Controles</span>
+                <span className="font-mono-num text-amber-300">
+                  {Math.round((settings.hudOpacity ?? 0.92) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.45}
+                max={1.0}
+                step={0.05}
+                value={settings.hudOpacity ?? 0.92}
+                onChange={(e) =>
+                  onUpdateSettings({ hudOpacity: Number(e.target.value) })
+                }
+                className="w-full accent-amber-400"
+              />
+            </label>
+
+            {/* Inversão do lado */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-medium text-slate-200">Inverter Lado dos Controles</div>
+                <div className="text-[11px] text-slate-400">
+                  Troca joystick e botões entre esquerda e direita
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ swapControlSides: !settings.swapControlSides })
+                }
+                className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                  settings.swapControlSides
+                    ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                    : 'bg-[#080610] border-white/10 text-slate-400'
+                }`}
+              >
+                {settings.swapControlSides ? 'Invertido' : 'Padrão'}
+              </button>
+            </div>
+
+            {/* Posição personalizada X / Y */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-slate-400">
+                  <span>Ajuste Horizontal</span>
+                  <span className="font-mono-num text-amber-200">
+                    {settings.actionClusterOffsetX ?? 0}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-80}
+                  max={80}
+                  step={4}
+                  value={settings.actionClusterOffsetX ?? 0}
+                  onChange={(e) =>
+                    onUpdateSettings({ actionClusterOffsetX: Number(e.target.value) })
+                  }
+                  className="w-full accent-purple-400"
+                />
+              </label>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-slate-400">
+                  <span>Ajuste Vertical</span>
+                  <span className="font-mono-num text-amber-200">
+                    {settings.actionClusterOffsetY ?? 0}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-60}
+                  max={60}
+                  step={4}
+                  value={settings.actionClusterOffsetY ?? 0}
+                  onChange={(e) =>
+                    onUpdateSettings({ actionClusterOffsetY: Number(e.target.value) })
+                  }
+                  className="w-full accent-purple-400"
+                />
+              </label>
+            </div>
+          </div>
+
           {/* Match Duration (Hunt) */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div>

@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -1068,10 +1068,21 @@ export interface ActionControlsClusterProps {
   skills: HudSnapshot['skills'];
   dodge: HudSnapshot['dodge'];
   basicStep: number;
+  controlMode?: 'two_hand' | 'one_hand';
+  hudButtonScale?: number;
+  hudOpacity?: number;
+  swapped?: boolean;
+  offsetX?: number;
+  offsetY?: number;
+  sensitivity?: number;
+  supportsDefense?: boolean;
   onTriggerSkill: (slot: 1 | 2 | 3 | 4) => void;
   onTriggerDodge: () => void;
   onBasicAttackStart: () => void;
   onBasicAttackEnd: () => void;
+  onAimVectorChange?: (x: number, y: number) => void;
+  onTriggerDefendStart?: () => void;
+  onTriggerDefendEnd?: () => void;
 }
 
 export const ActionControlsCluster = memo(function ActionControlsCluster({
@@ -1081,15 +1092,42 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   skills,
   dodge,
   basicStep,
+  controlMode = 'two_hand',
+  hudButtonScale = 1,
+  hudOpacity = 0.92,
+  swapped = false,
+  offsetX = 0,
+  offsetY = 0,
+  sensitivity = 1,
+  supportsDefense = false,
   onTriggerSkill,
   onTriggerDodge,
   onBasicAttackStart,
   onBasicAttackEnd,
+  onAimVectorChange,
+  onTriggerDefendStart,
+  onTriggerDefendEnd,
 }: ActionControlsClusterProps) {
   const skill1 = skills[0];
   const skill2 = skills[1];
   const skill3 = skills[2];
   const ultimateSkill = skills[3];
+
+  const aimPointerIdRef = useRef<number | null>(null);
+  const aimOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [aimKnob, setAimKnob] = useState<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
+  const [defending, setDefending] = useState(false);
+
+  const clampedScale =
+    (isCompactLandscape ? 0.8 : 1) * Math.max(0.75, Math.min(1.25, hudButtonScale));
+  const clampedOpacity = Math.max(0.45, Math.min(1, hudOpacity));
+  const clampedSens = Math.max(0.6, Math.min(1.6, sensitivity));
+  const isTwoHand = controlMode === 'two_hand';
+  const showDefend = isTwoHand && supportsDefense && Boolean(onTriggerDefendStart);
 
   const ultimateChargePct = Math.max(0, Math.min(100, Math.round(ultimateSkill?.chargePct ?? 0)));
   const ultimateReady =
@@ -1128,21 +1166,25 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
     return Flame;
   };
 
+  const sideProp = swapped ? 'left' : 'right';
+  const sideBase = isCompactLandscape ? 10 : 12;
+  const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
+  const bottomBase = isCompactLandscape ? 8 : 16;
+  const bottomOffset = bottomBase - offsetY;
+
   return (
     <div
-      className={`pointer-events-none fixed z-40 box-border select-none origin-bottom-right transition-transform duration-150 ${
-        isCompactLandscape ? 'scale-[0.80]' : 'scale-100'
+      className={`pointer-events-none fixed z-40 box-border select-none transition-opacity duration-150 ${
+        swapped ? 'origin-bottom-left' : 'origin-bottom-right'
       }`}
       style={{
         position: 'fixed',
-        right: isCompactLandscape
-          ? 'max(10px, calc(10px + env(safe-area-inset-right, 0px)))'
-          : 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
-        bottom: isCompactLandscape
-          ? 'max(8px, calc(8px + env(safe-area-inset-bottom, 0px)))'
-          : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
-        width: '196px',
-        height: '238px',
+        [sideProp]: `max(6px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
+        bottom: `max(6px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
+        width: '204px',
+        height: '240px',
+        opacity: clampedOpacity,
+        transform: `scale(${clampedScale})`,
       }}
     >
       {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor */}
@@ -1252,9 +1294,27 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
 
       {/* Active Skills 1, 2, 3 in Ergonomic Radial Arc around Primary Attack */}
       {([
-        { skill: skill1, slot: 1 as const, right: 118, bottom: 60, keyHint: '1' },
-        { skill: skill2, slot: 2 as const, right: 78, bottom: 110, keyHint: '2' },
-        { skill: skill3, slot: 3 as const, right: 14, bottom: 102, keyHint: '3' },
+        {
+          skill: skill1,
+          slot: 1 as const,
+          right: isTwoHand ? 118 : 104,
+          bottom: isTwoHand ? 62 : 58,
+          keyHint: '1',
+        },
+        {
+          skill: skill2,
+          slot: 2 as const,
+          right: isTwoHand ? 80 : 68,
+          bottom: isTwoHand ? 112 : 104,
+          keyHint: '2',
+        },
+        {
+          skill: skill3,
+          slot: 3 as const,
+          right: isTwoHand ? 14 : 12,
+          bottom: isTwoHand ? 104 : 96,
+          keyHint: '3',
+        },
       ]).map(({ skill, slot, right, bottom, keyHint }) => {
         if (!skill) return null;
         const isReady = skill.cooldown <= 0.05;
@@ -1440,21 +1500,127 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         </div>
       </div>
 
-      {/* Basic Attack Button — Primary Bottom-Right Thumb Anchor with 3-Hit Combo Indicator */}
+      {/* Optional Defense / Guard Button — Shown in Two-Hand mode for Kael & Theron */}
+      {showDefend && (
+        <div
+          className="pointer-events-auto absolute"
+          style={{ right: '148px', bottom: '10px' }}
+        >
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDefending(true);
+              onTriggerDefendStart?.();
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              setDefending(false);
+              onTriggerDefendEnd?.();
+            }}
+            onPointerCancel={() => {
+              setDefending(false);
+              onTriggerDefendEnd?.();
+            }}
+            onLostPointerCapture={() => {
+              setDefending(false);
+              onTriggerDefendEnd?.();
+            }}
+            className={`touch-none relative w-[44px] h-[44px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer ${
+              defending
+                ? 'border-amber-200 bg-sky-500/85 text-white shadow-[0_0_16px_rgba(147,197,253,0.85)]'
+                : 'border-sky-300/75 text-sky-100'
+            }`}
+            style={
+              !defending
+                ? {
+                    background:
+                      'radial-gradient(circle at 30% 25%, #1D4ED8 0%, #1E293B 72%, #0B1120 100%)',
+                    boxShadow: '0 0 10px rgba(59, 130, 246, 0.35)',
+                  }
+                : undefined
+            }
+            aria-label="Segurar para defender"
+          >
+            <Shield className="w-4 h-4 text-sky-100" />
+            <span className="font-display text-[7px] font-bold tracking-wider leading-none mt-0.5">
+              DEF
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Basic Attack Button — Primary Bottom-Right Thumb Anchor (drag in Two-Hand mode to aim 360°) */}
       <div
         className="pointer-events-auto absolute"
         style={{ right: '0px', bottom: '0px' }}
       >
+        {isTwoHand && aimKnob.active && (
+          <div
+            className="pointer-events-none absolute -inset-4 rounded-full border border-amber-300/55 bg-amber-500/10"
+            aria-hidden="true"
+          />
+        )}
         <button
           type="button"
           onPointerDown={(e) => {
             e.preventDefault();
+            if (isTwoHand && onAimVectorChange) {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              aimPointerIdRef.current = e.pointerId;
+              const rect = e.currentTarget.getBoundingClientRect();
+              aimOriginRef.current = {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+              };
+              setAimKnob({ x: 0, y: 0, active: true });
+            }
             onBasicAttackStart();
           }}
-          onPointerUp={onBasicAttackEnd}
-          onPointerLeave={onBasicAttackEnd}
-          onPointerCancel={onBasicAttackEnd}
-          className={`relative w-[72px] h-[72px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+          onPointerMove={(e) => {
+            if (!isTwoHand || !onAimVectorChange || aimPointerIdRef.current !== e.pointerId) return;
+            const dx = e.clientX - aimOriginRef.current.x;
+            const dy = e.clientY - aimOriginRef.current.y;
+            const dist = Math.hypot(dx, dy);
+            const maxR = 36;
+            const clamped = Math.min(maxR, dist);
+            const angle = Math.atan2(dy, dx);
+            const kx = dist > 2 ? Math.cos(angle) * clamped : 0;
+            const ky = dist > 2 ? Math.sin(angle) * clamped : 0;
+            setAimKnob({ x: kx, y: ky, active: true });
+            if (dist > 8) {
+              const mag = Math.min(1, (clamped / maxR) * clampedSens);
+              onAimVectorChange(Math.cos(angle) * mag, Math.sin(angle) * mag);
+            } else {
+              onAimVectorChange(0, 0);
+            }
+          }}
+          onPointerUp={(e) => {
+            if (aimPointerIdRef.current === e.pointerId) {
+              aimPointerIdRef.current = null;
+              setAimKnob({ x: 0, y: 0, active: false });
+              onAimVectorChange?.(0, 0);
+            }
+            onBasicAttackEnd();
+          }}
+          onPointerCancel={(e) => {
+            if (aimPointerIdRef.current === e.pointerId) {
+              aimPointerIdRef.current = null;
+              setAimKnob({ x: 0, y: 0, active: false });
+              onAimVectorChange?.(0, 0);
+            }
+            onBasicAttackEnd();
+          }}
+          onLostPointerCapture={() => {
+            if (aimPointerIdRef.current !== null) {
+              aimPointerIdRef.current = null;
+              setAimKnob({ x: 0, y: 0, active: false });
+              onAimVectorChange?.(0, 0);
+            }
+            onBasicAttackEnd();
+          }}
+          className={`touch-none relative w-[72px] h-[72px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
             basicStep === 3
               ? 'border-amber-200 text-white'
               : 'border-amber-400/80 text-amber-50'
@@ -1468,12 +1634,19 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               basicStep === 3
                 ? `0 0 20px rgba(251, 191, 36, 0.72), inset 0 2px 6px rgba(255,255,255,0.28)`
                 : `0 0 14px ${heroAccentColor}77, inset 0 2px 5px rgba(255,255,255,0.2)`,
+            transform: aimKnob.active
+              ? `translate(${aimKnob.x * 0.28}px, ${aimKnob.y * 0.28}px)`
+              : undefined,
           }}
-          aria-label="Ataque básico (segurar para combo de 3 golpes)"
+          aria-label={
+            isTwoHand
+              ? 'Ataque básico (segure ou arraste para mirar em 360°)'
+              : 'Ataque básico (segurar para combo de 3 golpes)'
+          }
         >
           <BasicAttackIcon className="w-6 h-6 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
           <span className="font-display text-[9px] font-extrabold tracking-wider text-amber-50 leading-none mt-0.5">
-            {basicStep === 3 ? 'FINAL!' : 'ATAQUE'}
+            {basicStep === 3 ? 'FINAL!' : isTwoHand ? 'ATQ/MIRA' : 'ATAQUE'}
           </span>
           <div className="flex items-center gap-1 mt-1" aria-hidden="true">
             {[1, 2, 3].map((step) => (

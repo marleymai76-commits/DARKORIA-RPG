@@ -541,6 +541,8 @@ export class DarkoriaEngine {
   public dodgeActiveTimer = 0;
   private dodgeVx = 0;
   private dodgeVy = 0;
+  public manualAimAngle: number | null = null;
+  public isDefending = false;
   public comboCount = 0;
   public comboTimer = 0;
   public readonly comboMaxTimer = 3.8;
@@ -3349,6 +3351,16 @@ export class DarkoriaEngine {
       }
     }
 
+    const aimX = Number.isFinite(input.aimX) ? Number(input.aimX) : 0;
+    const aimY = Number.isFinite(input.aimY) ? Number(input.aimY) : 0;
+    const aimLen = Math.hypot(aimX, aimY);
+    this.manualAimAngle = aimLen > 0.15 ? Math.atan2(aimY, aimX) : null;
+    this.isDefending = Boolean(
+      input.defend &&
+        (this.hero.id === 'kael' || this.hero.id === 'theron') &&
+        this.dodgeActiveTimer <= 0
+    );
+
     // Tactical 2-Charge Dodge / Dash with 0.35s i-frames
     if (input.dodge && this.dodgeCharges > 0 && this.dodgeActiveTimer <= 0) {
       const dashAngle = len > 0.12 ? Math.atan2(my, mx) : p.facingAngle;
@@ -3419,12 +3431,18 @@ export class DarkoriaEngine {
     } else {
       const slowFactor = this.playerSlowTimer > 0 ? 0.56 : 1.0;
       const noxSpeedMult = this.noxMoveBuffTimer > 0 ? 1.12 : 1.0;
-      p.vx = mx * p.moveSpeed * slowFactor * noxSpeedMult;
-      p.vy = my * p.moveSpeed * slowFactor * noxSpeedMult;
+      const defendSlowMult = this.isDefending ? 0.6 : 1.0;
+      p.vx = mx * p.moveSpeed * slowFactor * noxSpeedMult * defendSlowMult;
+      p.vy = my * p.moveSpeed * slowFactor * noxSpeedMult * defendSlowMult;
       this.moveEntitySwept(p, p.x + p.vx * dt, p.y + p.vy * dt);
     }
 
-    if (len > 0.08 && this.dodgeActiveTimer <= 0) {
+    if (this.manualAimAngle !== null && this.dodgeActiveTimer <= 0) {
+      p.facingAngle = this.manualAimAngle;
+      if (len > 0.08) {
+        p.walkPhase += dt * (9 + p.moveSpeed * 0.02);
+      }
+    } else if (len > 0.08 && this.dodgeActiveTimer <= 0) {
       p.walkPhase += dt * (9 + p.moveSpeed * 0.02);
       if (p.swingAnimTimer <= 0) {
         p.facingAngle = Math.atan2(my, mx);
@@ -3463,18 +3481,23 @@ export class DarkoriaEngine {
       this.castSkillSlot(requestedSkill);
     }
 
-    // Attack Timer (supports both manual Basic Attack button/hold and fluid ARPG auto-attack)
+    // Attack Timer (supports dual-hand manual 360° aim, manual Basic Attack hold, and fluid ARPG auto-attack)
     p.attackTimer -= dt;
     if (p.attackTimer <= 0) {
-      const target = this.findNearestEnemy(p.x, p.y, p.range);
-      if (target) {
-        this.performAutoAttack(target);
-        p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
-      } else if (input.basicAttack) {
+      if (this.manualAimAngle !== null) {
         this.performDirectionalBasicAttack();
         p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
       } else {
-        p.attackTimer = 0.05;
+        const target = this.findNearestEnemy(p.x, p.y, p.range);
+        if (target) {
+          this.performAutoAttack(target);
+          p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
+        } else if (input.basicAttack) {
+          this.performDirectionalBasicAttack();
+          p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
+        } else {
+          p.attackTimer = 0.05;
+        }
       }
     }
   }
@@ -3520,7 +3543,10 @@ export class DarkoriaEngine {
 
   private performAutoAttack(target: EnemyEntity): void {
     const p = this.player;
-    const angle = Math.atan2(target.y - p.y, target.x - p.x);
+    const angle =
+      this.manualAimAngle !== null
+        ? this.manualAimAngle
+        : Math.atan2(target.y - p.y, target.x - p.x);
     p.facingAngle = angle;
     p.swingAngle = angle;
 
@@ -3713,7 +3739,12 @@ export class DarkoriaEngine {
       (1 + this.loadoutElementalDamagePct * 0.28);
     this.damageCampaignPortalsAt(p.x, p.y, 220, Math.round(p.damage * 2.1 * power));
     const nearest = this.findNearestEnemy(p.x, p.y, 520);
-    const aimAngle = nearest ? Math.atan2(nearest.y - p.y, nearest.x - p.x) : p.facingAngle;
+    const aimAngle =
+      this.manualAimAngle !== null
+        ? this.manualAimAngle
+        : nearest
+          ? Math.atan2(nearest.y - p.y, nearest.x - p.x)
+          : p.facingAngle;
     p.facingAngle = aimAngle;
     p.swingAngle = aimAngle;
 
@@ -6594,6 +6625,7 @@ export class DarkoriaEngine {
     }
 
     const shieldReduction = p.shieldTimer > 0 ? 0.4 : 0;
+    const guardReduction = this.isDefending ? 0.38 : 0;
     // Glacius Passive Aura ("Geada Protetora"): -12% damage from nearby enemies
     const nearbyFrostReduction =
       this.dragonSynergyDef?.dragonId === 'glacius' &&
@@ -6601,8 +6633,15 @@ export class DarkoriaEngine {
       Math.hypot(attacker.x - p.x, attacker.y - p.y) <= 220 + attacker.radius
         ? this.dragonSynergyDef.passiveAura.heroBuffPct
         : 0;
-    const totalReduction = Math.min(0.84, p.armor + shieldReduction + nearbyFrostReduction);
+    const totalReduction = Math.min(
+      0.84,
+      p.armor + shieldReduction + guardReduction + nearbyFrostReduction
+    );
     let finalDmg = Math.max(1, Math.round(rawDamage * (1 - totalReduction)));
+    if (this.isDefending) {
+      this.spawnBurst(p.x, p.y, '#93C5FD', 5);
+      this.addFloatingText(p.x, p.y - 42, 'BLOQUEIO!', '#93C5FD', 0.85);
+    }
 
     // Aetherion Shield absorption ("Julgamento Solar" 20% maxHp shield)
     if (this.playerAbsorbShieldHp > 0) {
