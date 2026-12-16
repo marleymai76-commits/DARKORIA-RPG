@@ -186,8 +186,8 @@ describe('DARKORIA Bestiary Expansion', () => {
   });
 
   it('enforces Android performance caps', () => {
-    expect(ANDROID_MONSTER_PERF_BUDGET.maxConcurrentMonsters).toBeLessThanOrEqual(20);
-    expect(ANDROID_MONSTER_PERF_BUDGET.maxConcurrentElites).toBeLessThanOrEqual(5);
+    expect(ANDROID_MONSTER_PERF_BUDGET.maxConcurrentMonsters).toBeLessThanOrEqual(36);
+    expect(ANDROID_MONSTER_PERF_BUDGET.maxConcurrentElites).toBeLessThanOrEqual(8);
     expect(ANDROID_MONSTER_PERF_BUDGET.poolReuseEnabled).toBe(true);
   });
 });

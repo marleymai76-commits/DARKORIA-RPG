@@ -971,16 +971,21 @@ export class DarkoriaEngine {
       };
     });
 
-    // Build 3 to 5 visible roaming monster groups (no infinite random spawning!)
+    // Build 6 to 10 visible roaming monster groups (~2x density, no infinite random spawning!)
     const groupAnchors: Array<[number, number]> = [
-      [0.34, 0.34],
-      [0.68, 0.34],
-      [0.32, 0.68],
-      [0.68, 0.68],
-      [0.52, 0.5],
+      [0.24, 0.26],
+      [0.5, 0.22],
+      [0.76, 0.26],
+      [0.22, 0.5],
+      [0.78, 0.5],
+      [0.26, 0.74],
+      [0.5, 0.78],
+      [0.74, 0.74],
+      [0.38, 0.42],
+      [0.62, 0.58],
     ];
     const basePool = tile.monsterGroups.length > 0 ? tile.monsterGroups : [];
-    const targetCount = Math.max(3, Math.min(5, Math.max(3, basePool.length)));
+    const targetCount = Math.max(6, Math.min(10, Math.max(6, basePool.length * 2)));
     const biomePrefixes: Record<string, string> = {
       cursed_forest: 'Bando da Floresta',
       noxar_swamp: 'Matilha do Pântano',
@@ -1000,17 +1005,17 @@ export class DarkoriaEngine {
       if (primary) {
         members.push({
           monsterType: primary.monsterType,
-          count: Math.max(1, Math.min(3, primary.count || 2)),
+          count: Math.max(2, Math.min(6, primary.count || 4)),
           level: primary.level || tile.levelRange[0],
           isElite: primary.isElite,
         });
       } else {
-        members.push({ monsterType: 'shadow_wolf', count: 2, level: tile.levelRange[0] });
+        members.push({ monsterType: 'shadow_wolf', count: 4, level: tile.levelRange[0] });
       }
       if (secondary && secondary.id !== primary?.id) {
         members.push({
           monsterType: secondary.monsterType,
-          count: 1,
+          count: 2,
           level: secondary.level || tile.levelRange[1],
           isElite: i === targetCount - 1,
         });

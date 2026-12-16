@@ -835,7 +835,7 @@ function buildMonsterGroups(bp: RawTileBlueprint): WorldMonsterGroup[] {
   return bp.monsterTypes.map((mType, idx) => ({
     id: `grp_${makeTileId(bp.x, bp.y)}_${idx}`,
     monsterType: mType,
-    count: idx === 0 ? 4 : 3,
+    count: idx === 0 ? 8 : 6,
     level: idx === bp.monsterTypes!.length - 1 ? maxLv : idx === 0 ? minLv : midLv,
     isElite: idx === bp.monsterTypes!.length - 1 && maxLv >= 6,
   }));

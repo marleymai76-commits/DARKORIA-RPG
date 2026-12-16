@@ -1746,8 +1746,8 @@ export function getCreatureMaps(creatureId: string): MapBestiaryEcology[] {
 }
 
 export const ANDROID_MONSTER_PERF_BUDGET = {
-  maxConcurrentMonsters: 18,
-  maxConcurrentElites: 4,
+  maxConcurrentMonsters: 36,
+  maxConcurrentElites: 8,
   lodMidDistanceMeters: 22,
   lodLowDistanceMeters: 38,
   smartDespawnDistancePx: 920,

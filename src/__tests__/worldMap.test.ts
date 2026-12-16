@@ -158,8 +158,8 @@ describe('DARKORIA Open World 7x7 Grid (Expanded)', () => {
       },
     });
 
-    expect(engine.liveMonsterGroups.length).toBeGreaterThanOrEqual(3);
-    expect(engine.liveMonsterGroups.length).toBeLessThanOrEqual(5);
+    expect(engine.liveMonsterGroups.length).toBeGreaterThanOrEqual(6);
+    expect(engine.liveMonsterGroups.length).toBeLessThanOrEqual(10);
     expect(engine.openWorldPhase).toBe('exploration');
     expect(engine.enemies).toHaveLength(0); // No infinite random spawn in exploration!
 
