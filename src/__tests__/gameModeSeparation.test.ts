@@ -27,7 +27,7 @@ describe('DARKORIA — Separação de Modos (CAMPANHA → Mundo Aberto vs. PvP 1
     expect(campaignFnSlice).toContain('setOpenWorldInitialSpawn(null);');
   });
 
-  it('DarkoriaEngine em modo Mundo Aberto carrega qualquer um dos 25 mapas sem disparar fim de partida de 10 min', () => {
+  it('DarkoriaEngine em modo Mundo Aberto carrega qualquer um dos 49 mapas (7×7) sem disparar fim de partida de 10 min', () => {
     const profile = createDefaultProfile();
     const volcanicTile = getWorldTileById('world_m1_0');
     expect(volcanicTile).not.toBeNull();

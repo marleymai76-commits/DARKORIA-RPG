@@ -585,7 +585,7 @@ export function BattlePassScreen({
               <span>Caçada Dracônica — Exclusivos da Exploração</span>
             </h2>
             <span className="text-xs text-slate-400">
-              Os 5 Ovos de Dragão só podem ser obtidos nos ninhos escondidos dos 25 mapas. O Passe concede apenas Pergaminhos de Rastreio e Aceleradores!
+              Os 5 Ovos de Dragão só podem ser obtidos nos ninhos escondidos dos 49 mapas (7×7). O Passe concede apenas Pergaminhos de Rastreio e Aceleradores!
             </span>
           </div>
 

@@ -668,7 +668,7 @@ export function SettingsModal({
                   <div>
                     <div className="font-medium text-slate-200">Dicas de Gameplay</div>
                     <div className="text-xs text-slate-400">
-                      Exploração dos 25 mapas, dragões, combate e recursos
+                      Exploração dos 49 mapas (7×7), dragões, combate e recursos
                     </div>
                   </div>
                   <button

@@ -42,8 +42,9 @@ import {
 import type { DragonId, HeroId, ItemRarity } from '../types/game';
 import type { GuildDoc } from '../types/multiplayer';
 import { AdminPlayBillingTab } from './AdminPlayBillingTab';
+import { AdminSeasonalEventsTab } from './AdminSeasonalEventsTab';
 
-type AdminTab = 'backup' | 'players' | 'live' | 'play_billing' | 'logs';
+type AdminTab = 'backup' | 'players' | 'live' | 'play_billing' | 'seasonal_events' | 'logs';
 
 interface AuditLogItem {
   id: string;
@@ -701,6 +702,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
           { id: 'players', label: 'Jogadores & Suporte', icon: Users },
           { id: 'live', label: 'Mundo Ao Vivo & Chat', icon: Globe },
           { id: 'play_billing', label: 'Play Billing', icon: ShieldAlert },
+          { id: 'seasonal_events', label: 'Eventos Sazonais', icon: ScrollText },
           { id: 'logs', label: 'Logs', icon: ScrollText },
         ] as const).map((t) => {
           const Icon = t.icon;
@@ -745,6 +747,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
       <main className="flex-1 overflow-y-auto p-3 sm:p-6">
         <div className="max-w-5xl mx-auto flex flex-col gap-4">
           {tab === 'play_billing' && <AdminPlayBillingTab firebaseUser={firebaseUser} />}
+          {tab === 'seasonal_events' && <AdminSeasonalEventsTab firebaseUser={firebaseUser} />}
           {/* TAB 1: BACKUP GERAL */}
           {tab === 'backup' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -347,7 +347,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     premium: {
       kind: 'bag_item',
       label: '2× Pergaminho de Rastreio',
-      subtitle: 'Revela pistas dos ninhos escondidos nos 25 mapas (ovos são exclusivos da exploração)',
+      subtitle: 'Revela pistas dos ninhos escondidos nos 49 mapas (7×7) (ovos são exclusivos da exploração)',
       rarity: 'raro',
       bagItemId: 'drg_tracking_scroll',
       amount: 2,
@@ -587,7 +587,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     free: {
       kind: 'bag_item',
       label: '1× Pergaminho de Rastreio',
-      subtitle: 'Ajuda a localizar ninhos escondidos nos 25 mapas',
+      subtitle: 'Ajuda a localizar ninhos escondidos nos 49 mapas (7×7)',
       rarity: 'raro',
       bagItemId: 'drg_tracking_scroll',
       amount: 1,
@@ -853,7 +853,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     free: {
       kind: 'bag_item',
       label: '2× Pergaminho de Rastreio',
-      subtitle: 'Rastreie pistas dos ninhos escondidos nos 25 mapas (Grátis)',
+      subtitle: 'Rastreie pistas dos ninhos escondidos nos 49 mapas (7×7) (Grátis)',
       rarity: 'epico',
       bagItemId: 'drg_tracking_scroll',
       amount: 2,

@@ -1,10 +1,12 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BellOff, Lightbulb, Sparkles, X } from 'lucide-react';
 import {
   type GameNoticeItem,
-  NOTICE_AUTO_DISMISS_MS,
   type NoticeKind,
 } from '../data/tipsAndEvents';
+
+const TOAST_DURATION_MS = 8000;
+const TOAST_FADE_MS = 250;
 
 interface TipsAndEventsToastProps {
   notice: GameNoticeItem | null;
@@ -14,18 +16,41 @@ interface TipsAndEventsToastProps {
 
 /**
  * Aviso discreto e não intrusivo (não bloqueia toques no joystick, câmera ou botões de combate).
- * Posicionado no topo central com espaço seguro no mobile.
+ * Fecha automaticamente em 8 segundos com fade-out ou manualmente pelo botão × (mín. 28x28px).
  */
 export function TipsAndEventsToast({
   notice,
   onDismiss,
   onMuteKind,
 }: TipsAndEventsToastProps) {
+  const [closing, setClosing] = useState(false);
+  const startedRef = useRef(false);
+  const fadeTimerRef = useRef<number | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  const triggerClose = useCallback(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    setClosing(true);
+    fadeTimerRef.current = window.setTimeout(() => {
+      onDismissRef.current();
+    }, TOAST_FADE_MS);
+  }, []);
+
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(onDismiss, NOTICE_AUTO_DISMISS_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice, onDismiss]);
+    startedRef.current = false;
+    setClosing(false);
+    const timer = window.setTimeout(triggerClose, TOAST_DURATION_MS);
+    return () => {
+      window.clearTimeout(timer);
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+    };
+  }, [notice, triggerClose]);
 
   if (!notice) return null;
 
@@ -39,7 +64,9 @@ export function TipsAndEventsToast({
       aria-live="polite"
     >
       <div
-        className={`pointer-events-auto max-w-[300px] sm:max-w-xs w-full rounded-lg border px-2.5 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.78)] flex items-start gap-2 animate-darkoria-panel-in ${
+        className={`relative pointer-events-auto max-w-[300px] sm:max-w-xs w-full rounded-lg border px-2.5 pr-9 py-2 shadow-[0_8px_22px_rgba(0,0,0,0.78)] flex items-start gap-2 transition-all [transition-duration:250ms] ${
+          closing ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
+        } ${
           isTip
             ? 'bg-[#120D1F]/95 border-sky-400/40'
             : 'bg-[#1A1121]/95 border-amber-400/50'
@@ -75,7 +102,11 @@ export function TipsAndEventsToast({
           </p>
           <button
             type="button"
-            onClick={() => onMuteKind(notice.kind)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onMuteKind(notice.kind);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
             className="text-[9px] font-semibold text-slate-400 hover:text-amber-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
             title={`Desligar notificações de ${isTip ? 'dicas' : 'eventos'}`}
           >
@@ -86,11 +117,15 @@ export function TipsAndEventsToast({
 
         <button
           type="button"
-          onClick={onDismiss}
-          className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerClose();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute top-1 right-1 z-50 min-w-[28px] min-h-[28px] w-7 h-7 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/25 active:scale-90 text-slate-200 hover:text-white cursor-pointer"
           aria-label="Fechar aviso"
         >
-          <X className="w-3 h-3" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>

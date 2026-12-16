@@ -15,13 +15,17 @@ import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion';
 import { audioEngine } from '../services/audio';
 import { JournalEntry, PlayerProfile } from '../types/game';
+import { BestiaryPanel } from './BestiaryPanel';
+import { ThreatChroniclesPanel } from './ThreatChroniclesPanel';
+import { EXPANDED_BESTIARY_CREATURES } from '../data/bestiaryExpansion';
+import { MONSTERS } from '../data/enemies';
 
 interface AdventureJournalScreenProps {
   profile: PlayerProfile;
   onBack: () => void;
 }
 
-type JournalTab = 'chronicles' | 'chapters' | 'fragments';
+type JournalTab = 'chronicles' | 'chapters' | 'fragments' | 'bestiary' | 'threats';
 type CategoryFilter = 'all' | JournalEntry['category'];
 
 const CATEGORY_META: Record<
@@ -147,6 +151,34 @@ export function AdventureJournalScreen({
             }`}
           >
             Fragmentos de Lore ({discoveredIds.length}/{CODEX_LORE_FRAGMENTS.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('bestiary');
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'bestiary'
+                ? 'bg-rose-500 border-rose-300 text-white'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
+            }`}
+          >
+            Bestiário ({MONSTERS.length + EXPANDED_BESTIARY_CREATURES.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('threats');
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'threats'
+                ? 'bg-amber-500 border-amber-300 text-[#0B0812]'
+                : 'bg-[#151024] border-amber-500/35 text-amber-200 hover:text-white'
+            }`}
+          >
+            Crônicas das Ameaças
           </button>
         </div>
       </header>
@@ -355,6 +387,17 @@ export function AdventureJournalScreen({
               );
             })}
           </section>
+        )}
+
+        {tab === 'bestiary' && (
+          <BestiaryPanel
+            playerLevel={profile.heroLevels?.[profile.selectedHeroId] ?? profile.accountLevel ?? 1}
+            discoveredMaps={profile.discoveredMaps ?? ['0,0']}
+          />
+        )}
+
+        {tab === 'threats' && (
+          <ThreatChroniclesPanel playerId={profile.playerId} />
         )}
       </main>
     </div>

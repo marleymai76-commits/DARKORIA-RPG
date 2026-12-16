@@ -1,4 +1,4 @@
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -670,76 +670,123 @@ export const TopNoticeToastBanner = memo(function TopNoticeToastBanner({
   autoLevelNotice,
   worldEvent,
 }: TopNoticeToastBannerProps) {
-  const hasNotice = Boolean(
-    latestLootBanner ||
-      (campaignNotice && campaignNoticeTimerSec > 0) ||
-      (expeditionNotice && expeditionNoticeTimerSec > 0) ||
-      (worldNotice && worldNoticeTimerSec > 0) ||
-      (autoLevelNotice && autoLevelNotice.timerSec > 0) ||
-      worldEvent
-  );
-  if (!hasNotice) return null;
+  const [dismissedIds, setDismissedIds] = useState<Record<string, true>>({});
+  const [isClosing, setIsClosing] = useState(false);
+
+  const activeNoticeId = latestLootBanner
+    ? `loot:${latestLootBanner.rarity}:${latestLootBanner.name}`
+    : campaignNotice && campaignNoticeTimerSec > 0
+      ? `campaign:${campaignNotice}`
+      : expeditionNotice && expeditionNoticeTimerSec > 0
+        ? `expedition:${expeditionNotice}`
+        : worldNotice && worldNoticeTimerSec > 0
+          ? `world:${worldNotice}`
+          : autoLevelNotice && autoLevelNotice.timerSec > 0
+            ? `autolevel:${autoLevelNotice.level}:${autoLevelNotice.summary}`
+            : worldEvent
+              ? `worldevent:${worldEvent.title}`
+              : null;
+
+  const visibleId = activeNoticeId && !dismissedIds[activeNoticeId] ? activeNoticeId : null;
+
+  const handleClose = (id: string) => {
+    setIsClosing(true);
+    window.setTimeout(() => {
+      setDismissedIds((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+      setIsClosing(false);
+    }, 250);
+  };
+
+  useEffect(() => {
+    if (!visibleId) return;
+    setIsClosing(false);
+    const timer = window.setTimeout(() => {
+      handleClose(visibleId);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [visibleId]);
+
+  if (!visibleId) return null;
 
   return (
-    <div className="pointer-events-none flex flex-col items-center gap-1 max-w-[calc(100vw-24px)] sm:max-w-[420px] w-full px-1">
-      {latestLootBanner ? (
-        <div
-          className="rounded-lg border px-2.5 py-1 flex flex-wrap items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.65)] max-w-full"
-          style={{
-            borderColor: `${RARITY_META[latestLootBanner.rarity].color}99`,
-            backgroundColor: 'rgba(12, 8, 22, 0.90)',
+    <div
+      className={`pointer-events-none flex flex-col items-center gap-1 max-w-[calc(100vw-24px)] sm:max-w-[420px] w-full px-1 transition-all [transition-duration:250ms] ${
+        isClosing ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
+      }`}
+    >
+      <div className="relative pointer-events-auto max-w-full pr-7">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleClose(visibleId);
           }}
+          onPointerDown={(e) => e.stopPropagation()}
+          aria-label="Fechar aviso"
+          className="pointer-events-auto absolute -top-1.5 -right-1.5 z-50 min-w-[28px] min-h-[28px] w-7 h-7 flex items-center justify-center rounded-full bg-black/85 border border-white/25 text-gray-200 hover:bg-white/25 hover:text-white active:scale-90 text-xs font-bold shadow-md cursor-pointer"
         >
-          <Sparkles
-            className="w-3 h-3 shrink-0"
-            style={{ color: RARITY_META[latestLootBanner.rarity].color }}
-          />
-          <span
-            className="font-display text-[9px] font-bold uppercase tracking-wider shrink-0"
-            style={{ color: RARITY_META[latestLootBanner.rarity].color }}
+          ×
+        </button>
+
+        {latestLootBanner ? (
+          <div
+            className="rounded-lg border px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.65)] max-w-full"
+            style={{
+              borderColor: `${RARITY_META[latestLootBanner.rarity].color}99`,
+              backgroundColor: 'rgba(12, 8, 22, 0.92)',
+            }}
           >
-            {RARITY_META[latestLootBanner.rarity].label}
-          </span>
-          <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-amber-50 text-center leading-snug break-words">
-            {latestLootBanner.name}
-          </span>
-        </div>
-      ) : campaignNotice && campaignNoticeTimerSec > 0 ? (
-        <div className="rounded-lg border border-amber-400/50 bg-[#150E24]/90 px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
-          {campaignNotice}
-        </div>
-      ) : expeditionNotice && expeditionNoticeTimerSec > 0 ? (
-        <div className="rounded-lg border border-amber-400/50 bg-[#150E24]/90 px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
-          {expeditionNotice}
-        </div>
-      ) : worldNotice && worldNoticeTimerSec > 0 ? (
-        <div className="rounded-lg border border-purple-400/50 bg-[#120B20]/92 px-2.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
-          {worldNotice}
-        </div>
-      ) : autoLevelNotice && autoLevelNotice.timerSec > 0 ? (
-        <div
-          className="rounded-lg border bg-[#120B20]/90 px-2.5 py-1 flex items-center justify-center gap-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full"
-          style={{ borderColor: `${autoLevelNotice.accentColor}88` }}
-        >
-          <Sparkles
-            className="w-2.5 h-2.5 shrink-0"
-            style={{ color: autoLevelNotice.accentColor }}
-          />
-          <span>
-            Nv.{autoLevelNotice.level}: {autoLevelNotice.summary}
-          </span>
-        </div>
-      ) : worldEvent ? (
-        <div
-          className="rounded-lg border bg-[#170F24]/90 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-center leading-snug shadow-md max-w-full"
-          style={{
-            borderColor: `${worldEvent.accentColor}88`,
-            color: worldEvent.accentColor,
-          }}
-        >
-          {worldEvent.title} · {Math.ceil(worldEvent.remainingSec)}s
-        </div>
-      ) : null}
+            <Sparkles
+              className="w-3 h-3 shrink-0"
+              style={{ color: RARITY_META[latestLootBanner.rarity].color }}
+            />
+            <span
+              className="font-display text-[9px] font-bold uppercase tracking-wider shrink-0"
+              style={{ color: RARITY_META[latestLootBanner.rarity].color }}
+            >
+              {RARITY_META[latestLootBanner.rarity].label}
+            </span>
+            <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-amber-50 text-center leading-snug break-words">
+              {latestLootBanner.name}
+            </span>
+          </div>
+        ) : campaignNotice && campaignNoticeTimerSec > 0 ? (
+          <div className="rounded-lg border border-amber-400/50 bg-[#150E24]/92 px-2.5 py-1.5 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
+            {campaignNotice}
+          </div>
+        ) : expeditionNotice && expeditionNoticeTimerSec > 0 ? (
+          <div className="rounded-lg border border-amber-400/50 bg-[#150E24]/92 px-2.5 py-1.5 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
+            {expeditionNotice}
+          </div>
+        ) : worldNotice && worldNoticeTimerSec > 0 ? (
+          <div className="rounded-lg border border-purple-400/50 bg-[#120B20]/94 px-2.5 py-1.5 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full">
+            {worldNotice}
+          </div>
+        ) : autoLevelNotice && autoLevelNotice.timerSec > 0 ? (
+          <div
+            className="rounded-lg border bg-[#120B20]/92 px-2.5 py-1.5 flex items-center justify-center gap-1 text-[9.5px] sm:text-[10.5px] font-semibold text-amber-100 text-center leading-snug whitespace-normal break-words shadow-md max-w-full"
+            style={{ borderColor: `${autoLevelNotice.accentColor}88` }}
+          >
+            <Sparkles
+              className="w-2.5 h-2.5 shrink-0"
+              style={{ color: autoLevelNotice.accentColor }}
+            />
+            <span>
+              Nv.{autoLevelNotice.level}: {autoLevelNotice.summary}
+            </span>
+          </div>
+        ) : worldEvent ? (
+          <div
+            className="rounded-lg border bg-[#170F24]/92 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-wider text-center leading-snug shadow-md max-w-full"
+            style={{
+              borderColor: `${worldEvent.accentColor}88`,
+              color: worldEvent.accentColor,
+            }}
+          >
+            {worldEvent.title} · {Math.ceil(worldEvent.remainingSec)}s
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 });

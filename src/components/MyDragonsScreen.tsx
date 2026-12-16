@@ -1355,7 +1355,7 @@ export function MyDragonsScreen({
         </main>
       )}
 
-      {/* TAB: Pistas dos Ovos no Mundo Aberto (25 Mapas) */}
+      {/* TAB: Pistas dos Ovos no Mundo Aberto (49 Mapas — Grade 7×7) */}
       {activeTab === 'clues' && (
         <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
           {(() => {
@@ -1378,7 +1378,7 @@ export function MyDragonsScreen({
                     </div>
                     <div className="space-y-1">
                       <h2 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-200 to-amber-500">
-                        Diário de Pistas — 25 Mapas do Mundo Aberto
+                        Diário de Pistas — 49 Mapas do Mundo Aberto (7×7)
                       </h2>
                       <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed max-w-2xl">
                         Os ninhos emitem aura e partículas a menos de 25m e não aparecem no minimapa por padrão. Use um{' '}

@@ -46,9 +46,9 @@ export const GAME_TIPS_CATALOG: GameNoticeItem[] = [
   {
     id: 'tip_25_maps',
     kind: 'tip',
-    title: 'Exploração dos 25 Mapas',
+    title: 'Exploração dos 49 Mapas (7×7)',
     message:
-      'Use os portais Zaap para viajar rápido entre biomas e vasculhe fora da trilha principal em busca de baús e ninhos secretos.',
+      'Use os portais Zaap para viajar rápido entre biomas e vasculhe os 49 setores da grade 7×7 em busca de baús e ninhos secretos.',
   },
   {
     id: 'tip_egg_aura',

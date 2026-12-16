@@ -34,7 +34,7 @@ export interface HiddenEggWorldDef {
 }
 
 /**
- * Distribuição escondida dos 5 Ovos de Dragão pelos 25 mapas do mundo aberto.
+ * Distribuição escondida dos 5 Ovos de Dragão pelos 49 mapas (grade 7×7) do mundo aberto.
  * Mantém compatibilidade total com saves existentes: ovos já encontrados/chocados
  * nunca voltam a ser ocultados.
  */
