@@ -31,8 +31,8 @@ function getConfiguredProvider(): PaymentProviderId {
   )
     .trim()
     .toLowerCase();
-  if (raw === 'pix' || raw === 'mercadopago' || raw === 'stripe' || raw === 'google_play') {
-    return raw;
+  if (raw === 'google_play') {
+    return 'google_play';
   }
   return 'simulation';
 }

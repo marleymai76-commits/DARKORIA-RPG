@@ -118,6 +118,7 @@ interface GameplayScreenProps {
   }) => void;
   onOpenWorldDefeat?: () => void;
   onCraftTorinRecipe?: (recipeId: string) => { ok: boolean; message: string };
+  isTransitionOverlayActive?: boolean;
 }
 
 export function GameplayScreen({
@@ -143,6 +144,7 @@ export function GameplayScreen({
   onOpenWorldGroupDefeated,
   onOpenWorldDefeat,
   onCraftTorinRecipe,
+  isTransitionOverlayActive = false,
 }: GameplayScreenProps) {
   const [torinModalOpen, setTorinModalOpen] = useState(false);
   const [rtSnapshot, setRtSnapshot] = useState<RealtimeSnapshot>(() =>
@@ -186,6 +188,17 @@ export function GameplayScreen({
   ]);
 
   const worldTransitionTriggeredRef = useRef(false);
+  const [nearbyPortalGate, setNearbyPortalGate] = useState<{
+    dir: WorldEdgeDirection;
+    tile: WorldMapTile;
+  } | null>(null);
+  const nearbyPortalGateRef = useRef<{
+    dir: WorldEdgeDirection;
+    tile: WorldMapTile;
+  } | null>(null);
+  nearbyPortalGateRef.current = nearbyPortalGate;
+  const isTransitionOverlayActiveRef = useRef(isTransitionOverlayActive);
+  isTransitionOverlayActiveRef.current = isTransitionOverlayActive;
   const onWorldTileTransitionRef = useRef(onWorldTileTransition);
   onWorldTileTransitionRef.current = onWorldTileTransition;
   const onOpenWorldResourceGatheredRef = useRef(onOpenWorldResourceGathered);
@@ -564,6 +577,17 @@ export function GameplayScreen({
     scene3DRef.current?.applyLiveSettings(profile.settings);
   }, [profile.settings]);
 
+  // Keep engine paused while the black map-transition tip screen is visible
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    if (isTransitionOverlayActive) {
+      eng.setPaused(true);
+    } else if (!npcModalOpenRef.current && !mapModalOpenRef.current) {
+      eng.setPaused(false);
+    }
+  }, [isTransitionOverlayActive]);
+
   // Dynamic Gameplay BGM (Biome theme -> Boss Battle -> Boss Enraged Phase III)
   const bossPhase = hud.bossActive?.phase ?? 0;
   const worldBossPhase =
@@ -814,6 +838,9 @@ export function GameplayScreen({
     });
 
     engineRef.current = engine;
+    if (isTransitionOverlayActiveRef.current) {
+      engine.setPaused(true);
+    }
     setHud(engine.getHudSnapshot());
     setDelayedHpPct(100);
     setDelayedBossHpPct(100);
@@ -1017,6 +1044,18 @@ export function GameplayScreen({
             e.preventDefault();
             engine.activateDungeonPortal();
             setHud(engine.getHudSnapshot());
+          } else if (
+            nearbyPortalGateRef.current &&
+            !worldTransitionTriggeredRef.current &&
+            !isTransitionOverlayActiveRef.current &&
+            !npcModalOpenRef.current &&
+            !mapModalOpenRef.current
+          ) {
+            e.preventDefault();
+            const gate = nearbyPortalGateRef.current;
+            worldTransitionTriggeredRef.current = true;
+            setNearbyPortalGate(null);
+            onWorldTileTransitionRef.current?.(gate.tile.coords, gate.dir);
           }
         }
       } else if (k === 'm') {
@@ -1221,35 +1260,45 @@ export function GameplayScreen({
           );
         }
 
-        // Dofus-style Open World border edge transition detection (with 0.9s entry grace period)
+        // Portal-only Open World transitions:
+        // Automatic border/edge crossing is completely disabled. Players must step onto
+        // one of the visible 3D rune portals (after a 2.2s entry cooldown) and confirm.
         if (
           openWorldTile &&
           !worldTransitionTriggeredRef.current &&
+          !isTransitionOverlayActiveRef.current &&
           !engine.isPaused &&
           !engine.isFinished &&
-          engine.elapsedSec >= 0.9
+          engine.elapsedSec >= 2.2
         ) {
-          const edgeThreshold = 128;
           const ws = engine.worldSize;
-          let exitDir: WorldEdgeDirection | null = null;
-          if (engine.player.x <= edgeThreshold && openWorldTile.neighbors.west) {
-            exitDir = 'west';
-          } else if (engine.player.x >= ws - edgeThreshold && openWorldTile.neighbors.east) {
-            exitDir = 'east';
-          } else if (engine.player.y <= edgeThreshold && openWorldTile.neighbors.north) {
-            exitDir = 'north';
-          } else if (engine.player.y >= ws - edgeThreshold && openWorldTile.neighbors.south) {
-            exitDir = 'south';
-          }
-          if (exitDir) {
-            const targetId = openWorldTile.neighbors[exitDir];
-            const targetTile = targetId ? getWorldTileById(targetId) : null;
-            if (targetTile) {
-              worldTransitionTriggeredRef.current = true;
-              onWorldTileTransitionRef.current?.(targetTile.coords, exitDir);
-              return;
+          const mid = ws * 0.5;
+          const portalRadius = 148;
+          const portalDefs: Array<{ dir: WorldEdgeDirection; x: number; y: number }> = [
+            { dir: 'north', x: mid, y: 102 },
+            { dir: 'south', x: mid, y: ws - 102 },
+            { dir: 'east', x: ws - 102, y: mid },
+            { dir: 'west', x: 102, y: mid },
+          ];
+          let found: { dir: WorldEdgeDirection; tile: WorldMapTile } | null = null;
+          for (const p of portalDefs) {
+            const targetId = openWorldTile.neighbors[p.dir];
+            if (!targetId) continue;
+            const dist = Math.hypot(engine.player.x - p.x, engine.player.y - p.y);
+            if (dist <= portalRadius) {
+              const targetTile = getWorldTileById(targetId);
+              if (targetTile) {
+                found = { dir: p.dir, tile: targetTile };
+                break;
+              }
             }
           }
+          const prev = nearbyPortalGateRef.current;
+          if (found?.dir !== prev?.dir || found?.tile.id !== prev?.tile.id) {
+            setNearbyPortalGate(found);
+          }
+        } else if (nearbyPortalGateRef.current !== null) {
+          setNearbyPortalGate(null);
         }
 
         // Live WebSocket Multiplayer Sync (3D Remote Avatars + World Boss Damage + PvP Strikes)
@@ -2214,6 +2263,45 @@ export function GameplayScreen({
           className="pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-20 sm:bottom-24 z-50 px-4 py-2 rounded-xl border border-amber-400/70 bg-[#120d22]/95 text-amber-100 text-xs sm:text-sm font-semibold shadow-2xl max-w-[90vw] text-center"
         >
           {explorationToast}
+        </div>
+      )}
+
+      {/* Explicit Portal Travel Confirmation Button (Portal-Only Map Transitions) */}
+      {nearbyPortalGate && !isTransitionOverlayActive && !npcModalOpen && !mapModalOpen && (
+        <div
+          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-40"
+          style={{ bottom: 'calc(116px + env(safe-area-inset-bottom, 0px))' }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              if (worldTransitionTriggeredRef.current) return;
+              worldTransitionTriggeredRef.current = true;
+              const gate = nearbyPortalGate;
+              setNearbyPortalGate(null);
+              audioEngine.playUiClick();
+              onWorldTileTransitionRef.current?.(gate.tile.coords, gate.dir);
+            }}
+            className="flex items-center gap-2.5 rounded-2xl border-2 border-amber-400/85 bg-[#120d22]/95 px-4 py-2.5 text-amber-100 shadow-[0_10px_28px_rgba(0,0,0,0.85),0_0_20px_rgba(245,158,11,0.35)] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+          >
+            <span className="text-base leading-none text-amber-300" aria-hidden="true">
+              {nearbyPortalGate.dir === 'north'
+                ? '↑'
+                : nearbyPortalGate.dir === 'south'
+                  ? '↓'
+                  : nearbyPortalGate.dir === 'east'
+                    ? '→'
+                    : '←'}
+            </span>
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
+                Atravessar Portal [{nearbyPortalGate.tile.coords.x}, {nearbyPortalGate.tile.coords.y}]
+              </span>
+              <span className="font-display text-xs sm:text-sm font-bold text-slate-50">
+                {nearbyPortalGate.tile.name}
+              </span>
+            </span>
+          </button>
         </div>
       )}
 

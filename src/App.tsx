@@ -74,6 +74,10 @@ import {
 } from './data/tipsAndEvents';
 import { TipsAndEventsToast } from './components/TipsAndEventsToast';
 import {
+  MapTransitionOverlay,
+  type MapTransitionState,
+} from './components/MapTransitionOverlay';
+import {
   ascendEquipmentRarity,
   EQUIPMENT_SLOT_ORDER,
   EQUIPMENT_TEMPLATE_MAP,
@@ -188,6 +192,8 @@ export default function App() {
     y: number;
     facingAngle?: number;
   } | null>(null);
+  const [mapTransition, setMapTransition] = useState<MapTransitionState | null>(null);
+  const mapTransitionSeqRef = useRef(0);
   const [activeCampaignStageConfig, setActiveCampaignStageConfig] = useState<{
     stageId: string;
     difficulty: CampaignDifficulty;
@@ -632,11 +638,31 @@ export default function App() {
     setScreen('gameplay');
   };
 
+  const triggerMapTransitionOverlay = (tile: WorldMapTile) => {
+    const idx = tipIndexRef.current % Math.max(1, GAME_TIPS_CATALOG.length);
+    tipIndexRef.current = (idx + 1) % Math.max(1, GAME_TIPS_CATALOG.length);
+    const tip = GAME_TIPS_CATALOG[idx] ?? {
+      id: 'tip_default',
+      kind: 'tip' as const,
+      title: 'Exploração de Darkoria',
+      message:
+        'Aproxime-se dos portais rúnicos nas extremidades do setor para atravessar com segurança para novas regiões.',
+    };
+    mapTransitionSeqRef.current += 1;
+    setMapTransition({
+      id: mapTransitionSeqRef.current,
+      tile,
+      tip,
+    });
+  };
+
   const handleWorldTileTransition = (nextCoords: WorldCoords, exitDirection: WorldEdgeDirection) => {
     const nextTile = getWorldTileByCoords(nextCoords.x, nextCoords.y);
     if (!nextTile) return;
     const nextKey = getWorldCoordsKey(nextTile.coords);
-    const entry = getOppositeEntryPosition(exitDirection, 1800, 185);
+    // Uses real arena size (2200x2200) and a safe 320px inner spawn margin so players never spawn near a portal
+    const entry = getOppositeEntryPosition(exitDirection, 2200, 320);
+    triggerMapTransitionOverlay(nextTile);
     setOpenWorldInitialSpawn(entry);
     setOpenWorldActive(true);
     setProfile((prev) => {
@@ -657,7 +683,8 @@ export default function App() {
 
   const handleWorldZaapTeleport = (tile: WorldMapTile) => {
     const key = getWorldCoordsKey(tile.coords);
-    setOpenWorldInitialSpawn({ x: 900, y: 900, facingAngle: 0 });
+    triggerMapTransitionOverlay(tile);
+    setOpenWorldInitialSpawn({ x: 1100, y: 1100, facingAngle: 0 });
     setOpenWorldActive(true);
     setProfile((prev) => {
       const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
@@ -4627,6 +4654,7 @@ export default function App() {
           openWorldInitialSpawn={openWorldActive ? openWorldInitialSpawn : null}
           onWorldTileTransition={handleWorldTileTransition}
           onWorldZaapTeleport={handleWorldZaapTeleport}
+          isTransitionOverlayActive={Boolean(mapTransition)}
           onOpenWorldNpcAction={handleOpenWorldNpcAction}
           onOpenWorldResourceGathered={handleOpenWorldResourceGathered}
           onOpenWorldGroupDefeated={handleOpenWorldGroupDefeated}
@@ -4805,6 +4833,8 @@ export default function App() {
           }
           onClaimAchievement={handleClaimAchievement}
           onEquipTitle={handleEquipTitle}
+          onEquipItem={handleEquipItem}
+          onUnequipSlot={handleUnequipSlot}
           onOpenLogin={() => setLoginModalOpen(true)}
           onOpenGoogleDrive={() => setGoogleDriveOpen(true)}
           onSignOut={handleSignOutAccount}
@@ -4835,6 +4865,13 @@ export default function App() {
             kind === 'tip' ? { showTips: false } : { showEvents: false }
           );
         }}
+      />
+
+      <MapTransitionOverlay
+        transition={mapTransition}
+        minDisplayMs={7000}
+        tapGuardMs={450}
+        onComplete={() => setMapTransition(null)}
       />
 
       {settingsOpen && (

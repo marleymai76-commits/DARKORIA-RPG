@@ -58,6 +58,7 @@ import {
 } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { ShopItemArtwork } from './ShopItemArtwork';
+import { PlayBillingStorePanel } from './PlayBillingStorePanel';
 import {
   formatCooldownLabel,
   getFreeChestAdRemainingMs,
@@ -715,6 +716,21 @@ export function ShopScreen({
 
           return (
             <div className="space-y-6">
+              {/* Official Google Play Billing Storefront (8 Official SKUs) */}
+              <PlayBillingStorePanel
+                onDeliverVerifiedReward={async (reward) => {
+                  if (
+                    onGrantMonetizationRewards &&
+                    (reward.crystalsGranted > 0 || reward.goldGranted > 0)
+                  ) {
+                    await onGrantMonetizationRewards({
+                      coins: reward.goldGranted,
+                      crystals: reward.crystalsGranted,
+                    });
+                  }
+                }}
+              />
+
               {/* Header notice */}
               <div className="rounded-2xl border border-sky-500/30 bg-gradient-to-r from-[#131026] via-[#17122D] to-[#0F172A] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 text-sky-200 font-semibold">

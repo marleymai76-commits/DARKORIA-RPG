@@ -39,8 +39,11 @@ import {
 import { audioEngine } from '../services/audio';
 import { isAdminUser, resendVerificationEmail } from '../services/firebase';
 import { getAccountXpForLevel } from '../services/storage';
-import { PlayerProfile } from '../types/game';
+import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
+import { EquipmentItem, EquipmentSlot, HeroId, PlayerProfile } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
+import { HunterEquipmentPanel } from './HunterEquipmentPanel';
+import { LobbyHeroStage3D } from './LobbyHeroStage3D';
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
@@ -48,6 +51,8 @@ interface ProfileScreenProps {
   onUpdateName: (name: string) => void;
   onClaimAchievement: (achievementId: string) => void;
   onEquipTitle: (titleId: string) => void;
+  onEquipItem?: (item: EquipmentItem, targetSlot: EquipmentSlot) => void;
+  onUnequipSlot?: (slot: EquipmentSlot) => void;
   onOpenLogin: () => void;
   onOpenGoogleDrive?: () => void;
   onSignOut: () => Promise<void>;
@@ -61,6 +66,8 @@ export function ProfileScreen({
   onUpdateName,
   onClaimAchievement,
   onEquipTitle,
+  onEquipItem,
+  onUnequipSlot,
   onOpenLogin,
   onOpenGoogleDrive,
   onSignOut,
@@ -71,6 +78,14 @@ export function ProfileScreen({
   const [draftName, setDraftName] = useState(profile.playerName);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  const [previewHeroId, setPreviewHeroId] = useState<HeroId>(profile.selectedHeroId);
+
+  const activeHero = HERO_MAP[previewHeroId] ?? HERO_MAP[profile.selectedHeroId];
+  const activeHeroLevel = profile.heroLevels[activeHero.id] ?? 1;
+  const visualLoadout = resolveHeroVisualLoadout(profile.equipped, profile.inventory);
+  const activeDragonId = profile.campaign?.activeDragonId ?? null;
+  const activeDragonState = activeDragonId ? profile.campaign?.dragons?.[activeDragonId] : null;
+  const showDragonId = activeDragonState?.unlocked ? activeDragonId : null;
 
   const xpNeeded = getAccountXpForLevel(profile.accountLevel);
   const winRate =
@@ -121,92 +136,140 @@ export function ProfileScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Identity & Account Level Card */}
-        <section className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5">
-          <HeroAvatar heroId={profile.selectedHeroId} size="lg" className="w-24 h-24" />
-          <div className="flex-1 w-full text-center sm:text-left">
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              {editing ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={draftName}
-                    maxLength={24}
-                    onChange={(e) => setDraftName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') saveName();
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#09080E] border border-amber-400/60 text-sm text-white focus:outline-none"
-                    aria-label="Nome do jogador"
-                  />
-                  <button
-                    type="button"
-                    onClick={saveName}
-                    className="min-h-[36px] px-3 rounded-lg bg-amber-500 text-[#0B0812] text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Check className="w-4 h-4" />
-                    Salvar
-                  </button>
+        {/* Hero 3D Full-Body Showcase (Protagonista Visual) */}
+        <section className="rounded-3xl border border-amber-400/35 bg-gradient-to-b from-[#161026] via-[#0d0917] to-[#08060e] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
+          {/* Interactive 3D Stage */}
+          <div className="relative w-full h-[390px] sm:h-[440px]">
+            <LobbyHeroStage3D
+              heroId={activeHero.id}
+              accentColor={activeHero.accentColor}
+              activeDragonId={showDragonId}
+              activeDragonLevel={activeDragonState?.level ?? 1}
+              equippedLoadout={visualLoadout}
+              showActionControls
+              className="w-full h-full"
+            />
+          </div>
+
+          {/* Identity Strip & Quick Hero Switcher */}
+          <div className="border-t border-amber-400/20 bg-[#0d0a16]/95 px-4 sm:px-6 py-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-center sm:text-left">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  {editing ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={draftName}
+                        maxLength={24}
+                        onChange={(e) => setDraftName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveName();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#09080E] border border-amber-400/60 text-sm text-white focus:outline-none"
+                        aria-label="Nome do jogador"
+                      />
+                      <button
+                        type="button"
+                        onClick={saveName}
+                        className="min-h-[36px] px-3 rounded-lg bg-amber-500 text-[#0B0812] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Check className="w-4 h-4" />
+                        Salvar
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-amber-50">
+                        {profile.playerName}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftName(profile.playerName);
+                          setEditing(true);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 transition-colors cursor-pointer"
+                        aria-label="Editar nome"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
-              ) : (
-                <>
-                  <h2 className="font-display text-2xl font-bold text-slate-50">
-                    {profile.playerName}
-                  </h2>
+
+                <div className="mt-1 flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs">
+                  <span className="inline-flex items-center gap-1 font-semibold" style={{ color: equippedTitle.color }}>
+                    <Award className="w-3.5 h-3.5 shrink-0" />
+                    {equippedTitle.name}
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-amber-300 font-semibold">
+                    {activeHero.name} Nv. {activeHeroLevel}
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-300 flex items-center gap-1">
+                    <User className="w-3.5 h-3.5 text-amber-300" />
+                    Conta Nv. {profile.accountLevel}
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-full sm:w-56">
+                <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                  <span>XP da Conta</span>
+                  <span className="font-mono-num">
+                    {profile.accountXp} / {xpNeeded}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-black/75 overflow-hidden border border-white/10">
+                  <div
+                    className="darkoria-shimmer-bar h-full bg-gradient-to-r from-purple-500 via-sky-400 to-amber-400"
+                    style={{
+                      width: `${Math.min(100, (profile.accountXp / Math.max(1, xpNeeded)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Hero Switcher for 3D Inspection */}
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-1">
+              {profile.unlockedHeroes.map((hid) => {
+                const h = HERO_MAP[hid];
+                if (!h) return null;
+                const isActive = activeHero.id === hid;
+                return (
                   <button
+                    key={hid}
                     type="button"
                     onClick={() => {
-                      setDraftName(profile.playerName);
-                      setEditing(true);
+                      audioEngine.playUiClick();
+                      setPreviewHeroId(hid);
                     }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 transition-colors cursor-pointer"
-                    aria-label="Editar nome"
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      isActive
+                        ? 'border-amber-300/80 bg-amber-500/20 text-amber-100'
+                        : 'border-white/10 bg-black/35 text-slate-300 hover:border-amber-400/40'
+                    }`}
                   >
-                    <Edit3 className="w-4 h-4" />
+                    {h.name}
                   </button>
-                </>
-              )}
-            </div>
-
-            {/* Active Equipped Title */}
-            <div className="mt-1 flex items-center justify-center sm:justify-start gap-1.5 text-xs font-semibold">
-              <Award className="w-3.5 h-3.5 shrink-0" style={{ color: equippedTitle.color }} />
-              <span style={{ color: equippedTitle.color }}>{equippedTitle.name}</span>
-            </div>
-
-            <div className="mt-1.5 text-xs text-slate-400 flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              <span className="flex items-center gap-1 text-amber-300 font-semibold">
-                <User className="w-3.5 h-3.5" />
-                Nível da Conta {profile.accountLevel}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Heróis: {profile.unlockedHeroes.length}/5</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Conquistas: {claimedAchievementIds.size}/{ACHIEVEMENTS.length}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>ID local: {profile.playerId}</span>
-            </div>
-
-            <div className="mt-3 max-w-md mx-auto sm:mx-0">
-              <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Experiência da Conta</span>
-                <span className="font-mono-num">
-                  {profile.accountXp} / {xpNeeded} XP
-                </span>
-              </div>
-              <div className="h-2.5 w-full rounded-full bg-black/70 overflow-hidden">
-                <div
-                  className="darkoria-shimmer-bar h-full bg-gradient-to-r from-purple-500 via-sky-400 to-amber-400"
-                  style={{
-                    width: `${Math.min(100, (profile.accountXp / Math.max(1, xpNeeded)) * 100)}%`,
-                  }}
-                />
-              </div>
+                );
+              })}
             </div>
           </div>
         </section>
+
+        {/* Real Attributes & Equipment Manager */}
+        {onEquipItem && onUnequipSlot && (
+          <HunterEquipmentPanel
+            profile={profile}
+            heroId={activeHero.id}
+            onEquipItem={onEquipItem}
+            onUnequipSlot={onUnequipSlot}
+          />
+        )}
 
         {/* Cloud Account Binding / Status */}
         <section className="rounded-2xl bg-[#120F1D] border border-amber-400/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

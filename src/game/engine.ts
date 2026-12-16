@@ -1343,9 +1343,9 @@ export class DarkoriaEngine {
     portal.trialEnemyIds.add(warden.id);
   }
 
-  private pushWorldNotice(text: string, duration = 2.8): void {
+  private pushWorldNotice(text: string, duration = 4.0): void {
     this.worldNotice = text;
-    this.worldNoticeTimerSec = Math.min(duration, 3.2);
+    this.worldNoticeTimerSec = Math.min(duration, 7.0);
   }
 
   public advanceCampaignDialogue(): void {

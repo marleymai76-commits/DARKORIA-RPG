@@ -21,6 +21,7 @@ import {
 import { attachRealtimeMultiplayerServer } from './src/multiplayer/realtimeServer.ts';
 import { createAdminController } from './src/server/adminRoutes.ts';
 import { registerMonetizationRoutes } from './src/server/monetizationRoutes.ts';
+import { registerPlayBillingRoutes } from './src/server/playBillingRoutes.ts';
 import {
   BLACKSMITH_RECIPE_MAP,
   DAILY_REWARD_SCHEDULE,
@@ -1034,6 +1035,7 @@ async function startServer() {
 
   adminController.mountRoutes(app);
   registerMonetizationRoutes(app, { verifyFirebaseIdToken });
+  registerPlayBillingRoutes(app, { verifyFirebaseIdToken });
 
   // Authoritative session issuance & cryptographic Firebase ID token binding
   app.post('/api/auth/session', async (req, res) => {

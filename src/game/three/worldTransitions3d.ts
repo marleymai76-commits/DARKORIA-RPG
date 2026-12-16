@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_BIOME_META } from '../../data/worldMap';
+import { getWorldTileById, WORLD_BIOME_META } from '../../data/worldMap';
 import { WorldEdgeDirection, WorldMapTile } from '../../types/game';
 import type { DarkoriaEngine } from '../engine';
 import { toWorldSize, toWorldX, toWorldZ } from './materials';
@@ -15,6 +15,7 @@ export class WorldTransitions3D {
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
   private readonly animatedRings: Array<{ mesh: THREE.Object3D; speed: number; phase: number }> = [];
   private readonly floatingBeacons: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
   private readonly pulseMaterials: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; phase: number }> = [];
@@ -150,7 +151,7 @@ export class WorldTransitions3D {
           new THREE.MeshBasicMaterial({
             color: runeColor,
             transparent: true,
-            opacity: 0.16,
+            opacity: 0.24,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
@@ -158,6 +159,31 @@ export class WorldTransitions3D {
       );
       veil.position.set(0, 1.8, 0);
       gate.add(veil);
+
+      // Clear floating destination signpost sprite above the portal
+      const targetTile = getWorldTileById(neighbor);
+      if (targetTile) {
+        const arrow =
+          def.dir === 'north' ? '↑' : def.dir === 'south' ? '↓' : def.dir === 'east' ? '→' : '←';
+        const signTex = this.createPortalLabelTexture(
+          `${arrow} ${targetTile.name}`,
+          `[${targetTile.coords.x}, ${targetTile.coords.y}] • PORTAL`,
+          biomeColorHex
+        );
+        const signMat = this.trackMat(
+          new THREE.SpriteMaterial({
+            map: signTex,
+            transparent: true,
+            depthTest: false,
+          })
+        );
+        const signSprite = new THREE.Sprite(signMat);
+        signSprite.position.set(0, 5.15, 0);
+        signSprite.scale.set(6.8, 1.75, 1);
+        signSprite.renderOrder = 20;
+        gate.add(signSprite);
+        this.floatingBeacons.push({ mesh: signSprite, baseY: 5.15, phase: def.phase + 0.4 });
+      }
 
       this.group.add(gate);
     }
@@ -504,6 +530,56 @@ export class WorldTransitions3D {
     }
   }
 
+  private createPortalLabelTexture(title: string, subtitle: string, accentHex: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Dark rounded backing pill with crisp gold/biome border
+      const pad = 8;
+      const w = canvas.width - pad * 2;
+      const h = canvas.height - pad * 2;
+      const r = 22;
+      ctx.beginPath();
+      ctx.moveTo(pad + r, pad);
+      ctx.lineTo(pad + w - r, pad);
+      ctx.quadraticCurveTo(pad + w, pad, pad + w, pad + r);
+      ctx.lineTo(pad + w, pad + h - r);
+      ctx.quadraticCurveTo(pad + w, pad + h, pad + w - r, pad + h);
+      ctx.lineTo(pad + r, pad + h);
+      ctx.quadraticCurveTo(pad, pad + h, pad, pad + h - r);
+      ctx.lineTo(pad, pad + r);
+      ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+      ctx.closePath();
+
+      ctx.fillStyle = 'rgba(10, 8, 16, 0.88)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = accentHex;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#fef3c7';
+      const maxTitle = title.length > 26 ? `${title.slice(0, 25)}…` : title;
+      ctx.fillText(maxTitle, canvas.width / 2, 48);
+
+      ctx.font = '600 20px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = accentHex;
+      ctx.fillText(subtitle, canvas.width / 2, 86);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.needsUpdate = true;
+    this.textures.push(texture);
+    return texture;
+  }
+
   public dispose(): void {
     for (const geo of this.geometries) {
       geo.dispose();
@@ -511,8 +587,12 @@ export class WorldTransitions3D {
     for (const mat of this.materials) {
       mat.dispose();
     }
+    for (const tex of this.textures) {
+      tex.dispose();
+    }
     this.geometries.length = 0;
     this.materials.length = 0;
+    this.textures.length = 0;
     this.animatedRings.length = 0;
     this.floatingBeacons.length = 0;
     this.pulseMaterials.length = 0;
