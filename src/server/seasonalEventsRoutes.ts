@@ -8,39 +8,82 @@ import {
   activateSeasonalEvent,
   createInitialSeasonalEventsState,
   deactivateSeasonalEvent,
+  normalizeSeasonalEventsState,
   renewSeasonalEvent,
   scheduleSeasonalEvent,
   tickSeasonalEvents,
   updateSeasonalEventConfig,
 } from '../data/seasonalEventsCatalog.ts';
+import {
+  type ActiveSeasonalEventPayload,
+  type SeasonalEventsBroadcastPayload,
+  extractActiveSeasonalEventsFromState,
+} from '../data/globalEventLocations.ts';
+
+export type { SeasonalEventsBroadcastPayload };
 
 const PRIMARY_ADMIN_EMAIL = 'marleymai76@gmail.com';
-const STORE_FILE_PATH = path.resolve(process.cwd(), '.data', 'seasonal-events.json');
+const DEFAULT_STORE_FILE_PATH = path.resolve(process.cwd(), '.data', 'seasonal-events.json');
+const SAFE_UID_RE = /^[a-zA-Z0-9_\-:.]{2,128}$/;
 
 interface DecodedToken {
   uid: string;
   email?: string;
+  emailVerified?: boolean;
   admin?: boolean;
+}
+
+function decodeFirestoreValue(val: unknown): unknown {
+  if (!val || typeof val !== 'object') return null;
+  const v = val as Record<string, unknown>;
+  if ('nullValue' in v) return null;
+  if ('booleanValue' in v) return Boolean(v.booleanValue);
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('stringValue' in v) return String(v.stringValue);
+  if ('timestampValue' in v) return String(v.timestampValue);
+  if ('arrayValue' in v) {
+    const arr = v.arrayValue as { values?: unknown[] } | undefined;
+    return Array.isArray(arr?.values) ? arr.values.map(decodeFirestoreValue) : [];
+  }
+  if ('mapValue' in v) {
+    const mp = v.mapValue as { fields?: Record<string, unknown> } | undefined;
+    const out: Record<string, unknown> = {};
+    if (mp?.fields && typeof mp.fields === 'object') {
+      for (const [k, fv] of Object.entries(mp.fields)) {
+        out[k] = decodeFirestoreValue(fv);
+      }
+    }
+    return out;
+  }
+  return null;
 }
 
 export function registerSeasonalEventsRoutes(
   app: Express,
-  deps: { verifyFirebaseIdToken: (idToken: string) => Promise<DecodedToken | null> }
-): void {
+  deps: {
+    verifyFirebaseIdToken: (idToken: string) => Promise<DecodedToken | null>;
+    storeFilePath?: string;
+    firebaseProjectId?: string;
+    firestoreDatabaseId?: string;
+    onSeasonalEventsChanged?: (payload: SeasonalEventsBroadcastPayload) => void;
+  }
+): {
+  getActiveSnapshot: () => SeasonalEventsBroadcastPayload;
+  runSyncTick: (nowMs?: number) => boolean;
+  waitForReady: () => Promise<void>;
+  dispose: () => void;
+} {
+  const storeFilePath = deps.storeFilePath ?? DEFAULT_STORE_FILE_PATH;
+  const adminDocCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+
   function loadState(): SeasonalEventsServerState {
     try {
-      if (fs.existsSync(STORE_FILE_PATH)) {
-        const raw = fs.readFileSync(STORE_FILE_PATH, 'utf8');
-        const parsed = JSON.parse(raw) as SeasonalEventsServerState;
+      if (fs.existsSync(storeFilePath)) {
+        const raw = fs.readFileSync(storeFilePath, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<SeasonalEventsServerState>;
         if (parsed && typeof parsed === 'object' && parsed.events) {
-          const base = createInitialSeasonalEventsState();
-          return tickSeasonalEvents({
-            ...base,
-            ...parsed,
-            events: { ...base.events, ...parsed.events },
-            history: Array.isArray(parsed.history) ? parsed.history : [],
-            auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-          });
+          return tickSeasonalEvents(normalizeSeasonalEventsState(parsed));
         }
       }
     } catch {
@@ -51,27 +94,118 @@ export function registerSeasonalEventsRoutes(
 
   let state: SeasonalEventsServerState = loadState();
 
-  function persistState(next: SeasonalEventsServerState): void {
-    state = next;
+  function writeDiskSnapshot(next: SeasonalEventsServerState): void {
     try {
-      const dir = path.dirname(STORE_FILE_PATH);
+      const dir = path.dirname(storeFilePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(STORE_FILE_PATH, JSON.stringify(state, null, 2), 'utf8');
+      fs.writeFileSync(storeFilePath, JSON.stringify(next, null, 2), 'utf8');
     } catch {
       // Non-fatal in read-only filesystems
     }
   }
 
-  function syncTick(): void {
-    const ticked = tickSeasonalEvents(state, Date.now());
-    if (ticked !== state) {
-      persistState(ticked);
+  async function bootstrapFromFirestore(): Promise<void> {
+    if (!deps.firebaseProjectId) return;
+    const dbId = encodeURIComponent(deps.firestoreDatabaseId || '(default)');
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(deps.firebaseProjectId)}/databases/${dbId}/documents/seasonalEvents/global`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const rawDoc = (await res.json()) as { fields?: Record<string, unknown> };
+      if (!rawDoc?.fields) return;
+      const decoded = decodeFirestoreValue({ mapValue: { fields: rawDoc.fields } }) as Partial<SeasonalEventsServerState>;
+      if (!decoded || typeof decoded !== 'object' || !decoded.events) return;
+      const remoteUpdatedAt = typeof decoded.updatedAtMs === 'number' ? decoded.updatedAtMs : 0;
+      if (remoteUpdatedAt > state.updatedAtMs || Object.values(state.events).every((e) => e.status === 'inactive')) {
+        const normalized = tickSeasonalEvents(normalizeSeasonalEventsState({
+          ...decoded,
+          auditLogs: state.auditLogs,
+        }));
+        state = normalized;
+        writeDiskSnapshot(state);
+        deps.onSeasonalEventsChanged?.(buildBroadcastPayload('snapshot', null, Date.now()));
+      }
+    } catch {
+      // Firestore unavailable or unprovisioned during unit tests; keep safe state
     }
   }
 
+  const readyPromise = bootstrapFromFirestore();
+
+  function buildActiveEvents(nowMs = Date.now()): ActiveSeasonalEventPayload[] {
+    return extractActiveSeasonalEventsFromState(state, SEASONAL_EVENTS_CATALOG, nowMs);
+  }
+
+  function buildBroadcastPayload(
+    changeKind: SeasonalEventsBroadcastPayload['changeKind'],
+    changedEventId: string | null,
+    nowMs = Date.now()
+  ): SeasonalEventsBroadcastPayload {
+    return {
+      serverNowMs: nowMs,
+      updatedAtMs: state.updatedAtMs,
+      activeEvents: buildActiveEvents(nowMs),
+      changeKind,
+      changedEventId,
+    };
+  }
+
+  function persistState(
+    next: SeasonalEventsServerState,
+    broadcastKind?: SeasonalEventsBroadcastPayload['changeKind'],
+    changedEventId: string | null = null,
+    nowMs = Date.now()
+  ): void {
+    state = next;
+    writeDiskSnapshot(state);
+    if (broadcastKind) {
+      deps.onSeasonalEventsChanged?.(buildBroadcastPayload(broadcastKind, changedEventId, nowMs));
+    }
+  }
+
+  function syncTick(nowMs = Date.now()): boolean {
+    const prev = state;
+    const ticked = tickSeasonalEvents(state, nowMs);
+    if (ticked !== prev) {
+      const expiredDef = SEASONAL_EVENTS_CATALOG.find(
+        (d) => prev.events[d.id]?.status === 'active' && ticked.events[d.id]?.status !== 'active'
+      );
+      const activatedDef = SEASONAL_EVENTS_CATALOG.find(
+        (d) => prev.events[d.id]?.status !== 'active' && ticked.events[d.id]?.status === 'active'
+      );
+      const kind: SeasonalEventsBroadcastPayload['changeKind'] = activatedDef ? 'activated' : 'expired';
+      const changedId = activatedDef?.id ?? expiredDef?.id ?? null;
+      persistState(ticked, kind, changedId, nowMs);
+      return true;
+    }
+    return false;
+  }
+
   // Automatic server-side expiration & scheduling ticker (every 60s)
-  const ticker = setInterval(syncTick, 60_000);
+  const ticker = setInterval(() => {
+    syncTick();
+  }, 60_000);
   if (typeof ticker.unref === 'function') ticker.unref();
+
+  async function checkFirestoreAdminDoc(uid: string, idToken: string): Promise<boolean> {
+    if (!deps.firebaseProjectId || !SAFE_UID_RE.test(uid)) return false;
+    const cached = adminDocCache.get(uid);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.allowed;
+    }
+    const dbId = encodeURIComponent(deps.firestoreDatabaseId || '(default)');
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(deps.firebaseProjectId)}/databases/${dbId}/documents/admins/${encodeURIComponent(uid)}`;
+    try {
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const allowed = res.status === 200;
+      adminDocCache.set(uid, { allowed, expiresAt: Date.now() + 60_000 });
+      return allowed;
+    } catch {
+      return false;
+    }
+  }
 
   async function requireAdmin(req: Request, res: Response): Promise<DecodedToken | null> {
     const authHeader = String(req.headers.authorization || '');
@@ -86,27 +220,41 @@ export function registerSeasonalEventsRoutes(
       return null;
     }
     const email = (decoded.email || '').toLowerCase();
-    if (email !== PRIMARY_ADMIN_EMAIL && !decoded.admin) {
+    const isPrimary = email === PRIMARY_ADMIN_EMAIL && decoded.emailVerified !== false;
+    const isExplicitAdmin = Boolean(decoded.admin) || isPrimary || (await checkFirestoreAdminDoc(decoded.uid, token));
+    if (!isExplicitAdmin) {
       res.status(403).json({ error: 'Acesso restrito a administradores autorizados.' });
       return null;
     }
     return decoded;
   }
 
-  // Public read-only endpoint for Crônicas das Ameaças (only active events, server clock!)
-  app.get('/api/seasonal-events/active', (_req: Request, res: Response) => {
+  // Public read-only endpoint for Crônicas das Ameaças & global sync bootstrap (only active events, server clock!)
+  app.get('/api/seasonal-events/active', async (_req: Request, res: Response) => {
+    await readyPromise;
     syncTick();
-    const active = SEASONAL_EVENTS_CATALOG.filter((def) => state.events[def.id]?.status === 'active').map(
-      (def) => ({
-        ...def,
-        runtime: state.events[def.id],
-      })
-    );
-    res.json({ serverNowMs: Date.now(), activeEvents: active });
+    const nowMs = Date.now();
+    res.json({
+      serverNowMs: nowMs,
+      updatedAtMs: state.updatedAtMs,
+      activeEvents: buildActiveEvents(nowMs),
+    });
+  });
+
+  // Public read-only endpoint for closed seasonal event occurrences history
+  app.get('/api/seasonal-events/history', async (_req: Request, res: Response) => {
+    await readyPromise;
+    syncTick();
+    res.json({
+      serverNowMs: Date.now(),
+      updatedAtMs: state.updatedAtMs,
+      history: state.history.slice(0, 60),
+    });
   });
 
   // Admin: full catalog + runtime + history + audit logs
   app.get('/api/admin/seasonal-events', async (req: Request, res: Response) => {
+    await readyPromise;
     const admin = await requireAdmin(req, res);
     if (!admin) return;
     syncTick();
@@ -118,68 +266,79 @@ export function registerSeasonalEventsRoutes(
   });
 
   app.post('/api/admin/seasonal-events/:eventId/activate', async (req: Request, res: Response) => {
+    await readyPromise;
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    syncTick();
+    const nowMs = Date.now();
+    syncTick(nowMs);
     const durationDays = Number(req.body?.durationDays) || DEFAULT_EVENT_DURATION_DAYS;
+    const eventId = String(req.params.eventId);
     const result = activateSeasonalEvent(
       state,
-      String(req.params.eventId),
+      eventId,
       admin.email || admin.uid,
-      Date.now(),
+      nowMs,
       durationDays
     );
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
-    persistState(result.state);
-    res.json({ ok: true, serverNowMs: Date.now(), state });
+    persistState(result.state, 'activated', eventId, nowMs);
+    res.json({ ok: true, serverNowMs: nowMs, state });
   });
 
   app.post('/api/admin/seasonal-events/:eventId/deactivate', async (req: Request, res: Response) => {
+    await readyPromise;
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    syncTick();
+    const nowMs = Date.now();
+    syncTick(nowMs);
+    const eventId = String(req.params.eventId);
     const result = deactivateSeasonalEvent(
       state,
-      String(req.params.eventId),
+      eventId,
       admin.email || admin.uid,
-      Date.now(),
+      nowMs,
       typeof req.body?.reason === 'string' ? req.body.reason : undefined
     );
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
-    persistState(result.state);
-    res.json({ ok: true, serverNowMs: Date.now(), state });
+    persistState(result.state, 'deactivated', eventId, nowMs);
+    res.json({ ok: true, serverNowMs: nowMs, state });
   });
 
   app.post('/api/admin/seasonal-events/:eventId/renew', async (req: Request, res: Response) => {
+    await readyPromise;
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    syncTick();
+    const nowMs = Date.now();
+    syncTick(nowMs);
     const extraDays = Number(req.body?.extraDays) || DEFAULT_EVENT_DURATION_DAYS;
+    const eventId = String(req.params.eventId);
     const result = renewSeasonalEvent(
       state,
-      String(req.params.eventId),
+      eventId,
       admin.email || admin.uid,
-      Date.now(),
+      nowMs,
       extraDays
     );
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
-    persistState(result.state);
-    res.json({ ok: true, serverNowMs: Date.now(), state });
+    persistState(result.state, 'renewed', eventId, nowMs);
+    res.json({ ok: true, serverNowMs: nowMs, state });
   });
 
   app.post('/api/admin/seasonal-events/:eventId/schedule', async (req: Request, res: Response) => {
+    await readyPromise;
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    syncTick();
+    const nowMs = Date.now();
+    syncTick(nowMs);
     const startAtMs = Number(req.body?.startAtMs);
     const durationDays = Number(req.body?.durationDays) || DEFAULT_EVENT_DURATION_DAYS;
     const result = scheduleSeasonalEvent(
@@ -188,35 +347,48 @@ export function registerSeasonalEventsRoutes(
       admin.email || admin.uid,
       startAtMs,
       durationDays,
-      Date.now()
+      nowMs
     );
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
-    persistState(result.state);
-    res.json({ ok: true, serverNowMs: Date.now(), state });
+    persistState(result.state, undefined, null, nowMs);
+    res.json({ ok: true, serverNowMs: nowMs, state });
   });
 
   app.patch('/api/admin/seasonal-events/:eventId/config', async (req: Request, res: Response) => {
+    await readyPromise;
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    syncTick();
+    const nowMs = Date.now();
+    syncTick(nowMs);
+    const eventId = String(req.params.eventId);
     const result = updateSeasonalEventConfig(
       state,
-      String(req.params.eventId),
+      eventId,
       admin.email || admin.uid,
       {
         customDescription: req.body?.customDescription,
         durationDays: Number(req.body?.durationDays),
       },
-      Date.now()
+      nowMs
     );
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
-    persistState(result.state);
-    res.json({ ok: true, serverNowMs: Date.now(), state });
+    persistState(result.state, 'config_updated', eventId, nowMs);
+    res.json({ ok: true, serverNowMs: nowMs, state });
   });
+
+  return {
+    getActiveSnapshot: () => {
+      syncTick();
+      return buildBroadcastPayload('snapshot', null, Date.now());
+    },
+    runSyncTick: syncTick,
+    waitForReady: () => readyPromise,
+    dispose: () => clearInterval(ticker),
+  };
 }

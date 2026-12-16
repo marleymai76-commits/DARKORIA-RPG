@@ -13,10 +13,28 @@ import {
 import type { User } from 'firebase/auth';
 import {
   DEFAULT_EVENT_DURATION_DAYS,
+  MAX_CONCURRENT_SEASONAL_EVENTS,
   SEASONAL_EVENTS_CATALOG,
   type SeasonalEventDef,
   type SeasonalEventsServerState,
+  activateSeasonalEvent,
+  createInitialSeasonalEventsState,
+  deactivateSeasonalEvent,
+  normalizeSeasonalEventsState,
+  renewSeasonalEvent,
+  scheduleSeasonalEvent,
+  tickSeasonalEvents,
+  updateSeasonalEventConfig,
 } from '../data/seasonalEventsCatalog';
+import type { SeasonalEventsBroadcastPayload } from '../data/globalEventLocations';
+import {
+  checkIsAdminVerified,
+  fetchSeasonalEventsAuditFromFirestore,
+  fetchSeasonalEventsFromFirestore,
+  saveSeasonalEventsToFirestore,
+} from '../services/firebase';
+import { globalSeasonalEventsSync } from '../services/globalEventsSync';
+import { SeasonalEventDetailsModal } from './SeasonalEventDetailsModal';
 
 interface AdminSeasonalEventsTabProps {
   firebaseUser: User | null;
@@ -83,25 +101,153 @@ export function AdminSeasonalEventsTab({ firebaseUser }: AdminSeasonalEventsTabP
     setFeedback(null);
     try {
       const headers = await authHeaders();
-      const res = await fetch('/api/admin/seasonal-events', { headers });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback(data?.error || 'Não foi possível carregar os eventos sazonais.');
-        setLoading(false);
-        return;
+      const [serverOutcome, firestoreOutcome, auditOutcome] = await Promise.allSettled([
+        fetch('/api/admin/seasonal-events', { headers }).then(async (r) => ({
+          ok: r.ok,
+          data: await r.json().catch(() => null),
+        })),
+        fetchSeasonalEventsFromFirestore(),
+        fetchSeasonalEventsAuditFromFirestore(),
+      ]);
+
+      const serverState: SeasonalEventsServerState | null =
+        serverOutcome.status === 'fulfilled' &&
+        serverOutcome.value.ok &&
+        serverOutcome.value.data?.state
+          ? normalizeSeasonalEventsState(serverOutcome.value.data.state)
+          : null;
+
+      const serverClock =
+        serverOutcome.status === 'fulfilled' &&
+        typeof serverOutcome.value.data?.serverNowMs === 'number'
+          ? serverOutcome.value.data.serverNowMs
+          : Date.now();
+
+      const firestoreState =
+        firestoreOutcome.status === 'fulfilled' ? firestoreOutcome.value : null;
+      const firestoreAudit =
+        auditOutcome.status === 'fulfilled' ? auditOutcome.value : [];
+
+      let chosen: SeasonalEventsServerState | null = null;
+      if (serverState && firestoreState) {
+        chosen =
+          firestoreState.updatedAtMs > serverState.updatedAtMs
+            ? {
+                ...firestoreState,
+                auditLogs:
+                  firestoreAudit.length > 0 ? firestoreAudit : serverState.auditLogs,
+              }
+            : serverState;
+      } else if (firestoreState) {
+        chosen = {
+          ...firestoreState,
+          auditLogs: firestoreAudit,
+        };
+      } else if (serverState) {
+        chosen = serverState;
       }
-      setServerNowMs(data.serverNowMs ?? Date.now());
-      setState(data.state);
+
+      if (!chosen) {
+        const isAdmin = await checkIsAdminVerified(firebaseUser).catch(() => false);
+        if (isAdmin) {
+          chosen = createInitialSeasonalEventsState(Date.now());
+        } else {
+          const errMsg =
+            serverOutcome.status === 'fulfilled'
+              ? serverOutcome.value.data?.error
+              : undefined;
+          setFeedback(errMsg || 'Não foi possível carregar os eventos sazonais.');
+          setLoading(false);
+          return;
+        }
+      }
+
+      const ticked = tickSeasonalEvents(chosen, serverClock);
+      setServerNowMs(serverClock);
+      setState(ticked);
+      globalSeasonalEventsSync.applyStateSnapshot(ticked, serverClock, 'snapshot', null);
     } catch {
-      setFeedback('Erro de conexão com o servidor.');
+      setFeedback('Erro de conexão com o servidor e banco de dados.');
     } finally {
       setLoading(false);
     }
-  }, [authHeaders]);
+  }, [authHeaders, firebaseUser]);
 
   useEffect(() => {
     void fetchAll();
   }, [fetchAll]);
+
+  const applyLocalFallbackTransition = (
+    baseState: SeasonalEventsServerState,
+    eventId: string,
+    path: string,
+    body: Record<string, unknown> | undefined,
+    nowMs: number
+  ): { ok: boolean; state: SeasonalEventsServerState; error?: string } => {
+    const adminLabel = firebaseUser?.email || firebaseUser?.uid || 'admin';
+    if (path.endsWith('/activate')) {
+      return activateSeasonalEvent(
+        baseState,
+        eventId,
+        adminLabel,
+        nowMs,
+        Number(body?.durationDays) || DEFAULT_EVENT_DURATION_DAYS
+      );
+    }
+    if (path.endsWith('/deactivate')) {
+      return deactivateSeasonalEvent(
+        baseState,
+        eventId,
+        adminLabel,
+        nowMs,
+        typeof body?.reason === 'string' ? body.reason : undefined
+      );
+    }
+    if (path.endsWith('/renew')) {
+      return renewSeasonalEvent(
+        baseState,
+        eventId,
+        adminLabel,
+        nowMs,
+        Number(body?.extraDays) || DEFAULT_EVENT_DURATION_DAYS
+      );
+    }
+    if (path.endsWith('/schedule')) {
+      return scheduleSeasonalEvent(
+        baseState,
+        eventId,
+        adminLabel,
+        Number(body?.startAtMs),
+        Number(body?.durationDays) || DEFAULT_EVENT_DURATION_DAYS,
+        nowMs
+      );
+    }
+    if (path.endsWith('/config')) {
+      return updateSeasonalEventConfig(
+        baseState,
+        eventId,
+        adminLabel,
+        {
+          customDescription:
+            typeof body?.customDescription === 'string' ? body.customDescription : undefined,
+          durationDays:
+            typeof body?.durationDays === 'number' ? body.durationDays : undefined,
+        },
+        nowMs
+      );
+    }
+    return { ok: false, state: baseState, error: 'Ação desconhecida.' };
+  };
+
+  const resolveChangeKind = (
+    path: string
+  ): SeasonalEventsBroadcastPayload['changeKind'] => {
+    if (path.endsWith('/activate')) return 'activated';
+    if (path.endsWith('/deactivate')) return 'deactivated';
+    if (path.endsWith('/renew')) return 'renewed';
+    if (path.endsWith('/config')) return 'config_updated';
+    return 'snapshot';
+  };
 
   const callAction = async (
     eventId: string,
@@ -114,21 +260,69 @@ export function AdminSeasonalEventsTab({ firebaseUser }: AdminSeasonalEventsTabP
     setFeedback(null);
     try {
       const headers = await authHeaders();
-      const res = await fetch(path, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback(data?.error || 'Falha ao executar ação administrativa.');
+      let nextState: SeasonalEventsServerState | null = null;
+      let nextServerNowMs = Date.now();
+      let serverValidationError: string | null = null;
+
+      try {
+        const res = await fetch(path, {
+          method,
+          headers,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.state) {
+          nextState = normalizeSeasonalEventsState(data.state);
+          nextServerNowMs = typeof data.serverNowMs === 'number' ? data.serverNowMs : Date.now();
+        } else if (res.status === 400 && data?.error) {
+          serverValidationError = String(data.error);
+        }
+      } catch {
+        // Network/Express fallback handled below for verified Firebase Admin
+      }
+
+      if (serverValidationError) {
+        setFeedback(serverValidationError);
         return;
       }
-      setServerNowMs(data.serverNowMs ?? Date.now());
-      setState(data.state);
+
+      if (!nextState) {
+        const isAdmin = await checkIsAdminVerified(firebaseUser).catch(() => false);
+        if (!isAdmin) {
+          setFeedback('Falha ao executar ação administrativa no servidor.');
+          return;
+        }
+        const base = state ?? createInitialSeasonalEventsState(Date.now());
+        const localRes = applyLocalFallbackTransition(
+          base,
+          eventId,
+          path,
+          body,
+          nextServerNowMs
+        );
+        if (!localRes.ok) {
+          setFeedback(localRes.error || 'Falha ao atualizar evento.');
+          return;
+        }
+        nextState = localRes.state;
+      }
+
+      if (firebaseUser) {
+        await saveSeasonalEventsToFirestore(nextState, firebaseUser);
+      }
+
+      setServerNowMs(nextServerNowMs);
+      setState(nextState);
+      globalSeasonalEventsSync.applyStateSnapshot(
+        nextState,
+        nextServerNowMs,
+        resolveChangeKind(path),
+        eventId
+      );
       if (successMsg) setFeedback(successMsg);
-    } catch {
-      setFeedback('Erro de rede ao salvar no servidor.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao salvar estado dos eventos.';
+      setFeedback(`Falha ao persistir no banco de dados: ${msg}`);
     } finally {
       setBusyId(null);
     }
@@ -155,7 +349,7 @@ export function AdminSeasonalEventsTab({ firebaseUser }: AdminSeasonalEventsTabP
             Gerenciador de Eventos Sazonais (12 Eventos Mensais)
           </h2>
           <p className="text-xs text-slate-400">
-            Duração padrão: 30 dias (controlado pelo servidor) · Ativos agora: <strong className="text-emerald-300">{activeCount}/12</strong> · Sem ovos/dragões nos drops
+            Duração padrão: 30 dias (controlado pelo servidor) · Ativos agora: <strong className="text-emerald-300">{activeCount}/{MAX_CONCURRENT_SEASONAL_EVENTS}</strong> · Sem ovos/dragões nos drops
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -557,32 +751,34 @@ export function AdminSeasonalEventsTab({ firebaseUser }: AdminSeasonalEventsTabP
         </div>
       )}
 
-      {/* PREVIEW MODAL */}
-      {previewing && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-2xl bg-[#160E20] border p-5 space-y-3 text-xs" style={{ borderColor: previewing.accentColor }}>
-            <h3 className="font-display text-lg font-bold" style={{ color: previewing.accentColor }}>
-              {previewing.name}
-            </h3>
-            <p className="text-slate-200 leading-relaxed">{previewing.description}</p>
-            <div className="text-slate-300">
-              <strong>Atividades:</strong> {previewing.activities.join(', ')}
-            </div>
-            <div className="text-slate-300">
-              <strong>Recompensas:</strong> {previewing.rewardsSummary.join(', ')} (Sem ovos/dragões)
-            </div>
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setPreviewing(null)}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 text-[#0B0812] font-bold cursor-pointer"
-              >
-                Fechar Prévia
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* PREVIEW MODAL (Unified Elemental Event Modal in Admin Preview Mode) */}
+      <SeasonalEventDetailsModal
+        event={
+          previewing
+            ? {
+                ...previewing,
+                runtime:
+                  state?.events[previewing.id] ?? {
+                    eventId: previewing.id,
+                    status: 'inactive',
+                    customDescription: previewing.description,
+                    durationDays: DEFAULT_EVENT_DURATION_DAYS,
+                    startedAtMs: null,
+                    endsAtMs: null,
+                    scheduledStartAtMs: null,
+                    scheduledEndAtMs: null,
+                    currentOccurrenceId: null,
+                    activatedBy: null,
+                    activationCount: 0,
+                  },
+              }
+            : null
+        }
+        serverNowMs={serverNowMs}
+        isAdminPreview
+        onClose={() => setPreviewing(null)}
+        onLocateOnMap={() => setPreviewing(null)}
+      />
     </div>
   );
 }

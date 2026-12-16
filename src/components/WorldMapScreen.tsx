@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -12,13 +12,29 @@ import {
 } from 'lucide-react';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import { BOSS_MAP } from '../data/enemies';
+import {
+  type ActiveSeasonalEventPayload,
+  buildLocationsForSeasonalEvent,
+  formatEventRemainingTime,
+} from '../data/globalEventLocations';
 import { MAP_LOOKUP } from '../data/maps';
 import { audioEngine } from '../services/audio';
-import { CampaignRegionId, DragonId, PlayerProfile, ScreenId } from '../types/game';
+import { useGlobalSeasonalEvents } from '../services/globalEventsSync';
+import { CampaignRegionId, DragonId, PlayerProfile, ScreenId, WorldBiomeId } from '../types/game';
+import { SeasonalEventIcon } from './SeasonalEventIcon';
+
+const DRAGON_REGION_BIOMES: Record<DragonId, WorldBiomeId[]> = {
+  ignar: ['ignar_volcanic'],
+  glacius: ['glacius_peaks'],
+  sylvara: ['cursed_forest', 'ancient_ruins'],
+  noxar: ['noxar_swamp'],
+  aetherion: ['aetherion_sanctuary', 'bastilha_hub'],
+};
 
 interface WorldMapScreenProps {
   profile: PlayerProfile;
   onStartRegionExpedition: (regionId: CampaignRegionId) => void;
+  onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
   onNavigate: (screen: ScreenId) => void;
   onBack: () => void;
 }
@@ -26,16 +42,31 @@ interface WorldMapScreenProps {
 export function WorldMapScreen({
   profile,
   onStartRegionExpedition,
+  onSelectSeasonalEvent,
   onNavigate,
   onBack,
 }: WorldMapScreenProps) {
   const [selectedDragonId, setSelectedDragonId] = useState<DragonId>('ignar');
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
+  const { activeEvents, serverNowMs } = useGlobalSeasonalEvents(profile.playerId);
+
+  const eventsByDragonRegion = useMemo(() => {
+    const map = new Map<DragonId, ActiveSeasonalEventPayload[]>();
+    for (const def of DRAGON_EGGS) {
+      const targetBiomes = new Set(DRAGON_REGION_BIOMES[def.id]);
+      const matching = activeEvents.filter((ev) =>
+        buildLocationsForSeasonalEvent(ev).some((loc) => targetBiomes.has(loc.biome))
+      );
+      map.set(def.id, matching);
+    }
+    return map;
+  }, [activeEvents]);
 
   const selectedDef = DRAGON_EGG_MAP[selectedDragonId];
   const selectedEgg = profile.campaign.eggs[selectedDragonId];
   const selectedMap = MAP_LOOKUP[selectedDef.regionId];
   const selectedBoss = BOSS_MAP[selectedDef.exclusiveBossId];
+  const selectedRegionEvents = eventsByDragonRegion.get(selectedDragonId) ?? [];
 
   const foundCount = DRAGON_EGGS.filter(
     (d) => profile.campaign.eggs[d.id].status !== 'not_found'
@@ -166,6 +197,7 @@ export function WorldMapScreen({
               const egg = profile.campaign.eggs[def.id];
               const isSelected = def.id === selectedDragonId;
               const isRecovered = egg.status !== 'not_found';
+              const regionEvents = eventsByDragonRegion.get(def.id) ?? [];
 
               return (
                 <button
@@ -204,6 +236,19 @@ export function WorldMapScreen({
                     <span className="absolute -top-2 -right-2 px-1.5 py-0.5 rounded-md bg-[#0A0812] border border-amber-500/40 font-mono-num text-[10px] font-bold text-amber-200">
                       {isRecovered ? '3/3' : `${egg.cluesFound.length}/3`}
                     </span>
+                    {regionEvents.length > 0 && (
+                      <span
+                        className="absolute -bottom-2 -left-2 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-[#120B1F] border border-amber-400/75 shadow"
+                        title={regionEvents.map((e) => e.name).join(' · ')}
+                      >
+                        <SeasonalEventIcon eventId={regionEvents[0].id} size={12} />
+                        {regionEvents.length > 1 && (
+                          <span className="text-[9px] font-mono-num font-bold text-amber-200 leading-none">
+                            +{regionEvents.length - 1}
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </div>
 
                   <span
@@ -305,6 +350,35 @@ export function WorldMapScreen({
           </div>
 
           <p className="text-sm text-slate-300 leading-relaxed">{selectedMap.description}</p>
+
+          {selectedRegionEvents.length > 0 && (
+            <div className="rounded-xl bg-[#161028] border border-amber-400/45 p-3 space-y-2">
+              <div className="text-[11px] font-display font-bold uppercase tracking-wider text-amber-300">
+                Eventos Mundiais Ativos nesta Região ({selectedRegionEvents.length})
+              </div>
+              <div className="space-y-1.5">
+                {selectedRegionEvents.map((ev) => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => onSelectSeasonalEvent?.(ev)}
+                    className="w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0D0A16] hover:bg-[#1E1633] border border-amber-500/35 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <SeasonalEventIcon eventId={ev.id} size={18} className="shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-amber-100 truncate">{ev.name}</div>
+                        <div className="text-[10px] text-emerald-300 font-mono-num">
+                          {formatEventRemainingTime(ev.runtime.endsAtMs, serverNowMs)}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-amber-300 shrink-0">Detalhes →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Expedition Progress Checklist */}
           <div className="rounded-xl bg-[#0D0A16] border border-purple-500/25 p-3.5 space-y-2.5 text-xs">

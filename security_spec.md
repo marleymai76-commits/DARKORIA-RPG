@@ -12,6 +12,7 @@
 4. **Immutable World Boss History (`/worldBossHistory/{entryId}`)**: Once a raid victory is logged with `reporterUid == request.auth.uid` and `defeatedAt == request.time`, it is permanently immutable (`update` and `delete` forbidden).
 5. **Temporal Integrity & Path Hardening**: Every single-document operation validates `isValidId()` regex + length <= 128; every string validates `.size()`; every timestamp equals `request.time`; immutable fields (`uid`, `leaderUid`, `createdAt`, `guildId`) cannot change on update.
 6. **Verified Admin RBAC (`/admins/{adminId}`)**: `isAdmin()` requires `request.auth.token.email_verified == true` AND either `request.auth.token.email == 'marleymai76@gmail.com'` or an existing `/admins/{uid}` document. Grants moderation read/update/delete overrides across collections without allowing unverified email spoofing or non-admin self-promotion.
+7. **Global Seasonal Events Broadcast (`/seasonalEvents/{stateId}` & `/seasonalEventsAudit/{auditDocId}`)**: Public `get` restricted strictly to `stateId == 'global'` with zero PII (`events` map `<= 16`, bounded `history` `<= 50`), while writes require `isAdmin()`, `updatedByUid == request.auth.uid`, and `updatedAt == request.time`. Admin audit logs are isolated in `/seasonalEventsAudit/global` (`isAdmin()` only).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **PII Cross-Read**: User B calls `get /users/userA` -> DENIED (`uid != userId`).

@@ -88,6 +88,7 @@ export interface TopCombatHeaderProps {
     reconnecting: boolean;
     pingMs: number | null;
   } | null;
+  hideRightControls?: boolean;
 }
 
 export const TopCombatHeader = memo(function TopCombatHeader({
@@ -128,6 +129,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
   onToggleChat,
   onTogglePause,
   rtStatus,
+  hideRightControls = false,
 }: TopCombatHeaderProps) {
   const latencyLabel = rtStatus
     ? rtStatus.connected
@@ -140,7 +142,11 @@ export const TopCombatHeader = memo(function TopCombatHeader({
     : null;
 
   return (
-    <div className="w-full max-w-6xl mx-auto box-border flex items-center justify-between gap-1.5 sm:gap-3">
+    <div
+      className={`w-full max-w-6xl mx-auto box-border flex items-center gap-1.5 sm:gap-3 ${
+        hideRightControls ? 'justify-start' : 'justify-between'
+      }`}
+    >
       {/* Left: Compact Ornate Hero Medallion + HP & XP Bars */}
       <div
         className={`darkoria-panel relative min-w-0 flex-1 box-border rounded-xl sm:rounded-2xl border transition-colors duration-200 ${
@@ -341,67 +347,69 @@ export const TopCombatHeader = memo(function TopCombatHeader({
       </div>
 
       {/* Right: Optional FPS + Desktop Zoom + Discrete Latency Dot + Single Compact Menu/Pause Button */}
-      <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
-        {showFpsCounter && (
-          <div
-            className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
-              fps >= 48
-                ? 'border-emerald-400/50 text-emerald-300'
-                : fps >= 26
-                  ? 'border-amber-400/50 text-amber-300'
-                  : 'border-rose-400/50 text-rose-300'
-            }`}
-            aria-label={`Taxa de quadros: ${Math.round(fps)} FPS`}
-          >
-            {Math.round(fps)} FPS
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={onZoomIn}
-          className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
-          aria-label="Aproximar câmera 3D"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onZoomOut}
-          className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
-          aria-label="Afastar câmera 3D"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-        {rtStatus && latencyLabel && (
-          <span
-            className="flex items-center justify-center w-3 h-3 rounded-full"
-            title={`Latência: ${latencyLabel}`}
-            aria-label={`Latência: ${latencyLabel}`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                rtStatus.connected
-                  ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
-                  : rtStatus.reconnecting
-                    ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]'
-                    : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.75)]'
+      {!hideRightControls && (
+        <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
+          {showFpsCounter && (
+            <div
+              className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
+                fps >= 48
+                  ? 'border-emerald-400/50 text-emerald-300'
+                  : fps >= 26
+                    ? 'border-amber-400/50 text-amber-300'
+                    : 'border-rose-400/50 text-rose-300'
               }`}
-            />
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={onTogglePause}
-          className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/35 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
-            isCompactLandscape || (isTouch && !isLandscape)
-              ? 'w-8 h-8'
-              : 'w-9 h-9 sm:w-10 sm:h-10'
-          }`}
-          aria-label="Menu e pausa da partida"
-        >
-          <Menu className="w-4 h-4" />
-        </button>
-      </div>
+              aria-label={`Taxa de quadros: ${Math.round(fps)} FPS`}
+            >
+              {Math.round(fps)} FPS
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onZoomIn}
+            className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+            aria-label="Aproximar câmera 3D"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onZoomOut}
+            className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+            aria-label="Afastar câmera 3D"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          {rtStatus && latencyLabel && (
+            <span
+              className="flex items-center justify-center w-3 h-3 rounded-full"
+              title={`Latência: ${latencyLabel}`}
+              aria-label={`Latência: ${latencyLabel}`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  rtStatus.connected
+                    ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+                    : rtStatus.reconnecting
+                      ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]'
+                      : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.75)]'
+                }`}
+              />
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onTogglePause}
+            className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/35 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
+              isCompactLandscape || (isTouch && !isLandscape)
+                ? 'w-8 h-8'
+                : 'w-9 h-9 sm:w-10 sm:h-10'
+            }`}
+            aria-label="Menu e pausa da partida"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 });
@@ -1214,21 +1222,20 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   };
 
   const sideProp = swapped ? 'left' : 'right';
-  const sideBase = isCompactLandscape ? 14 : 16;
+  const sideBase = 14;
   const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
-  const bottomBase = isCompactLandscape ? 18 : 28;
+  const bottomBase = 18;
   const bottomOffset = bottomBase - offsetY;
 
   return (
     <div
-      className={`pointer-events-none fixed z-40 box-border select-none overflow-visible transition-opacity duration-150 ${
+      className={`pointer-events-none fixed z-[85] box-border select-none overflow-visible transition-opacity duration-150 ${
         swapped ? 'origin-bottom-left' : 'origin-bottom-right'
       }`}
       style={{
         position: 'fixed',
-        [sideProp]: `max(12px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
-        bottom: `max(28px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
-        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        [sideProp]: `max(14px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
+        bottom: `max(18px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
         width: '204px',
         height: '240px',
         opacity: Math.max(0.82, clampedOpacity),
@@ -1748,7 +1755,7 @@ export const PauseOverlayModal = memo(function PauseOverlayModal({
   onExitToMenu,
 }: PauseOverlayModalProps) {
   return (
-    <div className="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] bg-black/82 flex items-center justify-center p-4">
       <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-sm border border-amber-500/35 rounded-2xl p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]">
         <div
           className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/65 to-transparent"

@@ -392,6 +392,87 @@
         }
       },
       "required": ["uid", "email", "role", "grantedAt"]
+    },
+    "SeasonalEventsGlobalState": {
+      "title": "SeasonalEventsGlobalState",
+      "description": "Public non-PII global state of the 12 Darkoria seasonal events synchronized across all players.",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Seasonal events state schema version."
+        },
+        "events": {
+          "type": "object",
+          "description": "Structured native map of runtime status keyed by eventId (max 16 entries)."
+        },
+        "history": {
+          "type": "array",
+          "description": "Bounded list (max 50) of closed seasonal event occurrences without PII."
+        },
+        "updatedAtMs": {
+          "type": "integer",
+          "description": "Epoch millisecond timestamp of last seasonal events update."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Verified admin Firebase Auth UID that published the update.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest seasonal events state sync."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "events",
+        "history",
+        "updatedAtMs",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "SeasonalEventsAdminAudit": {
+      "title": "SeasonalEventsAdminAudit",
+      "description": "Admin-only audit trail for seasonal event management actions (isolated from public seasonalEvents doc).",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Audit schema version."
+        },
+        "auditLogs": {
+          "type": "array",
+          "description": "Bounded list (max 100) of seasonal event administrative audit entries."
+        },
+        "updatedAtMs": {
+          "type": "integer",
+          "description": "Epoch millisecond timestamp of last audit update."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Verified admin Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest audit log sync."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "auditLogs",
+        "updatedAtMs",
+        "updatedByUid",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -418,6 +499,14 @@
     "/worldBossHistory/{entryId}": {
       "schema": { "$ref": "#/entities/WorldBossHistory" },
       "description": "Immutable World Boss defeat Hall of Fame records."
+    },
+    "/seasonalEvents/{stateId}": {
+      "schema": { "$ref": "#/entities/SeasonalEventsGlobalState" },
+      "description": "Public non-PII live global seasonal events state (document ID: global)."
+    },
+    "/seasonalEventsAudit/{auditDocId}": {
+      "schema": { "$ref": "#/entities/SeasonalEventsAdminAudit" },
+      "description": "Admin-only seasonal events audit history (document ID: global)."
     }
   }
 }

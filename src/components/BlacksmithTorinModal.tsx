@@ -48,7 +48,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/82 p-2 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

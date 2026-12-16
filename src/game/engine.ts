@@ -75,6 +75,7 @@ import {
   WorldResourceNode,
 } from '../types/game';
 import { getResourceMaterialForNode } from '../data/worldMap';
+import { ANDROID_MONSTER_PERF_BUDGET } from '../data/bestiaryExpansion';
 
 export type OpenWorldCombatPhase = 'exploration' | 'battle';
 
@@ -590,6 +591,15 @@ export class DarkoriaEngine {
 
   private nextEntityId = 1;
   private spawnTimer = 0.6;
+  private waveDrainTimer = 0;
+  private pendingWaveSpawns: Array<{
+    nearStart: boolean;
+    forcedType?: MonsterTypeId;
+    forcedX?: number;
+    forcedY?: number;
+    isPortalTrial?: boolean;
+    onSpawned?: (enemy: EnemyEntity) => void;
+  }> = [];
   private passiveRegenTimer = 0;
   private lastFps = 60;
   private eggAlreadyOwned = false;
@@ -927,8 +937,9 @@ export class DarkoriaEngine {
       }
       this.setupOpenWorld();
 
-      for (let i = 0; i < 6; i++) {
-        this.spawnMonster(true);
+      // Doubled initial encounter density (6 -> 12), progressively queued above safe mobile cap
+      for (let i = 0; i < 12; i++) {
+        this.queueOrSpawnMonster(true);
       }
     }
   }
@@ -1326,14 +1337,16 @@ export class DarkoriaEngine {
     this.pushWorldNotice(`Desafio da Fenda: elimine os guardiões de ${portal.name}!`, 5.5);
 
     const biomePool = BIOME_MONSTER_POOLS[this.map.id] ?? ['goblin', 'skeleton', 'orc'];
-    for (let i = 0; i < 4; i++) {
-      const a = (Math.PI * 2 * i) / 4 + Math.random() * 0.4;
-      const sx = Math.max(120, Math.min(this.worldSize - 120, portal.x + Math.cos(a) * 125));
-      const sy = Math.max(120, Math.min(this.worldSize - 120, portal.y + Math.sin(a) * 125));
+    // Doubled rift guardian pack (4 -> 8) with progressive queue above mobile cap
+    for (let i = 0; i < 8; i++) {
+      const a = (Math.PI * 2 * i) / 8 + Math.random() * 0.3;
+      const sx = Math.max(120, Math.min(this.worldSize - 120, portal.x + Math.cos(a) * 135));
+      const sy = Math.max(120, Math.min(this.worldSize - 120, portal.y + Math.sin(a) * 135));
       const type = biomePool[i % biomePool.length];
-      const spawned = this.spawnMonster(false, type, sx, sy);
-      spawned.isPortalTrialEnemy = true;
-      portal.trialEnemyIds.add(spawned.id);
+      this.queueOrSpawnMonster(false, type, sx, sy, true, (spawned) => {
+        spawned.isPortalTrialEnemy = true;
+        portal.trialEnemyIds.add(spawned.id);
+      });
     }
 
     // Spawn 1 Rift Warden Elite at portal center
@@ -2570,15 +2583,16 @@ export class DarkoriaEngine {
           const anchorY = allyObj ? allyObj.y : p.y;
           this.spawnRing(anchorX, anchorY, 20, 220, '#F59E0B', 0.6, 6);
           this.pushCampaignNotice(`Onda ${this.campaignWaveIndex}/${totalWaves} se aproxima!`, 4.2);
-          for (let i = 0; i < 3; i++) {
+          // Doubled campaign wave count (3 -> 6), queued cleanly if near active entity cap
+          for (let i = 0; i < 6; i++) {
             if (allyObj) {
               const ang = Math.random() * Math.PI * 2;
               const dist = 360 + Math.random() * 140;
               const sx = Math.max(90, Math.min(this.worldSize - 90, allyObj.x + Math.cos(ang) * dist));
               const sy = Math.max(90, Math.min(this.worldSize - 90, allyObj.y + Math.sin(ang) * dist));
-              this.spawnMonster(false, undefined, sx, sy);
+              this.queueOrSpawnMonster(false, undefined, sx, sy);
             } else {
-              this.spawnMonster(false);
+              this.queueOrSpawnMonster(false);
             }
           }
         }
@@ -4280,33 +4294,84 @@ export class DarkoriaEngine {
     }
   }
 
+  private getSafeConcurrentEnemyCap(): number {
+    const baseCap =
+      this.settings.performanceMode === 'mobile_eco'
+        ? 24
+        : ANDROID_MONSTER_PERF_BUDGET.maxConcurrentMonsters; // 36 mobile-safe cap
+    return this.isSurvivalMode
+      ? Math.min(44, baseCap + Math.floor((this.survivalWave - 1) * 1.5))
+      : baseCap;
+  }
+
+  private queueOrSpawnMonster(
+    nearStart: boolean,
+    forcedType?: MonsterTypeId,
+    forcedX?: number,
+    forcedY?: number,
+    isPortalTrial?: boolean,
+    onSpawned?: (enemy: EnemyEntity) => void
+  ): void {
+    if (this.enemies.length < this.getSafeConcurrentEnemyCap()) {
+      const spawned = this.spawnMonster(nearStart, forcedType, forcedX, forcedY);
+      onSpawned?.(spawned);
+      return;
+    }
+    // Progressive wave deferral to avoid FPS drops when many enemies are already on screen
+    if (this.pendingWaveSpawns.length < 32) {
+      this.pendingWaveSpawns.push({
+        nearStart,
+        forcedType,
+        forcedX,
+        forcedY,
+        isPortalTrial,
+        onSpawned,
+      });
+    }
+  }
+
   private updateSpawner(dt: number): void {
-    const baseMaxEntities = this.settings.performanceMode === 'mobile_eco' ? 26 : 42;
-    const maxEntities = this.isSurvivalMode
-      ? Math.min(58, baseMaxEntities + (this.survivalWave - 1) * 3)
-      : baseMaxEntities;
+    const maxEntities = this.getSafeConcurrentEnemyCap();
+
+    // Progressively drain queued wave spawns as active enemies are cleared
+    this.waveDrainTimer -= dt;
+    if (this.pendingWaveSpawns.length > 0 && this.waveDrainTimer <= 0 && this.enemies.length < maxEntities) {
+      this.waveDrainTimer = 0.25;
+      const drainBudget = Math.min(2, this.pendingWaveSpawns.length, maxEntities - this.enemies.length);
+      for (let i = 0; i < drainBudget; i++) {
+        const next = this.pendingWaveSpawns.shift();
+        if (!next) break;
+        const spawned = this.spawnMonster(next.nearStart, next.forcedType, next.forcedX, next.forcedY);
+        next.onSpawned?.(spawned);
+      }
+    }
+
     const progress = this.isSurvivalMode
       ? Math.min(1.6, this.elapsedSec / 240)
       : this.elapsedSec / this.totalDurationSec;
     const invasionMult = this.activeWorldEvent?.kind === 'invasion' ? 0.68 : 1;
-    const interval = Math.max(0.36, (1.85 - progress * 1.1) * invasionMult);
+    const interval = Math.max(0.34, (1.55 - progress * 0.9) * invasionMult);
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.enemies.length < maxEntities) {
       this.spawnTimer = interval;
-      const packSize =
+      // ~2x monster pack density (2..6), overflowing excess cleanly into progressive waves
+      const basePackSize =
         this.activeWorldEvent?.kind === 'invasion'
-          ? 3
+          ? 6
           : this.isSurvivalMode
-            ? Math.min(4, 1 + Math.floor(this.survivalWave / 2))
+            ? Math.min(8, 2 + Math.floor(this.survivalWave / 2) * 2)
             : progress > 0.6
-              ? 3
+              ? 6
               : progress > 0.25
-                ? 2
-                : 1;
-      for (let i = 0; i < packSize; i++) {
-        if (this.enemies.length < maxEntities) {
+                ? 4
+                : 2;
+      const immediateCap = Math.min(basePackSize, Math.max(1, maxEntities - this.enemies.length));
+      for (let i = 0; i < basePackSize; i++) {
+        if (i < immediateCap && this.enemies.length < maxEntities) {
           this.spawnMonster(false);
+        } else {
+          this.queueOrSpawnMonster(false);
         }
       }
     }
@@ -4420,7 +4485,8 @@ export class DarkoriaEngine {
       maxHp: hp,
       damage: dmg,
       speed: def.speed,
-      xpValue: Math.round(def.xpValue * catMeta.xpMult),
+      // Balanced per-kill XP against ~2x swarm density so clearing hordes stays rewarding without breaking progression
+      xpValue: Math.max(1, Math.round(def.xpValue * catMeta.xpMult * 0.72)),
       facingAngle: 0,
       walkPhase: Math.random() * Math.PI * 2,
       hitFlashTimer: 0,
@@ -6561,7 +6627,8 @@ export class DarkoriaEngine {
     // Arcane Dungeon Portal Trial Tracking
     if (enemy.isPortalTrialEnemy && this.worldPortal && this.worldPortal.engaged && !this.worldPortal.cleared) {
       this.worldPortal.trialEnemyIds.delete(enemy.id);
-      if (this.worldPortal.trialEnemyIds.size === 0) {
+      const hasQueuedPortalGuardians = this.pendingWaveSpawns.some((q) => q.isPortalTrial);
+      if (this.worldPortal.trialEnemyIds.size === 0 && !hasQueuedPortalGuardians) {
         this.worldPortal.cleared = true;
         const relicCoins = Math.round(140 * this.map.rewardMultiplier);
         const relicXp = Math.round(210 * this.map.rewardMultiplier);

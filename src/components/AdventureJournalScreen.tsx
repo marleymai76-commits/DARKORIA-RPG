@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CAMPAIGN_CHAPTERS, isChapterCompleted } from '../data/campaign';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
+import type { ActiveSeasonalEventPayload } from '../data/globalEventLocations';
 import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion';
 import { audioEngine } from '../services/audio';
 import { JournalEntry, PlayerProfile } from '../types/game';
@@ -20,12 +21,16 @@ import { ThreatChroniclesPanel } from './ThreatChroniclesPanel';
 import { EXPANDED_BESTIARY_CREATURES } from '../data/bestiaryExpansion';
 import { MONSTERS } from '../data/enemies';
 
+export type JournalTab = 'chronicles' | 'chapters' | 'fragments' | 'bestiary' | 'threats';
+
 interface AdventureJournalScreenProps {
   profile: PlayerProfile;
+  initialTab?: JournalTab;
+  initialThreatCoords?: string | null;
+  onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
   onBack: () => void;
 }
 
-type JournalTab = 'chronicles' | 'chapters' | 'fragments' | 'bestiary' | 'threats';
 type CategoryFilter = 'all' | JournalEntry['category'];
 
 const CATEGORY_META: Record<
@@ -55,10 +60,19 @@ function formatDate(ts: number): string {
 
 export function AdventureJournalScreen({
   profile,
+  initialTab,
+  initialThreatCoords,
+  onSelectSeasonalEvent,
   onBack,
 }: AdventureJournalScreenProps) {
-  const [tab, setTab] = useState<JournalTab>('chronicles');
+  const [tab, setTab] = useState<JournalTab>(initialTab ?? 'chronicles');
   const [filter, setFilter] = useState<CategoryFilter>('all');
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
 
   const discoveredIds = profile.campaign.discoveredLoreIds ?? [];
   const entries = profile.campaign.journal.filter((entry) =>
@@ -397,7 +411,12 @@ export function AdventureJournalScreen({
         )}
 
         {tab === 'threats' && (
-          <ThreatChroniclesPanel playerId={profile.playerId} />
+          <ThreatChroniclesPanel
+            playerId={profile.playerId}
+            initialTab={initialThreatCoords ? 'map' : undefined}
+            initialFocusCoords={initialThreatCoords}
+            onSelectSeasonalEvent={onSelectSeasonalEvent}
+          />
         )}
       </main>
     </div>

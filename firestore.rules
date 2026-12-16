@@ -326,6 +326,69 @@ service cloud.firestore {
         && data.grantedAt is timestamp;
     }
 
+    function isValidSeasonalEventsGlobalState(data) {
+      return data.keys().hasAll([
+          'schemaVersion',
+          'events',
+          'history',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schemaVersion',
+          'events',
+          'history',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 100
+        && data.events is map
+        && data.events.keys().size() >= 1
+        && data.events.keys().size() <= 16
+        && data.history is list
+        && data.history.size() <= 50
+        && (data.history.size() == 0 || data.history[0] is map)
+        && data.updatedAtMs is int
+        && data.updatedAtMs >= 0
+        && data.updatedByUid is string
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeasonalEventsAdminAudit(data) {
+      return data.keys().hasAll([
+          'schemaVersion',
+          'auditLogs',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schemaVersion',
+          'auditLogs',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 100
+        && data.auditLogs is list
+        && data.auditLogs.size() <= 100
+        && (data.auditLogs.size() == 0 || data.auditLogs[0] is map)
+        && data.updatedAtMs is int
+        && data.updatedAtMs >= 0
+        && data.updatedByUid is string
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
     // 0. Trusted Administrator Roster
     match /admins/{adminId} {
       allow get: if isValidId(adminId)
@@ -720,6 +783,63 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // 6. Global Seasonal Events State (Zero PII public broadcast; admin-only mutations)
+    match /seasonalEvents/{stateId} {
+      allow get: if isValidId(stateId) && stateId == 'global';
+
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(stateId)
+        && stateId == 'global'
+        && isValidSeasonalEventsGlobalState(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(stateId)
+        && stateId == 'global'
+        && isValidSeasonalEventsGlobalState(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion',
+          'events',
+          'history',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 7. Admin-Only Seasonal Events Audit Logs
+    match /seasonalEventsAudit/{auditDocId} {
+      allow get: if isAdmin() && isValidId(auditDocId) && auditDocId == 'global';
+
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(auditDocId)
+        && auditDocId == 'global'
+        && isValidSeasonalEventsAdminAudit(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(auditDocId)
+        && auditDocId == 'global'
+        && isValidSeasonalEventsAdminAudit(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion',
+          'auditLogs',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
     }
   }
 }

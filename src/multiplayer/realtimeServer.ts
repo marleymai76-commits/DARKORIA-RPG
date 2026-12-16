@@ -137,6 +137,8 @@ interface ServerClient {
   lastDragonSkillAt: Record<DragonSkillSlot, number>;
 }
 
+import type { SeasonalEventsBroadcastPayload } from '../data/globalEventLocations.ts';
+
 export interface RealtimeServerHooks {
   resolveAuthoritativeDragon?: (
     playerId: string,
@@ -148,6 +150,7 @@ export interface RealtimeServerHooks {
   ) => { ok: boolean; authMode: 'firebase' | 'guest' } | null;
   isPlayerBanned?: (playerId: string) => { banned: boolean; reason?: string } | null;
   isPlayerMuted?: (playerId: string) => { muted: boolean; untilMs?: number } | null;
+  getSeasonalEventsSnapshot?: () => SeasonalEventsBroadcastPayload;
 }
 
 export interface RealtimeAdminSnapshot {
@@ -252,6 +255,7 @@ export function attachRealtimeMultiplayerServer(
   getStats: () => { onlineCount: number; roomCount: number; worldBossHp: number };
   getLiveAdminSnapshot: () => RealtimeAdminSnapshot;
   broadcastAnnouncement: (text: string, adminEmail: string) => { id: string; text: string; sentTo: number; timestamp: number };
+  broadcastSeasonalEvents: (payload: SeasonalEventsBroadcastPayload) => number;
   kickClient: (target: { clientId?: string; playerId?: string; reason?: string }) => number;
   deleteChatMessage: (messageId: string) => boolean;
   close: () => void;
@@ -649,10 +653,10 @@ export function attachRealtimeMultiplayerServer(
         return;
       }
 
-      // 0b. Open World Map Quadrant Rooms ("map_x_y")
+      // 0b. Open World Map Quadrant Rooms ("map_x_y") across official 7x7 grid (-3..3)
       if (type === 'join_map' && client.authenticated) {
-        const cx = Math.max(-2, Math.min(2, Math.round(Number(msg.x) || 0)));
-        const cy = Math.max(-2, Math.min(2, Math.round(Number(msg.y) || 0)));
+        const cx = Math.max(-3, Math.min(3, Math.round(Number(msg.x) || 0)));
+        const cy = Math.max(-3, Math.min(3, Math.round(Number(msg.y) || 0)));
         const nextRoomKey = makeMapRoomKey(cx, cy);
         if (client.mapRoomKey && client.mapRoomKey !== nextRoomKey) {
           removeClientFromCurrentMapRoom(client);
@@ -852,6 +856,7 @@ export function attachRealtimeMultiplayerServer(
           rooms: serializeRooms(),
           worldBoss: serializeWorldBoss(),
           globalChat: globalChatHistory,
+          seasonalEvents: hooks.getSeasonalEventsSnapshot?.() ?? null,
         });
         broadcastPresence();
         return;
@@ -1441,6 +1446,20 @@ export function attachRealtimeMultiplayerServer(
         }
       }
       return { id, text: clean, sentTo, timestamp };
+    },
+    broadcastSeasonalEvents: (payload: SeasonalEventsBroadcastPayload) => {
+      const raw = JSON.stringify({
+        type: 'seasonal_events_update',
+        ...payload,
+      });
+      let sentTo = 0;
+      for (const c of clients.values()) {
+        if (c.authenticated && c.ws.readyState === WebSocket.OPEN) {
+          c.ws.send(raw);
+          sentTo += 1;
+        }
+      }
+      return sentTo;
     },
     kickClient: (target: { clientId?: string; playerId?: string; reason?: string }) => {
       const reason = sanitizeText(target.reason, 140, 'Desconectado pela administração.');

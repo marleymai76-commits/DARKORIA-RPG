@@ -3,12 +3,15 @@ import {
   AlertTriangle,
   Crown,
   Map as MapIcon,
+  Menu,
   MessageSquare,
   RefreshCw,
   ScrollText,
   Sparkles,
   Swords,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
@@ -72,6 +75,12 @@ import {
   TopCombatHeader,
   TopNoticeToastBanner,
 } from './GameplayHudPanels';
+import {
+  type ActiveSeasonalEventPayload,
+  getRegionalEventGuidance,
+} from '../data/globalEventLocations';
+import { useGlobalSeasonalEvents } from '../services/globalEventsSync';
+import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { OpenWorldTrackerHUD } from './OpenWorldTrackerHUD';
 import { VirtualJoystick } from './VirtualJoystick';
 import { WorldMapModal } from './WorldMapModal';
@@ -119,6 +128,10 @@ interface GameplayScreenProps {
   onOpenWorldDefeat?: () => void;
   onCraftTorinRecipe?: (recipeId: string) => { ok: boolean; message: string };
   isTransitionOverlayActive?: boolean;
+  focusedEventCoords?: string | null;
+  onConsumeFocusedEventCoords?: () => void;
+  onOpenSeasonalEventDetails?: (event: ActiveSeasonalEventPayload) => void;
+  onOpenThreatChronicles?: () => void;
 }
 
 export function GameplayScreen({
@@ -145,11 +158,25 @@ export function GameplayScreen({
   onOpenWorldDefeat,
   onCraftTorinRecipe,
   isTransitionOverlayActive = false,
+  focusedEventCoords = null,
+  onConsumeFocusedEventCoords,
+  onOpenSeasonalEventDetails,
+  onOpenThreatChronicles,
 }: GameplayScreenProps) {
   const [torinModalOpen, setTorinModalOpen] = useState(false);
   const [rtSnapshot, setRtSnapshot] = useState<RealtimeSnapshot>(() =>
     multiplayerService.getSnapshot()
   );
+  const { activeEvents: activeSeasonalEvents, serverNowMs: seasonalServerNowMs } =
+    useGlobalSeasonalEvents(profile.playerId);
+  const regionalEventGuidance = useMemo(() => {
+    if (!openWorldTile) return [];
+    return getRegionalEventGuidance(
+      activeSeasonalEvents,
+      openWorldTile.coords,
+      openWorldTile.biome
+    );
+  }, [activeSeasonalEvents, openWorldTile]);
   useEffect(() => {
     const unsub = multiplayerService.subscribe(setRtSnapshot);
     return () => unsub();
@@ -303,6 +330,15 @@ export function GameplayScreen({
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const npcModalOpenRef = useRef(false);
   const mapModalOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedEventCoords) return;
+    setMapModalOpen(true);
+    if (engineRef.current && !engineRef.current.isFinished) {
+      engineRef.current.setPaused(true);
+      setHud(engineRef.current.getHudSnapshot());
+    }
+  }, [focusedEventCoords]);
   const [graphicsSnap, setGraphicsSnap] = useState<GraphicsDiagnosticsSnapshot | null>(null);
   const manualRecoverSceneRef = useRef<(() => void) | null>(null);
   const [sectorEvent, setSectorEvent] = useState<DynamicSectorEventDef | null>(null);
@@ -1676,10 +1712,13 @@ export function GameplayScreen({
     if (!eng || eng.isFinished || eng.pendingLevelUpChoices || eng.pendingEggDiscovery || npcModalOpenRef.current) return;
     audioEngine.playUiClick();
     const nextOpen = !mapModalOpenRef.current;
+    if (!nextOpen) {
+      onConsumeFocusedEventCoords?.();
+    }
     setMapModalOpen(nextOpen);
     eng.setPaused(nextOpen);
     setHud(eng.getHudSnapshot());
-  }, []);
+  }, [onConsumeFocusedEventCoords]);
 
   const handlePickEvolution = useCallback((id: string) => {
     const eng = engineRef.current;
@@ -1828,8 +1867,21 @@ export function GameplayScreen({
       ? multiplayerService.getRemotePlayers().length
       : 0;
 
+  const topRightLatencyLabel = openWorldTile
+    ? rtSnapshot.connected
+      ? rtSnapshot.pingMs !== null
+        ? `${rtSnapshot.pingMs} ms`
+        : 'Online'
+      : rtSnapshot.reconnecting
+        ? 'Reconectando...'
+        : 'Offline'
+    : null;
+
   return (
-    <div className="fixed inset-0 w-full h-dvh box-border overflow-hidden bg-[#07060B] game-surface">
+    <div
+      id="game-hud"
+      className="fixed inset-0 w-full max-w-[100vw] h-dvh box-border overflow-hidden overflow-x-hidden bg-[#07060B] game-surface"
+    >
       {/* Dedicated Three.js 3D Isometric WebGL Viewport (UnrealBloomPass applies exclusively here) */}
       <div ref={webglMountRef} className="absolute inset-0 w-full h-full" />
 
@@ -1849,75 +1901,82 @@ export function GameplayScreen({
         className="pointer-events-none absolute inset-0 block w-full h-full z-10"
       />
 
-      {/* 1. Unified Top Combat HUD — Dynamic Portrait/Landscape Flexbox Preventing Any Overlap */}
+      {/* 1. Left & Center Top Combat HUD — Reserves Safe Gutter for Unified Top-Right Column */}
       <div
         className={`pointer-events-none fixed inset-x-0 top-0 z-40 box-border flex flex-col ${
           isCompactLandscape ? 'gap-1' : 'gap-1.5'
         }`}
         style={{
           paddingTop: isCompactLandscape
-            ? 'max(4px, calc(4px + env(safe-area-inset-top, 0px)))'
-            : 'max(8px, calc(8px + env(safe-area-inset-top, 0px)))',
-          paddingLeft: 'max(10px, calc(10px + env(safe-area-inset-left, 0px)))',
-          paddingRight: 'max(10px, calc(10px + env(safe-area-inset-right, 0px)))',
+            ? 'max(6px, env(safe-area-inset-top, 0px))'
+            : 'max(12px, env(safe-area-inset-top, 0px))',
+          paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
         }}
       >
-        {/* Row 1 (Left -> Right): Hero Portrait & Bars | Timer & Kills | Compact Map, Rotate & Pause Buttons */}
-        <TopCombatHeader
-          heroId={hero.id}
-          heroName={hero.name}
-          hp={hud.hp}
-          maxHp={hud.maxHp}
-          xp={hud.xp}
-          xpToNext={hud.xpToNext}
-          level={hud.level}
-          kills={hud.kills}
-          timeRemainingSec={hud.timeRemainingSec}
-          shieldActiveSec={hud.shieldActiveSec}
-          isSurvival={hud.isSurvival}
-          survivalWave={hud.survivalWave}
-          isOpenWorld={Boolean(openWorldTile)}
-          openWorldLevelRange={
-            openWorldTile ? `${openWorldTile.levelRange[0]}-${openWorldTile.levelRange[1]}` : undefined
-          }
-          openWorldIsSafeZone={Boolean(openWorldTile?.isSafeZone)}
-          openWorldPlayersInMap={openWorldTile ? remotePlayerCount + 1 : undefined}
-          fps={hud.fps}
-          showFpsCounter={Boolean(profile.settings.showFpsCounter)}
-          hpPct={hpPct}
-          xpPct={xpPct}
-          delayedHpPct={delayedHpPct}
-          isLowHp={isLowHp}
-          isFinalSeconds={isFinalSeconds}
-          isLandscape={isLandscape}
-          isTouch={isTouch}
-          isCompactLandscape={isCompactLandscape}
-          isMobilePortrait={isMobilePortrait}
-          mapModalOpen={mapModalOpen}
-          hasMultiplayerMatch={Boolean(activeMultiplayerMatch)}
-          mpChatOpen={mpChatOpen}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onToggleMap={handleToggleTacticalMap}
-          onRotateToLandscape={handleRotateToLandscape}
-          onToggleChat={handleToggleChat}
-          onTogglePause={handleTogglePause}
-          rtStatus={
-            openWorldTile
-              ? {
-                  connected: rtSnapshot.connected,
-                  reconnecting: rtSnapshot.reconnecting,
-                  pingMs: rtSnapshot.pingMs,
-                }
-              : null
-          }
-        />
+        {/* Row 1 (Left -> Center): Hero Portrait & Bars | Timer & Kills / Zone */}
+        <div className="w-full max-w-6xl mx-auto pr-[56px] md:pr-[168px] box-border">
+          <TopCombatHeader
+            heroId={hero.id}
+            heroName={hero.name}
+            hp={hud.hp}
+            maxHp={hud.maxHp}
+            xp={hud.xp}
+            xpToNext={hud.xpToNext}
+            level={hud.level}
+            kills={hud.kills}
+            timeRemainingSec={hud.timeRemainingSec}
+            shieldActiveSec={hud.shieldActiveSec}
+            isSurvival={hud.isSurvival}
+            survivalWave={hud.survivalWave}
+            isOpenWorld={Boolean(openWorldTile)}
+            openWorldLevelRange={
+              openWorldTile ? `${openWorldTile.levelRange[0]}-${openWorldTile.levelRange[1]}` : undefined
+            }
+            openWorldIsSafeZone={Boolean(openWorldTile?.isSafeZone)}
+            openWorldPlayersInMap={openWorldTile ? remotePlayerCount + 1 : undefined}
+            fps={hud.fps}
+            showFpsCounter={Boolean(profile.settings.showFpsCounter)}
+            hpPct={hpPct}
+            xpPct={xpPct}
+            delayedHpPct={delayedHpPct}
+            isLowHp={isLowHp}
+            isFinalSeconds={isFinalSeconds}
+            isLandscape={isLandscape}
+            isTouch={isTouch}
+            isCompactLandscape={isCompactLandscape}
+            isMobilePortrait={isMobilePortrait}
+            mapModalOpen={mapModalOpen}
+            hasMultiplayerMatch={Boolean(activeMultiplayerMatch)}
+            mpChatOpen={mpChatOpen}
+            onZoomIn={handleZoomIn}
+            onZoomOut={handleZoomOut}
+            onToggleMap={handleToggleTacticalMap}
+            onRotateToLandscape={handleRotateToLandscape}
+            onToggleChat={handleToggleChat}
+            onTogglePause={handleTogglePause}
+            hideRightControls
+            rtStatus={
+              openWorldTile
+                ? {
+                    connected: rtSnapshot.connected,
+                    reconnecting: rtSnapshot.reconnecting,
+                    pingMs: rtSnapshot.pingMs,
+                  }
+                : null
+            }
+          />
+        </div>
 
-        {/* Below Row 1: Dynamic 2-Column (Portrait) or 3-Column (Landscape) Flex Layout */}
-        <div className="w-full max-w-6xl mx-auto flex items-start justify-between gap-2">
-          {/* Single Left Vertical HUD Stack (Objective, Dragon, Pistas, Biome Hazard, Events, Combate Rúnico — max 62vw so it never hits Minimap) */}
+        {/* Below Row 1: Left Stack + Landscape Center (Guttered Away from Top-Right Stack) */}
+        <div
+          className={`w-full max-w-6xl mx-auto flex items-start justify-between gap-2 box-border ${
+            isCompactLandscape ? 'pr-[148px]' : 'pr-[86px] sm:pr-[96px]'
+          }`}
+        >
+          {/* Single Left Vertical HUD Stack (Objective, Dragon, Pistas, Biome Hazard, Events, Combate Rúnico) */}
           <div
-            className={`pointer-events-none min-w-0 flex flex-col items-start gap-[6px] max-w-[62vw] ${
+            className={`pointer-events-none min-w-0 flex flex-col items-start gap-[6px] max-w-full ${
               isLandscape ? 'shrink-0 w-[192px] sm:w-[238px]' : 'flex-1'
             }`}
           >
@@ -2053,68 +2112,11 @@ export function GameplayScreen({
               />
             </div>
           )}
-
-          {/* Top-Right Column Directly Below Map/Pause Buttons: Compact Minimap + Discrete Combo */}
-          <div className="shrink-0 flex flex-col items-end gap-1">
-            <button
-              type="button"
-              onClick={handleToggleTacticalMap}
-              className={`pointer-events-auto relative rounded-lg border border-amber-500/35 overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.68)] cursor-pointer transition-transform active:scale-95 ${
-                isCompactLandscape
-                  ? 'w-[58px] h-[58px]'
-                  : isLandscape
-                    ? 'w-[68px] h-[68px] md:w-[82px] md:h-[82px]'
-                    : 'w-[66px] h-[66px] sm:w-[78px] sm:h-[78px]'
-              }`}
-              title="Toque para abrir o Mapa Mundial"
-              aria-label="Minimapa — Toque para expandir o Mapa Mundial"
-            >
-              <canvas ref={minimapCanvasRef} className="block w-full h-full" />
-            </button>
-
-            {openWorldTile && (
-              <span className="pointer-events-none text-[10px] font-medium text-amber-100/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] truncate max-w-[126px] text-right leading-none">
-                {openWorldTile.name}
-              </span>
-            )}
-
-            {/* Discrete Slim Combo Badge Directly Beneath Minimap */}
-            {hud.combo.count >= 2 && (
-              <div className="pointer-events-none">
-                <div className="rounded-md bg-[#0B0714]/75 border border-amber-400/35 px-1.5 py-0.5 text-right shadow-sm">
-                  <div className="flex items-baseline justify-end gap-1 leading-none">
-                    <span
-                      className={`font-display text-xs sm:text-sm font-black tracking-tight ${
-                        hud.combo.count >= 50
-                          ? 'text-fuchsia-300'
-                          : hud.combo.count >= 30
-                            ? 'text-rose-300'
-                            : hud.combo.count >= 15
-                              ? 'text-amber-300'
-                              : 'text-amber-100'
-                      }`}
-                    >
-                      {hud.combo.count}X
-                    </span>
-                    <span className="font-display text-[8px] font-bold tracking-wide text-amber-200/85 uppercase whitespace-nowrap">
-                      {hud.combo.tierLabel}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 h-0.5 w-14 sm:w-[70px] rounded-full bg-[#090611] overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-amber-500 to-yellow-200 transition-[width] duration-75"
-                      style={{ width: `${Math.max(4, Math.min(100, hud.combo.timerPct))}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
 
-        {/* Row 3 (Portrait only): Auto-Dismiss Notification Below Row 2 Cards (Zero Overlap with Objective, Boss or Minimap) */}
+        {/* Row 3 (Portrait only): Auto-Dismiss Notification Below Row 2 Cards (Zero Overlap with Right Stack) */}
         {!isLandscape && (
-          <div className="w-full flex justify-center pointer-events-none">
+          <div className="w-full flex justify-center pr-[86px] sm:pr-0 pointer-events-none box-border">
             <TopNoticeToastBanner
               latestLootBanner={hud.latestLootBanner}
               campaignNotice={hud.campaignStage?.stageNotice}
@@ -2130,34 +2132,222 @@ export function GameplayScreen({
         )}
       </div>
 
-      {/* Contextual Open-World Interaction Prompt — Dynamic Portrait (above Joystick) vs Landscape (bottom-center) */}
+      {/* Unified Top-Right Column (Menu + Minimap + Combo + Compact Event Card) */}
+      <div
+        className="pointer-events-none fixed z-[80] flex flex-col items-end gap-2"
+        style={{
+          top: isCompactLandscape
+            ? 'max(6px, env(safe-area-inset-top, 0px))'
+            : 'max(12px, env(safe-area-inset-top, 0px))',
+          right: 'max(12px, env(safe-area-inset-right, 0px))',
+        }}
+      >
+        {/* Menu / Pause + Optional FPS / Desktop Zoom / Latency Dot */}
+        <div className="pointer-events-auto flex items-center justify-end gap-1.5">
+          {Boolean(profile.settings.showFpsCounter) && (
+            <div
+              className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
+                hud.fps >= 48
+                  ? 'border-emerald-400/50 text-emerald-300'
+                  : hud.fps >= 26
+                    ? 'border-amber-400/50 text-amber-300'
+                    : 'border-rose-400/50 text-rose-300'
+              }`}
+              aria-label={`Taxa de quadros: ${Math.round(hud.fps)} FPS`}
+            >
+              {Math.round(hud.fps)} FPS
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={handleZoomIn}
+            className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+            aria-label="Aproximar câmera 3D"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleZoomOut}
+            className="hidden md:flex darkoria-panel w-9 h-9 items-center justify-center rounded-xl border border-amber-500/25 text-amber-200/85 hover:border-amber-400/70 hover:text-amber-100 active:scale-95 transition-all cursor-pointer"
+            aria-label="Afastar câmera 3D"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          {openWorldTile && topRightLatencyLabel && (
+            <span
+              className="flex items-center justify-center w-3 h-3 rounded-full"
+              title={`Latência: ${topRightLatencyLabel}`}
+              aria-label={`Latência: ${topRightLatencyLabel}`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  rtSnapshot.connected
+                    ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+                    : rtSnapshot.reconnecting
+                      ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]'
+                      : 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.75)]'
+                }`}
+              />
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleTogglePause}
+            className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/35 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
+              isCompactLandscape || (isTouch && !isLandscape)
+                ? 'w-8 h-8'
+                : 'w-9 h-9 sm:w-10 sm:h-10'
+            }`}
+            aria-label="Menu e pausa da partida"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Minimap + Sector Name (+ Compact Landscape Event Orb Side-by-Side) */}
+        <div className="pointer-events-auto flex items-start justify-end gap-2">
+          {isCompactLandscape && activeSeasonalEvents.length > 0 && (
+            <GlobalActiveEventsIndicator
+              activeEvents={activeSeasonalEvents}
+              serverNowMs={seasonalServerNowMs}
+              variant="gameplay"
+              popoverAlign="right"
+              compact
+              currentCoords={
+                openWorldTile?.coords ?? profile.currentCoords ?? getDefaultWorldCoords()
+              }
+              currentBiome={openWorldTile?.biome ?? null}
+              onSelectEvent={(ev) => {
+                if (onOpenSeasonalEventDetails) {
+                  onOpenSeasonalEventDetails(ev);
+                } else {
+                  setMapModalOpen(true);
+                }
+              }}
+              onOpenChronicles={() => {
+                if (onOpenThreatChronicles) {
+                  onOpenThreatChronicles();
+                } else {
+                  setMapModalOpen(true);
+                }
+              }}
+            />
+          )}
+
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={handleToggleTacticalMap}
+              className={`relative rounded-lg border border-amber-500/35 overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.68)] cursor-pointer transition-transform active:scale-95 ${
+                isCompactLandscape
+                  ? 'w-[58px] h-[58px]'
+                  : isLandscape
+                    ? 'w-[68px] h-[68px] md:w-[74px] md:h-[74px]'
+                    : 'w-[68px] h-[68px] sm:w-[74px] sm:h-[74px]'
+              }`}
+              title="Toque para abrir o Mapa Mundial"
+              aria-label="Minimapa — Toque para expandir o Mapa Mundial"
+            >
+              <canvas ref={minimapCanvasRef} className="block w-full h-full" />
+            </button>
+
+            {openWorldTile && (
+              <span className="pointer-events-none text-[10px] font-medium text-amber-100/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] truncate max-w-[74px] sm:max-w-[82px] text-right leading-none">
+                {openWorldTile.name}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Discrete Slim Combo Badge Directly Beneath Minimap */}
+        {hud.combo.count >= 2 && (
+          <div className="pointer-events-none">
+            <div className="rounded-md bg-[#0B0714]/75 border border-amber-400/35 px-1.5 py-0.5 text-right shadow-sm">
+              <div className="flex items-baseline justify-end gap-1 leading-none">
+                <span
+                  className={`font-display text-xs sm:text-sm font-black tracking-tight ${
+                    hud.combo.count >= 50
+                      ? 'text-fuchsia-300'
+                      : hud.combo.count >= 30
+                        ? 'text-rose-300'
+                        : hud.combo.count >= 15
+                          ? 'text-amber-300'
+                          : 'text-amber-100'
+                  }`}
+                >
+                  {hud.combo.count}X
+                </span>
+                <span className="font-display text-[8px] font-bold tracking-wide text-amber-200/85 uppercase whitespace-nowrap">
+                  {hud.combo.tierLabel}
+                </span>
+              </div>
+              <div className="mt-0.5 h-0.5 w-14 sm:w-[70px] rounded-full bg-[#090611] overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-500 to-yellow-200 transition-[width] duration-75"
+                  style={{ width: `${Math.max(4, Math.min(100, hud.combo.timerPct))}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Event Card Aligned in Unified Right Stack (Portrait, Desktop & Wide Landscape) */}
+        {!isCompactLandscape && activeSeasonalEvents.length > 0 && (
+          <div className="pointer-events-auto">
+            <GlobalActiveEventsIndicator
+              activeEvents={activeSeasonalEvents}
+              serverNowMs={seasonalServerNowMs}
+              variant="gameplay"
+              popoverAlign="right"
+              currentCoords={
+                openWorldTile?.coords ?? profile.currentCoords ?? getDefaultWorldCoords()
+              }
+              currentBiome={openWorldTile?.biome ?? null}
+              onSelectEvent={(ev) => {
+                if (onOpenSeasonalEventDetails) {
+                  onOpenSeasonalEventDetails(ev);
+                } else {
+                  setMapModalOpen(true);
+                }
+              }}
+              onOpenChronicles={() => {
+                if (onOpenThreatChronicles) {
+                  onOpenThreatChronicles();
+                } else {
+                  setMapModalOpen(true);
+                }
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Contextual Open-World Interaction Prompt — Clear Above Joystick & Combat Cluster */}
       {!npcModalOpen && !mapModalOpen && (hud.openWorld.npc?.nearby || hud.openWorld.portal?.nearby) && (
         <div
-          className={`fixed z-40 ${
+          className={`fixed left-1/2 -translate-x-1/2 z-[75] max-w-[calc(100vw-32px)] ${
             isLandscape || !isTouch
               ? isCompactLandscape
-                ? 'left-1/2 -translate-x-1/2 bottom-2.5'
-                : 'left-1/2 -translate-x-1/2 bottom-6'
-              : 'left-3 bottom-[164px]'
+                ? 'bottom-2.5'
+                : 'bottom-6'
+              : 'bottom-[max(195px,calc(195px+env(safe-area-inset-bottom,0px)))]'
           }`}
-          style={{
-            paddingLeft: isLandscape || !isTouch ? undefined : 'env(safe-area-inset-left, 0px)',
-          }}
         >
           {hud.openWorld.npc?.nearby ? (
             <button
               type="button"
               onClick={handleOpenNpcDialogue}
-              className={`flex items-center gap-2 rounded-2xl border-2 border-emerald-300/85 bg-[#0F1F1B]/95 text-emerald-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer ${
+              className={`max-w-full overflow-hidden flex items-center gap-2 rounded-2xl border-2 border-emerald-300/85 bg-[#0F1F1B]/95 text-emerald-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(16,185,129,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
                 isCompactLandscape ? 'px-3 py-1.5' : 'px-3.5 py-2'
               }`}
             >
               <MessageSquare className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
+              <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap truncate">
                 Falar com {hud.openWorld.npc.name}
               </span>
               {!isTouch && (
-                <span className="inline-flex px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400/50 font-mono-num text-[10px] font-bold text-emerald-200">
+                <span className="inline-flex shrink-0 px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400/50 font-mono-num text-[10px] font-bold text-emerald-200">
                   G
                 </span>
               )}
@@ -2166,16 +2356,16 @@ export function GameplayScreen({
             <button
               type="button"
               onClick={handleActivatePortal}
-              className={`flex items-center gap-2 rounded-2xl border-2 border-purple-300/85 bg-[#1B0E2E]/95 text-purple-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-95 transition-all cursor-pointer ${
+              className={`max-w-full overflow-hidden flex items-center gap-2 rounded-2xl border-2 border-purple-300/85 bg-[#1B0E2E]/95 text-purple-50 shadow-[0_8px_24px_rgba(0,0,0,0.7),0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
                 isCompactLandscape ? 'px-3 py-1.5' : 'px-3.5 py-2'
               }`}
             >
               <Sparkles className="w-4 h-4 text-purple-300 shrink-0" />
-              <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
+              <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap truncate">
                 Ativar {hud.openWorld.portal.name}
               </span>
               {!isTouch && (
-                <span className="inline-flex px-1.5 py-0.5 rounded bg-purple-950 border border-purple-400/50 font-mono-num text-[10px] font-bold text-purple-200">
+                <span className="inline-flex shrink-0 px-1.5 py-0.5 rounded bg-purple-950 border border-purple-400/50 font-mono-num text-[10px] font-bold text-purple-200">
                   G
                 </span>
               )}
@@ -2313,7 +2503,15 @@ export function GameplayScreen({
         return (
           <>
             {nearest && eng.openWorldPhase === 'exploration' && !hud.isPaused && (
-              <div className="pointer-events-auto absolute bottom-[122px] left-1/2 -translate-x-1/2 z-20">
+              <div
+                className={`pointer-events-auto fixed left-1/2 -translate-x-1/2 z-[75] max-w-[calc(100vw-32px)] ${
+                  isTouch && !isLandscape
+                    ? 'bottom-[max(195px,calc(195px+env(safe-area-inset-bottom,0px)))]'
+                    : isCompactLandscape
+                      ? 'bottom-2.5'
+                      : 'bottom-[122px]'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -2335,7 +2533,7 @@ export function GameplayScreen({
                       }
                     }
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-400/75 bg-[#121420]/95 text-amber-100 text-xs font-bold shadow-xl flex items-center gap-2 cursor-pointer active:scale-95 transition"
+                  className="max-w-full overflow-hidden min-h-[44px] px-4 py-2 rounded-xl border border-amber-400/75 bg-[#121420]/95 text-amber-100 text-xs font-bold shadow-xl flex items-center gap-2 cursor-pointer active:scale-95 transition whitespace-nowrap"
                 >
                   {nearest.kind === 'resource' ? (
                     <>
@@ -2343,19 +2541,19 @@ export function GameplayScreen({
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: nearest.node.color }}
                       />
-                      <span>Coletar {nearest.node.materialName}</span>
+                      <span className="truncate">Coletar {nearest.node.materialName}</span>
                     </>
                   ) : nearest.kind === 'group' ? (
                     <>
                       <Swords className="w-4 h-4 text-rose-400 shrink-0" />
-                      <span>
+                      <span className="truncate">
                         Atacar {nearest.group.name} · Nv.{nearest.group.totalLevel}
                       </span>
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                      <span>
+                      <span className="truncate">
                         {nearest.npc.name} · {nearest.npc.actionLabel}
                       </span>
                     </>
@@ -2398,7 +2596,7 @@ export function GameplayScreen({
       {/* Compact Level-Up 3-Card Evolution Modal (Fits in single mobile view without clipping or scroll) */}
       {hud.pendingLevelUpChoices && (
         <div
-          className="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-[100] bg-black/82 flex items-center justify-center p-2 sm:p-4"
           style={{
             paddingTop: 'max(8px, calc(8px + env(safe-area-inset-top, 0px)))',
             paddingBottom: 'max(8px, calc(8px + env(safe-area-inset-bottom, 0px)))',
@@ -2535,7 +2733,7 @@ export function GameplayScreen({
         !mapModalOpen &&
         !hud.isPaused && (
           <div
-            className={`pointer-events-none fixed inset-x-0 z-[56] flex justify-center px-3 ${
+            className={`pointer-events-none fixed inset-x-0 z-[95] flex justify-center px-3 ${
               isCompactLandscape ? 'bottom-2' : 'bottom-3 sm:bottom-5'
             }`}
           >
@@ -2622,7 +2820,7 @@ export function GameplayScreen({
 
       {/* Regional 3D NPC Dialogue & Side-Quest Modal */}
       {npcModalOpen && hud.openWorld.npc && (
-        <div className="fixed inset-0 z-[65] bg-black/84 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] bg-black/84 flex items-center justify-center p-4 overflow-y-auto">
           <div className="darkoria-panel relative w-full max-w-md border border-emerald-400/50 rounded-2xl p-5 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85),0_0_32px_rgba(16,185,129,0.2)]">
             <div
               className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-emerald-300/75 to-transparent"
@@ -2742,6 +2940,11 @@ export function GameplayScreen({
             discoveredMaps={modalDiscovered}
             unlockedZaaps={modalZaaps}
             isOpenWorld={Boolean(openWorldTile)}
+            initialSelectedKey={focusedEventCoords}
+            activeSeasonalEvents={activeSeasonalEvents}
+            serverNowMs={seasonalServerNowMs}
+            onSelectSeasonalEvent={onOpenSeasonalEventDetails}
+            onOpenChronicles={onOpenThreatChronicles}
             onTeleportZaap={(tile) => {
               const target = getWorldTileByCoords(tile.coords.x, tile.coords.y) ?? tile;
               onWorldZaapTeleport?.(target);
@@ -2870,6 +3073,25 @@ export function GameplayScreen({
                       )
                     )}
 
+                    {/* Non-spoiling perimeter directional pip for active regional seasonal events */}
+                    {regionalEventGuidance.map((rg) => {
+                      if (rg.inCurrentSector || rg.bearingDeg === null) return null;
+                      const rad = ((rg.bearingDeg - 90) * Math.PI) / 180;
+                      const cx = 130 + Math.cos(rad) * 116;
+                      const cy = 130 + Math.sin(rad) * 116;
+                      return (
+                        <circle
+                          key={`rg-${rg.event.id}`}
+                          cx={cx}
+                          cy={cy}
+                          r="5"
+                          fill={rg.event.accentColor}
+                          stroke="#0B0812"
+                          strokeWidth="1.5"
+                        />
+                      );
+                    })}
+
                     {/* Hero Position */}
                     <circle
                       cx={toPct(eng.player.x)}
@@ -2976,7 +3198,7 @@ export function GameplayScreen({
       {/* Quick In-Match Multiplayer Room Chat Drawer — Dynamically Repositioned so Touch Controls Stay Clear */}
       {activeMultiplayerMatch && mpChatOpen && (
         <div
-          className={`fixed z-[58] rounded-2xl border border-sky-400/45 bg-[#0C0B18]/96 shadow-2xl overflow-hidden flex flex-col ${
+          className={`fixed z-[95] rounded-2xl border border-sky-400/45 bg-[#0C0B18]/96 shadow-2xl overflow-hidden flex flex-col ${
             isLandscape && isTouch
               ? 'left-1/2 -translate-x-1/2 w-[min(320px,calc(100vw-220px))] max-h-[54dvh]'
               : isTouch
@@ -3045,7 +3267,7 @@ export function GameplayScreen({
 
       {/* PvP Arena Match Result Modal */}
       {activeMultiplayerMatch?.mode === 'pvp_arena' && pvpResult && (
-        <div className="fixed inset-0 z-[65] bg-black/84 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] bg-black/84 flex items-center justify-center p-4">
           <div className="animate-darkoria-modal-in darkoria-panel w-full max-w-sm rounded-2xl border border-amber-400/55 p-6 text-center space-y-4 shadow-2xl">
             <Crown className="w-12 h-12 mx-auto text-amber-400" />
             <h2 className="font-display text-2xl font-bold text-amber-100">
@@ -3080,7 +3302,7 @@ export function GameplayScreen({
       {graphicsSnap &&
         (graphicsSnap.contextLost || graphicsSnap.mode === 'rebuilding') &&
         graphicsSnap.mode !== 'failed' && (
-          <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[72] flex items-center gap-2 rounded-xl border border-amber-400/60 bg-[#120D1F]/95 px-3.5 py-2 text-xs font-semibold text-amber-100 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
+          <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2 rounded-xl border border-amber-400/60 bg-[#120D1F]/95 px-3.5 py-2 text-xs font-semibold text-amber-100 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
             <RefreshCw className="w-3.5 h-3.5 text-amber-300 animate-spin shrink-0" />
             <span>
               {graphicsSnap.contextLost
@@ -3093,7 +3315,7 @@ export function GameplayScreen({
       {/* Aviso amigável de falha irrecuperável do WebGL 3D com opções reais de recuperação */}
       {graphicsSnap?.mode === 'failed' && (
         <div
-          className="fixed inset-0 z-[75] bg-black/88 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[105] bg-black/88 flex items-center justify-center p-4"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="graphics-recovery-title"

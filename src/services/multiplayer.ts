@@ -7,6 +7,7 @@ import {
   ValidateEggDiscoveryResponse,
 } from '../multiplayer/colyseusProtocol';
 import { CampaignDifficulty, CampaignRegionId, DragonId, DragonSkillSlot, HeroId, MapId } from '../types/game';
+import type { SeasonalEventsBroadcastPayload } from '../data/globalEventLocations';
 import {
   ChatMessage,
   MultiplayerMode,
@@ -92,6 +93,7 @@ export interface RealtimeSnapshot {
   localChat: WorldChatMessage[];
   guildChat: WorldChatMessage[];
   worldGlobalChat: WorldChatMessage[];
+  seasonalEvents: SeasonalEventsBroadcastPayload | null;
   lastError: string | null;
 }
 
@@ -101,6 +103,7 @@ type PvPDamageListener = (event: PvPDamageEvent) => void;
 type PvPEndListener = (notice: PvPMatchEndedNotice) => void;
 type WorldBossDefeatedListener = (summary: WorldBossDefeatedNotice) => void;
 type RemoteDragonSkillListener = (event: RemoteDragonSkillEvent) => void;
+type SeasonalEventsListener = (payload: SeasonalEventsBroadcastPayload) => void;
 
 class DarkoriaMultiplayerService {
   private authToken: string | null = null;
@@ -134,6 +137,7 @@ class DarkoriaMultiplayerService {
     localChat: [],
     guildChat: [],
     worldGlobalChat: [],
+    seasonalEvents: null,
     lastError: null,
   };
   private lastMapMoveSentAt = 0;
@@ -147,6 +151,7 @@ class DarkoriaMultiplayerService {
   private pvpEndListeners = new Set<PvPEndListener>();
   private worldBossDefeatedListeners = new Set<WorldBossDefeatedListener>();
   private remoteDragonSkillListeners = new Set<RemoteDragonSkillListener>();
+  private seasonalEventListeners = new Set<SeasonalEventsListener>();
 
   // =========================================================================
   // 1. Authoritative Expedition Egg REST API (preserved 100%)
@@ -389,6 +394,16 @@ class DarkoriaMultiplayerService {
     };
   }
 
+  public onSeasonalEventsUpdate(listener: SeasonalEventsListener): () => void {
+    this.seasonalEventListeners.add(listener);
+    if (this.snapshot.seasonalEvents) {
+      listener(this.snapshot.seasonalEvents);
+    }
+    return () => {
+      this.seasonalEventListeners.delete(listener);
+    };
+  }
+
   private emitSnapshot(): void {
     const next = { ...this.snapshot };
     this.snapshot = next;
@@ -559,6 +574,11 @@ class DarkoriaMultiplayerService {
       const globalChat = Array.isArray(msg.globalChat) ? (msg.globalChat as ChatMessage[]) : [];
       for (const m of globalChat) this.seenChatIds.add(m.id);
 
+      const seasonalEvents =
+        msg.seasonalEvents && typeof msg.seasonalEvents === 'object'
+          ? (msg.seasonalEvents as SeasonalEventsBroadcastPayload)
+          : this.snapshot.seasonalEvents;
+
       this.snapshot = {
         ...this.snapshot,
         connected: true,
@@ -569,9 +589,15 @@ class DarkoriaMultiplayerService {
         rooms: Array.isArray(msg.rooms) ? (msg.rooms as MultiplayerRoomSummary[]) : [],
         worldBoss: (msg.worldBoss as WorldBossLiveState | undefined) ?? this.snapshot.worldBoss,
         globalChat,
+        seasonalEvents,
         lastError: null,
       };
       this.emitSnapshot();
+      if (seasonalEvents) {
+        for (const listener of this.seasonalEventListeners) {
+          listener(seasonalEvents);
+        }
+      }
       // Server sends 'welcome' once auth is verified; immediately join any pending open-world quadrant and measure ping.
       if (this.pendingMapRoom) {
         const { x, y, px, py } = this.pendingMapRoom;
@@ -907,6 +933,28 @@ class DarkoriaMultiplayerService {
           },
         };
         this.emitSnapshot();
+      }
+      return;
+    }
+
+    if (type === 'seasonal_events_update') {
+      const payload: SeasonalEventsBroadcastPayload = {
+        serverNowMs: typeof msg.serverNowMs === 'number' ? msg.serverNowMs : Date.now(),
+        activeEvents: Array.isArray(msg.activeEvents)
+          ? (msg.activeEvents as SeasonalEventsBroadcastPayload['activeEvents'])
+          : [],
+        changeKind: (typeof msg.changeKind === 'string'
+          ? msg.changeKind
+          : 'snapshot') as SeasonalEventsBroadcastPayload['changeKind'],
+        changedEventId: typeof msg.changedEventId === 'string' ? msg.changedEventId : null,
+      };
+      this.snapshot = {
+        ...this.snapshot,
+        seasonalEvents: payload,
+      };
+      this.emitSnapshot();
+      for (const listener of this.seasonalEventListeners) {
+        listener(payload);
       }
       return;
     }

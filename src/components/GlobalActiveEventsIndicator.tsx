@@ -1,0 +1,311 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Clock, ScrollText, X } from 'lucide-react';
+import {
+  type ActiveSeasonalEventPayload,
+  type EventLocationAssessment,
+  type EventThreatScope,
+  formatCompactBadgeCountdown,
+  formatEventRemainingTime,
+  getSeasonalEventPresentation,
+  prioritizeEventsForLocation,
+} from '../data/globalEventLocations';
+import { MAX_CONCURRENT_SEASONAL_EVENTS } from '../data/seasonalEventsCatalog';
+import type { WorldBiomeId, WorldCoords } from '../types/game';
+import { SeasonalEventIcon } from './SeasonalEventIcon';
+
+interface GlobalActiveEventsIndicatorProps {
+  activeEvents: ActiveSeasonalEventPayload[];
+  serverNowMs: number;
+  variant?: 'lobby' | 'gameplay';
+  popoverDirection?: 'down' | 'up';
+  popoverAlign?: 'left' | 'right';
+  compact?: boolean;
+  currentCoords?: WorldCoords | null;
+  currentBiome?: WorldBiomeId | null;
+  onSelectEvent: (event: ActiveSeasonalEventPayload) => void;
+  onOpenChronicles: () => void;
+}
+
+function getScopePresentation(scope: EventThreatScope): {
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+} {
+  if (scope === 'local') {
+    return {
+      label: 'AMEAÇA LOCAL',
+      shortLabel: 'LOCAL',
+      badgeClass: 'bg-rose-500/25 border-rose-400/60 text-rose-200',
+    };
+  }
+  if (scope === 'regional') {
+    return {
+      label: 'AMEAÇA REGIONAL',
+      shortLabel: 'REGIONAL',
+      badgeClass: 'bg-orange-500/25 border-orange-400/60 text-orange-200',
+    };
+  }
+  return {
+    label: 'EVENTO MUNDIAL',
+    shortLabel: 'MUNDIAL',
+    badgeClass: 'bg-amber-500/20 border-amber-400/55 text-amber-200',
+  };
+}
+
+function formatAffectedRegionSummary(assessment: EventLocationAssessment): string {
+  const { event, scope, targetLocation } = assessment;
+  if (targetLocation) {
+    if (scope === 'local') {
+      return `${targetLocation.mapName} [${targetLocation.coordsKey}] · AQUI`;
+    }
+    return `${targetLocation.mapName} [${targetLocation.coordsKey}]`;
+  }
+  return event.regions[0] ?? 'Mundo de Darkoria';
+}
+
+export const GlobalActiveEventsIndicator: React.FC<GlobalActiveEventsIndicatorProps> = ({
+  activeEvents,
+  serverNowMs,
+  variant = 'lobby',
+  popoverDirection = 'down',
+  popoverAlign = 'left',
+  compact = false,
+  currentCoords = null,
+  currentBiome = null,
+  onSelectEvent,
+  onOpenChronicles,
+}) => {
+  const [listOpen, setListOpen] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  // Sync second-by-second offset cleanly whenever serverNowMs updates
+  useEffect(() => {
+    setElapsedSec(0);
+    if (variant !== 'gameplay' || activeEvents.length === 0) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [variant, activeEvents.length, serverNowMs]);
+
+  const liveNowMs = serverNowMs + elapsedSec * 1000;
+
+  const prioritized = useMemo(
+    () => prioritizeEventsForLocation(activeEvents, currentCoords, currentBiome),
+    [activeEvents, currentCoords, currentBiome]
+  );
+
+  if (prioritized.length === 0) return null;
+
+  const featuredAssessment = prioritized[0];
+  const featured = featuredAssessment.event;
+  const featuredScope = getScopePresentation(featuredAssessment.scope);
+  const presentation = getSeasonalEventPresentation(featured.id);
+  const themeTokens = presentation.tokens;
+  const count = prioritized.length;
+  const compactTimerText = formatCompactBadgeCountdown(
+    featured.runtime.endsAtMs,
+    liveNowMs
+  );
+  const badgeTagText =
+    featuredAssessment.scope === 'local'
+      ? 'LOCAL'
+      : count > 1
+        ? `${count} EVENTOS`
+        : presentation.hudTag;
+
+  const handlePrimaryClick = () => {
+    if (count === 1) {
+      onSelectEvent(featured);
+    } else {
+      setListOpen((v) => !v);
+    }
+  };
+
+  return (
+    <div className="relative pointer-events-auto z-30">
+      {variant === 'gameplay' ? (
+        <button
+          type="button"
+          onClick={handlePrimaryClick}
+          data-testid="gameplay-active-event-indicator"
+          aria-label={
+            count === 1
+              ? `${featuredScope.label}: ${featured.name}. Toque para detalhes.`
+              : `${count} eventos ativos no mundo (${featured.name}). Toque para abrir lista.`
+          }
+          title={`${featuredScope.label}: ${featured.name}`}
+          style={{
+            borderColor:
+              featuredAssessment.scope === 'local'
+                ? 'rgba(251, 113, 133, 0.85)'
+                : themeTokens.border,
+            boxShadow: `0 6px 18px rgba(0, 0, 0, 0.62), 0 0 14px ${themeTokens.glow}`,
+          }}
+          className={`static flex flex-col items-center rounded-[14px] border-[1.5px] bg-[#0F0C18]/90 text-white cursor-pointer backdrop-blur-[6px] transition-transform duration-150 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D061] ${
+            compact
+              ? 'w-[66px] gap-[3px] px-[5px] py-[4px]'
+              : 'w-[74px] gap-[4px] px-[6px] py-[5px]'
+          }`}
+        >
+          <span
+            className="text-[9px] font-extrabold tracking-[0.04em] uppercase leading-tight px-[5px] py-[1.5px] rounded-full max-w-full overflow-hidden text-ellipsis whitespace-nowrap"
+            style={{
+              backgroundColor:
+                featuredAssessment.scope === 'local'
+                  ? 'rgba(244, 63, 94, 0.24)'
+                  : themeTokens.pillBg,
+              color:
+                featuredAssessment.scope === 'local'
+                  ? '#FECDD3'
+                  : themeTokens.pillText,
+            }}
+          >
+            {badgeTagText}
+          </span>
+
+          <div
+            className={`rounded-full grid place-items-center border-[1.5px] shrink-0 ${
+              compact ? 'w-[32px] h-[32px]' : 'w-[38px] h-[38px]'
+            }`}
+            style={{
+              background: themeTokens.orbBg,
+              borderColor: themeTokens.accent,
+              boxShadow: `inset 0 0 10px rgba(255, 255, 255, 0.18), 0 0 10px ${themeTokens.glow}`,
+            }}
+          >
+            <SeasonalEventIcon eventId={featured.id} size={compact ? 16 : 19} />
+          </div>
+
+          <span className="text-[10.5px] font-extrabold tabular-nums leading-tight text-white bg-black/72 border border-white/12 px-[6px] py-[2px] rounded-lg whitespace-nowrap max-w-full overflow-hidden text-ellipsis">
+            {compactTimerText}
+          </span>
+        </button>
+      ) : (
+        <div className="inline-flex items-center gap-1 rounded-xl border border-amber-400/55 bg-[#120B1F]/92 shadow-[0_6px_20px_rgba(0,0,0,0.65)] backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={handlePrimaryClick}
+            className="min-h-[40px] px-3 py-1.5 flex items-center gap-2 text-left cursor-pointer hover:bg-white/5 transition-colors rounded-l-xl"
+            aria-label={
+              count === 1
+                ? `Evento ativo: ${featured.name}. Toque para detalhes.`
+                : `${count} eventos ativos no mundo. Toque para listar.`
+            }
+          >
+            <span
+              className="relative flex items-center justify-center shrink-0 motion-safe:animate-pulse"
+              style={{ filter: `drop-shadow(0 0 6px ${featured.accentColor}88)` }}
+            >
+              <SeasonalEventIcon eventId={featured.id} size={18} />
+            </span>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-amber-300 leading-none">
+                  {count > 1 ? `${count} Eventos Ativos` : featuredScope.label}
+                </span>
+                {count > 1 && (
+                  <ChevronDown
+                    className={`w-3 h-3 text-amber-200 transition-transform ${
+                      listOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </div>
+              <div className="font-display font-bold text-slate-100 truncate leading-tight text-xs max-w-[160px] sm:max-w-[220px]">
+                {featured.name}
+              </div>
+            </div>
+          </button>
+
+          <span className="w-px h-5 bg-white/15 shrink-0" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={onOpenChronicles}
+            title="Abrir Crônicas das Ameaças"
+            aria-label="Abrir Crônicas das Ameaças"
+            className="min-w-[40px] min-h-[40px] px-2.5 flex items-center justify-center text-amber-200 hover:text-white hover:bg-white/10 rounded-r-xl cursor-pointer transition-colors"
+          >
+            <ScrollText className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Multi-event picker popover */}
+      {listOpen && count > 1 && (
+        <div
+          className={`absolute w-72 sm:w-80 max-w-[calc(100vw-24px)] rounded-xl border border-amber-500/45 bg-[#0F0B1A]/98 shadow-2xl p-2.5 z-50 space-y-2 ${
+            popoverAlign === 'right' ? 'right-0' : 'left-0'
+          } ${popoverDirection === 'up' ? 'bottom-full mb-1.5' : 'mt-1.5'}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between px-1 pb-1 border-b border-white/10">
+            <span className="text-[11px] font-bold text-amber-200">
+              Eventos Mundiais ({count}/{MAX_CONCURRENT_SEASONAL_EVENTS})
+            </span>
+            <button
+              type="button"
+              onClick={() => setListOpen(false)}
+              className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-md text-slate-400 hover:text-white cursor-pointer"
+              aria-label="Fechar lista de eventos"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="space-y-1.5 max-h-60 overflow-y-auto">
+            {prioritized.map((item) => {
+              const ev = item.event;
+              const scopeUi = getScopePresentation(item.scope);
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => {
+                    setListOpen(false);
+                    onSelectEvent(ev);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-[#171128] hover:bg-[#22193A] border border-white/10 text-left cursor-pointer transition-colors"
+                >
+                  <SeasonalEventIcon eventId={ev.id} size={20} className="shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-amber-100 truncate">
+                        {ev.name}
+                      </span>
+                      <span
+                        className={`px-1 py-0.5 rounded border text-[8px] font-bold shrink-0 ${scopeUi.badgeClass}`}
+                      >
+                        {scopeUi.shortLabel}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 flex items-center gap-1 truncate">
+                      <Clock className="w-2.5 h-2.5 shrink-0" />
+                      <span>{formatEventRemainingTime(ev.runtime.endsAtMs, liveNowMs)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{formatAffectedRegionSummary(item)}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setListOpen(false);
+              onOpenChronicles();
+            }}
+            className="w-full min-h-[38px] rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ScrollText className="w-3.5 h-3.5" />
+            Abrir Crônicas das Ameaças
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

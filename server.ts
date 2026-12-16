@@ -23,6 +23,7 @@ import { createAdminController } from './src/server/adminRoutes.ts';
 import { registerMonetizationRoutes } from './src/server/monetizationRoutes.ts';
 import { registerPlayBillingRoutes } from './src/server/playBillingRoutes.ts';
 import { registerSeasonalEventsRoutes } from './src/server/seasonalEventsRoutes.ts';
+import type { SeasonalEventsBroadcastPayload } from './src/data/globalEventLocations.ts';
 import {
   BLACKSMITH_RECIPE_MAP,
   DAILY_REWARD_SCHEDULE,
@@ -979,6 +980,8 @@ async function startServer() {
   let banCheckFn: (playerId: string) => { banned: boolean; reason?: string } | null = () => null;
   let muteCheckFn: (playerId: string) => { muted: boolean; untilMs?: number } | null = () => null;
 
+  let getSeasonalSnapshotFn: (() => SeasonalEventsBroadcastPayload) | null = null;
+
   const realtimeServer = attachRealtimeMultiplayerServer(httpServer, {
     resolveAuthoritativeDragon: (playerId, dragonId) => {
       const rec = accountDragonLedger.get(playerId)?.get(dragonId);
@@ -994,6 +997,13 @@ async function startServer() {
     },
     isPlayerBanned: (playerId) => banCheckFn(playerId),
     isPlayerMuted: (playerId) => muteCheckFn(playerId),
+    getSeasonalEventsSnapshot: () =>
+      getSeasonalSnapshotFn?.() ?? {
+        serverNowMs: Date.now(),
+        activeEvents: [],
+        changeKind: 'snapshot',
+        changedEventId: null,
+      },
   });
 
   let firestoreDatabaseId = '(default)';
@@ -1037,7 +1047,15 @@ async function startServer() {
   adminController.mountRoutes(app);
   registerMonetizationRoutes(app, { verifyFirebaseIdToken });
   registerPlayBillingRoutes(app, { verifyFirebaseIdToken });
-  registerSeasonalEventsRoutes(app, { verifyFirebaseIdToken });
+  const seasonalEventsController = registerSeasonalEventsRoutes(app, {
+    verifyFirebaseIdToken,
+    firebaseProjectId: FIREBASE_PROJECT_ID,
+    firestoreDatabaseId,
+    onSeasonalEventsChanged: (payload) => {
+      realtimeServer.broadcastSeasonalEvents(payload);
+    },
+  });
+  getSeasonalSnapshotFn = seasonalEventsController.getActiveSnapshot;
 
   // Authoritative session issuance & cryptographic Firebase ID token binding
   app.post('/api/auth/session', async (req, res) => {

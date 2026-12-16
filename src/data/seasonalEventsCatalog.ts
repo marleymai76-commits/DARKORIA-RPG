@@ -1,5 +1,6 @@
 export const DEFAULT_EVENT_DURATION_DAYS = 30;
 export const DAY_MS = 24 * 60 * 60 * 1000;
+export const MAX_CONCURRENT_SEASONAL_EVENTS = 4;
 
 export type SeasonalEventStatus = 'inactive' | 'scheduled' | 'active';
 export type SeasonalClosureReason =
@@ -76,7 +77,7 @@ export const SEASONAL_EVENTS_CATALOG: SeasonalEventDef[] = [
     description: 'Ondas de criaturas vulcânicas e elites irrompem nos setores de Ignar com bônus de materiais ígneos.',
     accentColor: '#F97316',
     regions: ['Terras Vulcânicas de Ignar'],
-    compatibleCoords: ['-1,0', '-2,-1', '3,-2', '3,-3'],
+    compatibleCoords: ['-1,0', '-2,-1', '-2,-2', '2,-3', '3,-2', '3,-3', '3,-1', '1,-3', '3,0'],
     activities: ['Invasões vulcânicas', 'Elites de magma', 'Defesa de fendas'],
     rewardsSummary: ['Ouro', 'XP', 'Obsidiana Ígnea', 'Fragmentos'],
     containsEggOrDragon: false,
@@ -88,7 +89,7 @@ export const SEASONAL_EVENTS_CATALOG: SeasonalEventDef[] = [
     description: 'Tempestades árticas cobrem os Picos de Glacius com monstros glaciais e desafios de sobrevivência.',
     accentColor: '#38BDF8',
     regions: ['Picos de Glacius'],
-    compatibleCoords: ['-2,0', '-2,1', '-3,-2', '-3,-3'],
+    compatibleCoords: ['-2,0', '-2,1', '-1,2', '-2,2', '-3,-2', '-3,-3', '-3,-1', '-2,-3', '-1,-3', '-3,0'],
     activities: ['Monstros glaciais', 'Sobrevivência na nevasca', 'Relíquias do norte'],
     rewardsSummary: ['Ouro', 'XP', 'Cristal Glacial', 'Materiais raros'],
     containsEggOrDragon: false,
@@ -100,7 +101,7 @@ export const SEASONAL_EVENTS_CATALOG: SeasonalEventDef[] = [
     description: 'Raízes hostis e entidades sombrias despertam na Floresta Ancestral exigindo purificação regional.',
     accentColor: '#22C55E',
     regions: ['Floresta Amaldiçoada', 'Ruínas Antigas'],
-    compatibleCoords: ['0,1', '0,2', '2,3', '3,3'],
+    compatibleCoords: ['0,1', '0,2', '1,3', '2,3', '3,3', '3,2', '3,1'],
     activities: ['Criaturas corrompidas', 'Purificação de pontos', 'Guardiões da mata'],
     rewardsSummary: ['Ouro', 'XP', 'Seiva Viva', 'Fragmentos silvestres'],
     containsEggOrDragon: false,
@@ -112,7 +113,7 @@ export const SEASONAL_EVENTS_CATALOG: SeasonalEventDef[] = [
     description: 'Fendas dimensionais abrem-se no Pântano de Noxar liberando espectros e assassinos das sombras.',
     accentColor: '#A855F7',
     regions: ['Pântano de Noxar'],
-    compatibleCoords: ['1,0', '2,0', '-3,2', '-3,3'],
+    compatibleCoords: ['1,0', '2,0', '2,2', '-3,1', '-3,2', '-3,3', '-2,3'],
     activities: ['Fechar fendas arcanas', 'Hordas abissais', 'Elites sombrios'],
     rewardsSummary: ['Ouro', 'XP', 'Fragmento Abissal', 'Equipamentos raros'],
     containsEggOrDragon: false,
@@ -124,7 +125,7 @@ export const SEASONAL_EVENTS_CATALOG: SeasonalEventDef[] = [
     description: 'Fragmentos celestiais caem sobre o Santuário de Aetherion despertando guardiões astrais.',
     accentColor: '#FDE047',
     regions: ['Santuário de Aetherion'],
-    compatibleCoords: ['0,-2', '2,-2', '0,-3', '0,3'],
+    compatibleCoords: ['0,-2', '2,-2', '1,-2', '-1,-2', '0,-3', '0,3'],
     activities: ['Coleta de fragmentos celestiais', 'Guardiões estelares', 'Anomalias solares'],
     rewardsSummary: ['Ouro', 'XP', 'Essência Estelar', 'Pó de Estrela'],
     containsEggOrDragon: false,
@@ -219,6 +220,61 @@ export const SEASONAL_EVENT_MAP: Record<string, SeasonalEventDef> = Object.fromE
   SEASONAL_EVENTS_CATALOG.map((e) => [e.id, e])
 );
 
+export function normalizeSeasonalEventsState(
+  raw?: Partial<SeasonalEventsServerState> | null
+): SeasonalEventsServerState {
+  const base = createInitialSeasonalEventsState(
+    typeof raw?.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : Date.now()
+  );
+  if (!raw || typeof raw !== 'object') return base;
+  const mergedEvents: Record<string, SeasonalEventRuntime> = { ...base.events };
+  if (raw.events && typeof raw.events === 'object') {
+    for (const def of SEASONAL_EVENTS_CATALOG) {
+      const incoming = raw.events[def.id];
+      if (!incoming || typeof incoming !== 'object') continue;
+      mergedEvents[def.id] = {
+        ...base.events[def.id],
+        ...incoming,
+        eventId: def.id,
+        status:
+          incoming.status === 'active' || incoming.status === 'scheduled' || incoming.status === 'inactive'
+            ? incoming.status
+            : 'inactive',
+        customDescription:
+          typeof incoming.customDescription === 'string' && incoming.customDescription.trim().length > 0
+            ? incoming.customDescription.trim().slice(0, 400)
+            : def.description,
+        durationDays:
+          typeof incoming.durationDays === 'number' && Number.isFinite(incoming.durationDays)
+            ? Math.max(1, Math.min(90, Math.round(incoming.durationDays)))
+            : DEFAULT_EVENT_DURATION_DAYS,
+        startedAtMs: typeof incoming.startedAtMs === 'number' ? incoming.startedAtMs : null,
+        endsAtMs: typeof incoming.endsAtMs === 'number' ? incoming.endsAtMs : null,
+        scheduledStartAtMs:
+          typeof incoming.scheduledStartAtMs === 'number' ? incoming.scheduledStartAtMs : null,
+        scheduledEndAtMs: typeof incoming.scheduledEndAtMs === 'number' ? incoming.scheduledEndAtMs : null,
+        currentOccurrenceId:
+          typeof incoming.currentOccurrenceId === 'string' ? incoming.currentOccurrenceId : null,
+        activatedBy: typeof incoming.activatedBy === 'string' ? incoming.activatedBy : null,
+        activationCount:
+          typeof incoming.activationCount === 'number' && Number.isFinite(incoming.activationCount)
+            ? Math.max(0, Math.round(incoming.activationCount))
+            : 0,
+      };
+    }
+  }
+  return {
+    schemaVersion: typeof raw.schemaVersion === 'number' ? raw.schemaVersion : 1,
+    events: mergedEvents,
+    history: Array.isArray(raw.history) ? raw.history.slice(0, 200) : [],
+    auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs.slice(0, 250) : [],
+    updatedAtMs:
+      typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs)
+        ? raw.updatedAtMs
+        : base.updatedAtMs,
+  };
+}
+
 export function assertNoSeasonalEggOrDragonDrop(def: SeasonalEventDef): boolean {
   if (def.containsEggOrDragon) return false;
   const hay = def.rewardsSummary.join(' ').toLowerCase();
@@ -287,6 +343,14 @@ export function activateSeasonalEvent(
   if (!def || !curr) return { ok: false, state, error: 'Evento não encontrado.' };
   if (curr.status === 'active') {
     return { ok: false, state, error: 'Este evento já está ativo.' };
+  }
+  const activeCount = Object.values(state.events).filter((e) => e.status === 'active').length;
+  if (activeCount >= MAX_CONCURRENT_SEASONAL_EVENTS) {
+    return {
+      ok: false,
+      state,
+      error: `Limite administrativo de ${MAX_CONCURRENT_SEASONAL_EVENTS} eventos simultâneos atingido. Desative um evento ativo antes de iniciar outro.`,
+    };
   }
   const days = Math.max(1, Math.min(90, Math.round(durationDays ?? curr.durationDays ?? DEFAULT_EVENT_DURATION_DAYS)));
   const endsAtMs = nowMs + days * DAY_MS;
@@ -531,6 +595,10 @@ export function tickSeasonalEvents(
       curr.scheduledStartAtMs !== null &&
       nowMs >= curr.scheduledStartAtMs
     ) {
+      const currentActiveCount = Object.values(nextEvents).filter((e) => e.status === 'active').length;
+      if (currentActiveCount >= MAX_CONCURRENT_SEASONAL_EVENTS) {
+        continue;
+      }
       changed = true;
       const days = curr.durationDays || DEFAULT_EVENT_DURATION_DAYS;
       const endsAtMs = curr.scheduledEndAtMs ?? nowMs + days * DAY_MS;

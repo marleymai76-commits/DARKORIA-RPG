@@ -144,6 +144,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
 
   return (
     <div className="pointer-events-none flex flex-col gap-[8px] w-full max-w-full">
+
       {/* Active Side Quest / Clue Compass Tracker */}
       {showQuest && trackedObjective && questCardId && (
         <AutoDismissHudSlot cardId={questCardId} onDismiss={dismissCard}>

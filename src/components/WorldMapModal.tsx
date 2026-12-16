@@ -1,5 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { Compass, Lock, MapPin, Shield, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Compass, Lock, MapPin, ScrollText, Shield, Sparkles, X } from 'lucide-react';
+import {
+  type ActiveSeasonalEventPayload,
+  clusterMapMarkers,
+  formatEventRemainingTime,
+} from '../data/globalEventLocations';
 import {
   getWorldCoordsKey,
   getWorldTileByCoords,
@@ -10,6 +15,7 @@ import {
 } from '../data/worldMap';
 import { getQuestsInSector } from '../data/worldQuestsAndEvents';
 import { WorldCoords, WorldMapTile } from '../types/game';
+import { SeasonalEventIcon } from './SeasonalEventIcon';
 
 interface WorldMapModalProps {
   open: boolean;
@@ -20,6 +26,11 @@ interface WorldMapModalProps {
   isOpenWorld: boolean;
   onTeleportZaap: (tile: WorldMapTile) => void;
   radarContent: React.ReactNode;
+  initialSelectedKey?: string | null;
+  activeSeasonalEvents?: ActiveSeasonalEventPayload[];
+  serverNowMs?: number;
+  onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
+  onOpenChronicles?: () => void;
 }
 
 const GRID_ROWS = (() => {
@@ -43,12 +54,32 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   isOpenWorld,
   onTeleportZaap,
   radarContent,
+  initialSelectedKey,
+  activeSeasonalEvents = [],
+  serverNowMs = Date.now(),
+  onSelectSeasonalEvent,
+  onOpenChronicles,
 }) => {
-  const [activeTab, setActiveTab] = useState<'world' | 'radar'>(isOpenWorld ? 'world' : 'radar');
-  const [selectedKey, setSelectedKey] = useState<string>(getWorldCoordsKey(currentCoords));
+  const [activeTab, setActiveTab] = useState<'world' | 'radar'>(
+    initialSelectedKey || isOpenWorld ? 'world' : 'radar'
+  );
+  const [selectedKey, setSelectedKey] = useState<string>(
+    initialSelectedKey ?? getWorldCoordsKey(currentCoords)
+  );
+
+  useEffect(() => {
+    if (open && initialSelectedKey) {
+      setSelectedKey(initialSelectedKey);
+      setActiveTab('world');
+    }
+  }, [open, initialSelectedKey]);
 
   const discoveredSet = useMemo(() => new Set(discoveredMaps), [discoveredMaps]);
   const zaapSet = useMemo(() => new Set(unlockedZaaps), [unlockedZaaps]);
+  const seasonalClusters = useMemo(
+    () => clusterMapMarkers(activeSeasonalEvents),
+    [activeSeasonalEvents]
+  );
 
   const currentKey = getWorldCoordsKey(currentCoords);
   const selectedTile = useMemo(() => {
@@ -70,10 +101,11 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     Boolean(selectedTile) && selectedIsZaapUnlocked && !selectedIsCurrent;
 
   const selectedBiome = selectedTile ? WORLD_BIOME_META[selectedTile.biome] : null;
+  const selectedCluster = seasonalClusters.get(selectedTileKey) ?? null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-2 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/82 p-2 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -98,6 +130,17 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenChronicles && activeSeasonalEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={onOpenChronicles}
+                className="min-h-[36px] px-2.5 rounded-lg text-[11px] font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 inline-flex items-center gap-1 cursor-pointer"
+                title="Abrir Crônicas das Ameaças"
+              >
+                <ScrollText className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Crônicas ({activeSeasonalEvents.length})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab('world')}
@@ -152,21 +195,24 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     const hasUnlockedZaap = tile.hasZaap && zaapSet.has(key);
                     const biome = WORLD_BIOME_META[tile.biome];
                     const sectorQuests = getQuestsInSector(tile.coords);
+                    const cluster = seasonalClusters.get(key) ?? null;
 
                     return (
                       <button
                         key={key}
                         type="button"
                         onClick={() => setSelectedKey(key)}
-                        title={`${tile.name} (${biome.shortLabel} · Nv.${tile.levelRange[0]}-${tile.levelRange[1]})${sectorQuests.length ? ' · Missão/Pista' : ''}`}
+                        title={`${tile.name} (${biome.shortLabel} · Nv.${tile.levelRange[0]}-${tile.levelRange[1]})${sectorQuests.length ? ' · Missão/Pista' : ''}${cluster ? ` · Evento: ${cluster.events.map((e) => e.name).join(', ')}` : ''}`}
                         className={`relative min-h-[42px] sm:min-h-[54px] p-0.5 sm:p-1 rounded-md border text-left flex flex-col justify-between transition cursor-pointer ${
                           isSelected
                             ? 'ring-2 ring-amber-400 border-amber-300 z-10'
                             : isCurrent
                               ? 'border-sky-400'
-                              : isDiscovered
-                                ? 'border-zinc-700/80 hover:border-amber-500/60'
-                                : 'border-zinc-800/90 opacity-80 hover:opacity-100'
+                              : cluster
+                                ? 'border-amber-400/75 hover:border-amber-300'
+                                : isDiscovered
+                                  ? 'border-zinc-700/80 hover:border-amber-500/60'
+                                  : 'border-zinc-800/90 opacity-80 hover:opacity-100'
                         }`}
                         style={{
                           background: isDiscovered
@@ -179,6 +225,19 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                             [{x},{y}]
                           </span>
                           <div className="flex items-center gap-0.5">
+                            {cluster && (
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded px-0.5 bg-black/75 border border-amber-400/60"
+                                title={cluster.events.map((e) => e.name).join(' · ')}
+                              >
+                                <SeasonalEventIcon eventId={cluster.primaryEvent.id} size={11} />
+                                {cluster.events.length > 1 && (
+                                  <span className="text-[8px] font-mono font-extrabold text-amber-200 leading-none">
+                                    +{cluster.events.length - 1}
+                                  </span>
+                                )}
+                              </span>
+                            )}
                             {tile.isSafeZone && (
                               <Shield className="w-3 h-3 text-amber-300" aria-label="Zona Segura" />
                             )}
@@ -226,6 +285,11 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 <span className="inline-flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-sky-300" /> Zaap Desbloqueado
                 </span>
+                {activeSeasonalEvents.length > 0 && (
+                  <span className="inline-flex items-center gap-1 text-amber-200">
+                    <SeasonalEventIcon eventId={activeSeasonalEvents[0].id} size={12} /> Evento Mundial Ativo
+                  </span>
+                )}
               </div>
             </div>
 
@@ -251,6 +315,39 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {selectedCluster && (
+                  <div className="border-t border-zinc-800 pt-2 space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">
+                      Eventos Sazonais Ativos ({selectedCluster.events.length})
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      {selectedCluster.events.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => onSelectSeasonalEvent?.(ev)}
+                          className="w-full min-h-[42px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-950/35 hover:bg-amber-950/55 border border-amber-400/45 text-left cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <SeasonalEventIcon eventId={ev.id} size={16} className="shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-amber-100 truncate">
+                                {ev.name}
+                              </div>
+                              <div className="text-[9.5px] font-mono text-emerald-300">
+                                {formatEventRemainingTime(ev.runtime.endsAtMs, serverNowMs)}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold text-amber-300 shrink-0">
+                            Ver
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {selectedTile.npcs.length > 0 && selectedIsDiscovered && (
                   <div className="border-t border-zinc-800 pt-2">

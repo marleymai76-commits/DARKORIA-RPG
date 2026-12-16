@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { AdventureJournalScreen } from './components/AdventureJournalScreen';
+import { AdventureJournalScreen, type JournalTab } from './components/AdventureJournalScreen';
 import { AncientTreasuresScreen } from './components/AncientTreasuresScreen';
 import { BattlePassScreen } from './components/BattlePassScreen';
 import { CampaignScreen } from './components/CampaignScreen';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { GameplayScreen } from './components/GameplayScreen';
+import { GlobalActiveEventsIndicator } from './components/GlobalActiveEventsIndicator';
+import { GlobalWorldEventAlert } from './components/GlobalWorldEventAlert';
 import { GoogleDriveBackupModal } from './components/GoogleDriveBackupModal';
 import { InventoryScreen } from './components/InventoryScreen';
 import { LoginModal } from './components/LoginModal';
@@ -16,6 +18,7 @@ import { MissionsScreen } from './components/MissionsScreen';
 import { MultiplayerScreen } from './components/MultiplayerScreen';
 import { MyDragonsScreen, TrainDragonResult } from './components/MyDragonsScreen';
 import { ProfileScreen } from './components/ProfileScreen';
+import { SeasonalEventDetailsModal } from './components/SeasonalEventDetailsModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopScreen, MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
@@ -108,11 +111,16 @@ import {
 } from './data/progression';
 import { BOSS_CATEGORY_BY_ID } from './data/villains';
 import { VALID_DRAGON_IDS } from './multiplayer/colyseusProtocol';
+import {
+  type ActiveSeasonalEventPayload,
+  type EventMapLocation,
+} from './data/globalEventLocations';
 import { audioEngine } from './services/audio';
 import { campaignApiService } from './services/campaignApi';
 import { invalidateServerSession } from './services/clientAuth';
 import { dragonPersistenceService } from './services/dragonPersistence';
 import { EconomyApiResult, economyApiService } from './services/economyApi';
+import { useGlobalSeasonalEvents } from './services/globalEventsSync';
 import { multiplayerService } from './services/multiplayer';
 import { AdminCommandCenter } from './components/AdminCommandCenter';
 import {
@@ -203,6 +211,18 @@ export default function App() {
     stageId: string;
     difficulty: CampaignDifficulty;
   } | null>(null);
+  const [selectedSeasonalEvent, setSelectedSeasonalEvent] =
+    useState<ActiveSeasonalEventPayload | null>(null);
+  const [journalInitialTab, setJournalInitialTab] = useState<JournalTab | undefined>(undefined);
+  const [journalThreatCoords, setJournalThreatCoords] = useState<string | null>(null);
+  const [gameplayFocusedMapCoords, setGameplayFocusedMapCoords] = useState<string | null>(null);
+
+  const {
+    activeEvents: activeSeasonalEvents,
+    serverNowMs: seasonalServerNowMs,
+    pendingWorldAlert: pendingSeasonalWorldAlert,
+    dismissWorldAlert: dismissSeasonalWorldAlert,
+  } = useGlobalSeasonalEvents(profile.playerId);
 
   const latestProfileRef = useRef<PlayerProfile>(profile);
   const firebaseUserRef = useRef<User | null>(firebaseUser);
@@ -593,6 +613,42 @@ export default function App() {
       window.clearInterval(pingTimer);
     };
   }, []);
+
+  // Global real-time WebSocket connection across all screens so every player receives instant admin event updates
+  useEffect(() => {
+    if (screen === 'splash') return;
+    const activeDragonId = profile.campaign.activeDragonId;
+    const activeDragonLevel = activeDragonId
+      ? profile.campaign.dragons[activeDragonId]?.level ?? 1
+      : 1;
+    multiplayerService.connectRealtime({
+      playerId: profile.playerId,
+      playerName: profile.playerName,
+      heroId: profile.selectedHeroId,
+      heroLevel: profile.heroLevels[profile.selectedHeroId] ?? 1,
+      accountLevel: profile.accountLevel,
+      powerScore: 500 + profile.accountLevel * 50,
+      titleName: 'Caçador de Darkoria',
+      dragonId: activeDragonId,
+      dragonLevel: activeDragonLevel,
+      guildTag: activeGuildTag,
+    });
+  }, [
+    screen,
+    profile.playerId,
+    profile.playerName,
+    profile.selectedHeroId,
+    profile.accountLevel,
+    profile.campaign.activeDragonId,
+    activeGuildTag,
+  ]);
+
+  // Keep event details modal synced with live server state (closes cleanly if deactivated or expired)
+  useEffect(() => {
+    if (!selectedSeasonalEvent) return;
+    const next = activeSeasonalEvents.find((ev) => ev.id === selectedSeasonalEvent.id) ?? null;
+    setSelectedSeasonalEvent(next);
+  }, [activeSeasonalEvents, selectedSeasonalEvent]);
 
   const startNewHunt = () => {
     if (activeMultiplayerMatch) {
@@ -4517,6 +4573,7 @@ export default function App() {
         <WorldMapScreen
           profile={profile}
           onStartRegionExpedition={handleStartRegionExpedition}
+          onSelectSeasonalEvent={setSelectedSeasonalEvent}
           onNavigate={setScreen}
           onBack={() => setScreen('menu')}
         />
@@ -4579,7 +4636,14 @@ export default function App() {
       {screen === 'journal' && (
         <AdventureJournalScreen
           profile={profile}
-          onBack={() => setScreen('menu')}
+          initialTab={journalInitialTab}
+          initialThreatCoords={journalThreatCoords}
+          onSelectSeasonalEvent={setSelectedSeasonalEvent}
+          onBack={() => {
+            setJournalInitialTab(undefined);
+            setJournalThreatCoords(null);
+            setScreen('menu');
+          }}
         />
       )}
 
@@ -4662,6 +4726,21 @@ export default function App() {
           onCraftTorinRecipe={handleCraftTorinSync}
           onMatchFinished={handleMatchFinished}
           onEggDiscoveredImmediate={handleEggDiscoveredImmediate}
+          focusedEventCoords={gameplayFocusedMapCoords}
+          onConsumeFocusedEventCoords={() => setGameplayFocusedMapCoords(null)}
+          onOpenSeasonalEventDetails={setSelectedSeasonalEvent}
+          onOpenThreatChronicles={() => {
+            if (activeMultiplayerMatch) {
+              multiplayerService.leaveRoom();
+            }
+            setActiveMultiplayerMatch(null);
+            setActiveCampaignStageConfig(null);
+            setOpenWorldActive(false);
+            setOpenWorldInitialSpawn(null);
+            setJournalInitialTab('threats');
+            setJournalThreatCoords(null);
+            setScreen('journal');
+          }}
           onExitToMenu={() => {
             if (activeMultiplayerMatch) {
               multiplayerService.leaveRoom();
@@ -4670,6 +4749,7 @@ export default function App() {
             setActiveCampaignStageConfig(null);
             setOpenWorldActive(false);
             setOpenWorldInitialSpawn(null);
+            setGameplayFocusedMapCoords(null);
             setScreen('menu');
           }}
           onExitToMultiplayer={() => {
@@ -4889,6 +4969,87 @@ export default function App() {
           onClose={() => setAdminModalOpen(false)}
         />
       )}
+
+      {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Screens */}
+      {screen !== 'splash' &&
+        screen !== 'gameplay' &&
+        !adminModalOpen &&
+        activeSeasonalEvents.length > 0 && (
+          <div
+            className="pointer-events-none fixed z-[75]"
+            style={{
+              left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
+              bottom: 'max(12px, calc(12px + env(safe-area-inset-bottom, 0px)))',
+            }}
+          >
+            <GlobalActiveEventsIndicator
+              activeEvents={activeSeasonalEvents}
+              serverNowMs={seasonalServerNowMs}
+              variant="lobby"
+              popoverDirection="up"
+              onSelectEvent={setSelectedSeasonalEvent}
+              onOpenChronicles={() => {
+                setSelectedSeasonalEvent(null);
+                setJournalInitialTab('threats');
+                setJournalThreatCoords(null);
+                setScreen('journal');
+              }}
+            />
+          </div>
+        )}
+
+      {/* One-Time-Per-Occurrence World Alert Banner ("EVENTO MUNDIAL INICIADO!") */}
+      <GlobalWorldEventAlert
+        event={screen !== 'splash' && !adminModalOpen ? pendingSeasonalWorldAlert : null}
+        onViewEvent={(ev) => setSelectedSeasonalEvent(ev)}
+        onDismiss={dismissSeasonalWorldAlert}
+      />
+
+      {/* Global Seasonal Event Details Modal */}
+      <SeasonalEventDetailsModal
+        event={selectedSeasonalEvent}
+        serverNowMs={seasonalServerNowMs}
+        onClose={() => setSelectedSeasonalEvent(null)}
+        onLocateOnMap={(_ev, primaryLocation: EventMapLocation | null) => {
+          const coordsKey = primaryLocation?.coordsKey ?? '0,0';
+          setSelectedSeasonalEvent(null);
+          if (screen === 'gameplay') {
+            setGameplayFocusedMapCoords(coordsKey);
+            return;
+          }
+          setJournalInitialTab('threats');
+          setJournalThreatCoords(coordsKey);
+          setScreen('journal');
+        }}
+        onParticipate={(_ev, primaryLocation: EventMapLocation | null) => {
+          setSelectedSeasonalEvent(null);
+          const targetKey = primaryLocation?.coordsKey;
+          const unlockedZaaps = new Set(profile.unlockedZaaps ?? getDefaultUnlockedZaaps());
+          const targetTile = primaryLocation
+            ? getWorldTileByCoords(primaryLocation.coords.x, primaryLocation.coords.y)
+            : null;
+          if (targetTile && targetKey && targetTile.hasZaap && unlockedZaaps.has(targetKey)) {
+            handleWorldZaapTeleport(targetTile);
+          } else {
+            handleStartOpenWorld();
+          }
+        }}
+        onOpenChronicles={() => {
+          setSelectedSeasonalEvent(null);
+          if (screen === 'gameplay') {
+            if (activeMultiplayerMatch) {
+              multiplayerService.leaveRoom();
+            }
+            setActiveMultiplayerMatch(null);
+            setActiveCampaignStageConfig(null);
+            setOpenWorldActive(false);
+            setOpenWorldInitialSpawn(null);
+          }
+          setJournalInitialTab('threats');
+          setJournalThreatCoords(null);
+          setScreen('journal');
+        }}
+      />
     </>
   );
 }

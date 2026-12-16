@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Clock,
   Compass,
   Crown,
   History,
   MapPin,
   ScrollText,
   Shield,
+  Sparkles,
   Swords,
   Trophy,
 } from 'lucide-react';
@@ -39,13 +41,26 @@ import {
   saveThreatChroniclesState,
 } from '../data/threatChroniclesStore';
 import { WORLD_BIOME_META } from '../data/worldMap';
+import {
+  type ActiveSeasonalEventPayload,
+  clusterMapMarkers,
+  formatEventDatePtBr,
+  formatEventRemainingTime,
+} from '../data/globalEventLocations';
+import type { SeasonalEventOccurrence } from '../data/seasonalEventsCatalog';
+import { fetchSeasonalEventsFromFirestore } from '../services/firebase';
+import { useGlobalSeasonalEvents } from '../services/globalEventsSync';
+import { SeasonalEventIcon } from './SeasonalEventIcon';
 import { audioEngine } from '../services/audio';
+
+export type ChroniclesTab = 'active' | 'history' | 'bosses' | 'my_hunts' | 'map';
 
 interface ThreatChroniclesPanelProps {
   playerId: string;
+  initialTab?: ChroniclesTab;
+  initialFocusCoords?: string | null;
+  onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
 }
-
-type ChroniclesTab = 'active' | 'history' | 'bosses' | 'my_hunts' | 'map';
 
 const REGION_LABEL: Record<BestiaryRegionId, string> = {
   volcanic: 'Vulcânica (Ignar)',
@@ -75,12 +90,22 @@ function formatTimestamp(ms: number): string {
   }
 }
 
-export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) {
-  const [subTab, setSubTab] = useState<ChroniclesTab>('active');
+export function ThreatChroniclesPanel({
+  playerId,
+  initialTab,
+  initialFocusCoords,
+  onSelectSeasonalEvent,
+}: ThreatChroniclesPanelProps) {
+  const [subTab, setSubTab] = useState<ChroniclesTab>(
+    initialFocusCoords ? 'map' : initialTab ?? 'active'
+  );
   const [state, setState] = useState<ThreatChroniclesState>(() =>
     loadThreatChroniclesState()
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const { activeEvents: liveSeasonalEvents, serverNowMs: liveServerNowMs } =
+    useGlobalSeasonalEvents(playerId);
+  const [seasonalHistory, setSeasonalHistory] = useState<SeasonalEventOccurrence[]>([]);
 
   // History filters & pagination
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | ThreatOutcome>('all');
@@ -89,14 +114,67 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
   const [historyPage, setHistoryPage] = useState(1);
 
   // Map selection
-  const [selectedMap, setSelectedMap] = useState<MapBestiaryEcology | null>(
-    () => MAP_BESTIARY_ECOLOGY.find((m) => m.coordsKey === '0,0') ?? MAP_BESTIARY_ECOLOGY[0] ?? null
-  );
+  const [selectedMap, setSelectedMap] = useState<MapBestiaryEcology | null>(() => {
+    if (initialFocusCoords) {
+      const hit = MAP_BESTIARY_ECOLOGY.find((m) => m.coordsKey === initialFocusCoords);
+      if (hit) return hit;
+    }
+    return MAP_BESTIARY_ECOLOGY.find((m) => m.coordsKey === '0,0') ?? MAP_BESTIARY_ECOLOGY[0] ?? null;
+  });
+
+  useEffect(() => {
+    if (initialTab) {
+      setSubTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (!initialFocusCoords) return;
+    const hit = MAP_BESTIARY_ECOLOGY.find((m) => m.coordsKey === initialFocusCoords);
+    if (hit) {
+      setSelectedMap(hit);
+      setSubTab('map');
+    }
+  }, [initialFocusCoords]);
 
   // Persist real state changes
   useEffect(() => {
     saveThreatChroniclesState(state);
   }, [state]);
+
+  // Load preserved closed seasonal occurrences from server and Firestore when history/events change
+  useEffect(() => {
+    let cancelled = false;
+    const loadHistory = async () => {
+      try {
+        const [res, firestoreState] = await Promise.all([
+          fetch('/api/seasonal-events/history').catch(() => null),
+          fetchSeasonalEventsFromFirestore().catch(() => null),
+        ]);
+        const serverData =
+          res && res.ok
+            ? ((await res.json().catch(() => null)) as { history?: SeasonalEventOccurrence[] } | null)
+            : null;
+        const serverList = Array.isArray(serverData?.history) ? serverData!.history : [];
+        const firestoreList = Array.isArray(firestoreState?.history) ? firestoreState!.history : [];
+        const chosen = firestoreList.length > serverList.length ? firestoreList : serverList;
+        if (!cancelled) {
+          setSeasonalHistory(chosen);
+        }
+      } catch {
+        // Offline/unavailable: keep current state
+      }
+    };
+    void loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [liveSeasonalEvents.length, subTab]);
+
+  const seasonalClusters = useMemo(
+    () => clusterMapMarkers(liveSeasonalEvents),
+    [liveSeasonalEvents]
+  );
 
   const activeBossEvents = useMemo(() => {
     return Object.values(state.registry).filter(
@@ -132,6 +210,7 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
   );
 
   const activeCount = countActiveBossEvents(state.registry);
+  const totalActiveFeedCount = activeBossEvents.length + liveSeasonalEvents.length;
 
   const handleOpenMapAt = (coordsKey: string) => {
     const tile = MAP_BESTIARY_ECOLOGY.find((m) => m.coordsKey === coordsKey);
@@ -207,8 +286,13 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
           </div>
           <div className="flex items-center gap-2 text-xs font-mono-num">
             <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-rose-500/35 text-rose-300">
-              Ativos: {activeCount}/{MAX_CONCURRENT_ACTIVE_BOSS_EVENTS}
+              Chefes: {activeCount}/{MAX_CONCURRENT_ACTIVE_BOSS_EVENTS}
             </span>
+            {liveSeasonalEvents.length > 0 && (
+              <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-emerald-500/35 text-emerald-300">
+                Sazonais: {liveSeasonalEvents.length}
+              </span>
+            )}
             <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-amber-500/35 text-amber-200">
               Registros: {state.history.length}
             </span>
@@ -219,7 +303,7 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-amber-500/20">
           {(
             [
-              { id: 'active', label: `Eventos Ativos (${activeBossEvents.length})`, icon: AlertTriangle },
+              { id: 'active', label: `Eventos Ativos (${totalActiveFeedCount})`, icon: AlertTriangle },
               { id: 'history', label: `Histórico (${state.history.length})`, icon: History },
               { id: 'bosses', label: 'Os 10 Chefes', icon: Crown },
               { id: 'my_hunts', label: 'Minhas Caçadas', icon: Trophy },
@@ -258,17 +342,120 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
 
       {/* ABA 1: EVENTOS ATIVOS */}
       {subTab === 'active' && (
-        <section className="space-y-3">
-          {activeBossEvents.length === 0 ? (
-            <div className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-8 text-center space-y-2">
-              <Shield className="w-8 h-8 text-slate-400 mx-auto" />
-              <div className="font-display text-base font-bold text-slate-200">
-                Nenhuma ameaça ativa no momento
+        <section className="space-y-4">
+          {liveSeasonalEvents.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>Eventos Sazonais Ativos ({liveSeasonalEvents.length})</span>
               </div>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Os 10 chefes regionais estão adormecidos ou em período de reaparição. Você pode acompanhar ou avançar um despertar na aba <strong>Os 10 Chefes</strong>.
-              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {liveSeasonalEvents.map((ev) => {
+                  const description = ev.runtime.customDescription?.trim() || ev.description;
+                  const remainingText = formatEventRemainingTime(ev.runtime.endsAtMs, liveServerNowMs);
+                  return (
+                    <article
+                      key={ev.id}
+                      className="rounded-2xl bg-[#131922] border p-4 space-y-2.5"
+                      style={{ borderColor: `${ev.accentColor}66` }}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div
+                            className="w-9 h-9 rounded-xl border bg-[#0B0814] flex items-center justify-center shrink-0"
+                            style={{ borderColor: `${ev.accentColor}77` }}
+                          >
+                            <SeasonalEventIcon eventId={ev.id} size={20} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                              Evento Sazonal · {ev.category}
+                            </div>
+                            <h3 className="font-display text-base font-bold text-amber-100 mt-0.5 truncate">
+                              {ev.name}
+                            </h3>
+                            <div className="text-[11px] text-slate-300 truncate">
+                              {ev.regions.join(' · ')}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-950/50 text-emerald-200 inline-flex items-center gap-1 shrink-0">
+                          <Clock className="w-3 h-3" />
+                          {remainingText}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-300 leading-relaxed">{description}</p>
+
+                      <div className="flex flex-wrap gap-1">
+                        {ev.activities.map((act) => (
+                          <span
+                            key={act}
+                            className="text-[10px] px-2 py-0.5 rounded bg-black/40 border border-white/10 text-slate-200"
+                          >
+                            {act}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="text-[11px] text-amber-200/90">
+                        <strong>Recompensas:</strong> {ev.rewardsSummary.join(', ')}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] text-slate-400 mr-1">Setores 7×7:</span>
+                          {ev.compatibleCoords.slice(0, 4).map((coord) => (
+                            <button
+                              key={coord}
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playUiClick();
+                                handleOpenMapAt(coord);
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#19132B] border border-sky-500/40 text-sky-300 text-[10px] font-mono-num hover:text-white cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <MapPin className="w-2.5 h-2.5" />
+                              {coord}
+                            </button>
+                          ))}
+                        </div>
+                        {onSelectSeasonalEvent && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playUiClick();
+                              onSelectSeasonalEvent(ev);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-[11px] font-bold cursor-pointer"
+                          >
+                            Ver Detalhes
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             </div>
+          )}
+
+          {activeBossEvents.length === 0 ? (
+            liveSeasonalEvents.length === 0 ? (
+              <div className="rounded-2xl bg-[#120F1D] border border-purple-500/25 p-8 text-center space-y-2">
+                <Shield className="w-8 h-8 text-slate-400 mx-auto" />
+                <div className="font-display text-base font-bold text-slate-200">
+                  Nenhuma ameaça ativa no momento
+                </div>
+                <p className="text-xs text-slate-400 max-w-md mx-auto">
+                  Os 10 chefes regionais estão adormecidos ou em período de reaparição e nenhum evento sazonal está ativo. Você pode acompanhar ou avançar um despertar na aba <strong>Os 10 Chefes</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#120F1D] border border-purple-500/20 px-4 py-3 text-xs text-slate-400">
+                Todos os 10 chefes regionais estão adormecidos no momento. Você pode acompanhar seus estados na aba <strong>Os 10 Chefes</strong>.
+              </div>
+            )
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {activeBossEvents.map((rt) => {
@@ -466,6 +653,38 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
               )}
             </div>
           )}
+
+          {seasonalHistory.length > 0 && (
+            <div className="pt-3 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Histórico de Eventos Sazonais ({seasonalHistory.length})</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {seasonalHistory.slice(0, 12).map((occ) => (
+                  <article
+                    key={occ.occurrenceId}
+                    className="rounded-xl bg-[#120F1D] border border-white/10 p-3 space-y-1 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-amber-100 truncate">
+                        {occ.eventName}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded border border-slate-500/40 bg-black/40 text-slate-300 shrink-0">
+                        {occ.closureReason}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {formatEventDatePtBr(occ.startedAtMs)} → {formatEventDatePtBr(occ.closedAtMs)}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Ativado por: {occ.activatedBy} · Encerrado por: {occ.closedBy}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -585,6 +804,7 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
             {MAP_BESTIARY_ECOLOGY.map((entry) => {
               const biomeMeta = WORLD_BIOME_META[entry.biome];
               const activeRt = activeByCoords.get(entry.coordsKey);
+              const seasonalCluster = seasonalClusters.get(entry.coordsKey);
               const isSelected = selectedMap?.tileId === entry.tileId;
               return (
                 <button
@@ -594,15 +814,33 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
                     audioEngine.playUiClick();
                     setSelectedMap(entry);
                   }}
-                  title={`${entry.name} (${entry.coordsKey})`}
-                  className={`aspect-square rounded-lg border text-[10px] font-mono-num flex flex-col items-center justify-center p-0.5 cursor-pointer transition-all ${
+                  title={`${entry.name} (${entry.coordsKey})${seasonalCluster ? ` · ${seasonalCluster.events.map((e) => e.name).join(', ')}` : ''}`}
+                  className={`relative aspect-square rounded-lg border text-[10px] font-mono-num flex flex-col items-center justify-center p-0.5 cursor-pointer transition-all ${
                     isSelected ? 'ring-2 ring-amber-300' : ''
-                  } ${activeRt ? 'ring-1 ring-rose-400' : ''}`}
+                  } ${activeRt ? 'ring-1 ring-rose-400' : seasonalCluster ? 'ring-1 ring-amber-400/70' : ''}`}
                   style={{
-                    borderColor: activeRt ? '#F43F5E' : `${biomeMeta.color}66`,
-                    backgroundColor: activeRt ? 'rgba(225,29,72,0.28)' : `${biomeMeta.color}22`,
+                    borderColor: activeRt
+                      ? '#F43F5E'
+                      : seasonalCluster
+                        ? '#F59E0B'
+                        : `${biomeMeta.color}66`,
+                    backgroundColor: activeRt
+                      ? 'rgba(225,29,72,0.28)'
+                      : seasonalCluster
+                        ? 'rgba(245,158,11,0.18)'
+                        : `${biomeMeta.color}22`,
                   }}
                 >
+                  {seasonalCluster && (
+                    <span className="absolute top-0.5 right-0.5 inline-flex items-center gap-0.5 rounded bg-black/75 px-0.5 border border-amber-400/50">
+                      <SeasonalEventIcon eventId={seasonalCluster.primaryEvent.id} size={11} />
+                      {seasonalCluster.events.length > 1 && (
+                        <span className="text-[8px] font-bold text-amber-200 leading-none">
+                          +{seasonalCluster.events.length - 1}
+                        </span>
+                      )}
+                    </span>
+                  )}
                   <span className="font-bold text-slate-100 leading-none">{entry.coordsKey}</span>
                   <span className="text-[9px] text-slate-200 mt-0.5 leading-none">
                     {activeRt ? '!' : entry.isSafeZone ? 'HUB' : entry.bossOrEventId ? '♛' : `N${entry.levelRange[0]}`}
@@ -614,21 +852,57 @@ export function ThreatChroniclesPanel({ playerId }: ThreatChroniclesPanelProps) 
 
           {selectedMap && (() => {
             const activeRt = activeByCoords.get(selectedMap.coordsKey);
+            const seasonalCluster = seasonalClusters.get(selectedMap.coordsKey);
             return (
-              <div className="rounded-xl bg-[#0B0814] border border-amber-500/30 p-3.5 text-xs space-y-1.5">
-                <div className="font-display text-sm font-bold text-amber-100">
-                  {selectedMap.name} ({selectedMap.coordsKey}) — {selectedMap.biomeLabel}
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  Nível {selectedMap.levelRange[0]}–{selectedMap.levelRange[1]} · {selectedMap.eventLabel}
+              <div className="rounded-xl bg-[#0B0814] border border-amber-500/30 p-3.5 text-xs space-y-2">
+                <div>
+                  <div className="font-display text-sm font-bold text-amber-100">
+                    {selectedMap.name} ({selectedMap.coordsKey}) — {selectedMap.biomeLabel}
+                  </div>
+                  <div className="text-[11px] text-slate-300">
+                    Nível {selectedMap.levelRange[0]}–{selectedMap.levelRange[1]} · {selectedMap.eventLabel}
+                  </div>
                 </div>
                 {activeRt ? (
                   <div className="text-[11px] text-rose-300 font-semibold">
-                    Ameaça ativa: {EXPANDED_CREATURE_MAP[activeRt.bossId]?.name} ({BOSS_STATE_LABELS[activeRt.state]})
+                    Ameaça de Chefe Ativa: {EXPANDED_CREATURE_MAP[activeRt.bossId]?.name} ({BOSS_STATE_LABELS[activeRt.state]})
                   </div>
-                ) : (
+                ) : !seasonalCluster ? (
                   <div className="text-[11px] text-slate-400">
                     Nenhum evento ativo neste setor no momento.
+                  </div>
+                ) : null}
+
+                {seasonalCluster && (
+                  <div className="space-y-1.5 pt-1 border-t border-white/10">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      Eventos Sazonais Ativos neste Setor ({seasonalCluster.events.length})
+                    </div>
+                    {seasonalCluster.events.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#140F22] border border-amber-500/30 px-2.5 py-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <SeasonalEventIcon eventId={ev.id} size={18} className="shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-bold text-amber-100 truncate">{ev.name}</div>
+                            <div className="text-[10px] text-emerald-300 font-mono-num">
+                              {formatEventRemainingTime(ev.runtime.endsAtMs, liveServerNowMs)}
+                            </div>
+                          </div>
+                        </div>
+                        {onSelectSeasonalEvent && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectSeasonalEvent(ev)}
+                            className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-[10px] font-bold cursor-pointer shrink-0"
+                          >
+                            Detalhes
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

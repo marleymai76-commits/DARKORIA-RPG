@@ -23,6 +23,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -36,6 +37,14 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import { normalizeBattlePassState } from '../data/battlePass';
 import { DRAGON_EGGS } from '../data/dragons';
 import { getEquippedTitle } from '../data/progression';
+import {
+  normalizeSeasonalEventsState,
+  SEASONAL_EVENTS_CATALOG,
+  type SeasonalEventAuditLog,
+  type SeasonalEventOccurrence,
+  type SeasonalEventRuntime,
+  type SeasonalEventsServerState,
+} from '../data/seasonalEventsCatalog';
 import {
   GuildDoc,
   GuildMemberDoc,
@@ -164,11 +173,16 @@ export function computeHunterPowerScore(profile: PlayerProfile): number {
 /**
  * Recursively strips undefined values so native Firestore maps serialize cleanly.
  */
-function stripUndefinedDeep<T>(value: T): T {
+export function stripUndefinedDeep<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
   }
   if (value !== null && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      // Preserve Firestore FieldValue sentinels (e.g. serverTimestamp), Timestamp, Date, etc.
+      return value;
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v !== undefined) {
@@ -1347,5 +1361,120 @@ export async function adminExportFirestoreSnapshot(): Promise<{
     guilds: serializeDocs(guildsSnap),
     worldBossHistory: serializeDocs(wbSnap),
   };
+}
+
+function sanitizePublicActorLabel(raw: string | null | undefined): string {
+  if (!raw) return 'Administrador';
+  const trimmed = raw.trim();
+  if (!trimmed) return 'Administrador';
+  if (trimmed === 'SERVIDOR' || trimmed === 'PROGRAMAÇÃO MENSAL' || trimmed === 'sistema') {
+    return trimmed;
+  }
+  return trimmed.includes('@') ? 'Administrador' : trimmed.slice(0, 40);
+}
+
+function buildPublicSeasonalEventsPayload(
+  state: SeasonalEventsServerState,
+  adminUid: string
+) {
+  const normalized = normalizeSeasonalEventsState(state);
+  const cleanEvents: Record<string, SeasonalEventRuntime> = {};
+  for (const def of SEASONAL_EVENTS_CATALOG) {
+    const rt = normalized.events[def.id];
+    if (!rt) continue;
+    cleanEvents[def.id] = {
+      ...rt,
+      activatedBy: rt.activatedBy ? sanitizePublicActorLabel(rt.activatedBy) : null,
+    };
+  }
+  const cleanHistory: SeasonalEventOccurrence[] = normalized.history.slice(0, 50).map((h) => ({
+    ...h,
+    activatedBy: sanitizePublicActorLabel(h.activatedBy),
+    closedBy: sanitizePublicActorLabel(h.closedBy),
+  }));
+  return {
+    ...stripUndefinedDeep({
+      schemaVersion: 1,
+      events: cleanEvents,
+      history: cleanHistory,
+      updatedAtMs: Math.max(0, Math.round(normalized.updatedAtMs || Date.now())),
+      updatedByUid: adminUid,
+    }),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function saveSeasonalEventsToFirestore(
+  state: SeasonalEventsServerState,
+  user: User
+): Promise<void> {
+  if (!user?.uid || !user.emailVerified) {
+    throw new Error('Administrador não autenticado ou e-mail não verificado.');
+  }
+  const normalized = normalizeSeasonalEventsState(state);
+  const publicPayload = buildPublicSeasonalEventsPayload(normalized, user.uid);
+  try {
+    await setDoc(doc(db, 'seasonalEvents', 'global'), publicPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'seasonalEvents/global');
+  }
+
+  try {
+    const auditLogs: SeasonalEventAuditLog[] = normalized.auditLogs.slice(0, 100);
+    await setDoc(doc(db, 'seasonalEventsAudit', 'global'), {
+      ...stripUndefinedDeep({
+        schemaVersion: 1,
+        auditLogs,
+        updatedAtMs: Math.max(0, Math.round(normalized.updatedAtMs || Date.now())),
+        updatedByUid: user.uid,
+      }),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'seasonalEventsAudit/global');
+  }
+}
+
+export async function fetchSeasonalEventsFromFirestore(): Promise<SeasonalEventsServerState | null> {
+  const path = 'seasonalEvents/global';
+  try {
+    const snap = await getDoc(doc(db, 'seasonalEvents', 'global'));
+    if (!snap.exists()) return null;
+    const d = snap.data() as Partial<SeasonalEventsServerState>;
+    return normalizeSeasonalEventsState(d);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchSeasonalEventsAuditFromFirestore(): Promise<SeasonalEventAuditLog[]> {
+  const path = 'seasonalEventsAudit/global';
+  try {
+    const snap = await getDoc(doc(db, 'seasonalEventsAudit', 'global'));
+    if (!snap.exists()) return [];
+    const d = snap.data() as { auditLogs?: unknown };
+    return Array.isArray(d?.auditLogs) ? (d.auditLogs as SeasonalEventAuditLog[]) : [];
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeSeasonalEventsFromFirestore(
+  onData: (state: SeasonalEventsServerState) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const ref = doc(db, 'seasonalEvents', 'global');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() as Partial<SeasonalEventsServerState>;
+      onData(normalizeSeasonalEventsState(d));
+    },
+    (error) => {
+      console.error('Firestore seasonalEvents/global listener error:', error);
+      onError?.(error);
+    }
+  );
 }
 
