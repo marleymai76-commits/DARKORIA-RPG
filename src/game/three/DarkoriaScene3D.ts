@@ -5,6 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../../data/dragons';
+import type { DragonMountPhase } from '../../data/dragonMount';
 import { BIOME_MONSTER_POOLS } from '../../data/enemies';
 import { ENCHANTMENT_COLORS } from '../../data/equipment';
 import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../../data/villains';
@@ -33,7 +34,14 @@ import {
   toWorldX,
   toWorldZ,
 } from './materials';
-import { CompanionDragonRig3D, EnemyRig3D, HeroRig3D, ModelFactory3D } from './models3d';
+import {
+  CompanionDragonRig3D,
+  DragonMountCosmeticAppearance,
+  EnemyRig3D,
+  HeroRig3D,
+  ModelFactory3D,
+  MountPoseState,
+} from './models3d';
 import { OpenWorldObjects3D } from './openWorld3d';
 import type { HeroVisualLoadout } from './realisticAnatomy3d';
 import {
@@ -52,9 +60,29 @@ export interface DarkoriaScene3DOptions {
   onRequestSceneRebuild?: (reason: string) => void;
   disableComposer?: boolean;
   worldTile?: WorldMapTile | null;
+  mountCosmetics?: DragonMountCosmeticAppearance | null;
 }
 
 const _projVec = new THREE.Vector3();
+const _tmpSaddleWorldPos = new THREE.Vector3();
+const _tmpRiderMountPose: MountPoseState = {
+  active: false,
+  blend: 0,
+  phase: 'dismounted',
+  leanPitch: 0,
+  bankRoll: 0,
+  isMoving: false,
+  isBoosting: false,
+};
+const _tmpRemoteMountPose: MountPoseState = {
+  active: false,
+  blend: 1,
+  phase: 'flying',
+  leanPitch: 0,
+  bankRoll: 0,
+  isMoving: false,
+  isBoosting: false,
+};
 
 interface DyingEnemyRig {
   rig: EnemyRig3D;
@@ -160,6 +188,11 @@ export class DarkoriaScene3D {
   private prevDragonSkillAnim = 0;
   private prevDragonFrenzyTimer = 0;
   private frenzyRingAccum = 0;
+  private mountAppearance: DragonMountCosmeticAppearance | null = null;
+  private localMountBlend = 0;
+  private prevMountPhase: DragonMountPhase = 'dismounted';
+  private activeMountAltWorld = 0;
+  private activeMountBoost = false;
 
   // Smooth damped isometric camera & 100ms tactical impact micro-shake state
   private camTargetX = 0;
@@ -193,6 +226,7 @@ export class DarkoriaScene3D {
     this.integrityMonitor = options?.monitor ?? new GraphicsIntegrityMonitor(3);
     this.onRequestSceneRebuild = options?.onRequestSceneRebuild;
     this.disableComposer = Boolean(options?.disableComposer);
+    this.mountAppearance = options?.mountCosmetics ?? null;
     if (options?.onIntegrityChange) {
       this.unsubMonitor = this.integrityMonitor.subscribe(options.onIntegrityChange);
     }
@@ -926,6 +960,11 @@ export class DarkoriaScene3D {
     this.targetZoom = THREE.MathUtils.clamp(this.targetZoom + delta, 0.78, 1.32);
   }
 
+  public setMountCosmetics(appearance: DragonMountCosmeticAppearance | null): void {
+    this.mountAppearance = appearance;
+    this.companionRig?.applyMountCosmetics?.(appearance);
+  }
+
   public resize(width: number, height: number, forceDprRefresh = false): void {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
       // Ignora colapsos transitórios de layout (0x0) sem destruir o buffer atual válido
@@ -993,16 +1032,26 @@ export class DarkoriaScene3D {
     this.camTargetX = safeDamp(this.camTargetX, px, 8.5, dt, px);
     this.camTargetZ = safeDamp(this.camTargetZ, pz, 8.5, dt, pz);
 
-    // Automatically widen isometric framing slightly during boss encounters or portrait phones
+    // Automatically widen isometric framing slightly during boss encounters, portrait phones, or aerial flight
     const aspect = this.width / Math.max(1, this.height);
     const portraitBoost = aspect < 0.85 ? 1.24 : aspect < 1.1 ? 1.12 : 1.0;
     const bossBoost = engine.enemies.some((e) => e.kind === 'boss') ? 1.1 : 1.0;
-    const desiredZoom = safeFinite(this.targetZoom, 1.0) * portraitBoost * bossBoost;
+    const altWorld = safeFinite(this.activeMountAltWorld, 0);
+    const altNorm = THREE.MathUtils.clamp(altWorld / 4.2, 0, 1);
+    const flightZoomBoost = 1 + altNorm * 0.28 + (this.activeMountBoost ? 0.06 : 0);
+    const desiredZoom = safeFinite(this.targetZoom, 1.0) * portraitBoost * bossBoost * flightZoomBoost;
     this.zoomFactor = THREE.MathUtils.clamp(
       safeDamp(this.zoomFactor, desiredZoom, 4.5, dt, 1.0),
       0.72,
-      1.65
+      1.95
     );
+
+    const desiredFov = 38 + altNorm * 2.6 + (this.activeMountBoost ? 1.8 : 0);
+    const nextFov = safeDamp(this.camera.fov, desiredFov, 5.5, dt, 38);
+    if (Math.abs(nextFov - this.camera.fov) > 0.04) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.microShakeTime > 0) {
       this.microShakeTime = Math.max(0, this.microShakeTime - dt);
@@ -1031,14 +1080,15 @@ export class DarkoriaScene3D {
 
     // Isometric angled top-down offset (~52 deg pitch, cardinal screen alignment for natural joystick)
     const safeZoom = safeFinite(this.zoomFactor, 1.0);
-    const camHeight = safeFinite(20.5 * safeZoom, 20.5);
+    const camHeight = safeFinite(20.5 * safeZoom + altWorld * 0.72, 20.5);
     const camBack = safeFinite(15.8 * safeZoom, 15.8);
+    const lookAtY = safeFinite(0.75 + altWorld * 0.65, 0.75);
     this.camera.position.set(
       safeFinite(this.camTargetX + shakeX, this.camTargetX),
       camHeight,
       safeFinite(this.camTargetZ + camBack + shakeZ, this.camTargetZ + camBack)
     );
-    this.camera.lookAt(this.camTargetX + shakeX * 0.4, 0.75, this.camTargetZ + shakeZ * 0.4);
+    this.camera.lookAt(this.camTargetX + shakeX * 0.4, lookAtY, this.camTargetZ + shakeZ * 0.4);
     this.camera.updateMatrixWorld();
 
     if (
@@ -1068,9 +1118,9 @@ export class DarkoriaScene3D {
 
     // Organic enchanted hero aura flicker + soft rim backlight + foot indicator ring
     const elapsedSafe = safeFinite(engine.elapsedSec, 0);
-    this.heroLight.position.set(px, 2.35, pz);
+    this.heroLight.position.set(px, 2.35 + altWorld, pz);
     this.heroLight.intensity = 2.45 + Math.sin(elapsedSafe * 7.2) * 0.25;
-    this.heroRimLight.position.set(px - 2.2, 2.9, pz - 2.4);
+    this.heroRimLight.position.set(px - 2.2, 2.9 + altWorld, pz - 2.4);
     this.heroFootRingGroup.position.set(px, 0, pz);
     this.heroFootRingMat.opacity = 0.3 + Math.sin(elapsedSafe * 3.0) * 0.07;
   }
@@ -1110,6 +1160,7 @@ export class DarkoriaScene3D {
       engine.companion.dragonId,
       evoStage
     );
+    this.companionRig.applyMountCosmetics?.(this.mountAppearance);
     this.companionRig.root.position.set(
       toWorldX(engine.companion.x),
       0,
@@ -1187,12 +1238,177 @@ export class DarkoriaScene3D {
       this.mapLandmarks3D.update(elapsed, simDt);
     }
 
-    // 2. Sync & Animate Sculpted 3D Hero Rig & Optional Flying Companion Dragon
+    // 2. Sync & Animate Sculpted 3D Hero Rig & Companion Dragon (including real Saddle Attachment & Aerial Flight)
     const px = safeFinite(toWorldX(safeFinite(engine.player.x, engine.worldSize * 0.5)), 0);
     const pz = safeFinite(toWorldZ(safeFinite(engine.player.y, engine.worldSize * 0.5)), 0);
+    this.syncLocalCompanionRig(engine);
+
+    const mountPhase: DragonMountPhase = engine.companion?.mountPhase ?? 'dismounted';
+    const altMeters = safeFinite(engine.companion?.mountAltitude, 0);
+    const altWorld = mountPhase === 'dismounted' ? 0 : Math.max(0, altMeters * 0.045);
+    const isMountBoost = Boolean(engine.companion?.mountBoost);
+    this.activeMountAltWorld = altWorld;
+    this.activeMountBoost = isMountBoost && mountPhase !== 'dismounted';
+
+    const targetMountBlend =
+      mountPhase === 'dismounted'
+        ? 0
+        : mountPhase === 'mounting'
+          ? 0.85
+          : mountPhase === 'dismounting'
+            ? 0.2
+            : 1.0;
+    this.localMountBlend = THREE.MathUtils.clamp(
+      safeDamp(this.localMountBlend, targetMountBlend, 14, dt, targetMountBlend),
+      0,
+      1
+    );
+
+    const dx = this.companionRig && engine.companion
+      ? safeFinite(toWorldX(safeFinite(engine.companion.x, engine.player.x)), px)
+      : px;
+    const dz = this.companionRig && engine.companion
+      ? safeFinite(toWorldZ(safeFinite(engine.companion.y, engine.player.y)), pz)
+      : pz;
+
+    if (this.companionRig && engine.companion) {
+      this.companionRig.root.position.set(dx, altWorld, dz);
+      this.companionRig.update(engine.companion, elapsed, simDt);
+
+      if (!frozen) {
+        const dragonDef = DRAGON_EGG_MAP[engine.companion.dragonId];
+        const frenzyActive = engine.dragonFrenzyTimer > 0;
+        const astralTrail =
+          this.mountAppearance?.flightVfxId === 'mount_flight_rastro_astral' &&
+          mountPhase !== 'dismounted';
+        const trailInterval = isMountBoost
+          ? this.quality === 'mobile_eco' || adaptiveState.tier >= 2
+            ? 0.065
+            : 0.032
+          : frenzyActive
+            ? this.quality === 'mobile_eco' || adaptiveState.tier >= 2
+              ? 0.085
+              : 0.042
+            : this.quality === 'mobile_eco' || adaptiveState.tier >= 2
+              ? 0.14
+              : 0.075;
+        this.dragonTrailAccum += simDt;
+        if (this.dragonTrailAccum >= trailInterval) {
+          this.dragonTrailAccum = 0;
+          const tailOffset = -0.48;
+          const tx = dx - Math.cos(engine.companion.facingAngle) * tailOffset;
+          const tz = dz - Math.sin(engine.companion.facingAngle) * tailOffset;
+          this.vfx.spawnDragonTrailMote(
+            tx,
+            1.75 + this.companionTier * 0.08 + altWorld,
+            tz,
+            astralTrail
+              ? '#E879F9'
+              : frenzyActive
+                ? '#A855F7'
+                : dragonDef.primaryColor,
+            astralTrail
+              ? '#FDE047'
+              : frenzyActive
+                ? '#FBBF24'
+                : dragonDef.glowColor,
+            frenzyActive || isMountBoost
+              ? Math.min(5, this.companionTier + 1)
+              : this.companionTier
+          );
+        }
+
+        // Landing impact burst when touching down from flight
+        const wasAirborne =
+          this.prevMountPhase === 'flying' ||
+          this.prevMountPhase === 'gliding' ||
+          this.prevMountPhase === 'landing' ||
+          this.prevMountPhase === 'taking_off';
+        if (
+          wasAirborne &&
+          (mountPhase === 'mounted_ground' || mountPhase === 'dismounted')
+        ) {
+          const solarLanding =
+            this.mountAppearance?.landingVfxId === 'mount_landing_onda_solar';
+          const landCol = solarLanding ? '#FDE047' : dragonDef.glowColor;
+          this.vfx.spawnLocalRing(dx, dz, landCol, 0.55, 3.4 + this.companionTier * 0.35, 0.48);
+          this.vfx.spawnBurst3D(
+            dx,
+            0.38,
+            dz,
+            landCol,
+            this.quality === 'mobile_eco' ? 6 : 12,
+            5.8,
+            0.85,
+            2.4
+          );
+        }
+
+        if (frenzyActive) {
+          const enteredFrenzy = this.prevDragonFrenzyTimer <= 0;
+          this.frenzyRingAccum += simDt;
+          if (enteredFrenzy || this.frenzyRingAccum >= 1.15) {
+            this.frenzyRingAccum = 0;
+            this.vfx.spawnLocalRing(
+              dx,
+              dz,
+              '#FBBF24',
+              0.45,
+              2.8 + this.companionTier * 0.35,
+              0.42
+            );
+            if (enteredFrenzy) {
+              this.vfx.spawnBurst3D(dx, 1.5 + altWorld, dz, '#A855F7', 12, 6.2, 1.05, 3.0);
+            }
+          }
+        } else {
+          this.frenzyRingAccum = 0;
+        }
+        this.prevDragonFrenzyTimer = engine.dragonFrenzyTimer;
+
+        if (engine.companion.skillAnimTimer > this.prevDragonSkillAnim + 0.1) {
+          this.vfx.spawnLocalRing(
+            dx,
+            dz,
+            dragonDef.glowColor,
+            0.45,
+            2.2 + this.companionTier * 0.35,
+            0.42
+          );
+        }
+        this.prevDragonSkillAnim = engine.companion.skillAnimTimer;
+      }
+    }
+    this.prevMountPhase = mountPhase;
+
+    const riderMoving = Math.hypot(engine.player.vx, engine.player.vy) > 12;
+    _tmpRiderMountPose.active = this.localMountBlend > 0.01;
+    _tmpRiderMountPose.blend = this.localMountBlend;
+    _tmpRiderMountPose.phase = mountPhase;
+    _tmpRiderMountPose.leanPitch = safeFinite(engine.companion?.mountPitchAngle, 0) * 0.55;
+    _tmpRiderMountPose.bankRoll = safeFinite(engine.companion?.mountBankAngle, 0);
+    _tmpRiderMountPose.isMoving = riderMoving;
+    _tmpRiderMountPose.isBoosting = isMountBoost;
+
     this.heroRig.root.visible = true;
-    this.heroRig.root.position.set(px, 0, pz);
+    this.heroRig.setMountPose?.(_tmpRiderMountPose);
     this.heroRig.update(engine.player, elapsed, simDt);
+
+    if (this.companionRig?.saddleAnchor && this.localMountBlend > 0.005) {
+      this.companionRig.root.updateMatrixWorld(true);
+      this.companionRig.saddleAnchor.getWorldPosition(_tmpSaddleWorldPos);
+      const seatY = Math.max(0, _tmpSaddleWorldPos.y - 0.86);
+      this.heroRig.root.position.set(
+        THREE.MathUtils.lerp(px, _tmpSaddleWorldPos.x, this.localMountBlend),
+        THREE.MathUtils.lerp(0, seatY, this.localMountBlend),
+        THREE.MathUtils.lerp(pz, _tmpSaddleWorldPos.z, this.localMountBlend)
+      );
+      this.heroFootRingGroup.visible = mountPhase === 'dismounted';
+    } else {
+      this.heroRig.root.position.set(px, 0, pz);
+      this.heroFootRingGroup.visible = true;
+    }
+
     if (this.weaponAuraGroups.length > 0) {
       const isSwinging = engine.player.swingAnimTimer > 0;
       const swingBoost = isSwinging ? 1.24 : 1.0;
@@ -1236,7 +1452,7 @@ export class DarkoriaScene3D {
         const secColor = heroId === 'kael' ? '#F59E0B' : '#A855F7';
         this.vfx.spawnBurst3D(
           fxX,
-          1.28,
+          1.28 + altWorld,
           fxZ,
           secColor,
           this.quality === 'mobile_eco' ? 3 : 5,
@@ -1253,75 +1469,6 @@ export class DarkoriaScene3D {
       this.vfx.spawnDashTrailVfx(px, pz, engine.player.facingAngle, engine.hero.accentColor, isBurst);
     }
     this.prevDodgeActiveTimer = engine.dodgeActiveTimer;
-
-    this.syncLocalCompanionRig(engine);
-
-    if (this.companionRig && engine.companion) {
-      const dx = safeFinite(toWorldX(safeFinite(engine.companion.x, engine.player.x)), px);
-      const dz = safeFinite(toWorldZ(safeFinite(engine.companion.y, engine.player.y)), pz);
-      this.companionRig.root.position.set(dx, 0, dz);
-      this.companionRig.update(engine.companion, elapsed, simDt);
-
-      if (!frozen) {
-        const dragonDef = DRAGON_EGG_MAP[engine.companion.dragonId];
-        const frenzyActive = engine.dragonFrenzyTimer > 0;
-        const trailInterval = frenzyActive
-          ? this.quality === 'mobile_eco' || adaptiveState.tier >= 2
-            ? 0.085
-            : 0.042
-          : this.quality === 'mobile_eco' || adaptiveState.tier >= 2
-            ? 0.14
-            : 0.075;
-        this.dragonTrailAccum += simDt;
-        if (this.dragonTrailAccum >= trailInterval) {
-          this.dragonTrailAccum = 0;
-          const tailOffset = -0.48;
-          const tx = dx - Math.cos(engine.companion.facingAngle) * tailOffset;
-          const tz = dz - Math.sin(engine.companion.facingAngle) * tailOffset;
-          this.vfx.spawnDragonTrailMote(
-            tx,
-            1.75 + this.companionTier * 0.08,
-            tz,
-            frenzyActive ? '#A855F7' : dragonDef.primaryColor,
-            frenzyActive ? '#FBBF24' : dragonDef.glowColor,
-            frenzyActive ? Math.min(5, this.companionTier + 1) : this.companionTier
-          );
-        }
-        if (frenzyActive) {
-          const enteredFrenzy = this.prevDragonFrenzyTimer <= 0;
-          this.frenzyRingAccum += simDt;
-          if (enteredFrenzy || this.frenzyRingAccum >= 1.15) {
-            this.frenzyRingAccum = 0;
-            this.vfx.spawnLocalRing(
-              dx,
-              dz,
-              '#FBBF24',
-              0.45,
-              2.8 + this.companionTier * 0.35,
-              0.42
-            );
-            if (enteredFrenzy) {
-              this.vfx.spawnBurst3D(dx, 1.5, dz, '#A855F7', 12, 6.2, 1.05, 3.0);
-            }
-          }
-        } else {
-          this.frenzyRingAccum = 0;
-        }
-        this.prevDragonFrenzyTimer = engine.dragonFrenzyTimer;
-
-        if (engine.companion.skillAnimTimer > this.prevDragonSkillAnim + 0.1) {
-          this.vfx.spawnLocalRing(
-            dx,
-            dz,
-            dragonDef.glowColor,
-            0.45,
-            2.2 + this.companionTier * 0.35,
-            0.42
-          );
-        }
-        this.prevDragonSkillAnim = engine.companion.skillAnimTimer;
-      }
-    }
 
     // Reusable 3-PointLight Combat Pool (Slot 0: Burst/Special/Shockwave, Slots 1-2: Live Projectiles & Spells)
     const burstSlot = this.combatLightPool[0];
@@ -1550,9 +1697,9 @@ export class DarkoriaScene3D {
     }
 
     // Sanitiza transformações de entidades principais, remotas e em morte antes de renderizar (previne NaN no Bloom HDR)
-    sanitizeObject3DTransforms(this.heroRig.root, px, 0, pz);
+    sanitizeObject3DTransforms(this.heroRig.root, px, altWorld, pz);
     if (this.companionRig) {
-      sanitizeObject3DTransforms(this.companionRig.root, px, 0, pz);
+      sanitizeObject3DTransforms(this.companionRig.root, dx, altWorld, dz);
     }
     this.enemyRigs.forEach((entry) => {
       sanitizeObject3DTransforms(entry.rig.root, px, 0, pz);
@@ -1780,14 +1927,17 @@ export class DarkoriaScene3D {
       p.specialCooldown = rp.activeSkillSlot === 4 ? 7.9 : 0;
       entry.state = rp;
 
-      entry.rig.root.position.set(entry.curX, 0, entry.curZ);
-      entry.rig.update(p, elapsed, clampedDt);
-
       // Sync & animate remote player's 3D companion dragon in its authoritative 5-stage evolution
       const desiredDragonId = rp.dragonId ?? null;
       const desiredDragonStage: DragonEvolutionStage | null = desiredDragonId
         ? rp.dragonStage ?? getDragonEvolutionStage(rp.dragonLevel || 1).stage
         : null;
+
+      const remoteMountPhase = (rp.mountPhase as DragonMountPhase | undefined) ?? 'dismounted';
+      const isRemoteMounted = remoteMountPhase !== 'dismounted' && Boolean(desiredDragonId);
+      const remoteAltWorld = isRemoteMounted
+        ? Math.max(0, safeFinite(rp.mountAltitude, 0) * 0.045)
+        : 0;
 
       if (
         entry.dragonId !== desiredDragonId ||
@@ -1837,20 +1987,54 @@ export class DarkoriaScene3D {
           entry.dragonBreathTimer = Math.max(0, entry.dragonBreathTimer - clampedDt);
         }
 
-        const orbitAngle = elapsed * 1.45 + i * 2.1;
-        const desiredDX = entry.curX + Math.cos(orbitAngle) * 1.75;
-        const desiredDZ = entry.curZ + Math.sin(orbitAngle) * 1.55;
-        entry.dragonCurX = safeDamp(entry.dragonCurX, desiredDX, 6.5, clampedDt, desiredDX);
-        entry.dragonCurZ = safeDamp(entry.dragonCurZ, desiredDZ, 6.5, clampedDt, desiredDZ);
+        if (isRemoteMounted) {
+          entry.dragonCurX = entry.curX;
+          entry.dragonCurZ = entry.curZ;
+          entry.dragonProxy.vx = isMoving ? Math.cos(rp.facingAngle) * 260 : 0;
+          entry.dragonProxy.vy = isMoving ? Math.sin(rp.facingAngle) * 260 : 0;
+        } else {
+          const orbitAngle = elapsed * 1.45 + i * 2.1;
+          const desiredDX = entry.curX + Math.cos(orbitAngle) * 1.75;
+          const desiredDZ = entry.curZ + Math.sin(orbitAngle) * 1.55;
+          entry.dragonCurX = safeDamp(entry.dragonCurX, desiredDX, 6.5, clampedDt, desiredDX);
+          entry.dragonCurZ = safeDamp(entry.dragonCurZ, desiredDZ, 6.5, clampedDt, desiredDZ);
+          entry.dragonProxy.vx = 0;
+          entry.dragonProxy.vy = 0;
+        }
 
         entry.dragonProxy.level = rp.dragonLevel || 1;
         entry.dragonProxy.facingAngle = rp.facingAngle;
         entry.dragonProxy.wingPhase += clampedDt * (entry.dragonBreathTimer > 0 ? 14 : 9);
         entry.dragonProxy.skillAnimTimer = entry.dragonBreathTimer;
         entry.dragonProxy.attackAnimTimer = entry.dragonBreathTimer > 0 ? entry.dragonBreathTimer * 0.5 : 0;
+        entry.dragonProxy.mountPhase = isRemoteMounted ? remoteMountPhase : 'dismounted';
+        entry.dragonProxy.mountAltitude = isRemoteMounted ? safeFinite(rp.mountAltitude, 0) : 0;
 
-        entry.dragonRig.root.position.set(entry.dragonCurX, 0, entry.dragonCurZ);
+        entry.dragonRig.root.position.set(entry.dragonCurX, remoteAltWorld, entry.dragonCurZ);
         entry.dragonRig.update(entry.dragonProxy, elapsed, clampedDt);
+      }
+
+      if (isRemoteMounted && entry.dragonRig?.saddleAnchor) {
+        _tmpRemoteMountPose.active = true;
+        _tmpRemoteMountPose.blend = 1;
+        _tmpRemoteMountPose.phase = remoteMountPhase;
+        _tmpRemoteMountPose.leanPitch = isMoving ? 0.14 : 0.04;
+        _tmpRemoteMountPose.bankRoll = 0;
+        _tmpRemoteMountPose.isMoving = isMoving;
+        _tmpRemoteMountPose.isBoosting = false;
+        entry.rig.setMountPose?.(_tmpRemoteMountPose);
+        entry.rig.update(p, elapsed, clampedDt);
+        entry.dragonRig.root.updateMatrixWorld(true);
+        entry.dragonRig.saddleAnchor.getWorldPosition(_tmpSaddleWorldPos);
+        entry.rig.root.position.set(
+          _tmpSaddleWorldPos.x,
+          Math.max(0, _tmpSaddleWorldPos.y - 0.86),
+          _tmpSaddleWorldPos.z
+        );
+      } else {
+        entry.rig.setMountPose?.(null);
+        entry.rig.root.position.set(entry.curX, 0, entry.curZ);
+        entry.rig.update(p, elapsed, clampedDt);
       }
     }
 

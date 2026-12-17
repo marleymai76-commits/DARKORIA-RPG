@@ -4,7 +4,7 @@ import type { PlayerEntity } from '../engine';
 import type { HeroShowcaseAction } from './kaelAAA';
 import { safeDamp, safeFinite } from './graphicsIntegrity';
 import { computeBloomEmissiveIntensity } from './materials';
-import type { HeroRig3D } from './models3d';
+import type { HeroRig3D, MountPoseState } from './models3d';
 import { attachHeroEquipmentVisuals, type HeroVisualLoadout } from './realisticAnatomy3d';
 
 export interface CanonicalHumanoidSkeleton {
@@ -147,6 +147,7 @@ export class HeroAnimator {
   private heroFlashCountdown = 0;
   private heroRecoilZ = 0;
   private heroRecoilPitch = 0;
+  private mountPose: MountPoseState | null = null;
 
   constructor(
     heroId: HeroId,
@@ -160,6 +161,10 @@ export class HeroAnimator {
 
   public setShowcaseAction(action: HeroShowcaseAction): void {
     this.state.showcaseAction = action;
+  }
+
+  public setMountPose(pose: MountPoseState | null): void {
+    this.mountPose = pose;
   }
 
   public update(player: PlayerEntity, elapsedSec: number, dt: number): void {
@@ -230,11 +235,17 @@ export class HeroAnimator {
       rightLeg.rotation.x = -ease * 0.25;
       head.rotation.x = -ease * 0.45;
       auraRing.visible = false;
+      const contactShadowObj = root.getObjectByName('heroContactShadow');
+      if (contactShadowObj) contactShadowObj.visible = false;
       shieldDome.visible = false;
       return;
     }
     this.state.deathProgress = 0;
-    auraRing.visible = true;
+    const mountBlend = this.mountPose?.active ? THREE.MathUtils.clamp(this.mountPose.blend, 0, 1) : 0;
+    const isMounted = mountBlend > 0.02;
+    auraRing.visible = !isMounted;
+    const contactShadowObj = root.getObjectByName('heroContactShadow');
+    if (contactShadowObj) contactShadowObj.visible = !isMounted;
 
     const showcaseSpecial =
       this.state.showcaseAction === 'skill' ||
@@ -273,8 +284,10 @@ export class HeroAnimator {
     const breath = Math.sin(safeElapsed * 2.7);
     const stride = Math.sin(phase) * 0.78 * this.animSpeedRatio;
 
-    const targetLeftLegX = stride;
-    const targetRightLegX = -stride;
+    let targetLeftLegX = stride;
+    let targetRightLegX = -stride;
+    let targetLeftLegZ = 0;
+    let targetRightLegZ = 0;
     let targetLeftArmX = -stride * 0.62 + breath * 0.055 * idleWeight;
     let targetLeftArmZ = -0.06 * idleWeight;
     let targetRightArmX = stride * 0.62 - breath * 0.055 * idleWeight;
@@ -285,7 +298,7 @@ export class HeroAnimator {
     let targetTorsoPitch =
       0.16 * this.animSpeedRatio + breath * 0.024 * idleWeight + this.heroRecoilPitch;
     let targetTorsoTwist = Math.sin(phase) * 0.14 * this.animSpeedRatio;
-    const targetTorsoRoll = Math.cos(phase) * 0.055 * this.animSpeedRatio;
+    let targetTorsoRoll = Math.cos(phase) * 0.055 * this.animSpeedRatio;
     let targetBodyY =
       Math.abs(Math.sin(phase)) * 0.135 * this.animSpeedRatio +
       (0.025 + breath * 0.036) * idleWeight;
@@ -371,9 +384,30 @@ export class HeroAnimator {
       }
     }
 
+    if (mountBlend > 0.005 && this.mountPose) {
+      const mb = mountBlend;
+      targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, -0.58, mb);
+      targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, -0.58, mb);
+      targetLeftLegZ = THREE.MathUtils.lerp(targetLeftLegZ, -0.54, mb);
+      targetRightLegZ = THREE.MathUtils.lerp(targetRightLegZ, 0.54, mb);
+      if (effectiveSwingTimer <= 0 && this.state.specialSpinTimer <= 0) {
+        targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, -0.82, mb);
+        targetLeftArmZ = THREE.MathUtils.lerp(targetLeftArmZ, -0.14, mb);
+      }
+      targetBodyY = THREE.MathUtils.lerp(targetBodyY, 0, mb);
+      targetTorsoPitch = THREE.MathUtils.lerp(
+        targetTorsoPitch,
+        0.14 + this.mountPose.leanPitch + this.heroRecoilPitch,
+        mb
+      );
+      targetTorsoRoll = THREE.MathUtils.lerp(targetTorsoRoll, this.mountPose.bankRoll * 0.45, mb);
+    }
+
     const jointLambda = effectiveSwingTimer > 0 ? 28 : 16;
     leftLeg.rotation.x = safeDamp(leftLeg.rotation.x, targetLeftLegX, 18, safeDt, 0);
     rightLeg.rotation.x = safeDamp(rightLeg.rotation.x, targetRightLegX, 18, safeDt, 0);
+    leftLeg.rotation.z = safeDamp(leftLeg.rotation.z, targetLeftLegZ, 16, safeDt, 0);
+    rightLeg.rotation.z = safeDamp(rightLeg.rotation.z, targetRightLegZ, 16, safeDt, 0);
     leftArm.rotation.x = safeDamp(leftArm.rotation.x, targetLeftArmX, jointLambda, safeDt, 0);
     leftArm.rotation.z = safeDamp(leftArm.rotation.z, targetLeftArmZ, 16, safeDt, 0);
     rightArm.rotation.x = safeDamp(rightArm.rotation.x, targetRightArmX, jointLambda, safeDt, 0);
@@ -394,9 +428,17 @@ export class HeroAnimator {
     head.rotation.y = safeDamp(head.rotation.y, targetHeadY, 14, safeDt, 0);
     head.rotation.x = safeDamp(head.rotation.x, targetHeadX, 14, safeDt, 0);
 
+    const capeFlightBoost = this.mountPose?.active
+      ? this.mountPose.isBoosting
+        ? 0.45
+        : this.mountPose.isMoving
+          ? 0.25
+          : 0.1
+      : 0;
     const targetCapeX =
       (0.28 + this.animSpeedRatio * 0.28 + Math.sin(phase * 1.5) * 0.14) * moveWeight +
-      (0.08 + Math.sin(safeElapsed * 2.3) * 0.05) * idleWeight;
+      (0.08 + Math.sin(safeElapsed * 2.3) * 0.05) * idleWeight +
+      capeFlightBoost * mountBlend;
     const targetCapeZ =
       Math.cos(phase) * 0.09 * moveWeight + Math.sin(safeElapsed * 1.7) * 0.03 * idleWeight;
     cape.rotation.x = safeDamp(cape.rotation.x, targetCapeX, 12, safeDt, 0);
@@ -902,6 +944,7 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     lastSpecialCooldown: 0,
     deathProgress: 0,
     setShowcaseAction: (action) => animator.setShowcaseAction(action),
+    setMountPose: (pose) => animator.setMountPose(pose),
     applyLoadout: (loadout) => appearance.applyLoadout(loadout),
     update: (player, elapsedSec, dt) => {
       animator.update(player, elapsedSec, dt);

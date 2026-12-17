@@ -55,10 +55,12 @@ import {
   HeroId,
   MarketCategory,
   PlayerProfile,
+  PremiumCategoryId,
 } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { ShopItemArtwork } from './ShopItemArtwork';
 import { PlayBillingStorePanel } from './PlayBillingStorePanel';
+import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import {
   formatCooldownLabel,
   getFreeChestAdRemainingMs,
@@ -108,6 +110,7 @@ interface ShopScreenProps {
     guaranteedArcaneChests?: number;
     freeHunterChest?: boolean;
   }) => Promise<EquipmentItem | null> | EquipmentItem | null | void;
+  onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
   onGoToInventory: () => void;
   onBack: () => void;
 }
@@ -157,6 +160,7 @@ export function ShopScreen({
   onSelectHero,
   onOpenBattlePass,
   onGrantMonetizationRewards,
+  onOpenDiamondMarket,
   onGoToInventory,
   onBack,
 }: ShopScreenProps) {
@@ -473,10 +477,18 @@ export function ShopScreen({
                 <Coins className="w-3.5 h-3.5 text-amber-400" />
                 <span>{profile.coins.toLocaleString('pt-BR')}</span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/30 font-mono-num font-bold text-sky-200">
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onOpenDiamondMarket?.('pacotes');
+                }}
+                title="Abrir Mercado dos Diamantes"
+                className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/40 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer transition-colors"
+              >
                 <Gem className="w-3.5 h-3.5 text-sky-400" />
-                <span>{profile.crystals.toLocaleString('pt-BR')}</span>
-              </div>
+                <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
+              </button>
               <div
                 title="Essências Elementais"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-purple-500/30 font-mono-num font-bold text-purple-200"
@@ -537,6 +549,47 @@ export function ShopScreen({
               </button>
             </div>
           </div>
+
+          {/* Mercado dos Diamantes Entry Banner */}
+          {onOpenDiamondMarket && (
+            <div className="rounded-xl bg-gradient-to-r from-[#1A1032] via-[#131935] to-[#1D1229] border border-sky-400/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/50 flex items-center justify-center shrink-0">
+                  <Gem className="w-4 h-4 text-sky-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-xs sm:text-sm font-extrabold text-sky-100 truncate">
+                    Mercado dos Diamantes — Cosméticos, Oficina Astral, Relíquias &amp; Conveniência
+                  </div>
+                  <p className="text-[11px] text-slate-300 truncate">
+                    Skins épicas, montarias visuais, expansão de cofre, pacotes oficiais e metas gratuitas (zero pay-to-win).
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenDiamondMarket('vitrine', 'destaques');
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-[#06101B] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  Abrir Mercado dos Diamantes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenDiamondMarket('pacotes');
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg bg-[#1A142D] hover:bg-[#251D3E] border border-amber-400/45 text-amber-200 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Pacotes
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* NPC Banner (Valdrik Merchant or Torin Blacksmith) */}
           <div className="rounded-xl bg-[#130E22]/90 border border-amber-500/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -672,21 +725,33 @@ export function ShopScreen({
 
           const handleBuyStoreSku = async (sku: MonetizationSkuId) => {
             if (busy) return;
+            if (onOpenDiamondMarket && sku !== 'starter_hunter_pack') {
+              onOpenDiamondMarket('pacotes');
+              return;
+            }
             setBusy(true);
             try {
               const res = await purchaseStorePackage(sku);
               setMonetization(res.nextState);
-              if (res.ok && onGrantMonetizationRewards) {
+              if (res.ok && res.serverVerified && onGrantMonetizationRewards) {
                 const rolled = await onGrantMonetizationRewards({
                   coins: res.coinsGranted,
                   crystals: res.crystalsGranted,
                   guaranteedArcaneChests: res.guaranteedArcaneChests,
                 });
                 if (rolled) setLastPulledChestItem(rolled);
+                audioEngine.playChestOpen();
+                showNotice({ ok: true, message: res.message, serverVerified: true });
+              } else {
+                audioEngine.playUiClick();
+                showNotice({
+                  ok: false,
+                  message: res.ok
+                    ? 'Checkout real de pacotes indisponível nesta prévia web sem validação de recibo.'
+                    : res.message,
+                  serverVerified: false,
+                });
               }
-              if (res.ok) audioEngine.playChestOpen();
-              else audioEngine.playUiClick();
-              showNotice({ ok: res.ok, message: res.message, serverVerified: res.serverVerified });
               void fetchUserOrders(auth.currentUser?.uid ?? 'local_guest', 8).then(setRecentOrders);
             } finally {
               setBusy(false);
@@ -736,12 +801,21 @@ export function ShopScreen({
                 <div className="flex items-center gap-2 text-sky-200 font-semibold">
                   <Gem className="w-4 h-4 text-sky-400 shrink-0" />
                   <span>
-                    Loja Híbrida Justa: todo equipamento também pode ser conquistado jogando gratuitamente.
+                    Economia 100% Honesta: pacotes pagos só creditam diamantes após confirmação real de recibo no servidor.
                   </span>
                 </div>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200">
-                  Google Play Billing · Modo Teste
-                </span>
+                {onOpenDiamondMarket && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenDiamondMarket('pacotes');
+                    }}
+                    className="text-[11px] font-bold px-3 py-1 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 cursor-pointer"
+                  >
+                    Ver Pacotes no Mercado dos Diamantes →
+                  </button>
+                )}
               </div>
 
               {/* Starter Hunter Pack */}

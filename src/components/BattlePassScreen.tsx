@@ -34,7 +34,8 @@ import {
 } from '../data/battlePass';
 import { RARITY_META } from '../data/equipment';
 import { audioEngine } from '../services/audio';
-import { PlayerProfile } from '../types/game';
+import { PlayerProfile, PremiumCategoryId } from '../types/game';
+import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 
 interface BattlePassScreenProps {
   profile: PlayerProfile;
@@ -48,6 +49,7 @@ interface BattlePassScreenProps {
     | Promise<{ ok: boolean; message: string; reward?: EndgameDragonChestReward }>
     | { ok: boolean; message: string; reward?: EndgameDragonChestReward };
   onClaimAll: () => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
   onGoToDragons: () => void;
   onBack: () => void;
 }
@@ -59,6 +61,7 @@ export function BattlePassScreen({
   onClaimReward,
   onClaimBonusChest,
   onClaimAll,
+  onOpenDiamondMarket,
   onGoToDragons,
   onBack,
 }: BattlePassScreenProps) {
@@ -230,10 +233,33 @@ export function BattlePassScreen({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161124] border border-sky-500/30 font-mono-num font-bold text-sky-200">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                onOpenDiamondMarket?.('pacotes');
+              }}
+              className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer"
+              title="Abrir Mercado dos Diamantes"
+            >
               <Gem className="w-3.5 h-3.5 text-sky-400" />
-              <span>{profile.crystals.toLocaleString('pt-BR')} Cristais</span>
-            </div>
+              <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
+              <span>Cristais</span>
+            </button>
+
+            {onOpenDiamondMarket && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onOpenDiamondMarket('vitrine', 'temporadas');
+                }}
+                className="min-h-[38px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-sky-300" />
+                <span>Cosméticos Sazonais</span>
+              </button>
+            )}
 
             <button
               type="button"

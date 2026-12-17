@@ -22,6 +22,7 @@ import { attachRealtimeMultiplayerServer } from './src/multiplayer/realtimeServe
 import { createAdminController } from './src/server/adminRoutes.ts';
 import { registerMonetizationRoutes } from './src/server/monetizationRoutes.ts';
 import { registerPlayBillingRoutes } from './src/server/playBillingRoutes.ts';
+import { registerPremiumEconomyRoutes } from './src/server/premiumEconomyRoutes.ts';
 import { registerSeasonalEventsRoutes } from './src/server/seasonalEventsRoutes.ts';
 import type { SeasonalEventsBroadcastPayload } from './src/data/globalEventLocations.ts';
 import {
@@ -1026,6 +1027,18 @@ async function startServer() {
     broadcastAnnouncement: (text, adminEmail) => realtimeServer.broadcastAnnouncement(text, adminEmail),
     kickClient: (target) => realtimeServer.kickClient(target),
     deleteChatMessage: (messageId) => realtimeServer.deleteChatMessage(messageId),
+    setPlayerWalletBalances: ({ playerId, coins, crystals }) => {
+      if (!isValidPlayerId(playerId)) return null;
+      const wallet = getOrCreateEconomyWallet(playerId);
+      if (typeof coins === 'number' && Number.isFinite(coins)) {
+        wallet.coins = Math.max(0, Math.min(10_000_000, Math.round(coins)));
+      }
+      if (typeof crystals === 'number' && Number.isFinite(crystals)) {
+        wallet.crystals = Math.max(0, Math.min(1_000_000, Math.round(crystals)));
+      }
+      schedulePersistState();
+      return { coins: wallet.coins, crystals: wallet.crystals };
+    },
   });
   banCheckFn = adminController.isPlayerBanned;
   muteCheckFn = adminController.isPlayerMuted;
@@ -1046,7 +1059,71 @@ async function startServer() {
 
   adminController.mountRoutes(app);
   registerMonetizationRoutes(app, { verifyFirebaseIdToken });
-  registerPlayBillingRoutes(app, { verifyFirebaseIdToken });
+
+  let premiumEconomyController: ReturnType<typeof registerPremiumEconomyRoutes> | null = null;
+
+  registerPlayBillingRoutes(app, {
+    verifyFirebaseIdToken,
+    onPurchaseConfirmed: (tx) => {
+      // Find any bound playerId for this Firebase UID, fallback to UID-derived playerId
+      let targetPlayerId: string | null = null;
+      const expectedBinding = `fb:${tx.uid}`;
+      for (const [pid, binding] of accountIdentityBindings.entries()) {
+        if (binding === expectedBinding) {
+          targetPlayerId = pid;
+          break;
+        }
+      }
+      const resolvedPlayerId =
+        targetPlayerId && isValidPlayerId(targetPlayerId) ? targetPlayerId : tx.uid.slice(0, 40);
+      if (isValidPlayerId(resolvedPlayerId)) {
+        const wallet = getOrCreateEconomyWallet(resolvedPlayerId);
+        const before = wallet.crystals;
+        wallet.coins += Math.max(0, Math.round(tx.reward.goldGranted));
+        wallet.crystals += Math.max(0, Math.round(tx.reward.crystalsGranted));
+        if (tx.reward.crystalsGranted > 0) {
+          premiumEconomyController?.recordExternalCrystalEvent({
+            playerId: resolvedPlayerId,
+            uid: tx.uid,
+            type: 'purchase',
+            origin: 'google_play',
+            amount: tx.reward.crystalsGranted,
+            balanceBefore: before,
+            balanceAfter: wallet.crystals,
+            status: 'confirmed',
+            itemId: tx.productId,
+            itemName: `Google Play — ${tx.productId}`,
+            receiptRef: tx.orderId,
+          });
+        }
+        schedulePersistState();
+      }
+    },
+  });
+
+  premiumEconomyController = registerPremiumEconomyRoutes(app, {
+    getOrCreateWallet: getOrCreateEconomyWallet,
+    serializeWalletBalances: (w) => ({
+      coins: w.coins,
+      crystals: w.crystals,
+      essences: w.essences,
+      fragments: w.fragments,
+    }),
+    getAllWallets: () => accountEconomyLedger.values(),
+    requireAccountSession,
+    isValidPlayerId,
+    claimIdempotencyKey,
+    verifyFirebaseIdToken,
+    firebaseProjectId: FIREBASE_PROJECT_ID,
+    firestoreDatabaseId,
+    scheduleServerPersist: schedulePersistState,
+    isGooglePlayConfigured: () =>
+      Boolean(
+        process.env.GOOGLE_PLAY_PACKAGE_NAME?.trim() &&
+          process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim()
+      ),
+  });
+
   const seasonalEventsController = registerSeasonalEventsRoutes(app, {
     verifyFirebaseIdToken,
     firebaseProjectId: FIREBASE_PROJECT_ID,
@@ -2863,7 +2940,21 @@ async function startServer() {
     wallet.lastDailyRewardDate = today;
     wallet.dailyRewardStreak = nextDay;
     wallet.coins += reward.coins;
+    const beforeDailyCrystals = wallet.crystals;
     wallet.crystals += reward.crystals;
+    if (reward.crystals > 0) {
+      premiumEconomyController?.recordExternalCrystalEvent({
+        playerId,
+        type: 'earn',
+        origin: 'recompensa_diaria',
+        amount: reward.crystals,
+        balanceBefore: beforeDailyCrystals,
+        balanceAfter: wallet.crystals,
+        status: 'confirmed',
+        itemId: `daily_day_${nextDay}`,
+        itemName: reward.label,
+      });
+    }
     wallet.essences += reward.essences;
     wallet.fragments += reward.fragments;
     if (reward.bonusBagItemId && reward.bonusBagQty) {
@@ -3458,7 +3549,21 @@ async function startServer() {
       }
       prog.claimedDailyMissions[today] = [...claimedToday, missionDef.id];
       wallet.coins += missionDef.rewardCoins;
+      const beforeDailyM = wallet.crystals;
       wallet.crystals += missionDef.rewardCrystals;
+      if (missionDef.rewardCrystals > 0) {
+        premiumEconomyController?.recordExternalCrystalEvent({
+          playerId,
+          type: 'earn',
+          origin: 'missao_diaria',
+          amount: missionDef.rewardCrystals,
+          balanceBefore: beforeDailyM,
+          balanceAfter: wallet.crystals,
+          status: 'confirmed',
+          itemId: missionDef.id,
+          itemName: missionDef.title,
+        });
+      }
       res.json({
         ok: true,
         missionId: missionDef.id,
@@ -3482,7 +3587,21 @@ async function startServer() {
       }
       prog.claimedWeeklyMissions[weekKey] = [...claimedWeek, missionDef.id];
       wallet.coins += missionDef.rewardCoins;
+      const beforeWeeklyM = wallet.crystals;
       wallet.crystals += missionDef.rewardCrystals;
+      if (missionDef.rewardCrystals > 0) {
+        premiumEconomyController?.recordExternalCrystalEvent({
+          playerId,
+          type: 'earn',
+          origin: 'missao_semanal',
+          amount: missionDef.rewardCrystals,
+          balanceBefore: beforeWeeklyM,
+          balanceAfter: wallet.crystals,
+          status: 'confirmed',
+          itemId: missionDef.id,
+          itemName: missionDef.title,
+        });
+      }
       res.json({
         ok: true,
         missionId: missionDef.id,
@@ -3504,7 +3623,21 @@ async function startServer() {
       }
       prog.claimedAchievements.push(achDef.id);
       wallet.coins += achDef.rewardCoins;
+      const beforeAch = wallet.crystals;
       wallet.crystals += achDef.rewardCrystals;
+      if (achDef.rewardCrystals > 0) {
+        premiumEconomyController?.recordExternalCrystalEvent({
+          playerId,
+          type: 'earn',
+          origin: 'conquista',
+          amount: achDef.rewardCrystals,
+          balanceBefore: beforeAch,
+          balanceAfter: wallet.crystals,
+          status: 'confirmed',
+          itemId: achDef.id,
+          itemName: achDef.title,
+        });
+      }
       res.json({
         ok: true,
         achievementId: achDef.id,
@@ -4001,7 +4134,21 @@ async function startServer() {
     }
 
     wallet.coins += coinsToGrant;
+    const beforeCombatCrystals = wallet.crystals;
     wallet.crystals += crystalsToGrant;
+    if (crystalsToGrant > 0) {
+      premiumEconomyController?.recordExternalCrystalEvent({
+        playerId,
+        type: 'earn',
+        origin: 'combate',
+        amount: crystalsToGrant,
+        balanceBefore: beforeCombatCrystals,
+        balanceAfter: wallet.crystals,
+        status: 'confirmed',
+        itemId: won ? 'match_victory' : 'match_run',
+        itemName: won ? `Vitória em Caçada (${safeKills} abates)` : `Expedição (${safeKills} abates)`,
+      });
+    }
     wallet.essences += essenceToGrant;
     wallet.fragments += fragmentsToGrant;
 
@@ -4295,7 +4442,21 @@ async function startServer() {
 
     const wallet = getOrCreateEconomyWallet(playerId);
     wallet.coins += grantedCoins;
+    const beforeCampCrystals = wallet.crystals;
     wallet.crystals += grantedCrystals;
+    if (grantedCrystals > 0) {
+      premiumEconomyController?.recordExternalCrystalEvent({
+        playerId,
+        type: 'earn',
+        origin: 'campanha',
+        amount: grantedCrystals,
+        balanceBefore: beforeCampCrystals,
+        balanceAfter: wallet.crystals,
+        status: 'confirmed',
+        itemId: stageId,
+        itemName: `${stageDef.name}`,
+      });
+    }
     wallet.essences += grantedEssence;
     wallet.fragments += grantedFragments;
     for (const mat of baseBundle.materials) {
@@ -4407,7 +4568,21 @@ async function startServer() {
     const chapterDef = CAMPAIGN_CHAPTER_MAP[chId];
     const wallet = getOrCreateEconomyWallet(playerId);
     wallet.coins += chapterDef.milestoneReward.coins;
+    const beforeChCrystals = wallet.crystals;
     wallet.crystals += chapterDef.milestoneReward.crystals;
+    if (chapterDef.milestoneReward.crystals > 0) {
+      premiumEconomyController?.recordExternalCrystalEvent({
+        playerId,
+        type: 'earn',
+        origin: 'campanha',
+        amount: chapterDef.milestoneReward.crystals,
+        balanceBefore: beforeChCrystals,
+        balanceAfter: wallet.crystals,
+        status: 'confirmed',
+        itemId: chId,
+        itemName: chapterDef.milestoneReward.label,
+      });
+    }
     wallet.essences += chapterDef.milestoneReward.elementalEssence;
     wallet.fragments += chapterDef.milestoneReward.ancestralFragments;
 

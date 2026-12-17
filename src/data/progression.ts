@@ -566,6 +566,54 @@ export const PLAYER_TITLES: TitleDefinition[] = [
     color: '#E879F9',
     sourceAchievementId: 'ach_camp_nightmare',
   },
+  {
+    id: 'cronista_astral',
+    name: 'Cronista Astral',
+    description: 'Título cosmético exclusivo do Mercado dos Diamantes.',
+    color: '#FDE047',
+  },
+  {
+    id: 'guardiao_do_eclipse',
+    name: 'Guardião do Eclipse',
+    description: 'Conquistado ao reunir 2 relíquias do conjunto Coroa do Eclipse.',
+    color: '#F59E0B',
+  },
+  {
+    id: 'soberano_do_eclipse',
+    name: 'Soberano do Eclipse',
+    description: 'Conquistado ao completar todas as relíquias do conjunto Coroa do Eclipse.',
+    color: '#FACC15',
+  },
+  {
+    id: 'memoria_da_bastilha',
+    name: 'Memória da Bastilha',
+    description: 'Conquistado ao reunir 2 relíquias do conjunto Memória da Bastilha.',
+    color: '#38BDF8',
+  },
+  {
+    id: 'herdeiro_da_bastilha',
+    name: 'Herdeiro da Bastilha',
+    description: 'Conquistado ao completar todas as relíquias do conjunto Memória da Bastilha.',
+    color: '#60A5FA',
+  },
+  {
+    id: 'chama_da_vigilia',
+    name: 'Chama da Vigília',
+    description: 'Título comemorativo obtido no Tesouro dos Eventos (Invasão das Chamas).',
+    color: '#F97316',
+  },
+  {
+    id: 'sentinela_glacial',
+    name: 'Sentinela Glacial',
+    description: 'Título comemorativo obtido no Tesouro dos Eventos (Inverno das Ruínas).',
+    color: '#38BDF8',
+  },
+  {
+    id: 'arauto_do_vazio',
+    name: 'Arauto do Vazio',
+    description: 'Título comemorativo obtido no Tesouro dos Eventos (Ruptura Abissal).',
+    color: '#C084FC',
+  },
 ];
 
 export const TITLE_MAP: Record<string, TitleDefinition> = PLAYER_TITLES.reduce(
@@ -876,6 +924,13 @@ export function getUnlockedTitleIds(profile: PlayerProfile): string[] {
   }
   if (profile.campaign?.narrative?.azrakDefeated) {
     ids.push('matador_azrak');
+  }
+  if (Array.isArray(profile.premiumEconomy?.unlockedTitleIds)) {
+    for (const tid of profile.premiumEconomy.unlockedTitleIds) {
+      if (typeof tid === 'string' && tid in TITLE_MAP) {
+        ids.push(tid);
+      }
+    }
   }
   return Array.from(new Set(ids));
 }

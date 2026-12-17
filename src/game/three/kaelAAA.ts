@@ -16,6 +16,7 @@ import {
   createTaperedHairLockGeo,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
+import type { MountPoseState } from './models3d';
 
 export type HeroShowcaseAction =
   | 'idle'
@@ -65,6 +66,7 @@ export interface KaelAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  setMountPose?: (pose: MountPoseState | null) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -1869,6 +1871,7 @@ export function buildKaelAAAHeroRig(
   let heroFlashCountdown = 0;
   let heroRecoilZ = 0;
   let heroRecoilPitch = 0;
+  let mountPose: MountPoseState | null = null;
 
   const applyLoadout = attachHeroEquipmentVisuals({
     head,
@@ -1917,6 +1920,9 @@ export function buildKaelAAAHeroRig(
         heroRecoilZ = -0.26;
         heroRecoilPitch = -0.26;
       }
+    },
+    setMountPose: (pose: MountPoseState | null) => {
+      mountPose = pose;
     },
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
       if (dt <= 0) return;
@@ -1970,12 +1976,16 @@ export function buildKaelAAAHeroRig(
         rightLegRig.knee.rotation.x = ease * 0.3;
         head.rotation.x = -ease * 0.45;
         auraRing.visible = false;
+        contactShadow.visible = false;
         shieldDome.visible = false;
         slashArcMesh.visible = false;
         return;
       }
       rig.deathProgress = 0;
-      auraRing.visible = true;
+      const mountBlend = mountPose?.active ? THREE.MathUtils.clamp(mountPose.blend, 0, 1) : 0;
+      const isMounted = mountBlend > 0.02;
+      auraRing.visible = !isMounted;
+      contactShadow.visible = !isMounted;
       bodyPivot.rotation.set(0, 0, 0);
 
       // Root orientation (with Whirlwind Spin on Fúria da Lâmina or Showcase skill/ultimate)
@@ -2203,6 +2213,30 @@ export function buildKaelAAAHeroRig(
         runeBoost = 1.1;
       }
 
+      // Mounted Dragon Rider Seated Straddle, Rein Grip & Flight Lean
+      if (mountBlend > 0.005 && mountPose) {
+        const mb = mountBlend;
+        targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, -0.78, mb);
+        targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, -0.78, mb);
+        targetLeftKneeX = THREE.MathUtils.lerp(targetLeftKneeX, 1.15, mb);
+        targetRightKneeX = THREE.MathUtils.lerp(targetRightKneeX, 1.15, mb);
+        targetLeftLegZ = THREE.MathUtils.lerp(targetLeftLegZ, -0.52, mb);
+        targetRightLegZ = THREE.MathUtils.lerp(targetRightLegZ, 0.52, mb);
+        if (player.swingAnimTimer <= 0 && rig.specialSpinTimer <= 0) {
+          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, -0.76, mb);
+          targetLeftArmY = THREE.MathUtils.lerp(targetLeftArmY, 0.12, mb);
+          targetLeftArmZ = THREE.MathUtils.lerp(targetLeftArmZ, -0.14, mb);
+          targetLeftForearmX = THREE.MathUtils.lerp(targetLeftForearmX, -0.54, mb);
+        }
+        targetBodyY = THREE.MathUtils.lerp(targetBodyY, 0, mb);
+        targetTorsoPitch = THREE.MathUtils.lerp(
+          targetTorsoPitch,
+          0.14 + mountPose.leanPitch + heroRecoilPitch,
+          mb
+        );
+        targetTorsoRoll = THREE.MathUtils.lerp(targetTorsoRoll, mountPose.bankRoll * 0.45, mb);
+      }
+
       // Breathing & Hit Squash
       const hitSquash = heroFlashCountdown > 0 ? 0.06 : 0;
       const breathScaleY = 1 + breath * 0.015 * idleWeight - hitSquash;
@@ -2250,10 +2284,27 @@ export function buildKaelAAAHeroRig(
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, targetHeadX, 12, dt);
 
       // Natural Traveling Wind Wave on Seamless Pleated Crimson Cape
+      const mountWindExtra = mountPose?.active
+        ? mountPose.isBoosting
+          ? 0.48
+          : mountPose.isMoving
+            ? 0.28
+            : 0.14
+        : 0;
       const windAmp =
         (0.18 + animSpeedRatio * 0.28) * moveWeight +
-        (showcaseAction === 'victory' ? 0.18 : 0.08) * idleWeight;
-      const windSpeed = moveWeight > 0.2 ? 6.8 : showcaseAction === 'victory' ? 4.2 : 2.3;
+        (showcaseAction === 'victory' ? 0.18 : 0.08) * idleWeight +
+        mountWindExtra * mountBlend;
+      const windSpeed =
+        mountPose?.active && (mountPose.isMoving || mountPose.isBoosting)
+          ? mountPose.isBoosting
+            ? 10.5
+            : 7.4
+          : moveWeight > 0.2
+            ? 6.8
+            : showcaseAction === 'victory'
+              ? 4.2
+              : 2.3;
       const w1 = Math.sin(elapsedSec * windSpeed);
 
       capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.16 + windAmp * 0.72 + w1 * 0.06, 10, dt);

@@ -1,0 +1,69 @@
+{
+  "auditLogs": [
+    {
+      "id": "log_mxrp7nav_761673",
+      "timestamp": "2026-12-17T15:12:41.143Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxrp70tp_a8a15d",
+      "timestamp": "2026-12-17T15:12:12.013Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxrp62s8_3ef077",
+      "timestamp": "2026-12-17T15:11:27.896Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxrp2nuq_b593b8",
+      "timestamp": "2026-12-17T15:08:48.578Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxro9d5c_fd8711",
+      "timestamp": "2026-12-17T14:46:01.680Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxro8unn_a6153d",
+      "timestamp": "2026-12-17T14:45:37.715Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxro8cx2_8f6f87",
+      "timestamp": "2026-12-17T14:45:14.726Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    }
+  ],
+  "bannedPlayers": [],
+  "mutedPlayers": []
+}

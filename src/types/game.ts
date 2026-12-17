@@ -718,6 +718,9 @@ export interface GameSettings {
   swapControlSides?: boolean;
   actionClusterOffsetX?: number; // -80..80 px
   actionClusterOffsetY?: number; // -60..60 px
+  mountClusterOffsetX?: number; // -80..80 px
+  mountClusterOffsetY?: number; // -60..60 px
+  autoGlideEnabled?: boolean;
 }
 
 export interface BattlePassState {
@@ -848,6 +851,7 @@ export interface PlayerProfile {
   economy?: EconomyState;
   battlePass?: BattlePassState;
   worldExploration?: WorldExplorationState;
+  premiumEconomy?: PremiumPlayerState;
 }
 
 export type WorldSideQuestId =
@@ -932,6 +936,13 @@ export interface NetworkInputCommand {
   aimX?: number; // -1..1 independent right-hand aim direction
   aimY?: number; // -1..1
   defend?: boolean; // tactical defense/guard posture when supported
+  toggleMount?: boolean;
+  mountTakeoff?: boolean;
+  mountLand?: boolean;
+  altitudeDelta?: number; // -1..1 vertical flight control
+  mountBoost?: boolean;
+  mountJump?: boolean;
+  mountSkill?: boolean;
 }
 
 export interface ExpeditionHudState {
@@ -1160,6 +1171,7 @@ export interface HudSnapshot {
   expedition: ExpeditionHudState | null;
   campaignStage: CampaignStageHudState | null;
   companion: CompanionHudState | null;
+  dragonMount: import('../data/dragonMount').DragonMountHudState | null;
   openWorld: OpenWorldHudState;
   pendingEggDiscovery: {
     eggId: DragonId;
@@ -1232,3 +1244,255 @@ export interface MatchResult {
     verificationSignature?: string;
   };
 }
+
+// =========================================================================
+// DARKORIA — ECONOMIA PREMIUM & UTILIDADE DOS DIAMANTES (ZERO PAY-TO-WIN)
+// =========================================================================
+
+export type PremiumCategoryId =
+  | 'destaques'
+  | 'personagens'
+  | 'armas_armaduras'
+  | 'montarias'
+  | 'efeitos'
+  | 'reliquias'
+  | 'conveniencia'
+  | 'temporadas';
+
+export type PremiumUtilityType =
+  | 'hero_skin'
+  | 'weapon_skin'
+  | 'armor_skin'
+  | 'mount_appearance'
+  | 'mount_saddle'
+  | 'mount_armor'
+  | 'mount_flight_vfx'
+  | 'mount_landing_vfx'
+  | 'mount_rider_style'
+  | 'skill_vfx'
+  | 'entrance_effect'
+  | 'emote'
+  | 'title'
+  | 'astral_craft'
+  | 'astral_transmog'
+  | 'astral_material'
+  | 'cooldown_accel'
+  | 'relic_piece'
+  | 'storage_expansion'
+  | 'loadout_preset_slot'
+  | 'auto_organize'
+  | 'event_treasure';
+
+export interface PremiumProductDefinition {
+  id: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  category: Exclude<PremiumCategoryId, 'destaques'>;
+  utilityType: PremiumUtilityType;
+  rarity: ItemRarity;
+  priceDiamonds: number;
+  featured: boolean;
+  active: boolean;
+  consumable: boolean;
+  maxPurchases?: number;
+  heroId?: HeroId;
+  mountId?: string;
+  cosmeticColor?: string;
+  secondaryColor?: string;
+  relicSetId?: string;
+  titleId?: string;
+  eventTag?: string;
+  seasonTag?: string;
+  iconKey: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PremiumTimedOffer {
+  id: string;
+  productId: string;
+  label: string;
+  promoPriceDiamonds: number;
+  startAt: number;
+  endAt: number;
+  active: boolean;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface DiamondPackConfig {
+  id: string;
+  sku: string;
+  tier: 'inicial' | 'aventureiro' | 'guerreiro' | 'lendario' | 'soberano';
+  name: string;
+  subtitle: string;
+  baseDiamonds: number;
+  bonusDiamonds: number;
+  promoMultiplierPct: number;
+  priceBrl: number;
+  priceLabel: string;
+  badge?: string;
+  active: boolean;
+  rarity: ItemRarity;
+  updatedAt: number;
+}
+
+export interface PremiumCampaignConfig {
+  id: string;
+  title: string;
+  subtitle: string;
+  accentColor: string;
+  active: boolean;
+  startAt: number | null;
+  endAt: number | null;
+}
+
+export interface FreeDiamondCapConfig {
+  dailyCap: number;
+  weeklyCap: number;
+  eventBonusMultiplier: number;
+  enabled: boolean;
+}
+
+export interface FreeDiamondMilestoneDef {
+  id: string;
+  title: string;
+  description: string;
+  source: 'weekly_mission' | 'achievement' | 'monthly_event' | 'boss_challenge' | 'progression';
+  rewardDiamonds: number;
+  metric:
+    | 'totalKills'
+    | 'bossesDefeated'
+    | 'matchesWon'
+    | 'accountLevel'
+    | 'campaignStagesCleared'
+    | 'nightmareClears';
+  target: number;
+}
+
+export interface RelicSetMilestone {
+  requiredCount: number;
+  label: string;
+  unlockTitleId?: string;
+  unlockAuraId?: string;
+  unlockAuraName?: string;
+}
+
+export interface RelicSetDefinition {
+  id: string;
+  name: string;
+  subtitle: string;
+  themeColor: string;
+  pieceIds: string[];
+  milestones: RelicSetMilestone[];
+}
+
+export interface AstralWorkshopRecipe {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'transmog_style' | 'cosmetic_bundle' | 'cooldown_accel';
+  rarity: ItemRarity;
+  costDiamonds: number;
+  styleTag?: string;
+  styleColor?: string;
+  cosmeticDustAmount?: number;
+  iconKey: string;
+}
+
+export type DiamondLedgerType = 'earn' | 'spend' | 'purchase' | 'refund';
+
+export type DiamondLedgerOrigin =
+  | 'loja_premium'
+  | 'oficina_astral'
+  | 'conveniencia'
+  | 'reliquia'
+  | 'tesouro_evento'
+  | 'pacote_diamantes'
+  | 'google_play'
+  | 'missao_diaria'
+  | 'missao_semanal'
+  | 'conquista'
+  | 'evento_mensal'
+  | 'desafio_chefe'
+  | 'marco_progresso'
+  | 'combate'
+  | 'campanha'
+  | 'recompensa_diaria'
+  | 'admin';
+
+export type DiamondLedgerStatus = 'confirmed' | 'pending' | 'declined' | 'refunded';
+
+export interface DiamondLedgerEntry {
+  id: string;
+  playerId: string;
+  uid?: string;
+  type: DiamondLedgerType;
+  origin: DiamondLedgerOrigin;
+  amount: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  status: DiamondLedgerStatus;
+  itemId?: string;
+  itemName?: string;
+  receiptRef?: string;
+  timestamp: number;
+}
+
+export interface EquippedCosmeticsState {
+  heroSkins: Partial<Record<HeroId, string>>;
+  weaponSkinId: string | null;
+  armorSkinId: string | null;
+  mountId: string | null;
+  mountSaddleId?: string | null;
+  mountArmorId?: string | null;
+  mountFlightVfxId?: string | null;
+  mountLandingVfxId?: string | null;
+  mountRiderStyleId?: string | null;
+  skillVfxId: string | null;
+  entranceEffectId: string | null;
+  emoteId: string | null;
+  collectionAuraId: string | null;
+}
+
+export interface PremiumLoadoutPreset {
+  id: string;
+  name: string;
+  equipped: EquippedLoadout;
+  heroSkinId?: string | null;
+  weaponSkinId?: string | null;
+  armorSkinId?: string | null;
+  mountId?: string | null;
+  updatedAt: number;
+}
+
+export interface EquipmentVisualCustomization {
+  styleId: string;
+  styleName: string;
+  accentColor: string;
+  appliedAt: number;
+}
+
+export interface PremiumPlayerState {
+  ownedProductIds: string[];
+  ownedRelicIds: string[];
+  claimedRelicMilestones: string[];
+  unlockedTitleIds: string[];
+  unlockedAuraIds: string[];
+  unlockedTransmogStyles: string[];
+  equipmentVisualStyles: Record<string, EquipmentVisualCustomization>;
+  cosmeticDust: number;
+  astralCooldownAccelCharges: number;
+  storageExpansionTier: number; // 0..4 (+15 slots per tier)
+  unlockedLoadoutPresets: number; // default 2, max 5
+  autoOrganizeUnlocked: boolean;
+  equippedCosmetics: EquippedCosmeticsState;
+  loadoutPresets: PremiumLoadoutPreset[];
+  claimedFreeMilestoneIds: string[];
+  freeEarnedToday: number;
+  freeEarnedTodayDate: string;
+  freeEarnedWeek: number;
+  freeEarnedWeekKey: string;
+}
+

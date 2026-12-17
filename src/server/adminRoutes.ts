@@ -53,6 +53,11 @@ export interface AdminRouteDeps {
   ) => { id: string; text: string; sentTo: number; timestamp: number };
   kickClient: (target: { clientId?: string; playerId?: string; reason?: string }) => number;
   deleteChatMessage: (messageId: string) => boolean;
+  setPlayerWalletBalances?: (params: {
+    playerId: string;
+    coins?: number;
+    crystals?: number;
+  }) => { coins: number; crystals: number } | null;
 }
 
 const MAX_AUDIT_LOGS = 500;
@@ -473,6 +478,42 @@ export function createAdminController(deps: AdminRouteDeps) {
       const details = sanitize(req.body?.details, 400, '');
       const entry = recordAudit(admin, action, target, details);
       res.json({ ok: true, entry });
+    });
+
+    app.post('/api/admin/economy/sync-wallet', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+
+      const playerId = sanitize(req.body?.playerId, 128, '');
+      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId)) {
+        res.status(400).json({ ok: false, error: 'invalid_player_id' });
+        return;
+      }
+
+      const rawCoins = req.body?.coins;
+      const rawCrystals = req.body?.crystals;
+      const coins =
+        rawCoins !== undefined && Number.isFinite(Number(rawCoins))
+          ? Math.max(0, Math.min(10_000_000, Math.round(Number(rawCoins))))
+          : undefined;
+      const crystals =
+        rawCrystals !== undefined && Number.isFinite(Number(rawCrystals))
+          ? Math.max(0, Math.min(1_000_000, Math.round(Number(rawCrystals))))
+          : undefined;
+
+      const updated = deps.setPlayerWalletBalances?.({ playerId, coins, crystals }) ?? null;
+      if (!updated) {
+        res.status(400).json({ ok: false, error: 'wallet_sync_unavailable' });
+        return;
+      }
+
+      recordAudit(
+        admin,
+        'ADMIN_WALLET_SYNC',
+        playerId,
+        `coins=${updated.coins}, crystals=${updated.crystals}`
+      );
+      res.json({ ok: true, serverBalances: updated });
     });
 
     app.get('/api/admin/logs', async (req, res) => {

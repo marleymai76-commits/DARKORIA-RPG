@@ -55,6 +55,26 @@ export type {
 };
 export { HeroAnimator, buildUniversalHeroRig };
 
+import type { DragonMountPhase } from '../../data/dragonMount';
+
+export interface MountPoseState {
+  active: boolean;
+  blend: number;
+  phase: DragonMountPhase;
+  leanPitch: number;
+  bankRoll: number;
+  isMoving: boolean;
+  isBoosting?: boolean;
+}
+
+export interface DragonMountCosmeticAppearance {
+  saddleId?: string | null;
+  armorId?: string | null;
+  flightVfxId?: string | null;
+  landingVfxId?: string | null;
+  riderStyleId?: string | null;
+}
+
 export interface HeroRig3D {
   root: THREE.Group;
   bodyPivot: THREE.Group;
@@ -75,6 +95,7 @@ export interface HeroRig3D {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction?: (action: HeroShowcaseAction) => void;
+  setMountPose?: (pose: MountPoseState | null) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   lod?: THREE.LOD;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
@@ -112,9 +133,11 @@ export interface EnemyRig3D {
 
 export interface CompanionDragonRig3D {
   root: THREE.Group;
+  saddleAnchor?: THREE.Group;
   triggerFireBreath?: (durationSec?: number) => void;
   triggerInteract?: () => void;
   setShowcaseAction?: (action: DragonShowcaseAction) => void;
+  applyMountCosmetics?: (appearance: DragonMountCosmeticAppearance | null) => void;
   update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
 }

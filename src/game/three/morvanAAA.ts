@@ -15,6 +15,7 @@ import {
   createTaperedHairLockGeo,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
+import type { MountPoseState } from './models3d';
 
 export interface MorvanPbrTextures {
   obsidianArmorColor: THREE.CanvasTexture;
@@ -46,6 +47,7 @@ export interface MorvanAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  setMountPose?: (pose: MountPoseState | null) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -1755,6 +1757,7 @@ export function buildMorvanAAAHeroRig(
   let heroFlashCountdown = 0;
   let heroRecoilZ = 0;
   let heroRecoilPitch = 0;
+  let rigMountPose: MountPoseState | null = null;
 
   const rig: MorvanAAAHeroHandle = {
     root,
@@ -1783,6 +1786,9 @@ export function buildMorvanAAAHeroRig(
         heroRecoilZ = -0.26;
         heroRecoilPitch = -0.22;
       }
+    },
+    setMountPose: (pose: MountPoseState | null) => {
+      rigMountPose = pose;
     },
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
       if (dt <= 0) return;
@@ -1828,13 +1834,17 @@ export function buildMorvanAAAHeroRig(
         leftLegRig.knee.rotation.x = ease * 0.25;
         rightLegRig.knee.rotation.x = ease * 0.35;
         auraRing.visible = false;
+        contactShadow.visible = false;
         shieldDome.visible = false;
         ultimateCircleMesh.visible = false;
         ultimatePillarMesh.visible = false;
         return;
       }
       rig.deathProgress = 0;
-      auraRing.visible = true;
+      const mountBlend = rigMountPose?.active ? THREE.MathUtils.clamp(rigMountPose.blend, 0, 1) : 0;
+      const isMounted = mountBlend > 0.02;
+      auraRing.visible = !isMounted;
+      contactShadow.visible = !isMounted;
       root.rotation.y = targetYaw;
 
       const combatSpeed = Math.hypot(player.vx, player.vy);
@@ -1864,6 +1874,8 @@ export function buildMorvanAAAHeroRig(
       let targetRightLegX = isShowcaseRun ? 0.42 : -stride;
       let targetLeftKneeX = isShowcaseRun ? 0.32 : (0.06 + Math.max(0, -Math.sin(phase)) * 0.45) * moveWeight + 0.06 * idleWeight;
       let targetRightKneeX = isShowcaseRun ? 0.44 : (0.06 + Math.max(0, Math.sin(phase)) * 0.45) * moveWeight + 0.06 * idleWeight;
+      let targetLeftLegZ = -0.04 * idleWeight;
+      let targetRightLegZ = 0.04 * idleWeight;
 
       let targetLeftArmX = -0.52 * idleWeight + (-0.28 - stride * 0.35) * moveWeight + hover * 0.06 * idleWeight;
       let targetLeftArmY = 0.26 * idleWeight;
@@ -2035,9 +2047,34 @@ export function buildMorvanAAAHeroRig(
         targetRightKneeX = 0.24 * stagger;
       }
 
+      if (mountBlend > 0.005 && rigMountPose) {
+        const mb = mountBlend;
+        targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, -0.78, mb);
+        targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, -0.78, mb);
+        targetLeftKneeX = THREE.MathUtils.lerp(targetLeftKneeX, 1.15, mb);
+        targetRightKneeX = THREE.MathUtils.lerp(targetRightKneeX, 1.15, mb);
+        targetLeftLegZ = THREE.MathUtils.lerp(targetLeftLegZ, -0.52, mb);
+        targetRightLegZ = THREE.MathUtils.lerp(targetRightLegZ, 0.52, mb);
+        if (player.swingAnimTimer <= 0 && rig.specialSpinTimer <= 0) {
+          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, -0.76, mb);
+          targetLeftArmY = THREE.MathUtils.lerp(targetLeftArmY, 0.14, mb);
+          targetLeftArmZ = THREE.MathUtils.lerp(targetLeftArmZ, -0.14, mb);
+          targetLeftForeX = THREE.MathUtils.lerp(targetLeftForeX, -0.52, mb);
+        }
+        targetBodyY = THREE.MathUtils.lerp(targetBodyY, 0, mb);
+        targetTorsoPitch = THREE.MathUtils.lerp(
+          targetTorsoPitch,
+          0.12 + rigMountPose.leanPitch + heroRecoilPitch,
+          mb
+        );
+        targetTorsoRoll = THREE.MathUtils.lerp(targetTorsoRoll, rigMountPose.bankRoll * 0.45, mb);
+      }
+
       const jointLambda = isShowcaseAttack || isNova ? 20 : 13;
       leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, targetLeftLegX, 14, dt);
       rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, targetRightLegX, 14, dt);
+      leftLeg.rotation.z = THREE.MathUtils.damp(leftLeg.rotation.z, targetLeftLegZ, 14, dt);
+      rightLeg.rotation.z = THREE.MathUtils.damp(rightLeg.rotation.z, targetRightLegZ, 14, dt);
       leftLegRig.knee.rotation.x = THREE.MathUtils.damp(leftLegRig.knee.rotation.x, targetLeftKneeX, 14, dt);
       rightLegRig.knee.rotation.x = THREE.MathUtils.damp(rightLegRig.knee.rotation.x, targetRightKneeX, 14, dt);
 
@@ -2068,10 +2105,27 @@ export function buildMorvanAAAHeroRig(
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, targetHeadY, 12, dt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, targetHeadX, 12, dt);
 
+      const mountWindExtra = rigMountPose?.active
+        ? rigMountPose.isBoosting
+          ? 0.46
+          : rigMountPose.isMoving
+            ? 0.26
+            : 0.12
+        : 0;
       const windAmp =
         (isShowcaseRun ? 0.5 : 0.22 + animSpeedRatio * 0.25) * moveWeight +
-        (isUltimate || isStorm || isVictory ? 0.24 : 0.1) * idleWeight;
-      const windSpeed = isShowcaseRun ? 7.6 : isUltimate ? 5.2 : 2.4;
+        (isUltimate || isStorm || isVictory ? 0.24 : 0.1) * idleWeight +
+        mountWindExtra * mountBlend;
+      const windSpeed =
+        rigMountPose?.active && (rigMountPose.isMoving || rigMountPose.isBoosting)
+          ? rigMountPose.isBoosting
+            ? 10.2
+            : 7.2
+          : isShowcaseRun
+            ? 7.6
+            : isUltimate
+              ? 5.2
+              : 2.4;
       const w1 = Math.sin(elapsedSec * windSpeed);
 
       capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.14 + windAmp * 0.72 + w1 * 0.06, 10, dt);

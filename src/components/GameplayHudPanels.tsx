@@ -88,6 +88,7 @@ export interface TopCombatHeaderProps {
     reconnecting: boolean;
     pingMs: number | null;
   } | null;
+  hasCosmeticAura?: boolean;
   hideRightControls?: boolean;
 }
 
@@ -129,6 +130,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
   onToggleChat,
   onTogglePause,
   rtStatus,
+  hasCosmeticAura = false,
   hideRightControls = false,
 }: TopCombatHeaderProps) {
   const latencyLabel = rtStatus
@@ -175,7 +177,9 @@ export const TopCombatHeader = memo(function TopCombatHeader({
               className={`rounded-xl border-2 shadow-inner ${
                 shieldActiveSec > 0
                   ? 'border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
-                  : 'border-amber-500/55'
+                  : hasCosmeticAura
+                    ? 'border-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.55)]'
+                    : 'border-amber-500/55'
               }`}
             />
             <div

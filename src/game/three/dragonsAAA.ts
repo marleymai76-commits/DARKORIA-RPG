@@ -14,11 +14,15 @@ export type DragonShowcaseAction =
   | 'breath'
   | 'interact';
 
+import type { DragonMountCosmeticAppearance } from './models3d';
+
 export interface DistinctDragonRigHandle {
   root: THREE.Group;
+  saddleAnchor: THREE.Group;
   triggerFireBreath: (durationSec?: number) => void;
   triggerInteract: () => void;
   setShowcaseAction: (action: DragonShowcaseAction) => void;
+  applyMountCosmetics: (appearance: DragonMountCosmeticAppearance | null) => void;
   update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
 }
@@ -1533,16 +1537,146 @@ export function buildDistinctDragonAAARig(
   const embers = new THREE.Points(emberGeo, emberMat);
   bodyPivot.add(embers);
 
+  // --- 3D Sculpted Saddle, Reins, Ornamental Mount Armor & World-Space Rider Anchor ---
+  const saddleBaseMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b2218,
+      roughness: 0.58,
+      metalness: 0.24,
+    })
+  );
+  const saddleTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isLendario ? 0xfbbf24 : spec.secondaryHex,
+      roughness: 0.28,
+      metalness: 0.78,
+      emissive: glowCol,
+      emissiveIntensity: isLendario ? 0.55 : 0.22,
+    })
+  );
+  const mountArmorMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isLendario ? 0xeab308 : 0x475569,
+      roughness: 0.26,
+      metalness: 0.86,
+      emissive: glowCol,
+      emissiveIntensity: isLendario ? 0.45 : 0.16,
+    })
+  );
+  const reinMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c341d,
+      roughness: 0.52,
+      metalness: 0.35,
+      emissive: glowCol,
+      emissiveIntensity: 0.18,
+    })
+  );
+
+  // Saddle Assembly mounted securely behind neck/shoulders on bodyPivot
+  const saddleGroup = new THREE.Group();
+  saddleGroup.position.set(0, 0.25, 0.08);
+  saddleGroup.visible = isAdultoPlus;
+  bodyPivot.add(saddleGroup);
+
+  const seatGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.21, 0.09, isMobileEco ? 10 : 14));
+  const seatMesh = makeMesh(seatGeo, saddleBaseMat, 0, 0.02, 0);
+  seatMesh.scale.set(1.06, 0.85, 1.38);
+  saddleGroup.add(seatMesh);
+
+  // Raised Front Pommel & Rear Cantle Crest (frames the seated rider cleanly)
+  const pommelGeo = trackGeo(new THREE.TorusGeometry(0.15, 0.028, 6, 14, Math.PI));
+  const pommel = makeMesh(pommelGeo, saddleTrimMat, 0, 0.06, 0.19);
+  pommel.rotation.x = -0.3;
+  saddleGroup.add(pommel);
+
+  const cantle = makeMesh(pommelGeo, saddleTrimMat, 0, 0.08, -0.2);
+  cantle.scale.set(1.12, 1.25, 1.0);
+  cantle.rotation.x = 0.38;
+  saddleGroup.add(cantle);
+
+  // Lateral Saddle Skirt Flaps & Golden Stirrups
+  const saddleFlapGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.22, 0.26));
+  const stirrupRingGeo = trackGeo(new THREE.TorusGeometry(0.055, 0.012, 6, 12));
+  for (const side of [-1, 1] as const) {
+    const flap = makeMesh(saddleFlapGeo, saddleBaseMat, side * 0.21, -0.08, 0.02);
+    flap.rotation.z = side * 0.26;
+    saddleGroup.add(flap);
+
+    const trimRail = makeMesh(
+      trackGeo(new THREE.BoxGeometry(0.018, 0.03, 0.28)),
+      saddleTrimMat,
+      side * 0.22,
+      -0.02,
+      0.02
+    );
+    trimRail.rotation.z = side * 0.26;
+    saddleGroup.add(trimRail);
+
+    const stirrup = makeMesh(stirrupRingGeo, saddleTrimMat, side * 0.26, -0.24, 0.08);
+    stirrup.rotation.y = Math.PI * 0.5;
+    saddleGroup.add(stirrup);
+  }
+
+  // Twin Swept Reins bridging Saddle Pommel to Dragon Neck
+  for (const side of [-1, 1] as const) {
+    const reinCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.12, 0.09, 0.16),
+      new THREE.Vector3(side * 0.14, 0.16, 0.32),
+      new THREE.Vector3(side * 0.09, 0.28, 0.5),
+    ]);
+    const reinGeo = trackGeo(new THREE.TubeGeometry(reinCurve, 8, 0.012, 5, false));
+    saddleGroup.add(makeMesh(reinGeo, reinMat));
+  }
+
+  // Ornamental Mount Armor (chestplate + shoulder barding; unlocked visually via Ancestral+/Cosmetic)
+  const mountArmorGroup = new THREE.Group();
+  mountArmorGroup.visible = false;
+  bodyPivot.add(mountArmorGroup);
+
+  const breastplate = makeMesh(
+    trackGeo(new THREE.TorusGeometry(0.24, 0.038, 7, 16, Math.PI * 1.15)),
+    mountArmorMat,
+    0,
+    0.04,
+    0.34
+  );
+  breastplate.rotation.set(Math.PI * 0.45, 0, -Math.PI * 0.075);
+  mountArmorGroup.add(breastplate);
+
+  for (const side of [-1, 1] as const) {
+    const flankPlate = makeMesh(
+      trackGeo(new THREE.ConeGeometry(0.11, 0.36, 5)),
+      mountArmorMat,
+      side * 0.26,
+      0.1,
+      0.16
+    );
+    flankPlate.rotation.set(-Math.PI * 0.52, 0, side * -0.45);
+    mountArmorGroup.add(flankPlate);
+  }
+
+  // World-Space Seat Anchor read every frame by DarkoriaScene3D to lock hero rig to saddle
+  const saddleAnchor = new THREE.Group();
+  saddleAnchor.name = 'dragonSaddleAnchor';
+  saddleAnchor.position.set(0, 0.34, 0.06);
+  bodyPivot.add(saddleAnchor);
+
   const tierScale =
     tier === 1 ? 0.68 : tier === 2 ? 0.82 : tier === 3 ? 0.96 : tier === 4 ? 1.08 : 1.2;
+  const baseShadowScale = 1.35 + (tier - 1) * 0.18;
 
   let fireBreathTimer = 0;
   let interactTimer = 0;
   let showcaseAction: DragonShowcaseAction = 'idle';
   let showcaseTimer = 0;
+  let mountWalkPhase = 0;
+  let currentCosmeticArmor = false;
+  let hasActiveMountAppearance = false;
 
   const rig: DistinctDragonRigHandle = {
     root,
+    saddleAnchor,
     triggerFireBreath: (durationSec = 1.65) => {
       fireBreathTimer = Math.max(fireBreathTimer, durationSec);
     },
@@ -1558,6 +1692,49 @@ export function buildDistinctDragonAAARig(
         interactTimer = 1.4;
       }
     },
+    applyMountCosmetics: (appearance: DragonMountCosmeticAppearance | null) => {
+      const saddleId = appearance?.saddleId ?? null;
+      const armorId = appearance?.armorId ?? null;
+      const flightVfxId = appearance?.flightVfxId ?? null;
+
+      if (saddleId === 'mount_saddle_imperio_forja') {
+        saddleBaseMat.color.setHex(0x451212);
+        saddleTrimMat.color.setHex(0xf59e0b);
+        saddleTrimMat.emissive.setHex(0xf97316);
+        saddleTrimMat.emissiveIntensity = 0.52;
+      } else if (saddleId === 'mount_saddle_cristal_boreal') {
+        saddleBaseMat.color.setHex(0x0f2942);
+        saddleTrimMat.color.setHex(0x7dd3fc);
+        saddleTrimMat.emissive.setHex(0x38bdf8);
+        saddleTrimMat.emissiveIntensity = 0.62;
+      } else {
+        saddleBaseMat.color.setHex(0x3b2218);
+        saddleTrimMat.color.setHex(isLendario ? 0xfbbf24 : spec.secondaryHex);
+        saddleTrimMat.emissive.copy(glowCol);
+        saddleTrimMat.emissiveIntensity = isLendario ? 0.55 : 0.22;
+      }
+
+      if (armorId === 'mount_armor_bastilha_aco') {
+        currentCosmeticArmor = true;
+        mountArmorMat.color.setHex(0xcbd5e1);
+        mountArmorMat.emissive.setHex(0xfbbf24);
+        mountArmorMat.emissiveIntensity = 0.36;
+      } else {
+        currentCosmeticArmor = false;
+        mountArmorMat.color.setHex(isLendario ? 0xeab308 : 0x475569);
+        mountArmorMat.emissive.copy(glowCol);
+        mountArmorMat.emissiveIntensity = isLendario ? 0.45 : 0.16;
+      }
+
+      if (flightVfxId === 'mount_flight_rastro_astral') {
+        emberMat.color.setHex(0xe879f9);
+      } else {
+        emberMat.color.copy(glowCol);
+      }
+
+      hasActiveMountAppearance = Boolean(saddleId || armorId);
+      mountArmorGroup.visible = currentCosmeticArmor || isAncestralPlus;
+    },
     update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => {
       const safeDt = Math.min(0.05, Math.max(0.001, Number.isFinite(dt) ? dt : 0.016));
       const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
@@ -1567,6 +1744,13 @@ export function buildDistinctDragonAAARig(
       const safeWingPhase = Number.isFinite(companion.wingPhase) ? companion.wingPhase : 0;
       const safeAttackTimer = Number.isFinite(companion.attackAnimTimer) ? companion.attackAnimTimer : 0;
       const safeSkillTimer = Number.isFinite(companion.skillAnimTimer) ? companion.skillAnimTimer : 0;
+      const mountPhase = companion.mountPhase ?? 'dismounted';
+      const mountAlt = Number.isFinite(companion.mountAltitude) ? (companion.mountAltitude as number) : 0;
+      const mountBank = Number.isFinite(companion.mountBankAngle) ? (companion.mountBankAngle as number) : 0;
+      const mountPitch = Number.isFinite(companion.mountPitchAngle) ? (companion.mountPitchAngle as number) : 0;
+      const mountJumpZ = Number.isFinite(companion.mountJumpZ) ? (companion.mountJumpZ as number) : 0;
+      const isBoosting = Boolean(companion.mountBoost);
+      const isMountedState = mountPhase !== 'dismounted';
 
       showcaseTimer += safeDt;
 
@@ -1578,72 +1762,178 @@ export function buildDistinctDragonAAARig(
       }
 
       const speed = Math.hypot(safeVx, safeVy);
+      if (isMountedState && (mountPhase === 'mounted_ground' || mountPhase === 'mounting' || mountPhase === 'dismounting')) {
+        mountWalkPhase += safeDt * (speed > 20 ? THREE.MathUtils.clamp(speed / 44, 5.5, 13.5) : 0);
+      }
+
       const isSkill = safeSkillTimer > 0 || fireBreathTimer > 0 || showcaseAction === 'breath';
       const isAtk = safeAttackTimer > 0 || showcaseAction === 'attack';
-      const isWalk = showcaseAction === 'walk';
-      const isTakeoff = showcaseAction === 'takeoff';
-      const isLand = showcaseAction === 'land';
+      const isWalk = showcaseAction === 'walk' || (mountPhase === 'mounted_ground' && speed > 18);
+      const isMountedIdleGround = mountPhase === 'mounted_ground' && speed <= 18;
+      const isTakeoff = showcaseAction === 'takeoff' || mountPhase === 'taking_off';
+      const isGlide = mountPhase === 'gliding';
+      const isFly = mountPhase === 'flying';
+      const isLand = showcaseAction === 'land' || mountPhase === 'landing';
+      const isMountTransition = mountPhase === 'mounting' || mountPhase === 'dismounting';
       const isInteracting = interactTimer > 0 || showcaseAction === 'interact';
+
+      saddleGroup.visible = isAdultoPlus && (isMountedState || hasActiveMountAppearance);
+      mountArmorGroup.visible = (currentCosmeticArmor || isAncestralPlus) && (isMountedState || isAdultoPlus);
 
       root.rotation.y = Math.PI / 2 - safeFacing;
       root.scale.setScalar(tierScale);
 
-      // Hover / Walk / Takeoff Altitude
+      // Keep shadow & ground aura anchored cleanly on ground plane even during high flight
+      const altWorldOffset = mountAlt * 0.045;
+      const altNorm = Math.min(1, mountAlt / 220);
+      shadow.position.y = (0.025 - altWorldOffset) / Math.max(0.4, tierScale);
+      shadow.scale.setScalar(baseShadowScale * (1.0 - altNorm * 0.42));
+      groundAura.position.y = (0.035 - altWorldOffset) / Math.max(0.4, tierScale);
+      groundAura.visible = altNorm < 0.75;
+
+      // Altitude & Pitch/Bank Kinematics per Mount State
       const wingCycle = safeWingPhase || safeElapsed * 5.2;
       let hoverY = 0.88 + Math.sin(safeElapsed * 2.6) * 0.14;
       let pitch = 0.08 + Math.min(0.24, speed / 950);
-      if (isWalk) {
-        hoverY = 0.45 + Math.abs(Math.sin(safeElapsed * 7.2)) * 0.05;
-        pitch = 0.04;
+      let roll = mountBank;
+
+      if (isMountTransition) {
+        hoverY = 0.46 + Math.sin(safeElapsed * 3.0) * 0.02;
+        pitch = 0.02;
+      } else if (isMountedIdleGround) {
+        hoverY = 0.48 + Math.sin(safeElapsed * 2.2) * 0.025 + mountJumpZ * 0.045;
+        pitch = 0.03;
+      } else if (isWalk) {
+        hoverY = 0.48 + Math.abs(Math.sin(mountPhase === 'mounted_ground' ? mountWalkPhase : safeElapsed * 7.2)) * 0.065 + mountJumpZ * 0.045;
+        pitch = isBoosting ? 0.12 : 0.05;
       } else if (isTakeoff) {
-        const t = Math.min(1, showcaseTimer / 0.8);
-        hoverY = THREE.MathUtils.lerp(0.46, 1.38, t);
-        pitch = -0.26 * Math.sin(t * Math.PI);
+        const t = showcaseAction === 'takeoff' ? Math.min(1, showcaseTimer / 0.8) : 0.65;
+        hoverY = THREE.MathUtils.lerp(0.5, 1.05, t);
+        pitch = -0.32;
       } else if (isLand) {
-        const t = Math.min(1, showcaseTimer / 0.8);
-        hoverY = THREE.MathUtils.lerp(1.24, 0.46, t);
-        pitch = 0.22 * Math.sin(t * Math.PI);
+        hoverY = 0.62 + Math.sin(safeElapsed * 6.0) * 0.04;
+        pitch = 0.24;
+      } else if (isGlide) {
+        hoverY = 0.86 + Math.sin(safeElapsed * 2.1) * 0.08;
+        pitch = 0.06 + mountPitch;
+      } else if (isFly) {
+        hoverY = 0.88 + Math.sin(safeElapsed * (isBoosting ? 7.2 : 5.0)) * 0.12;
+        pitch = (isBoosting ? 0.22 : 0.12) + mountPitch;
       } else if (isInteracting) {
         const p = 1 - interactTimer / 1.4;
         hoverY = 0.92 + Math.sin(p * Math.PI * 2) * 0.16;
         pitch = -0.18 * Math.sin(p * Math.PI);
       }
 
-      bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, hoverY, 10, safeDt);
+      bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, hoverY, 11, safeDt);
       bodyPivot.rotation.x = THREE.MathUtils.damp(bodyPivot.rotation.x, pitch, 10, safeDt);
+      bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, roll, 10, safeDt);
 
-      // 2-Stage Articulated Wing Flap & Ground-Fold Kinematics
-      const flapSpeed = isSkill || isTakeoff ? 11.5 : isAtk ? 9.5 : isWalk ? 2.4 : 5.4;
-      const flapAmp = isWalk ? 0.1 : isLand ? 0.16 : isSkill ? 0.56 : 0.44;
+      // 2-Stage Articulated Wing Flap, Glide Spread & Ground-Fold Kinematics
+      const flapSpeed =
+        isSkill || isTakeoff
+          ? 12.2
+          : isBoosting && isFly
+            ? 10.4
+            : isAtk
+              ? 9.5
+              : isGlide
+                ? 1.6
+                : isWalk || isMountedIdleGround || isMountTransition
+                  ? 1.9
+                  : isFly
+                    ? 7.2
+                    : 5.4;
+      const flapAmp =
+        isGlide
+          ? 0.05
+          : isWalk || isMountedIdleGround || isMountTransition
+            ? 0.055
+            : isLand
+              ? 0.26
+              : isSkill || isTakeoff
+                ? 0.58
+                : isFly
+                  ? 0.48
+                  : 0.44;
       const flapSin = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2);
       const outerLag = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2 - 0.65);
 
-      const wingRestRoll = isWalk ? 0.58 : isLand ? 0.34 : 0.12;
-      const wingSweepYaw = isWalk ? 0.56 : isLand ? 0.36 : 0.22;
-      const elbowFoldRoll = isWalk ? 0.72 : isLand ? 0.38 : 0.18;
+      const wingRestRoll =
+        isWalk || isMountedIdleGround || isMountTransition
+          ? 0.68
+          : isGlide
+            ? 0.04
+            : isLand
+              ? 0.28
+              : 0.12;
+      const wingSweepYaw =
+        isWalk || isMountedIdleGround || isMountTransition
+          ? 0.64
+          : isGlide
+            ? 0.12
+            : isLand
+              ? 0.34
+              : 0.22;
+      const elbowFoldRoll =
+        isWalk || isMountedIdleGround || isMountTransition
+          ? 0.84
+          : isGlide
+            ? 0.06
+            : isLand
+              ? 0.36
+              : 0.18;
 
-      leftWing.root.rotation.z = -(wingRestRoll + flapSin * flapAmp);
-      leftWing.root.rotation.y = -wingSweepYaw + flapSin * 0.12;
-      leftWing.elbow.rotation.z = -(elbowFoldRoll + outerLag * (flapAmp * 0.62));
+      leftWing.root.rotation.z = THREE.MathUtils.damp(
+        leftWing.root.rotation.z,
+        -(wingRestRoll + flapSin * flapAmp),
+        14,
+        safeDt
+      );
+      leftWing.root.rotation.y = THREE.MathUtils.damp(
+        leftWing.root.rotation.y,
+        -wingSweepYaw + flapSin * 0.12,
+        14,
+        safeDt
+      );
+      leftWing.elbow.rotation.z = THREE.MathUtils.damp(
+        leftWing.elbow.rotation.z,
+        -(elbowFoldRoll + outerLag * (flapAmp * 0.62)),
+        14,
+        safeDt
+      );
 
-      rightWing.root.rotation.z = wingRestRoll + flapSin * flapAmp;
-      rightWing.root.rotation.y = wingSweepYaw - flapSin * 0.12;
-      rightWing.elbow.rotation.z = elbowFoldRoll + outerLag * (flapAmp * 0.62);
+      rightWing.root.rotation.z = THREE.MathUtils.damp(
+        rightWing.root.rotation.z,
+        wingRestRoll + flapSin * flapAmp,
+        14,
+        safeDt
+      );
+      rightWing.root.rotation.y = THREE.MathUtils.damp(
+        rightWing.root.rotation.y,
+        wingSweepYaw - flapSin * 0.12,
+        14,
+        safeDt
+      );
+      rightWing.elbow.rotation.z = THREE.MathUtils.damp(
+        rightWing.elbow.rotation.z,
+        elbowFoldRoll + outerLag * (flapAmp * 0.62),
+        14,
+        safeDt
+      );
 
       // Muscular Neck & Head Tracking / Bite / Breath Roar
-      const breathPower = isSkill
-        ? 1.0
-        : isAtk
-          ? 0.55
-          : 0.0;
+      const breathPower = isSkill ? 1.0 : isAtk ? 0.55 : 0.0;
       const neckPitch = isSkill
         ? -0.24
-        : isInteracting
-          ? -0.2 + Math.sin(elapsedSec * 7) * 0.12
-          : Math.sin(elapsedSec * 2.2) * 0.06;
+        : isTakeoff
+          ? -0.16
+          : isInteracting
+            ? -0.2 + Math.sin(elapsedSec * 7) * 0.12
+            : Math.sin(elapsedSec * 2.2) * 0.05;
       const neckYaw = isInteracting
         ? Math.sin(elapsedSec * 4.2) * 0.34
-        : Math.sin(elapsedSec * 1.4) * 0.12;
+        : THREE.MathUtils.clamp(-mountBank * 0.65 + Math.sin(elapsedSec * 1.4) * 0.08, -0.45, 0.45);
 
       neckBase.rotation.x = THREE.MathUtils.damp(neckBase.rotation.x, neckPitch * 0.6, 12, safeDt);
       neckBase.rotation.y = THREE.MathUtils.damp(neckBase.rotation.y, neckYaw * 0.5, 10, safeDt);
@@ -1667,34 +1957,62 @@ export function buildDistinctDragonAAARig(
         flameStream.scale.set(fPulse, fPulse, 1.0 + Math.sin(elapsedSec * 18) * 0.12);
       }
 
-      // 4-Limb Walk or Flight Tuck
-      const walkSwing = isWalk ? Math.sin(elapsedSec * 7.2) * 0.45 : 0;
-      legFL.rotation.x = isWalk ? walkSwing : 0.38;
-      legFR.rotation.x = isWalk ? -walkSwing : 0.38;
-      legBL.rotation.x = isWalk ? -walkSwing : 0.52;
-      legBR.rotation.x = isWalk ? walkSwing : 0.52;
+      // 4-Limb Quadruped Stride (Ground), Brace (Landing), or Flight Tuck
+      let targetFL = 0.38;
+      let targetFR = 0.38;
+      let targetBL = 0.52;
+      let targetBR = 0.52;
+
+      if (isMountedIdleGround || isMountTransition) {
+        targetFL = -0.05;
+        targetFR = -0.05;
+        targetBL = 0.06;
+        targetBR = 0.06;
+      } else if (isWalk) {
+        const wPh = mountPhase === 'mounted_ground' ? mountWalkPhase : elapsedSec * 7.2;
+        const wSwing = Math.sin(wPh) * (isBoosting ? 0.64 : 0.48);
+        targetFL = wSwing;
+        targetFR = -wSwing;
+        targetBL = -wSwing * 0.95;
+        targetBR = wSwing * 0.95;
+      } else if (isLand) {
+        targetFL = -0.46;
+        targetFR = -0.46;
+        targetBL = -0.28;
+        targetBR = -0.28;
+      } else if (isFly || isGlide || isTakeoff) {
+        targetFL = 0.54;
+        targetFR = 0.54;
+        targetBL = 0.72;
+        targetBR = 0.72;
+      }
+
+      legFL.rotation.x = THREE.MathUtils.damp(legFL.rotation.x, targetFL, 14, safeDt);
+      legFR.rotation.x = THREE.MathUtils.damp(legFR.rotation.x, targetFR, 14, safeDt);
+      legBL.rotation.x = THREE.MathUtils.damp(legBL.rotation.x, targetBL, 14, safeDt);
+      legBR.rotation.x = THREE.MathUtils.damp(legBR.rotation.x, targetBR, 14, safeDt);
 
       // 4-Segment Sinuous Tail Wave
-      const tailFreq = isSkill ? 5.2 : 2.6;
-      const tailAmp = isInteracting ? 0.36 : 0.18;
+      const tailFreq = isSkill ? 5.2 : isFly || isGlide ? 3.4 : 2.6;
+      const tailAmp = isInteracting ? 0.36 : isGlide ? 0.1 : 0.18;
       for (let i = 0; i < tailSegments.length; i++) {
-        tailSegments[i].rotation.y = Math.sin(elapsedSec * tailFreq - i * 0.78) * tailAmp;
+        tailSegments[i].rotation.y = Math.sin(elapsedSec * tailFreq - i * 0.78) * tailAmp + mountBank * 0.22;
         tailSegments[i].rotation.x = -0.06 + Math.cos(elapsedSec * tailFreq - i * 0.6) * 0.07;
       }
 
       if (crownHalo) {
-        crownHalo.rotation.z = elapsedSec * 1.1;
+        crownHalo.rotation.z = elapsedSec * (isFly || isBoosting ? 2.2 : 1.1);
       }
 
       groundAura.rotation.z = elapsedSec * 0.75;
-      groundAura.scale.setScalar(1 + Math.sin(elapsedSec * 3) * 0.06);
+      groundAura.scale.setScalar((1 - altNorm * 0.35) * (1 + Math.sin(elapsedSec * 3) * 0.06));
 
       // Update Orbiting Embers
       const arr = emberPosAttr.array as Float32Array;
       for (let i = 0; i < EMBER_COUNT; i++) {
         const idx = i * 3;
-        const t = ((elapsedSec * 0.55 + i / EMBER_COUNT) % 1);
-        const ang = emberPhase[i] + elapsedSec * (isSkill ? 3.2 : 1.4);
+        const t = ((elapsedSec * (isBoosting ? 0.9 : 0.55) + i / EMBER_COUNT) % 1);
+        const ang = emberPhase[i] + elapsedSec * (isSkill || isBoosting ? 3.2 : 1.4);
         const rad = 0.45 + Math.sin(t * Math.PI) * 0.65;
         arr[idx] = Math.cos(ang) * rad;
         arr[idx + 1] = -0.2 + t * 1.1;

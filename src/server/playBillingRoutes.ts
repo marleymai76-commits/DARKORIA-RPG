@@ -113,6 +113,10 @@ export interface PlayBillingRouteOptions {
   packageName?: string;
   /** Optional RTDN token override. */
   rtdnToken?: string;
+  /** Optional server-side hook invoked when a real Play purchase is verified and delivered. */
+  onPurchaseConfirmed?: (tx: PlayBillingTransactionRecord) => void;
+  /** Optional server-side hook invoked when a purchase is refunded/revoked. */
+  onRefundRecorded?: (tx: PlayBillingTransactionRecord) => void;
 }
 
 interface PersistedPlayBillingState {
@@ -753,6 +757,7 @@ export function registerPlayBillingRoutes(app: Express, options: PlayBillingRout
       orderId,
       details: `Compra aprovada e entregue (consumed=${consumed}, acknowledged=${acknowledged}).`,
     });
+    options.onPurchaseConfirmed?.(approvedTx);
     persist();
 
     res.json({
@@ -860,6 +865,9 @@ export function registerPlayBillingRoutes(app: Express, options: PlayBillingRout
       orderId: tx.orderId,
       details: `RTDN processada: ${notificationType}`,
     });
+    if (tx.status === 'REFUNDED' || tx.status === 'REVOKED') {
+      options.onRefundRecorded?.(tx);
+    }
     persist();
 
     res.json({ ok: true, matched: true, status: tx.status });

@@ -17,6 +17,7 @@ import {
   createTaperedHairLockGeo,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
+import type { MountPoseState } from './models3d';
 
 export interface TheronPbrTextures {
   ivoryPlateColor: THREE.CanvasTexture;
@@ -47,6 +48,7 @@ export interface TheronAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  setMountPose?: (pose: MountPoseState | null) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -1406,6 +1408,7 @@ export function buildTheronAAAHeroRig(
   // --- Showcase & Combat Kinematics State ---
   let showcaseAction: HeroShowcaseAction = 'idle';
   let actionTimer = 0;
+  let theronMountPose: MountPoseState | null = null;
 
   const handle: TheronAAAHeroHandle = {
     root,
@@ -1429,6 +1432,9 @@ export function buildTheronAAAHeroRig(
         showcaseAction = action;
         actionTimer = 0;
       }
+    },
+    setMountPose: (pose: MountPoseState | null) => {
+      theronMountPose = pose;
     },
     applyLoadout,
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
@@ -1461,13 +1467,17 @@ export function buildTheronAAAHeroRig(
         rightLegRig.knee.rotation.x = ease * 0.3;
         head.rotation.x = -ease * 0.45;
         auraRing.visible = false;
+        shadow.visible = false;
         shieldDome.visible = false;
         sacredSigil.visible = false;
         shockwaveRing.visible = false;
         return;
       }
       handle.deathProgress = 0;
-      auraRing.visible = true;
+      const mountBlend = theronMountPose?.active ? THREE.MathUtils.clamp(theronMountPose.blend, 0, 1) : 0;
+      const isMounted = mountBlend > 0.02;
+      auraRing.visible = !isMounted;
+      shadow.visible = !isMounted;
 
       const speed = Math.hypot(player.vx, player.vy);
       const isInGameplayMove = speed > 14;
@@ -1497,6 +1507,7 @@ export function buildTheronAAAHeroRig(
       let pelvisY = 0.92;
       let torsoPitch = 0.04;
       let torsoYaw = -0.14;
+      let torsoRoll = 0;
       let headPitch = 0;
       let headYaw = 0.14;
 
@@ -1504,6 +1515,8 @@ export function buildTheronAAAHeroRig(
       let lKneeX = 0.1;
       let rHipX = 0.08;
       let rKneeX = 0.12;
+      let lHipZ = -0.04;
+      let rHipZ = 0.04;
 
       let rArmX = -0.32;
       let rArmY = -0.22;
@@ -1728,6 +1741,30 @@ export function buildTheronAAAHeroRig(
         lArmX = -0.75 + 0.35 * recoil;
       }
 
+      if (mountBlend > 0.005 && theronMountPose) {
+        const mb = mountBlend;
+        lHipX = THREE.MathUtils.lerp(lHipX, -0.78, mb);
+        rHipX = THREE.MathUtils.lerp(rHipX, -0.78, mb);
+        lKneeX = THREE.MathUtils.lerp(lKneeX, 1.15, mb);
+        rKneeX = THREE.MathUtils.lerp(rKneeX, 1.15, mb);
+        lHipZ = THREE.MathUtils.lerp(lHipZ, -0.52, mb);
+        rHipZ = THREE.MathUtils.lerp(rHipZ, 0.52, mb);
+        if (!isGameplayAttack && !isGameplaySpecial) {
+          lArmX = THREE.MathUtils.lerp(lArmX, -0.74, mb);
+          lArmY = THREE.MathUtils.lerp(lArmY, 0.12, mb);
+          lArmZ = THREE.MathUtils.lerp(lArmZ, -0.14, mb);
+          lForeX = THREE.MathUtils.lerp(lForeX, -0.52, mb);
+        }
+        bodyY = THREE.MathUtils.lerp(bodyY, 0, mb);
+        pelvisY = THREE.MathUtils.lerp(pelvisY, 0.9, mb);
+        torsoPitch = THREE.MathUtils.lerp(torsoPitch, 0.12 + theronMountPose.leanPitch, mb);
+        torsoRoll = THREE.MathUtils.lerp(torsoRoll, theronMountPose.bankRoll * 0.45, mb);
+        windIntensity = Math.max(
+          windIntensity,
+          theronMountPose.isBoosting ? 3.5 : theronMountPose.isMoving ? 2.5 : 1.2
+        );
+      }
+
       // Apply smooth framerate-independent kinematics
       const dampRate = mode === 'attack' || mode === 'skill' ? 22 : 14;
       bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, bodyY, dampRate, dt);
@@ -1736,12 +1773,15 @@ export function buildTheronAAAHeroRig(
       pelvisGroup.position.y = THREE.MathUtils.damp(pelvisGroup.position.y, pelvisY, dampRate, dt);
       torsoPivot.rotation.x = THREE.MathUtils.damp(torsoPivot.rotation.x, torsoPitch, dampRate, dt);
       torsoPivot.rotation.y = THREE.MathUtils.damp(torsoPivot.rotation.y, torsoYaw, dampRate, dt);
+      torsoPivot.rotation.z = THREE.MathUtils.damp(torsoPivot.rotation.z, torsoRoll, dampRate, dt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, headPitch, 14, dt);
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, headYaw, 14, dt);
 
       leftLegRig.hip.rotation.x = THREE.MathUtils.damp(leftLegRig.hip.rotation.x, lHipX, 16, dt);
+      leftLegRig.hip.rotation.z = THREE.MathUtils.damp(leftLegRig.hip.rotation.z, lHipZ, 16, dt);
       leftLegRig.knee.rotation.x = THREE.MathUtils.damp(leftLegRig.knee.rotation.x, lKneeX, 16, dt);
       rightLegRig.hip.rotation.x = THREE.MathUtils.damp(rightLegRig.hip.rotation.x, rHipX, 16, dt);
+      rightLegRig.hip.rotation.z = THREE.MathUtils.damp(rightLegRig.hip.rotation.z, rHipZ, 16, dt);
       rightLegRig.knee.rotation.x = THREE.MathUtils.damp(rightLegRig.knee.rotation.x, rKneeX, 16, dt);
 
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, rArmX, dampRate, dt);

@@ -59,8 +59,11 @@ import {
   EquipmentSlot,
   HeroId,
   PlayerProfile,
+  PremiumCategoryId,
   SkillTreeBranch,
 } from '../types/game';
+import { DEFAULT_PREMIUM_PRODUCTS } from '../data/premiumEconomy';
+import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { HeroAvatar } from './HeroAvatar';
 import { LobbyHeroStage3D } from './LobbyHeroStage3D';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
@@ -76,6 +79,20 @@ interface CharacterSelectScreenProps {
   onUnequipSlot: (slot: EquipmentSlot) => void;
   onUpgradeItem: (instanceId: string) => Promise<unknown> | void;
   onOpenInventoryForSlot: (slot: EquipmentSlot) => void;
+  onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
+  onEquipCosmetic?: (
+    slot:
+      | 'hero_skin'
+      | 'weapon_skin'
+      | 'armor_skin'
+      | 'mount'
+      | 'skill_vfx'
+      | 'entrance_effect'
+      | 'emote'
+      | 'collection_aura',
+    cosmeticId: string | null,
+    heroId?: HeroId
+  ) => Promise<void> | void;
   onBack: () => void;
   onPlayNow: () => void;
 }
@@ -111,6 +128,8 @@ export function CharacterSelectScreen({
   onUnequipSlot,
   onUpgradeItem,
   onOpenInventoryForSlot,
+  onOpenDiamondMarket,
+  onEquipCosmetic,
   onBack,
   onPlayNow,
 }: CharacterSelectScreenProps) {
@@ -194,10 +213,18 @@ export function CharacterSelectScreen({
               <Coins className="w-4 h-4 text-amber-400" />
               {profile.coins.toLocaleString('pt-BR')}
             </span>
-            <span className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                onOpenDiamondMarket?.('pacotes');
+              }}
+              title="Abrir Mercado dos Diamantes"
+              className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200 px-2.5 py-1 rounded-lg bg-[#140F24] border border-sky-500/35 hover:border-sky-400 cursor-pointer"
+            >
               <Gem className="w-4 h-4 text-sky-400" />
-              {profile.crystals.toLocaleString('pt-BR')}
-            </span>
+              <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -567,6 +594,101 @@ export function CharacterSelectScreen({
                     )}
                   </div>
                 )}
+
+                {/* Cosmetic Visual Customization & Mount Appearance (Zero Combat Stats) */}
+                {(() => {
+                  const pe = profile.premiumEconomy;
+                  const ownedIds = new Set(pe?.ownedProductIds ?? []);
+                  const unlockedCosmetics = DEFAULT_PREMIUM_PRODUCTS.filter(
+                    (p) =>
+                      ownedIds.has(p.id) &&
+                      ((p.utilityType === 'hero_skin' && (!p.heroId || p.heroId === inspectId)) ||
+                        p.utilityType === 'weapon_skin' ||
+                        p.utilityType === 'armor_skin' ||
+                        p.utilityType === 'mount_appearance' ||
+                        p.utilityType === 'skill_vfx' ||
+                        p.utilityType === 'entrance_effect')
+                  );
+                  const eq = pe?.equippedCosmetics;
+                  return (
+                    <div className="mt-5 pt-4 border-t border-white/10 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-display font-bold text-sky-200">
+                          <Sparkles className="w-4 h-4 text-sky-400" />
+                          <span>Personalização Visual &amp; Montaria (100% Cosmético)</span>
+                        </div>
+                        {onOpenDiamondMarket && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playUiClick();
+                              onOpenDiamondMarket('vitrine', 'personagens');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 cursor-pointer"
+                          >
+                            + Aparências &amp; Montarias
+                          </button>
+                        )}
+                      </div>
+
+                      {unlockedCosmetics.length === 0 ? (
+                        <p className="text-[11px] text-slate-400">
+                          Desbloqueie skins de herói, visuais de armas/armaduras, montarias temáticas e efeitos especiais no Mercado dos Diamantes.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {unlockedCosmetics.map((cos) => {
+                            type CosmeticSlotArg =
+                              | 'hero_skin'
+                              | 'weapon_skin'
+                              | 'armor_skin'
+                              | 'mount'
+                              | 'skill_vfx'
+                              | 'entrance_effect';
+                            const slot: CosmeticSlotArg =
+                              cos.utilityType === 'mount_appearance'
+                                ? 'mount'
+                                : (cos.utilityType as CosmeticSlotArg);
+                            const isActive =
+                              slot === 'hero_skin'
+                                ? eq?.heroSkins?.[inspectId] === cos.id
+                                : slot === 'weapon_skin'
+                                  ? eq?.weaponSkinId === cos.id
+                                  : slot === 'armor_skin'
+                                    ? eq?.armorSkinId === cos.id
+                                    : slot === 'mount'
+                                      ? eq?.mountId === cos.id
+                                      : slot === 'skill_vfx'
+                                        ? eq?.skillVfxId === cos.id
+                                        : eq?.entranceEffectId === cos.id;
+                            return (
+                              <button
+                                key={cos.id}
+                                type="button"
+                                onClick={() => {
+                                  if (!onEquipCosmetic) return;
+                                  audioEngine.playUiClick();
+                                  void onEquipCosmetic(
+                                    slot,
+                                    isActive ? null : cos.id,
+                                    slot === 'hero_skin' ? cos.heroId ?? inspectId : undefined
+                                  );
+                                }}
+                                className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                  isActive
+                                    ? 'bg-sky-500/25 border-sky-300 text-sky-100'
+                                    : 'bg-[#141022] border-white/10 text-slate-300 hover:border-sky-400/45'
+                                }`}
+                              >
+                                {isActive ? `✓ ${cos.name}` : cos.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Tactical Synergy Passive */}
                 <div

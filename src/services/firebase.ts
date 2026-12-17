@@ -52,6 +52,10 @@ import {
   WorldBossHistoryDoc,
 } from '../types/multiplayer';
 import { PlayerProfile } from '../types/game';
+import {
+  extractRemoteCoinBalance,
+  extractRemoteDiamondBalance,
+} from './currencySync';
 import { getCombinedHeroCombatStats, normalizeEconomyState } from './storage';
 
 import { getCanonicalAppUrl, isStandalonePwa, OFFICIAL_APP_HOST } from '../config/appConfig';
@@ -473,6 +477,48 @@ export interface CloudUserRecord {
   profileData: Partial<PlayerProfile> | null;
 }
 
+export interface CloudUserSnapshotPayload {
+  uid: string;
+  guildId: string;
+  profileData: Partial<PlayerProfile> | null;
+  diamonds: number | null;
+  coins: number | null;
+  accountLevel: number | null;
+  fromCache: boolean;
+}
+
+function buildResolvedCloudProfileData(
+  rawDoc: Record<string, unknown>
+): Partial<PlayerProfile> | null {
+  const base =
+    rawDoc.profileData && typeof rawDoc.profileData === 'object'
+      ? ({ ...(rawDoc.profileData as Partial<PlayerProfile>) } as Partial<PlayerProfile>)
+      : null;
+
+  const resolvedDiamonds = extractRemoteDiamondBalance(rawDoc);
+  const resolvedCoins = extractRemoteCoinBalance(rawDoc);
+
+  if (!base && resolvedDiamonds === null && resolvedCoins === null) {
+    return null;
+  }
+
+  const next: Partial<PlayerProfile> = base ? { ...base } : {};
+  if (resolvedDiamonds !== null) {
+    next.crystals = resolvedDiamonds;
+  }
+  if (resolvedCoins !== null) {
+    next.coins = resolvedCoins;
+  }
+  if (
+    typeof rawDoc.accountLevel === 'number' &&
+    Number.isFinite(rawDoc.accountLevel) &&
+    next.accountLevel === undefined
+  ) {
+    next.accountLevel = Math.max(1, Math.min(999, Math.round(rawDoc.accountLevel)));
+  }
+  return next;
+}
+
 export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | null> {
   if (auth.currentUser?.uid === uid && !auth.currentUser.emailVerified) {
     return null;
@@ -481,20 +527,68 @@ export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | n
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
-    const data = snap.data();
+    const data = snap.data() as Record<string, unknown>;
     const guildId = typeof data.guildId === 'string' ? data.guildId : '';
     knownUserDocs.add(uid);
     knownUserGuildIds.set(uid, guildId);
     return {
       guildId,
-      profileData:
-        data.profileData && typeof data.profileData === 'object'
-          ? (data.profileData as Partial<PlayerProfile>)
-          : null,
+      profileData: buildResolvedCloudProfileData(data),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export function subscribeUserCloudProfile(
+  uid: string,
+  onUpdate: (payload: CloudUserSnapshotPayload) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!uid) return () => {};
+  if (auth.currentUser?.uid === uid && !auth.currentUser.emailVerified) {
+    return () => {};
+  }
+
+  const path = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
+
+  return onSnapshot(
+    userRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      if (snap.metadata.hasPendingWrites) return;
+      const data = snap.data() as Record<string, unknown>;
+      const guildId = typeof data.guildId === 'string' ? data.guildId : '';
+      knownUserDocs.add(uid);
+      knownUserGuildIds.set(uid, guildId);
+
+      const diamonds = extractRemoteDiamondBalance(data);
+      const coins = extractRemoteCoinBalance(data);
+      const rawLevel =
+        typeof data.accountLevel === 'number'
+          ? data.accountLevel
+          : (data.profileData as Record<string, unknown> | undefined)?.accountLevel;
+      const accountLevel =
+        typeof rawLevel === 'number' && Number.isFinite(rawLevel)
+          ? Math.max(1, Math.min(999, Math.round(rawLevel)))
+          : null;
+
+      onUpdate({
+        uid,
+        guildId,
+        profileData: buildResolvedCloudProfileData(data),
+        diamonds,
+        coins,
+        accountLevel,
+        fromCache: snap.metadata.fromCache,
+      });
+    },
+    (error) => {
+      onError?.(error);
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
 }
 
 function isFirestoreNotFoundError(err: unknown): boolean {

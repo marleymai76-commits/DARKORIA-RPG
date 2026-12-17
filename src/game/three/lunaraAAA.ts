@@ -15,6 +15,7 @@ import {
   createTaperedHairLockGeo,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
+import type { MountPoseState } from './models3d';
 
 export interface LunaraPbrTextures {
   midnightArmorColor: THREE.CanvasTexture;
@@ -44,6 +45,7 @@ export interface LunaraAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  setMountPose?: (pose: MountPoseState | null) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -1411,6 +1413,7 @@ export function buildLunaraAAAHeroRig(
   let heroFlashCountdown = 0;
   let heroRecoilZ = 0;
   let heroRecoilPitch = 0;
+  let mountPose: MountPoseState | null = null;
 
   const rig: LunaraAAAHeroHandle = {
     root,
@@ -1438,6 +1441,9 @@ export function buildLunaraAAAHeroRig(
         heroRecoilZ = -0.26;
         heroRecoilPitch = -0.22;
       }
+    },
+    setMountPose: (pose: MountPoseState | null) => {
+      mountPose = pose;
     },
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
       if (dt <= 0) return;
@@ -1484,11 +1490,15 @@ export function buildLunaraAAAHeroRig(
         rightLegRig.knee.rotation.x = ease * 0.35;
         head.rotation.x = -ease * 0.45;
         auraRing.visible = false;
+        contactShadow.visible = false;
         shieldDome.visible = false;
         return;
       }
       rig.deathProgress = 0;
-      auraRing.visible = true;
+      const mountBlend = mountPose?.active ? THREE.MathUtils.clamp(mountPose.blend, 0, 1) : 0;
+      const isMounted = mountBlend > 0.02;
+      auraRing.visible = !isMounted;
+      contactShadow.visible = !isMounted;
       root.rotation.y = targetYaw;
 
       const combatSpeed = Math.hypot(player.vx, player.vy);
@@ -1706,6 +1716,29 @@ export function buildLunaraAAAHeroRig(
         targetRightKneeX = 0.22 * stagger;
       }
 
+      if (mountBlend > 0.005 && mountPose) {
+        const mb = mountBlend;
+        targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, -0.78, mb);
+        targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, -0.78, mb);
+        targetLeftKneeX = THREE.MathUtils.lerp(targetLeftKneeX, 1.15, mb);
+        targetRightKneeX = THREE.MathUtils.lerp(targetRightKneeX, 1.15, mb);
+        targetLeftLegZ = THREE.MathUtils.lerp(targetLeftLegZ, -0.52, mb);
+        targetRightLegZ = THREE.MathUtils.lerp(targetRightLegZ, 0.52, mb);
+        if (player.swingAnimTimer <= 0 && rig.specialSpinTimer <= 0) {
+          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, -0.74, mb);
+          targetLeftArmY = THREE.MathUtils.lerp(targetLeftArmY, 0.1, mb);
+          targetLeftArmZ = THREE.MathUtils.lerp(targetLeftArmZ, -0.16, mb);
+          targetLeftForeX = THREE.MathUtils.lerp(targetLeftForeX, -0.52, mb);
+        }
+        targetBodyY = THREE.MathUtils.lerp(targetBodyY, 0, mb);
+        targetTorsoPitch = THREE.MathUtils.lerp(
+          targetTorsoPitch,
+          0.14 + mountPose.leanPitch + heroRecoilPitch,
+          mb
+        );
+        targetTorsoRoll = THREE.MathUtils.lerp(targetTorsoRoll, mountPose.bankRoll * 0.45, mb);
+      }
+
       const hitSquash = heroFlashCountdown > 0 ? 0.06 : 0;
       const breathScaleY = 1 + breath * 0.016 * idleWeight - hitSquash;
       const breathScaleXZ = 1 - breath * 0.008 * idleWeight + hitSquash * 0.8;
@@ -1745,10 +1778,27 @@ export function buildLunaraAAAHeroRig(
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, targetHeadY, 14, dt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, targetHeadX, 14, dt);
 
+      const mountWindExtra = mountPose?.active
+        ? mountPose.isBoosting
+          ? 0.46
+          : mountPose.isMoving
+            ? 0.26
+            : 0.12
+        : 0;
       const windAmp =
         (isShowcaseRun ? 0.54 : 0.24 + animSpeedRatio * 0.26) * moveWeight +
-        (showcaseAction === 'victory' || showcaseAction === 'skill' ? 0.22 : 0.09) * idleWeight;
-      const windSpeed = isShowcaseRun ? 8.2 : moveWeight > 0.2 ? 5.2 : 2.5;
+        (showcaseAction === 'victory' || showcaseAction === 'skill' ? 0.22 : 0.09) * idleWeight +
+        mountWindExtra * mountBlend;
+      const windSpeed =
+        mountPose?.active && (mountPose.isMoving || mountPose.isBoosting)
+          ? mountPose.isBoosting
+            ? 10.4
+            : 7.4
+          : isShowcaseRun
+            ? 8.2
+            : moveWeight > 0.2
+              ? 5.2
+              : 2.5;
       const w1 = Math.sin(elapsedSec * windSpeed);
 
       capeSeg1.rotation.x = THREE.MathUtils.damp(capeSeg1.rotation.x, 0.14 + windAmp * 0.7 + w1 * 0.06, 10, dt);

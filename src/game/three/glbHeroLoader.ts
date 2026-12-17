@@ -9,7 +9,7 @@ import {
 } from './glbAssetManager';
 import { safeDamp, safeFinite } from './graphicsIntegrity';
 import type { HeroShowcaseAction } from './kaelAAA';
-import type { HeroRig3D } from './models3d';
+import type { HeroRig3D, MountPoseState } from './models3d';
 
 export { clearHeroGlbCache };
 
@@ -185,6 +185,7 @@ export function attachGlbHeroSupport(
   let glbActive = false;
   let showcaseAction: HeroShowcaseAction = 'idle';
   let actionElapsed = 0;
+  let mountPose: MountPoseState | null = null;
 
   let specialSpinTimerVal = baseRig.specialSpinTimer;
   let lastSpecialCooldownVal = baseRig.lastSpecialCooldown;
@@ -579,6 +580,12 @@ export function attachGlbHeroSupport(
         glbLungeZ = 0.14;
       }
     },
+    setMountPose: (pose: MountPoseState | null) => {
+      mountPose = pose;
+      if (!baseRigDisposed) {
+        baseRig.setMountPose?.(pose);
+      }
+    },
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
       if (disposed) return;
 
@@ -673,8 +680,15 @@ export function attachGlbHeroSupport(
         baseRig.root.rotation.y = targetYaw;
       }
 
+      const mountBlend = mountPose?.active ? THREE.MathUtils.clamp(mountPose.blend, 0, 1) : 0;
+      const isMounted = mountBlend > 0.02;
+      const contactShadowObj = baseRig.root.getObjectByName('heroContactShadow');
+      if (contactShadowObj) {
+        contactShadowObj.visible = !isMounted;
+      }
+
       if (glbAuraRing) {
-        glbAuraRing.visible = true;
+        glbAuraRing.visible = !isMounted;
         glbAuraRing.rotation.z = safeElapsed * 0.65;
       }
 
@@ -775,6 +789,11 @@ export function attachGlbHeroSupport(
       }
       if (isVictory && !hasExactClip.victory) {
         posY += Math.abs(Math.sin(actionElapsed * 5.2)) * 0.08;
+      }
+      if (mountBlend > 0.005 && mountPose) {
+        posY -= 0.12 * mountBlend;
+        rotX += (0.14 + mountPose.leanPitch) * mountBlend;
+        rotZ += mountPose.bankRoll * 0.35 * mountBlend;
       }
 
       glbAnchor.position.set(0, posY, posZ);

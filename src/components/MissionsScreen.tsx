@@ -7,6 +7,7 @@ interface MissionsScreenProps {
   profile: PlayerProfile;
   onClaimMission: (missionId: string) => Promise<void> | void;
   onClaimWeeklyMission: (missionId: string) => Promise<void> | void;
+  onOpenFreeDiamonds?: () => void;
   onBack: () => void;
 }
 
@@ -14,6 +15,7 @@ export function MissionsScreen({
   profile,
   onClaimMission,
   onClaimWeeklyMission,
+  onOpenFreeDiamonds,
   onBack,
 }: MissionsScreenProps) {
   const [tab, setTab] = useState<'daily' | 'weekly'>('daily');
@@ -60,10 +62,18 @@ export function MissionsScreen({
               <Coins className="w-4 h-4 text-amber-400" />
               {profile.coins.toLocaleString('pt-BR')}
             </span>
-            <span className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                onOpenFreeDiamonds?.();
+              }}
+              className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 flex items-center gap-1.5 font-mono-num font-bold text-sky-200 cursor-pointer"
+              title="Ver Metas e Diamantes Gratuitos"
+            >
               <Gem className="w-4 h-4 text-sky-400" />
-              {profile.crystals.toLocaleString('pt-BR')}
-            </span>
+              <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -114,11 +124,26 @@ export function MissionsScreen({
           </button>
         </div>
 
-        <p className="text-xs text-slate-400">
-          {tab === 'daily'
-            ? 'Renovam todos os dias à meia-noite. Ótimas para ouro e evolução rápida.'
-            : 'Desafios de alto valor que renovam a cada semana ISO com grandes pacotes de cristais e XP.'}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-400">
+            {tab === 'daily'
+              ? 'Renovam todos os dias à meia-noite. Ótimas para ouro e evolução rápida.'
+              : 'Desafios de alto valor que renovam a cada semana ISO com grandes pacotes de cristais e XP.'}
+          </p>
+          {onOpenFreeDiamonds && (
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                onOpenFreeDiamonds();
+              }}
+              className="min-h-[36px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Gem className="w-3.5 h-3.5 text-sky-300" />
+              <span>Metas de Diamantes Gratuitos</span>
+            </button>
+          )}
+        </div>
 
         <div className="space-y-3.5">
           {activeMissions.map((mission) => {

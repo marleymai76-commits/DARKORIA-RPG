@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
+  ArrowUpDown,
   Backpack,
   Check,
   Coins,
@@ -43,9 +44,11 @@ import {
   getHeroLoadoutPassives,
   normalizeEconomyState,
 } from '../services/storage';
-import { EquipmentItem, EquipmentSlot, PlayerProfile } from '../types/game';
+import { EquipmentItem, EquipmentSlot, PlayerProfile, PremiumCategoryId } from '../types/game';
+import { DEFAULT_PREMIUM_PRODUCTS } from '../data/premiumEconomy';
 import type { MarketActionFeedback } from './ShopScreen';
 import { EmptySlotSilhouette, ShopItemArtwork } from './ShopItemArtwork';
+import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 
 interface InventoryScreenProps {
   profile: PlayerProfile;
@@ -58,6 +61,8 @@ interface InventoryScreenProps {
   onDismantleItem: (instanceId: string) => Promise<void> | void;
   onDismantleDuplicates: () => Promise<{ count: number; goldEarned: number }> | { count: number; goldEarned: number };
   onUseBagItem: (bagItemId: string) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
+  onAutoOrganizeInventory?: () => { ok: boolean; message: string } | void;
   onGoToShop: () => void;
   onGoToTreasures: () => void;
   onBack: () => void;
@@ -98,6 +103,8 @@ export function InventoryScreen({
   onDismantleItem,
   onDismantleDuplicates,
   onUseBagItem,
+  onOpenDiamondMarket,
+  onAutoOrganizeInventory,
   onGoToShop,
   onGoToTreasures,
   onBack,
@@ -217,10 +224,18 @@ export function InventoryScreen({
               <Coins className="w-4 h-4 text-amber-400" />
               {profile.coins.toLocaleString('pt-BR')}
             </span>
-            <span className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                onOpenDiamondMarket?.('pacotes');
+              }}
+              title="Abrir Mercado dos Diamantes"
+              className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200 px-2.5 py-1 rounded-lg bg-[#140F24] border border-sky-500/35 hover:border-sky-400 cursor-pointer"
+            >
               <Gem className="w-4 h-4 text-sky-400" />
-              {profile.crystals.toLocaleString('pt-BR')}
-            </span>
+              <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -502,6 +517,53 @@ export function InventoryScreen({
               >
                 Slots: {usedSlots}/{maxSlots}
               </span>
+
+              {onOpenDiamondMarket && maxSlots < 180 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenDiamondMarket('vitrine', 'conveniencia');
+                  }}
+                  className="min-h-[36px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  title="Expandir limite do cofre com diamantes"
+                >
+                  <Gem className="w-3.5 h-3.5 text-sky-300" />
+                  <span>+15 Slots</span>
+                </button>
+              )}
+
+              {filterSlot !== 'bag' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    if (profile.premiumEconomy?.autoOrganizeUnlocked && onAutoOrganizeInventory) {
+                      const res = onAutoOrganizeInventory();
+                      if (res) setBagNotice(res);
+                    } else if (onOpenDiamondMarket) {
+                      onOpenDiamondMarket('vitrine', 'conveniencia');
+                    }
+                  }}
+                  className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    profile.premiumEconomy?.autoOrganizeUnlocked
+                      ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+                      : 'bg-[#18132B] hover:bg-[#241C3D] border-purple-500/35 text-purple-200'
+                  }`}
+                  title={
+                    profile.premiumEconomy?.autoOrganizeUnlocked
+                      ? 'Ordenar inventário por equipado, raridade e nível'
+                      : 'Desbloquear Organizador Rúnico em Conveniência'
+                  }
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                  <span>
+                    {profile.premiumEconomy?.autoOrganizeUnlocked
+                      ? 'Organizar'
+                      : 'Auto-Organizar'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -883,6 +945,20 @@ export function InventoryScreen({
                                 ✦ {item.enchantment.label} +{item.enchantment.tier}
                               </div>
                             )}
+                            {(() => {
+                              const visualStyle =
+                                profile.premiumEconomy?.equipmentVisualStyles?.[item.instanceId];
+                              if (!visualStyle) return null;
+                              const styleName =
+                                DEFAULT_PREMIUM_PRODUCTS.find((p) => p.id === visualStyle.styleId)
+                                  ?.name ?? 'Estilo Astral';
+                              return (
+                                <div className="text-[11px] font-semibold text-sky-300 mt-0.5 flex items-center gap-1">
+                                  <Sparkles className="w-3 h-3 shrink-0" />
+                                  <span>Transmog: {styleName}</span>
+                                </div>
+                              );
+                            })()}
                             <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{item.description}</p>
                           </div>
                         </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, Clock, MapPin, ScrollText, Swords, Trophy, X } from 'lucide-react';
+import { Calendar, Clock, Gem, MapPin, ScrollText, Swords, Trophy, X } from 'lucide-react';
 import {
   type ActiveSeasonalEventPayload,
   type EventMapLocation,
@@ -18,6 +18,7 @@ interface SeasonalEventDetailsModalProps {
   onLocateOnMap: (event: ActiveSeasonalEventPayload, primaryLocation: EventMapLocation | null) => void;
   onParticipate?: (event: ActiveSeasonalEventPayload, primaryLocation: EventMapLocation | null) => void;
   onOpenChronicles?: () => void;
+  onOpenEventTreasures?: () => void;
 }
 
 export const SeasonalEventDetailsModal: React.FC<SeasonalEventDetailsModalProps> = ({
@@ -28,6 +29,7 @@ export const SeasonalEventDetailsModal: React.FC<SeasonalEventDetailsModalProps>
   onLocateOnMap,
   onParticipate,
   onOpenChronicles,
+  onOpenEventTreasures,
 }) => {
   if (!event) return null;
 
@@ -281,6 +283,22 @@ export const SeasonalEventDetailsModal: React.FC<SeasonalEventDetailsModalProps>
                 >
                   <ScrollText className="w-4 h-4 shrink-0" />
                   <span className="hidden sm:inline">Crônicas</span>
+                </button>
+              )}
+
+              {onOpenEventTreasures && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenEventTreasures();
+                  }}
+                  aria-label="Tesouro dos Eventos"
+                  title="Cosméticos e Coleções Comemorativas de Eventos"
+                  className="min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-bold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Gem className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span className="hidden sm:inline">Tesouro</span>
                 </button>
               )}
 

@@ -11,6 +11,16 @@ import {
   getDragonHeroSynergy,
   normalizeDragonTraining,
 } from '../data/dragons';
+import {
+  DRAGON_MOUNT_PROFILES,
+  DragonMountHudState,
+  DragonMountMode,
+  DragonMountPhase,
+  evaluateMountAreaRules,
+  getDragonMountTierPerks,
+  isDragonMountUnlocked,
+  MountAreaRules,
+} from '../data/dragonMount';
 import { BIOME_MONSTER_POOLS, BOSS_MAP, MONSTER_MAP, MONSTERS } from '../data/enemies';
 import { EVOLUTIONS } from '../data/evolutions';
 import { ENCHANTMENT_COLORS } from '../data/equipment';
@@ -335,6 +345,22 @@ export interface CompanionDragonEntity {
   training?: DragonTrainingStats;
   skillCooldowns?: [number, number, number];
   skillMaxCooldowns?: [number, number, number];
+  mountPhase?: DragonMountPhase;
+  mountMode?: DragonMountMode;
+  mountAltitude?: number;
+  mountMaxAltitude?: number;
+  mountVerticalVelocity?: number;
+  mountStamina?: number;
+  mountMaxStamina?: number;
+  mountBoost?: boolean;
+  mountGlide?: boolean;
+  mountSkillCooldown?: number;
+  mountSkillMaxCooldown?: number;
+  mountBankAngle?: number;
+  mountPitchAngle?: number;
+  mountTransitionTimer?: number;
+  mountJumpZ?: number;
+  mountJumpVz?: number;
 }
 
 export interface ProjectileEntity {
@@ -624,6 +650,13 @@ export class DarkoriaEngine {
   public dragonFrenzyTimer = 0;
   private theronHitCounter = 0;
   private theronShockwaveLock = false;
+  private prevToggleMountInput = false;
+  private prevTakeoffInput = false;
+  private prevLandInput = false;
+  private prevMountJumpInput = false;
+  private prevMountSkillInput = false;
+  private dismountAfterLanding = false;
+  private mountAreaNoticeShown = false;
   private readonly enemySnapOuter: EnemyEntity[] = [];
   private readonly enemySnapInner: EnemyEntity[] = [];
   private readonly closestEnemyScratch: EnemyEntity[] = [];
@@ -691,6 +724,11 @@ export class DarkoriaEngine {
       dragonId: DragonId;
       level: number;
       training?: Partial<DragonTrainingStats>;
+    } | null;
+    initialMountState?: {
+      mounted: boolean;
+      mode: DragonMountMode;
+      altitude: number;
     } | null;
     eggAlreadyOwned?: boolean;
     isSurvivalMode?: boolean;
@@ -877,14 +915,48 @@ export class DarkoriaEngine {
         Math.max(3.6, +(skillDefs[1].cooldown * dStats.cooldownMultiplier).toFixed(2)),
         Math.max(5.5, +(skillDefs[2].cooldown * dStats.cooldownMultiplier).toFixed(2)),
       ];
+      const mountProfile = DRAGON_MOUNT_PROFILES[options.activeDragon.dragonId];
+      const mountPerks = getDragonMountTierPerks(options.activeDragon.level);
+      const areaRules = this.getMountAreaRules();
+      const maxMountStamina = Math.round(mountProfile.maxStamina * mountPerks.staminaMultiplier);
+      const maxMountAltitude = Math.min(
+        areaRules.canFly ? areaRules.maxAllowedAltitude : mountProfile.maxAltitude,
+        Math.round(mountProfile.maxAltitude * mountPerks.maxAltitudeMultiplier)
+      );
+
+      let initPhase: DragonMountPhase = 'dismounted';
+      let initMode: DragonMountMode = 'ground';
+      let initAltitude = 0;
+
+      if (options.initialMountState?.mounted && mountPerks.mountUnlocked && areaRules.canMount) {
+        if (options.initialMountState.mode === 'air' && areaRules.canFly && !areaRules.autoLandOnEnter) {
+          initPhase = 'flying';
+          initMode = 'air';
+          initAltitude = Math.min(
+            maxMountAltitude,
+            Math.max(
+              mountProfile.minFlightAltitude,
+              options.initialMountState.altitude || mountProfile.minFlightAltitude
+            )
+          );
+        } else {
+          initPhase = 'mounted_ground';
+          initMode = 'ground';
+          initAltitude = 0;
+        }
+      }
+
+      const compStartX = initPhase !== 'dismounted' ? spawnX : Math.max(60, Math.min(this.worldSize - 60, spawnX - 72));
+      const compStartY = initPhase !== 'dismounted' ? spawnY : Math.max(60, Math.min(this.worldSize - 60, spawnY - 48));
+
       this.companion = {
         dragonId: options.activeDragon.dragonId,
         level: options.activeDragon.level,
-        x: Math.max(60, Math.min(this.worldSize - 60, spawnX - 72)),
-        y: Math.max(60, Math.min(this.worldSize - 60, spawnY - 48)),
+        x: compStartX,
+        y: compStartY,
         vx: 0,
         vy: 0,
-        facingAngle: 0,
+        facingAngle: spawnFacing,
         wingPhase: 0,
         attackTimer: 0.75,
         skillTimer: Math.min(2.6, maxCds[0] * 0.4),
@@ -898,6 +970,22 @@ export class DarkoriaEngine {
           Math.min(6.0, maxCds[2] * 0.45),
         ],
         skillMaxCooldowns: maxCds,
+        mountPhase: initPhase,
+        mountMode: initMode,
+        mountAltitude: initAltitude,
+        mountMaxAltitude: maxMountAltitude,
+        mountVerticalVelocity: 0,
+        mountStamina: maxMountStamina,
+        mountMaxStamina: maxMountStamina,
+        mountBoost: false,
+        mountGlide: false,
+        mountSkillCooldown: 0,
+        mountSkillMaxCooldown: mountProfile.specialSkill.cooldownSec,
+        mountBankAngle: 0,
+        mountPitchAngle: 0,
+        mountTransitionTimer: 0,
+        mountJumpZ: 0,
+        mountJumpVz: 0,
       };
 
       // Apply dragon aura & favored elemental synergy passive to the hero
@@ -1230,8 +1318,10 @@ export class DarkoriaEngine {
         grp.y = grp.homeY + Math.sin(grp.patrolAngle * 0.85) * (grp.patrolRadius * 0.72);
 
         const dist = Math.hypot(this.player.x - grp.x, this.player.y - grp.y);
+        const lowFlightForAmbush = (this.companion?.mountAltitude ?? 0) < 58;
         if (
           this.elapsedSec >= 1.2 &&
+          lowFlightForAmbush &&
           (dist <= grp.touchRadius || (grp.aggressive && dist <= grp.aggroRadius))
         ) {
           this.engageMonsterGroup(grp.id);
@@ -2785,24 +2875,27 @@ export class DarkoriaEngine {
     const speedFactor = Math.max(1, stats.flightSpeed / 290);
     comp.wingPhase += dt * (1.35 * speedFactor * (this.dragonFrenzyTimer > 0 ? 1.45 : 1));
 
-    // Smooth aerial orbital hover following the hero (faster follow with Velocidade training)
-    const orbitAngle = this.elapsedSec * (1.1 + speedFactor * 0.14) + Math.PI * 0.72;
-    const desiredX = p.x + Math.cos(orbitAngle) * 76;
-    const desiredY = p.y + Math.sin(orbitAngle) * 76;
-    const dx = desiredX - comp.x;
-    const dy = desiredY - comp.y;
-    const followRate = Math.min(1, dt * (6.2 * speedFactor));
-    comp.vx = (dx * followRate) / Math.max(0.001, dt);
-    comp.vy = (dy * followRate) / Math.max(0.001, dt);
-    comp.x += dx * followRate;
-    comp.y += dy * followRate;
+    // Smooth orbital follow ONLY when dismounted (mounted positions are locked in updateDragonMount)
+    if (!comp.mountPhase || comp.mountPhase === 'dismounted') {
+      const orbitAngle = this.elapsedSec * (1.1 + speedFactor * 0.14) + Math.PI * 0.72;
+      const desiredX = p.x + Math.cos(orbitAngle) * 76;
+      const desiredY = p.y + Math.sin(orbitAngle) * 76;
+      const dx = desiredX - comp.x;
+      const dy = desiredY - comp.y;
+      const followRate = Math.min(1, dt * (6.2 * speedFactor));
+      comp.vx = (dx * followRate) / Math.max(0.001, dt);
+      comp.vy = (dy * followRate) / Math.max(0.001, dt);
+      comp.x += dx * followRate;
+      comp.y += dy * followRate;
 
-    const nearest = this.findNearestEnemy(comp.x, comp.y, 430);
-    if (nearest) {
-      comp.facingAngle = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
-    } else if (Math.hypot(p.vx, p.vy) > 12) {
-      comp.facingAngle = Math.atan2(p.vy, p.vx);
+      const nearestPreview = this.findNearestEnemy(comp.x, comp.y, 430);
+      if (nearestPreview) {
+        comp.facingAngle = Math.atan2(nearestPreview.y - comp.y, nearestPreview.x - comp.x);
+      } else if (Math.hypot(p.vx, p.vy) > 12) {
+        comp.facingAngle = Math.atan2(p.vy, p.vx);
+      }
     }
+    const nearest = this.findNearestEnemy(comp.x, comp.y, 430);
 
     const synMults = this.dragonSynergyDef?.multipliers;
     const dDmgMult = synMults?.damageMultiplier ?? 1;
@@ -2810,9 +2903,12 @@ export class DarkoriaEngine {
     const dStatusMult = synMults?.statusPotencyMultiplier ?? 1;
     const ccPower = this.heroBalanceDef.balance.crowdControlPower;
 
-    // 1. Companion Dragon Auto-Attack (2x faster when Theron Convocação Suprema Frenzy is active)
+    // 1. Companion Dragon Auto-Attack (disabled in SafeZone or airborne PvP; 2x faster under Frenzy)
+    const areaRules = this.getMountAreaRules();
+    const allowDragonCombat =
+      !this.isSafeZone && !(this.isPvpArena && this.isPlayerAirborneMounted()) && areaRules.canUseMountedCombat !== false;
     comp.attackTimer -= combatDt;
-    if (comp.attackTimer <= 0 && nearest) {
+    if (comp.attackTimer <= 0 && nearest && allowDragonCombat) {
       comp.attackTimer = stats.attackCooldown / dAspdMult;
       comp.attackAnimTimer = 0.28;
       const a = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
@@ -3269,6 +3365,554 @@ export class DarkoriaEngine {
     return 'COMBO';
   }
 
+  public isPlayerMounted(): boolean {
+    const phase = this.companion?.mountPhase;
+    return Boolean(this.companion && phase && phase !== 'dismounted');
+  }
+
+  public isPlayerAirborneMounted(): boolean {
+    const comp = this.companion;
+    if (!comp) return false;
+    const p = comp.mountPhase;
+    return (
+      p === 'taking_off' ||
+      p === 'flying' ||
+      p === 'gliding' ||
+      p === 'landing' ||
+      (comp.mountAltitude ?? 0) > 10
+    );
+  }
+
+  public getMountAreaRules(): MountAreaRules {
+    return evaluateMountAreaRules({
+      mapId: this.map.id,
+      isSafeZone: this.isSafeZone,
+      isDungeon: this.map.id === 'deep_dungeon',
+      isPvpArena: this.isPvpArena,
+      isCampaignSanctum: Boolean(this.secretSanctum?.entered),
+      openWorldTile: this.openWorldTile,
+    });
+  }
+
+  public getActiveMountTransferState(): {
+    mounted: boolean;
+    mode: DragonMountMode;
+    altitude: number;
+  } | null {
+    const comp = this.companion;
+    if (!comp || !comp.mountPhase || comp.mountPhase === 'dismounted') {
+      return null;
+    }
+    return {
+      mounted: true,
+      mode: this.isPlayerAirborneMounted() ? 'air' : 'ground',
+      altitude: Math.max(0, Math.round(comp.mountAltitude ?? 0)),
+    };
+  }
+
+  private isSafeToLandAt(x: number, y: number, radius: number): boolean {
+    for (const obs of this.obstacles) {
+      if (Math.hypot(x - obs.x, y - obs.y) < radius + obs.radius - 4) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private resolveMountCollision(
+    entity: { x: number; y: number; radius: number },
+    altitude: number,
+    clearanceAltitude: number
+  ): void {
+    const center = this.worldSize * 0.5;
+    if (!Number.isFinite(entity.x)) entity.x = center;
+    if (!Number.isFinite(entity.y)) entity.y = center;
+    const pad = (Number.isFinite(entity.radius) ? entity.radius : 22) + 26;
+    const airborneAboveLowObstacles = altitude >= clearanceAltitude;
+
+    for (let pass = 0; pass < 2; pass++) {
+      if (entity.x < pad) entity.x = pad;
+      if (entity.y < pad) entity.y = pad;
+      if (entity.x > this.worldSize - pad) entity.x = this.worldSize - pad;
+      if (entity.y > this.worldSize - pad) entity.y = this.worldSize - pad;
+
+      for (const obs of this.obstacles) {
+        // Low ground obstacles can be flown over above obstacleClearanceAltitude; tall spires (variant === 2) still block flight
+        if (airborneAboveLowObstacles && obs.variant !== 2) continue;
+        const dx = entity.x - obs.x;
+        const dy = entity.y - obs.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        const minDist = entity.radius + (obs.variant === 2 && airborneAboveLowObstacles ? obs.radius * 0.82 : obs.radius);
+        if (dist < minDist) {
+          const push = minDist - dist;
+          entity.x += (dx / dist) * push;
+          entity.y += (dy / dist) * push;
+        }
+      }
+    }
+  }
+
+  private triggerMountedSpecialSkill(): void {
+    const comp = this.companion;
+    if (!comp) return;
+    const p = this.player;
+    const rules = this.getMountAreaRules();
+    if (!rules.canUseMountedCombat) {
+      this.pushWorldNotice(rules.lockReason ?? 'Combate montado indisponível nesta área.', 3.2);
+      return;
+    }
+
+    const profile = DRAGON_MOUNT_PROFILES[comp.dragonId];
+    const perks = getDragonMountTierPerks(comp.level);
+    const skill = profile.specialSkill;
+    if ((comp.mountSkillCooldown ?? 0) > 0) return;
+    if ((comp.mountStamina ?? 0) < skill.staminaCost) {
+      this.pushWorldNotice('Stamina da montaria insuficiente para habilidade!', 2.6);
+      return;
+    }
+
+    comp.mountSkillCooldown = skill.cooldownSec;
+    comp.mountSkillMaxCooldown = skill.cooldownSec;
+    comp.mountStamina = Math.max(0, (comp.mountStamina ?? 0) - skill.staminaCost);
+    comp.skillAnimTimer = 0.72;
+
+    const dragonStats = getDragonEffectiveStats(comp.dragonId, comp.level, comp.training);
+    const baseDamage = Math.round(
+      (dragonStats.attackDamage + p.damage * 0.75) * skill.damageFactor * perks.skillPowerMultiplier
+    );
+    const radius = Math.round(skill.radius * (perks.ancestralUpgradeUnlocked ? 1.14 : 1.0));
+    const dir = comp.facingAngle;
+
+    audioEngine.playDragonElementalRoar(comp.dragonId);
+    audioEngine.playDragonSkill();
+    this.triggerShake(0.24, 7);
+    this.spawnRing(p.x, p.y, 18, radius, skill.accentColor, 0.52, 7);
+    this.spawnBurst(p.x, p.y, skill.accentColor, 22);
+    this.addFloatingText(p.x, p.y - 44, `${skill.name.toUpperCase()}!`, skill.accentColor, 1.18);
+
+    if (comp.dragonId === 'ignar') {
+      // Surto Meteórico: forward surge + burn magma wave
+      const targetX = p.x + Math.cos(dir) * 145;
+      const targetY = p.y + Math.sin(dir) * 145;
+      p.x = targetX;
+      p.y = targetY;
+      this.resolveMountCollision(p, comp.mountAltitude ?? 0, profile.obstacleClearanceAltitude);
+      comp.x = p.x;
+      comp.y = p.y;
+      for (const e of this.fillEnemySnapshot()) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
+          e.burnTimer = Math.max(e.burnTimer, 3.8);
+          e.burnDps = Math.max(e.burnDps, Math.round(dragonStats.elementalPower * 1.15));
+          const ang = Math.atan2(e.y - p.y, e.x - p.x);
+          this.damageEnemy(e, baseDamage, true, Math.cos(ang) * 210, Math.sin(ang) * 210, true);
+        }
+      }
+    } else if (comp.dragonId === 'glacius') {
+      // Tempestade de Asas: freeze slow + rider shield
+      p.shieldTimer = Math.max(p.shieldTimer, 3.2);
+      for (const e of this.fillEnemySnapshot()) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
+          e.slowTimer = Math.max(e.slowTimer, 4.2);
+          const ang = Math.atan2(e.y - p.y, e.x - p.x);
+          this.damageEnemy(e, baseDamage, true, Math.cos(ang) * 170, Math.sin(ang) * 170, true);
+        }
+      }
+    } else if (comp.dragonId === 'sylvara') {
+      // Ciclone Esmeralda: 12% heal + poison wave
+      const healAmt = Math.max(15, Math.round(p.maxHp * 0.12 * (perks.ancestralUpgradeUnlocked ? 1.18 : 1.0)));
+      p.hp = Math.min(p.maxHp, p.hp + healAmt);
+      this.addFloatingText(p.x, p.y - 62, `+${healAmt} HP`, '#4ADE80', 1.08);
+      for (const e of this.fillEnemySnapshot()) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
+          e.poisonTimer = Math.max(e.poisonTimer, 4.6);
+          e.poisonDps = Math.max(e.poisonDps, Math.round(dragonStats.elementalPower * 1.05));
+          e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 2);
+          this.damageEnemy(e, baseDamage, false, 0, 0, true);
+        }
+      }
+    } else if (comp.dragonId === 'noxar') {
+      // Investida do Vazio: dash + stealth veil + 6 void blades
+      p.stealthTimer = Math.max(p.stealthTimer, 2.6);
+      p.iFrames = Math.max(p.iFrames, 0.45);
+      p.x += Math.cos(dir) * 135;
+      p.y += Math.sin(dir) * 135;
+      this.resolveMountCollision(p, comp.mountAltitude ?? 0, profile.obstacleClearanceAltitude);
+      comp.x = p.x;
+      comp.y = p.y;
+      for (const e of this.fillEnemySnapshot()) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
+          e.noxMarked = true;
+          this.damageEnemy(e, baseDamage, true, 0, 0, true);
+        }
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = dir + (i - 2.5) * 0.22;
+        this.spawnProjectile({
+          fromPlayer: true,
+          x: p.x,
+          y: p.y,
+          vx: Math.cos(a) * 680,
+          vy: Math.sin(a) * 680,
+          radius: 10,
+          damage: Math.round(baseDamage * 0.65),
+          isCrit: true,
+          color: '#A855F7',
+          glowColor: '#E879F9',
+          life: 0.78,
+          pierce: 3,
+          splashRadius: 0,
+          homing: false,
+          style: 'dagger',
+        });
+      }
+    } else {
+      // Aetherion — Soberania Solar: shield + push + stamina restore
+      const shieldAmt = Math.max(18, Math.round(p.maxHp * 0.16));
+      this.playerAbsorbShieldHp = Math.max(this.playerAbsorbShieldHp, shieldAmt);
+      p.shieldTimer = Math.max(p.shieldTimer, 3.6);
+      comp.mountStamina = Math.min(comp.mountMaxStamina ?? 135, (comp.mountStamina ?? 0) + 28);
+      for (const e of this.fillEnemySnapshot()) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
+          const ang = Math.atan2(e.y - p.y, e.x - p.x);
+          this.damageEnemy(e, baseDamage, true, Math.cos(ang) * 265, Math.sin(ang) * 265, true);
+        }
+      }
+    }
+  }
+
+  private updateDragonMount(
+    dt: number,
+    input: NetworkInputCommand,
+    mx: number,
+    my: number,
+    len: number
+  ): { handledMovement: boolean } {
+    const comp = this.companion;
+    const toggleMountPressed = Boolean(input.toggleMount && !this.prevToggleMountInput);
+    const takeoffPressed = Boolean(input.mountTakeoff && !this.prevTakeoffInput);
+    const landPressed = Boolean(input.mountLand && !this.prevLandInput);
+    const jumpPressed = Boolean(input.mountJump && !this.prevMountJumpInput);
+    const skillPressed = Boolean(input.mountSkill && !this.prevMountSkillInput);
+
+    this.prevToggleMountInput = Boolean(input.toggleMount);
+    this.prevTakeoffInput = Boolean(input.mountTakeoff);
+    this.prevLandInput = Boolean(input.mountLand);
+    this.prevMountJumpInput = Boolean(input.mountJump);
+    this.prevMountSkillInput = Boolean(input.mountSkill);
+
+    if (!comp) {
+      if (toggleMountPressed) {
+        this.pushWorldNotice('Choque e equipe um dragão para usar montaria!', 3.2);
+      }
+      return { handledMovement: false };
+    }
+
+    const p = this.player;
+    const profile = DRAGON_MOUNT_PROFILES[comp.dragonId];
+    const perks = getDragonMountTierPerks(comp.level);
+    const rules = this.getMountAreaRules();
+
+    if (comp.mountSkillCooldown && comp.mountSkillCooldown > 0) {
+      comp.mountSkillCooldown = Math.max(0, comp.mountSkillCooldown - dt);
+    }
+    if (!Number.isFinite(comp.mountMaxStamina ?? NaN) || (comp.mountMaxStamina ?? 0) <= 0) {
+      comp.mountMaxStamina = Math.round(profile.maxStamina * perks.staminaMultiplier);
+      comp.mountStamina = comp.mountMaxStamina;
+    }
+    comp.mountMaxAltitude = Math.min(
+      rules.canFly ? rules.maxAllowedAltitude : profile.maxAltitude,
+      Math.round(profile.maxAltitude * perks.maxAltitudeMultiplier)
+    );
+    comp.mountPhase = comp.mountPhase ?? 'dismounted';
+    comp.mountMode = comp.mountMode ?? 'ground';
+    comp.mountAltitude = comp.mountAltitude ?? 0;
+    comp.mountVerticalVelocity = comp.mountVerticalVelocity ?? 0;
+    comp.mountStamina = comp.mountStamina ?? comp.mountMaxStamina;
+
+    // Enforce area rules dynamically (e.g. sanctum interior entry, safe zone, PvP)
+    if (comp.mountPhase !== 'dismounted' && (!perks.mountUnlocked || !rules.canMount)) {
+      comp.mountPhase = 'dismounted';
+      comp.mountMode = 'ground';
+      comp.mountAltitude = 0;
+      comp.mountVerticalVelocity = 0;
+      comp.mountBoost = false;
+      comp.mountGlide = false;
+      this.dismountAfterLanding = false;
+      if (!this.mountAreaNoticeShown && rules.lockReason) {
+        this.mountAreaNoticeShown = true;
+        this.pushWorldNotice(rules.lockReason, 4.0);
+      }
+      return { handledMovement: false };
+    }
+
+    if (comp.mountPhase !== 'dismounted' && !rules.canFly && this.isPlayerAirborneMounted()) {
+      comp.mountPhase = 'mounted_ground';
+      comp.mountMode = 'ground';
+      comp.mountAltitude = 0;
+      comp.mountVerticalVelocity = 0;
+      comp.mountGlide = false;
+      if (!this.mountAreaNoticeShown && rules.lockReason) {
+        this.mountAreaNoticeShown = true;
+        this.pushWorldNotice(rules.lockReason, 4.0);
+      }
+    }
+
+    // Handle Mount / Dismount toggle
+    if (toggleMountPressed) {
+      if (!perks.mountUnlocked) {
+        this.pushWorldNotice(
+          `${profile.name}: ${perks.unlockRequirementLabel}`,
+          3.8
+        );
+      } else if (!rules.canMount) {
+        this.pushWorldNotice(rules.lockReason ?? 'Montaria indisponível aqui.', 3.4);
+      } else if (comp.mountPhase === 'dismounted') {
+        comp.mountPhase = 'mounting';
+        comp.mountMode = 'ground';
+        comp.mountAltitude = 0;
+        comp.mountTransitionTimer = 0.24;
+        comp.mountBoost = false;
+        comp.mountGlide = false;
+        this.dismountAfterLanding = false;
+        audioEngine.playDragonRoar(comp.dragonId);
+        this.spawnRing(p.x, p.y, 14, 95, profile.accentColor, 0.35, 4);
+      } else {
+        if ((comp.mountAltitude ?? 0) > 8 || this.isPlayerAirborneMounted()) {
+          comp.mountPhase = 'landing';
+          this.dismountAfterLanding = true;
+          this.pushWorldNotice('Pousando antes de desmontar...', 2.2);
+        } else {
+          comp.mountPhase = 'dismounted';
+          comp.mountMode = 'ground';
+          comp.mountAltitude = 0;
+          comp.mountVerticalVelocity = 0;
+          comp.mountBoost = false;
+          comp.mountGlide = false;
+          comp.mountBankAngle = 0;
+          comp.mountPitchAngle = 0;
+          comp.mountJumpZ = 0;
+          comp.mountJumpVz = 0;
+          this.spawnRing(p.x, p.y, 12, 76, profile.secondaryColor, 0.28, 3);
+        }
+      }
+    }
+
+    if (comp.mountPhase === 'dismounted') {
+      comp.mountAltitude = 0;
+      comp.mountBoost = false;
+      comp.mountGlide = false;
+      comp.mountBankAngle = 0;
+      comp.mountPitchAngle = 0;
+      comp.mountStamina = Math.min(
+        comp.mountMaxStamina,
+        comp.mountStamina + profile.groundStaminaRegen * perks.staminaMultiplier * dt * 1.15
+      );
+      return { handledMovement: false };
+    }
+
+    // Smooth mounting transition
+    if (comp.mountPhase === 'mounting') {
+      comp.mountTransitionTimer = Math.max(0, (comp.mountTransitionTimer ?? 0.24) - dt);
+      const tLerp = Math.min(1, dt * 16);
+      comp.x += (p.x - comp.x) * tLerp;
+      comp.y += (p.y - comp.y) * tLerp;
+      comp.facingAngle = p.facingAngle;
+      if (comp.mountTransitionTimer <= 0) {
+        comp.mountPhase = 'mounted_ground';
+        comp.mountMode = 'ground';
+        comp.x = p.x;
+        comp.y = p.y;
+      }
+      return { handledMovement: true };
+    }
+
+    // Mounted special skill trigger
+    if (skillPressed) {
+      this.triggerMountedSpecialSkill();
+    }
+
+    // Takeoff / Land transitions
+    const altDelta = Number.isFinite(input.altitudeDelta) ? Math.max(-1, Math.min(1, Number(input.altitudeDelta))) : 0;
+
+    if (comp.mountPhase === 'mounted_ground' && (takeoffPressed || altDelta > 0.35)) {
+      if (!rules.canFly) {
+        this.pushWorldNotice(rules.lockReason ?? 'Voo aéreo bloqueado nesta zona.', 3.2);
+      } else if ((comp.mountStamina ?? 0) < 12) {
+        this.pushWorldNotice('Stamina da montaria insuficiente para decolar!', 2.6);
+      } else {
+        comp.mountPhase = 'taking_off';
+        comp.mountMode = 'air';
+        comp.mountJumpZ = 0;
+        comp.mountJumpVz = 0;
+        this.dismountAfterLanding = false;
+        audioEngine.playDragonElementalRoar(comp.dragonId);
+        this.spawnRing(p.x, p.y, 16, 125, profile.accentColor, 0.42, 5);
+        this.spawnBurst(p.x, p.y, profile.accentColor, 12);
+      }
+    } else if (
+      (comp.mountPhase === 'flying' || comp.mountPhase === 'gliding' || comp.mountPhase === 'taking_off') &&
+      landPressed
+    ) {
+      comp.mountPhase = 'landing';
+      this.dismountAfterLanding = false;
+    }
+
+    // Altitude State Machine + Stamina Budget
+    let verticalVel = 0;
+    let boostActive = Boolean(input.mountBoost && (comp.mountStamina ?? 0) > 2);
+    let glideActive = false;
+
+    if (comp.mountPhase === 'taking_off') {
+      verticalVel = profile.climbRate * 1.45;
+      comp.mountAltitude += verticalVel * dt;
+      comp.mountStamina = Math.max(0, comp.mountStamina - profile.flightStaminaDrain * 1.3 * dt);
+      if (comp.mountAltitude >= profile.minFlightAltitude) {
+        comp.mountAltitude = profile.minFlightAltitude;
+        comp.mountPhase = 'flying';
+        comp.mountMode = 'air';
+      }
+    } else if (comp.mountPhase === 'landing') {
+      verticalVel = -profile.descendRate * 1.45;
+      comp.mountAltitude = Math.max(0, comp.mountAltitude + verticalVel * dt);
+      if (comp.mountAltitude <= 1) {
+        comp.mountAltitude = 0;
+        verticalVel = 0;
+        this.resolveWorldAndObstacleCollision(p);
+        this.spawnRing(p.x, p.y, 14, 118, profile.secondaryColor, 0.36, 5);
+        this.spawnBurst(p.x, p.y, profile.accentColor, 10);
+        if (this.dismountAfterLanding) {
+          comp.mountPhase = 'dismounted';
+          comp.mountMode = 'ground';
+          this.dismountAfterLanding = false;
+        } else {
+          comp.mountPhase = 'mounted_ground';
+          comp.mountMode = 'ground';
+        }
+        boostActive = false;
+      }
+    } else if (comp.mountPhase === 'flying' || comp.mountPhase === 'gliding') {
+      comp.mountMode = 'air';
+      if (altDelta > 0.1) {
+        verticalVel = profile.climbRate * altDelta * perks.turnMultiplier;
+        comp.mountPhase = 'flying';
+      } else if (altDelta < -0.1) {
+        verticalVel = profile.descendRate * altDelta;
+        comp.mountPhase = 'flying';
+      } else if (this.settings.autoGlideEnabled !== false && !boostActive) {
+        glideActive = true;
+        comp.mountPhase = 'gliding';
+        verticalVel = comp.mountAltitude > profile.minFlightAltitude + 4 ? -8 : 0;
+      } else {
+        comp.mountPhase = 'flying';
+      }
+
+      comp.mountAltitude = Math.max(
+        0,
+        Math.min(comp.mountMaxAltitude, comp.mountAltitude + verticalVel * dt)
+      );
+
+      if (altDelta < -0.25 && comp.mountAltitude <= profile.minFlightAltitude * 0.52) {
+        comp.mountPhase = 'landing';
+      }
+
+      const staminaRate = glideActive
+        ? -profile.glideStaminaRegen * perks.staminaMultiplier
+        : (profile.flightStaminaDrain + (boostActive ? profile.boostStaminaDrain : 0));
+      comp.mountStamina = Math.max(
+        0,
+        Math.min(comp.mountMaxStamina, comp.mountStamina - staminaRate * dt)
+      );
+
+      if (comp.mountStamina <= 0.1) {
+        comp.mountPhase = 'landing';
+        this.dismountAfterLanding = false;
+        boostActive = false;
+        this.pushWorldNotice('Stamina aérea esgotada — pousando com segurança!', 3.0);
+      }
+    } else {
+      // mounted_ground
+      comp.mountMode = 'ground';
+      comp.mountAltitude = 0;
+      if (jumpPressed && (comp.mountJumpZ ?? 0) <= 0.5) {
+        comp.mountJumpVz = 310;
+        this.spawnBurst(p.x, p.y, profile.accentColor, 6);
+      }
+      if ((comp.mountJumpZ ?? 0) > 0 || (comp.mountJumpVz ?? 0) > 0) {
+        comp.mountJumpVz = (comp.mountJumpVz ?? 0) - 960 * dt;
+        comp.mountJumpZ = Math.max(0, (comp.mountJumpZ ?? 0) + comp.mountJumpVz * dt);
+        if (comp.mountJumpZ <= 0) {
+          comp.mountJumpVz = 0;
+        }
+      }
+      if (boostActive && len > 0.08) {
+        comp.mountStamina = Math.max(0, comp.mountStamina - profile.boostStaminaDrain * 0.55 * dt);
+        if (comp.mountStamina <= 0.1) boostActive = false;
+      } else {
+        boostActive = false;
+        comp.mountStamina = Math.min(
+          comp.mountMaxStamina,
+          comp.mountStamina + profile.groundStaminaRegen * perks.staminaMultiplier * dt
+        );
+      }
+    }
+
+    comp.mountVerticalVelocity = verticalVel;
+    comp.mountBoost = boostActive;
+    comp.mountGlide = glideActive;
+
+    // Stealth on boost for Noxar
+    if (boostActive && profile.stealthOnBoost) {
+      p.stealthTimer = Math.max(p.stealthTimer, 0.28);
+    }
+
+    // Horizontal Movement, Turning & Banking
+    const isAirborne = this.isPlayerAirborneMounted();
+    const baseSpeed = isAirborne
+      ? glideActive
+        ? profile.flightSpeed * profile.glideSpeedMultiplier
+        : profile.flightSpeed
+      : len > 0.65
+        ? profile.groundRunSpeed
+        : profile.groundWalkSpeed;
+    const boostMult = boostActive ? (isAirborne ? profile.boostMultiplier : profile.boostMultiplier * 0.88) : 1.0;
+    const slowPenalty =
+      this.playerSlowTimer > 0 ? 1 - 0.44 * (1 - (profile.hazardResistance === 'slow' || profile.hazardResistance === 'all_debuffs' ? profile.resistancePct : 0)) : 1.0;
+    const totalSpeed = baseSpeed * perks.speedMultiplier * boostMult * slowPenalty;
+
+    if (len > 0.08) {
+      const desiredAngle = Math.atan2(my, mx);
+      const diff = this.normalizeAngle(desiredAngle - p.facingAngle);
+      const maxTurn = profile.turnRate * perks.turnMultiplier * dt;
+      if (Math.abs(diff) <= maxTurn) {
+        p.facingAngle = desiredAngle;
+      } else {
+        p.facingAngle = this.normalizeAngle(p.facingAngle + Math.sign(diff) * maxTurn);
+      }
+      comp.mountBankAngle = Math.max(-0.55, Math.min(0.55, diff * 0.85));
+      p.vx = mx * totalSpeed;
+      p.vy = my * totalSpeed;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.walkPhase += dt * (8 + totalSpeed * 0.022);
+    } else {
+      p.vx = 0;
+      p.vy = 0;
+      comp.mountBankAngle = (comp.mountBankAngle ?? 0) * Math.max(0, 1 - dt * 8);
+    }
+
+    comp.mountPitchAngle = Math.max(-0.38, Math.min(0.38, verticalVel / 220));
+    this.resolveMountCollision(p, comp.mountAltitude ?? 0, profile.obstacleClearanceAltitude);
+
+    comp.x = p.x;
+    comp.y = p.y;
+    comp.vx = p.vx;
+    comp.vy = p.vy;
+    comp.facingAngle = p.facingAngle;
+    comp.wingPhase += dt * (isAirborne ? (boostActive ? 3.1 : 2.1) : 1.45);
+
+    return { handledMovement: true };
+  }
+
   private updatePlayer(dt: number, input: NetworkInputCommand): void {
     const p = this.player;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
@@ -3430,7 +4074,11 @@ export class DarkoriaEngine {
       }
     }
 
-    if (this.dodgeActiveTimer > 0) {
+    const mountTick = this.updateDragonMount(dt, input, mx, my, len);
+
+    if (mountTick.handledMovement) {
+      // Mounted entity handles velocity, steering & altitude collisions
+    } else if (this.dodgeActiveTimer > 0) {
       this.dodgeActiveTimer = Math.max(0, this.dodgeActiveTimer - dt);
       p.vx = this.dodgeVx;
       p.vy = this.dodgeVy;
@@ -3456,19 +4104,21 @@ export class DarkoriaEngine {
       this.moveEntitySwept(p, p.x + p.vx * dt, p.y + p.vy * dt);
     }
 
-    if (this.manualAimAngle !== null && this.dodgeActiveTimer <= 0) {
-      p.facingAngle = this.manualAimAngle;
-      if (len > 0.08) {
+    if (!mountTick.handledMovement) {
+      if (this.manualAimAngle !== null && this.dodgeActiveTimer <= 0) {
+        p.facingAngle = this.manualAimAngle;
+        if (len > 0.08) {
+          p.walkPhase += dt * (9 + p.moveSpeed * 0.02);
+        }
+      } else if (len > 0.08 && this.dodgeActiveTimer <= 0) {
         p.walkPhase += dt * (9 + p.moveSpeed * 0.02);
+        if (p.swingAnimTimer <= 0) {
+          p.facingAngle = Math.atan2(my, mx);
+        }
       }
-    } else if (len > 0.08 && this.dodgeActiveTimer <= 0) {
-      p.walkPhase += dt * (9 + p.moveSpeed * 0.02);
-      if (p.swingAnimTimer <= 0) {
-        p.facingAngle = Math.atan2(my, mx);
-      }
-    }
 
-    this.resolveWorldAndObstacleCollision(p);
+      this.resolveWorldAndObstacleCollision(p);
+    }
 
     if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
     if (p.iFrames > 0) p.iFrames = Math.max(0, p.iFrames - dt);
@@ -4798,7 +5448,8 @@ export class DarkoriaEngine {
       this.resolveWorldAndObstacleCollision(e);
 
       const touchDist = Math.hypot(p.x - e.x, p.y - e.y);
-      if (touchDist < p.radius + e.radius - 2 && !(e.vanishTimer && e.vanishTimer > 0)) {
+      const playerAirborneHigh = (this.companion?.mountAltitude ?? 0) >= 52;
+      if (touchDist < p.radius + e.radius - 2 && !playerAirborneHigh && !(e.vanishTimer && e.vanishTimer > 0)) {
         if (p.stealthTimer <= 0 || e.kind === 'boss' || e.isEggGuardian) {
           this.damagePlayer(e.damage, e);
         }
@@ -6705,9 +7356,15 @@ export class DarkoriaEngine {
       Math.hypot(attacker.x - p.x, attacker.y - p.y) <= 220 + attacker.radius
         ? this.dragonSynergyDef.passiveAura.heroBuffPct
         : 0;
+    const mountedMitigation =
+      this.isPlayerMounted() && this.companion
+        ? DRAGON_MOUNT_PROFILES[this.companion.dragonId].hazardResistance === 'all_debuffs'
+          ? 0.1
+          : 0.06
+        : 0;
     const totalReduction = Math.min(
       0.84,
-      p.armor + shieldReduction + guardReduction + nearbyFrostReduction
+      p.armor + shieldReduction + guardReduction + nearbyFrostReduction + mountedMitigation
     );
     let finalDmg = Math.max(1, Math.round(rawDamage * (1 - totalReduction)));
     if (this.isDefending) {
@@ -7337,6 +7994,60 @@ export class DarkoriaEngine {
         })()
       : null;
 
+    const dragonMountHud: DragonMountHudState | null = this.companion
+      ? (() => {
+          const comp = this.companion;
+          const profile = DRAGON_MOUNT_PROFILES[comp.dragonId];
+          const perks = getDragonMountTierPerks(comp.level);
+          const rules = this.getMountAreaRules();
+          const maxAlt = comp.mountMaxAltitude ?? Math.round(profile.maxAltitude * perks.maxAltitudeMultiplier);
+          const curAlt = Math.max(0, Math.round(comp.mountAltitude ?? 0));
+          const maxStam = comp.mountMaxStamina ?? Math.round(profile.maxStamina * perks.staminaMultiplier);
+          const curStam = Math.max(0, Math.round(comp.mountStamina ?? maxStam));
+          const phase = comp.mountPhase ?? 'dismounted';
+          const mode = comp.mountMode ?? 'ground';
+          const mounted = phase !== 'dismounted';
+          const inFlight = this.isPlayerAirborneMounted();
+          const skillCd = Math.max(0, comp.mountSkillCooldown ?? 0);
+          const skillMaxCd = comp.mountSkillMaxCooldown ?? profile.specialSkill.cooldownSec;
+          return {
+            unlocked: perks.mountUnlocked,
+            unlockRequirementLabel: perks.unlockRequirementLabel,
+            tier: perks.stage,
+            tierLabel: perks.stageLabel,
+            phase,
+            mode,
+            mounted,
+            inFlight,
+            altitude: curAlt,
+            maxAltitude: maxAlt,
+            altitudePct: maxAlt > 0 ? Math.min(100, Math.round((curAlt / maxAlt) * 100)) : 0,
+            speed: Math.round(Math.hypot(this.player.vx, this.player.vy)),
+            stamina: curStam,
+            maxStamina: maxStam,
+            staminaPct: maxStam > 0 ? Math.min(100, Math.round((curStam / maxStam) * 100)) : 0,
+            boostActive: Boolean(comp.mountBoost),
+            glideActive: Boolean(comp.mountGlide),
+            canMountHere: rules.canMount,
+            canFlyHere: rules.canFly,
+            canUseCombatHere: rules.canUseMountedCombat,
+            lockReason: rules.lockReason,
+            mountSkillCooldown: skillCd,
+            mountSkillMaxCooldown: skillMaxCd,
+            mountSkillReady: mounted && rules.canUseMountedCombat && skillCd <= 0 && curStam >= profile.specialSkill.staminaCost,
+            mountSkillName: profile.specialSkill.name,
+            mountSkillShortLabel: profile.specialSkill.shortLabel,
+            dragonId: comp.dragonId,
+            dragonName: profile.name,
+            accentColor: profile.accentColor,
+            ancestralUnlocked: perks.ancestralUpgradeUnlocked,
+            legendaryVisualUnlocked: perks.legendaryVisualUnlocked,
+            specialFeatureLabel: profile.specialFeatureLabel,
+            hasSafeLandingBelow: this.isSafeToLandAt(this.player.x, this.player.y, this.player.radius),
+          };
+        })()
+      : null;
+
     const activeMainBoss = this.enemies.find((e) => e.kind === 'boss') ?? null;
     const activeGuardian = this.enemies.find((e) => e.isEggGuardian) ?? null;
     const featuredBoss = activeMainBoss ?? activeGuardian;
@@ -7513,6 +8224,7 @@ export class DarkoriaEngine {
           })()
         : null,
       companion: companionHud,
+      dragonMount: dragonMountHud,
       openWorld: {
         chestsOpened: this.chests.filter((c) => c.opened).length,
         chestsTotal: this.chests.length,

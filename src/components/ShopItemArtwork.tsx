@@ -11,7 +11,12 @@ interface ShopItemArtworkProps {
     | 'exchange'
     | 'crystal_pack'
     | 'starter_pack'
-    | 'season_pass';
+    | 'season_pass'
+    | 'hero_skin'
+    | 'mount'
+    | 'vfx'
+    | 'convenience'
+    | 'event_treasure';
   subLabel?: string;
   rarity: ItemRarity;
   size?: 'xs' | 'sm' | 'md' | 'lg';
@@ -104,7 +109,12 @@ type MotifKey =
   | 'exchange'
   | 'crystal_pack'
   | 'starter_pack'
-  | 'season_pass';
+  | 'season_pass'
+  | 'hero_skin'
+  | 'mount'
+  | 'vfx'
+  | 'convenience'
+  | 'event_treasure';
 
 function resolveMotif(
   category: ShopItemArtworkProps['category'],
@@ -119,6 +129,11 @@ function resolveMotif(
   if (category === 'crystal_pack') return 'crystal_pack';
   if (category === 'starter_pack') return 'starter_pack';
   if (category === 'season_pass') return 'season_pass';
+  if (category === 'hero_skin') return 'hero_skin';
+  if (category === 'mount') return 'mount';
+  if (category === 'vfx') return 'vfx';
+  if (category === 'convenience') return 'convenience';
+  if (category === 'event_treasure') return 'event_treasure';
 
   const idText = `${templateId} ${subType}`.toLowerCase();
   const text = `${subLabel} ${name} ${idText}`.toLowerCase();
@@ -340,6 +355,50 @@ function renderMotif(motif: MotifKey, primary: string, secondary: string, gradId
           <circle cx="24" cy="34" r="5" fill={secondary} />
           <circle cx="60" cy="20" r="6" fill={secondary} />
           <circle cx="96" cy="34" r="5" fill={secondary} />
+        </g>
+      );
+    case 'hero_skin':
+      return (
+        <g>
+          <path d="M28 96 C28 68 42 58 60 58 C78 58 92 68 92 96 Z" fill={`url(#${gradId})`} stroke={secondary} strokeWidth="2" />
+          <circle cx="60" cy="40" r="16" fill="#231c2e" stroke={primary} strokeWidth="2.2" />
+          <path d="M44 38 L60 20 L76 38 L68 42 L60 32 L52 42 Z" fill={primary} stroke={secondary} strokeWidth="1.2" />
+          <polygon points="60,64 66,76 60,88 54,76" fill={secondary} />
+        </g>
+      );
+    case 'mount':
+      return (
+        <g>
+          <path d="M30 88 C32 64 46 56 54 44 L48 26 L62 32 L72 22 L76 38 C86 44 92 58 88 88 Z" fill={`url(#${gradId})`} stroke={secondary} strokeWidth="2" strokeLinejoin="round" />
+          <circle cx="64" cy="40" r="3" fill={secondary} />
+          <path d="M38 66 Q58 60 76 74" fill="none" stroke={secondary} strokeWidth="2" strokeOpacity="0.7" />
+          <path d="M26 92 H94" stroke={primary} strokeWidth="3" strokeLinecap="round" />
+        </g>
+      );
+    case 'vfx':
+      return (
+        <g>
+          <circle cx="60" cy="60" r="32" fill="none" stroke={primary} strokeWidth="2.2" strokeDasharray="6 4" />
+          <circle cx="60" cy="60" r="20" fill="none" stroke={secondary} strokeWidth="1.6" />
+          <path d="M60 16 L66 50 L100 60 L66 70 L60 104 L54 70 L20 60 L54 50 Z" fill={`url(#${gradId})`} stroke={secondary} strokeWidth="1.5" />
+          <circle cx="60" cy="60" r="6" fill={secondary} />
+        </g>
+      );
+    case 'convenience':
+      return (
+        <g>
+          <path d="M34 24 H86 L68 56 L86 96 H34 L52 56 Z" fill={`url(#${gradId})`} stroke={secondary} strokeWidth="2.2" strokeLinejoin="round" />
+          <rect x="30" y="18" width="60" height="7" rx="3" fill={primary} stroke={secondary} strokeWidth="1.3" />
+          <rect x="30" y="95" width="60" height="7" rx="3" fill={primary} stroke={secondary} strokeWidth="1.3" />
+          <polygon points="60,64 72,88 48,88" fill={secondary} fillOpacity="0.65" />
+        </g>
+      );
+    case 'event_treasure':
+      return (
+        <g>
+          <path d="M26 36 L60 18 L94 36 L86 84 L60 102 L34 84 Z" fill={`url(#${gradId})`} stroke={secondary} strokeWidth="2.2" strokeLinejoin="round" />
+          <polygon points="60,34 75,58 60,82 45,58" fill={secondary} fillOpacity="0.5" stroke={secondary} strokeWidth="1.6" />
+          <circle cx="60" cy="58" r="6" fill={primary} />
         </g>
       );
     default: // relic

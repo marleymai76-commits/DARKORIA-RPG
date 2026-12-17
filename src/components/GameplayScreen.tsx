@@ -1956,6 +1956,11 @@ export function GameplayScreen({
             onToggleChat={handleToggleChat}
             onTogglePause={handleTogglePause}
             hideRightControls
+            hasCosmeticAura={Boolean(
+              profile.premiumEconomy?.equippedCosmetics?.collectionAuraId ||
+                profile.premiumEconomy?.equippedCosmetics?.heroSkins?.[hero.id] ||
+                profile.premiumEconomy?.equippedCosmetics?.entranceEffectId
+            )}
             rtStatus={
               openWorldTile
                 ? {

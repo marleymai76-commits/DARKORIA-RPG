@@ -11,6 +11,7 @@ import {
   createSculptedHumanHeadGeo,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
+import type { MountPoseState } from './models3d';
 
 export interface RykerPbrTextures {
   darkArmorColor: THREE.CanvasTexture;
@@ -44,6 +45,7 @@ export interface RykerAAAHeroHandle {
   lastSpecialCooldown: number;
   deathProgress: number;
   setShowcaseAction: (action: HeroShowcaseAction) => void;
+  setMountPose?: (pose: MountPoseState | null) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -1874,6 +1876,7 @@ export function buildRykerAAAHeroRig(
   let actionTimer = 0;
   let prevSwingTimer = 0;
   let swingParity = 1;
+  let rykerMountPose: MountPoseState | null = null;
 
   const setShowcaseAction = (action: HeroShowcaseAction) => {
     if (showcaseAction !== action) {
@@ -1901,6 +1904,9 @@ export function buildRykerAAAHeroRig(
     lastSpecialCooldown: 0,
     deathProgress: 0,
     setShowcaseAction,
+    setMountPose: (pose: MountPoseState | null) => {
+      rykerMountPose = pose;
+    },
     applyLoadout,
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
       if (dt <= 0) return;
@@ -1939,6 +1945,7 @@ export function buildRykerAAAHeroRig(
         rightLegRig.knee.rotation.x = ease * 0.3;
         head.rotation.x = -ease * 0.44;
         auraRing.visible = false;
+        shadow.visible = false;
         shieldDome.visible = false;
         afterimageGroup.visible = false;
         execSigil.visible = false;
@@ -1955,7 +1962,10 @@ export function buildRykerAAAHeroRig(
         return;
       }
       handle.deathProgress = 0;
-      auraRing.visible = true;
+      const mountBlend = rykerMountPose?.active ? THREE.MathUtils.clamp(rykerMountPose.blend, 0, 1) : 0;
+      const isMounted = mountBlend > 0.02;
+      auraRing.visible = !isMounted;
+      shadow.visible = !isMounted;
 
       const speedSq = player.vx * player.vx + player.vy * player.vy;
       const isMovingCombat = speedSq > 144;
@@ -1994,6 +2004,7 @@ export function buildRykerAAAHeroRig(
       let pelvisY = 0.84;
       let torsoPitch = 0.22; // Athletic forward stealth crouch lean
       let torsoYaw = -0.18;
+      let torsoRoll = 0;
       let headPitch = -0.16;
       let headYaw = 0.16;
 
@@ -2001,6 +2012,8 @@ export function buildRykerAAAHeroRig(
       let lKneeX = 0.44;
       let rHipX = 0.24;
       let rKneeX = 0.36;
+      let lHipZ = -0.04;
+      let rHipZ = 0.04;
 
       let rArmX = -0.46;
       let rArmZ = 0.52;
@@ -2411,6 +2424,27 @@ export function buildRykerAAAHeroRig(
         lArmZ = -0.42 - recoil * 0.24;
       }
 
+      if (mountBlend > 0.005 && rykerMountPose) {
+        const mb = mountBlend;
+        lHipX = THREE.MathUtils.lerp(lHipX, -0.78, mb);
+        rHipX = THREE.MathUtils.lerp(rHipX, -0.78, mb);
+        lKneeX = THREE.MathUtils.lerp(lKneeX, 1.15, mb);
+        rKneeX = THREE.MathUtils.lerp(rKneeX, 1.15, mb);
+        lHipZ = THREE.MathUtils.lerp(lHipZ, -0.52, mb);
+        rHipZ = THREE.MathUtils.lerp(rHipZ, 0.52, mb);
+        if (!isSwingCombat && handle.specialSpinTimer <= 0) {
+          lArmX = THREE.MathUtils.lerp(lArmX, -0.76, mb);
+          lArmY = THREE.MathUtils.lerp(lArmY, 0.14, mb);
+          lArmZ = THREE.MathUtils.lerp(lArmZ, -0.14, mb);
+          lForeX = THREE.MathUtils.lerp(lForeX, -0.54, mb);
+        }
+        bodyY = THREE.MathUtils.lerp(bodyY, 0, mb);
+        pelvisY = THREE.MathUtils.lerp(pelvisY, 0.88, mb);
+        torsoPitch = THREE.MathUtils.lerp(torsoPitch, 0.16 + rykerMountPose.leanPitch, mb);
+        torsoRoll = THREE.MathUtils.lerp(torsoRoll, rykerMountPose.bankRoll * 0.45, mb);
+        windIntensity = Math.max(windIntensity, rykerMountPose.isBoosting ? 3.8 : rykerMountPose.isMoving ? 2.8 : 1.6);
+      }
+
       // Apply smooth kinematics via frame-rate-independent damping
       const jointK = 16;
       bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, bodyY, jointK, safeDt);
@@ -2419,12 +2453,15 @@ export function buildRykerAAAHeroRig(
       pelvisGroup.position.y = THREE.MathUtils.damp(pelvisGroup.position.y, pelvisY, jointK, safeDt);
       torsoPivot.rotation.x = THREE.MathUtils.damp(torsoPivot.rotation.x, torsoPitch, jointK, safeDt);
       torsoPivot.rotation.y = THREE.MathUtils.damp(torsoPivot.rotation.y, torsoYaw, jointK, safeDt);
+      torsoPivot.rotation.z = THREE.MathUtils.damp(torsoPivot.rotation.z, torsoRoll, jointK, safeDt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, headPitch, jointK, safeDt);
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, headYaw, jointK, safeDt);
 
       leftLegRig.hip.rotation.x = THREE.MathUtils.damp(leftLegRig.hip.rotation.x, lHipX, jointK, safeDt);
+      leftLegRig.hip.rotation.z = THREE.MathUtils.damp(leftLegRig.hip.rotation.z, lHipZ, jointK, safeDt);
       leftLegRig.knee.rotation.x = THREE.MathUtils.damp(leftLegRig.knee.rotation.x, lKneeX, jointK, safeDt);
       rightLegRig.hip.rotation.x = THREE.MathUtils.damp(rightLegRig.hip.rotation.x, rHipX, jointK, safeDt);
+      rightLegRig.hip.rotation.z = THREE.MathUtils.damp(rightLegRig.hip.rotation.z, rHipZ, jointK, safeDt);
       rightLegRig.knee.rotation.x = THREE.MathUtils.damp(rightLegRig.knee.rotation.x, rKneeX, jointK, safeDt);
 
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, rArmX, jointK, safeDt);

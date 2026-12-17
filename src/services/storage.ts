@@ -55,6 +55,13 @@ import {
   HERO_SKILL_TREES,
   TITLE_MAP,
 } from '../data/progression';
+import {
+  BASE_LOADOUT_PRESETS,
+  createDefaultPremiumPlayerState,
+  getMaxEquipmentSlotsFromTier,
+  MAX_LOADOUT_PRESETS,
+  MAX_STORAGE_EXPANSION_TIER,
+} from '../data/premiumEconomy';
 import { VALID_DRAGON_IDS } from '../multiplayer/colyseusProtocol';
 import {
   BuybackEntry,
@@ -79,6 +86,7 @@ import {
   MarketTransaction,
   MatchResult,
   PlayerProfile,
+  PremiumPlayerState,
   WorldExplorationState,
   WorldSideQuestId,
 } from '../types/game';
@@ -230,6 +238,105 @@ export function normalizeEconomyState(
   };
 }
 
+export function normalizePremiumPlayerState(
+  rawPremium: Partial<PremiumPlayerState> | undefined
+): PremiumPlayerState {
+  const fallback = createDefaultPremiumPlayerState();
+  if (!rawPremium || typeof rawPremium !== 'object') return fallback;
+
+  const sanitizeStrArray = (arr: unknown, maxLen = 200): string[] =>
+    Array.isArray(arr)
+      ? Array.from(new Set(arr.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))).slice(
+          0,
+          maxLen
+        )
+      : [];
+
+  const rawEq = rawPremium.equippedCosmetics;
+  const heroSkins: Partial<Record<HeroId, string>> = {};
+  if (rawEq && typeof rawEq === 'object' && rawEq.heroSkins && typeof rawEq.heroSkins === 'object') {
+    for (const h of ['kael', 'lunara', 'morvan', 'ryker', 'theron'] as HeroId[]) {
+      const val = rawEq.heroSkins[h];
+      if (typeof val === 'string' && val.trim()) heroSkins[h] = val;
+    }
+  }
+
+  const equipmentVisualStyles: PremiumPlayerState['equipmentVisualStyles'] = {};
+  if (rawPremium.equipmentVisualStyles && typeof rawPremium.equipmentVisualStyles === 'object') {
+    for (const [eqId, vis] of Object.entries(rawPremium.equipmentVisualStyles)) {
+      if (
+        vis &&
+        typeof vis === 'object' &&
+        typeof vis.styleId === 'string' &&
+        typeof vis.styleName === 'string'
+      ) {
+        equipmentVisualStyles[eqId] = {
+          styleId: vis.styleId,
+          styleName: vis.styleName,
+          accentColor: typeof vis.accentColor === 'string' ? vis.accentColor : '#D4AF37',
+          appliedAt: Number(vis.appliedAt) || Date.now(),
+        };
+      }
+    }
+  }
+
+  const loadoutPresets = Array.isArray(rawPremium.loadoutPresets)
+    ? rawPremium.loadoutPresets
+        .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.equipped)
+        .slice(0, MAX_LOADOUT_PRESETS)
+    : [];
+
+  return {
+    ownedProductIds: sanitizeStrArray(rawPremium.ownedProductIds),
+    ownedRelicIds: sanitizeStrArray(rawPremium.ownedRelicIds),
+    claimedRelicMilestones: sanitizeStrArray(rawPremium.claimedRelicMilestones),
+    unlockedTitleIds: sanitizeStrArray(rawPremium.unlockedTitleIds),
+    unlockedAuraIds: sanitizeStrArray(rawPremium.unlockedAuraIds),
+    unlockedTransmogStyles: sanitizeStrArray(rawPremium.unlockedTransmogStyles),
+    equipmentVisualStyles,
+    cosmeticDust: Math.max(0, Math.floor(Number(rawPremium.cosmeticDust) || 0)),
+    astralCooldownAccelCharges: Math.max(
+      0,
+      Math.floor(Number(rawPremium.astralCooldownAccelCharges) || 0)
+    ),
+    storageExpansionTier: Math.max(
+      0,
+      Math.min(MAX_STORAGE_EXPANSION_TIER, Math.floor(Number(rawPremium.storageExpansionTier) || 0))
+    ),
+    unlockedLoadoutPresets: Math.max(
+      BASE_LOADOUT_PRESETS,
+      Math.min(
+        MAX_LOADOUT_PRESETS,
+        Math.floor(Number(rawPremium.unlockedLoadoutPresets) || BASE_LOADOUT_PRESETS)
+      )
+    ),
+    autoOrganizeUnlocked: Boolean(rawPremium.autoOrganizeUnlocked),
+    equippedCosmetics: {
+      heroSkins,
+      weaponSkinId: typeof rawEq?.weaponSkinId === 'string' ? rawEq.weaponSkinId : null,
+      armorSkinId: typeof rawEq?.armorSkinId === 'string' ? rawEq.armorSkinId : null,
+      mountId: typeof rawEq?.mountId === 'string' ? rawEq.mountId : null,
+      mountSaddleId: typeof rawEq?.mountSaddleId === 'string' ? rawEq.mountSaddleId : null,
+      mountArmorId: typeof rawEq?.mountArmorId === 'string' ? rawEq.mountArmorId : null,
+      mountFlightVfxId: typeof rawEq?.mountFlightVfxId === 'string' ? rawEq.mountFlightVfxId : null,
+      mountLandingVfxId: typeof rawEq?.mountLandingVfxId === 'string' ? rawEq.mountLandingVfxId : null,
+      mountRiderStyleId: typeof rawEq?.mountRiderStyleId === 'string' ? rawEq.mountRiderStyleId : null,
+      skillVfxId: typeof rawEq?.skillVfxId === 'string' ? rawEq.skillVfxId : null,
+      entranceEffectId: typeof rawEq?.entranceEffectId === 'string' ? rawEq.entranceEffectId : null,
+      emoteId: typeof rawEq?.emoteId === 'string' ? rawEq.emoteId : null,
+      collectionAuraId: typeof rawEq?.collectionAuraId === 'string' ? rawEq.collectionAuraId : null,
+    },
+    loadoutPresets,
+    claimedFreeMilestoneIds: sanitizeStrArray(rawPremium.claimedFreeMilestoneIds),
+    freeEarnedToday: Math.max(0, Math.floor(Number(rawPremium.freeEarnedToday) || 0)),
+    freeEarnedTodayDate:
+      typeof rawPremium.freeEarnedTodayDate === 'string' ? rawPremium.freeEarnedTodayDate : '',
+    freeEarnedWeek: Math.max(0, Math.floor(Number(rawPremium.freeEarnedWeek) || 0)),
+    freeEarnedWeekKey:
+      typeof rawPremium.freeEarnedWeekKey === 'string' ? rawPremium.freeEarnedWeekKey : '',
+  };
+}
+
 export function createDefaultProfile(): PlayerProfile {
   const starterItems = createStarterInventory();
   const starterWeapon = starterItems.find((i) => i.slot === 'weapon') ?? null;
@@ -323,6 +430,9 @@ export function createDefaultProfile(): PlayerProfile {
       swapControlSides: false,
       actionClusterOffsetX: 0,
       actionClusterOffsetY: 0,
+      mountClusterOffsetX: 0,
+      mountClusterOffsetY: 0,
+      autoGlideEnabled: true,
     },
     campaign: createDefaultCampaignState(playerId),
     economy: createDefaultEconomyState(),
@@ -820,6 +930,18 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         typeof raw.settings?.actionClusterOffsetY === 'number'
           ? Math.max(-60, Math.min(60, Math.round(raw.settings.actionClusterOffsetY)))
           : 0,
+      mountClusterOffsetX:
+        typeof raw.settings?.mountClusterOffsetX === 'number'
+          ? Math.max(-80, Math.min(80, Math.round(raw.settings.mountClusterOffsetX)))
+          : 0,
+      mountClusterOffsetY:
+        typeof raw.settings?.mountClusterOffsetY === 'number'
+          ? Math.max(-60, Math.min(60, Math.round(raw.settings.mountClusterOffsetY)))
+          : 0,
+      autoGlideEnabled:
+        typeof raw.settings?.autoGlideEnabled === 'boolean'
+          ? raw.settings.autoGlideEnabled
+          : true,
       showDamageNumbers:
         typeof raw.settings?.showDamageNumbers === 'boolean'
           ? raw.settings.showDamageNumbers
@@ -892,8 +1014,14 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
       }
       return normalizeCampaignState(raw.campaign, playerId, bpUnlockedDragonIds);
     })(),
-    economy: normalizeEconomyState(raw.economy),
+    economy: (() => {
+      const eco = normalizeEconomyState(raw.economy);
+      const prem = normalizePremiumPlayerState(raw.premiumEconomy);
+      const minSlots = getMaxEquipmentSlotsFromTier(prem.storageExpansionTier);
+      return eco.maxEquipmentSlots < minSlots ? { ...eco, maxEquipmentSlots: minSlots } : eco;
+    })(),
     battlePass: normalizeBattlePassState(raw.battlePass),
+    premiumEconomy: normalizePremiumPlayerState(raw.premiumEconomy),
   };
 }
 

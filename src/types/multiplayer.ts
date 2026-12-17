@@ -124,6 +124,8 @@ export interface RemotePlayer3DState {
   dragonLevel: number;
   dragonStage: DragonEvolutionStage | null;
   activeDragonSkillSlot: DragonSkillSlot | null;
+  mountPhase?: string | null;
+  mountAltitude?: number;
   isEnemyInPvP: boolean;
   lastSeenMs: number;
 }

@@ -5,6 +5,7 @@ import { AncientTreasuresScreen } from './components/AncientTreasuresScreen';
 import { BattlePassScreen } from './components/BattlePassScreen';
 import { CampaignScreen } from './components/CampaignScreen';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
+import { DiamondMarketModal, type DiamondMarketSectionTab } from './components/DiamondMarketModal';
 import { GameplayScreen } from './components/GameplayScreen';
 import { GlobalActiveEventsIndicator } from './components/GlobalActiveEventsIndicator';
 import { GlobalWorldEventAlert } from './components/GlobalWorldEventAlert';
@@ -92,8 +93,10 @@ import {
   instantiateEquipment,
   isItemCompatibleWithSlot,
   MAX_EQUIPMENT_LEVEL,
+  RARITY_META,
   resolveDefaultTargetSlot,
 } from './data/equipment';
+import { getMaxEquipmentSlotsFromTier } from './data/premiumEconomy';
 import { getHeroUpgradeCost, HERO_MAP, HERO_MAX_LEVEL } from './data/heroes';
 import {
   BLACKSMITH_RECIPE_MAP,
@@ -118,8 +121,10 @@ import {
 import { audioEngine } from './services/audio';
 import { campaignApiService } from './services/campaignApi';
 import { invalidateServerSession } from './services/clientAuth';
+import { syncDiamondsUI } from './services/currencySync';
 import { dragonPersistenceService } from './services/dragonPersistence';
 import { EconomyApiResult, economyApiService } from './services/economyApi';
+import { premiumEconomyApi } from './services/premiumEconomyApi';
 import { useGlobalSeasonalEvents } from './services/globalEventsSync';
 import { multiplayerService } from './services/multiplayer';
 import { AdminCommandCenter } from './components/AdminCommandCenter';
@@ -131,6 +136,7 @@ import {
   resolveGoogleRedirectResult,
   signOutUser,
   subscribeAuthState,
+  subscribeUserCloudProfile,
   syncCloudProfile,
 } from './services/firebase';
 import type { AdminAnnouncement } from './services/multiplayer';
@@ -163,6 +169,9 @@ import {
   MatchResult,
   PlayableArenaMode,
   PlayerProfile,
+  PremiumCategoryId,
+  PremiumLoadoutPreset,
+  PremiumPlayerState,
   ScreenId,
   WorldCoords,
   WorldEdgeDirection,
@@ -216,6 +225,11 @@ export default function App() {
   const [journalInitialTab, setJournalInitialTab] = useState<JournalTab | undefined>(undefined);
   const [journalThreatCoords, setJournalThreatCoords] = useState<string | null>(null);
   const [gameplayFocusedMapCoords, setGameplayFocusedMapCoords] = useState<string | null>(null);
+  const [diamondMarketOpen, setDiamondMarketOpen] = useState(false);
+  const [diamondMarketSection, setDiamondMarketSection] =
+    useState<DiamondMarketSectionTab>('vitrine');
+  const [diamondMarketCategory, setDiamondMarketCategory] =
+    useState<PremiumCategoryId>('destaques');
 
   const {
     activeEvents: activeSeasonalEvents,
@@ -229,6 +243,10 @@ export default function App() {
   const activeGuildIdRef = useRef<string>(activeGuildId);
   const activeGuildTagRef = useRef<string>(activeGuildTag);
   const hasPendingCloudSyncRef = useRef<boolean>(false);
+  const suppressNextCloudSyncProfileRef = useRef<PlayerProfile | null>(null);
+  const lastRemoteWalletRef = useRef<{ crystals: number; coins: number } | null>(null);
+  const lastFirestoreCrystalsSyncAtRef = useRef<number>(0);
+  const lastServerEconomyMutationAtRef = useRef<number>(0);
   const explicitLoginInProgressRef = useRef<boolean>(false);
   const inFlightClaimsRef = useRef<Set<string>>(new Set());
   const notifiedIncubationRef = useRef<Set<string>>(new Set());
@@ -236,6 +254,7 @@ export default function App() {
   useEffect(() => {
     latestProfileRef.current = profile;
     playerRepository.saveProfile(profile);
+    syncDiamondsUI(profile.crystals);
     audioEngine.configure(
       profile.settings.sfxEnabled,
       profile.settings.sfxVolume,
@@ -243,6 +262,10 @@ export default function App() {
       profile.settings.bgmVolume
     );
   }, [profile]);
+
+  useEffect(() => {
+    syncDiamondsUI(latestProfileRef.current.crystals);
+  }, [screen]);
 
   useEffect(() => {
     firebaseUserRef.current = firebaseUser;
@@ -322,6 +345,10 @@ export default function App() {
   // Continuous cloud auto-save with 4-second debounce whenever profile changes
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (suppressNextCloudSyncProfileRef.current === profile) {
+      suppressNextCloudSyncProfileRef.current = null;
+      return;
+    }
 
     hasPendingCloudSyncRef.current = true;
     const timerId = window.setTimeout(() => {
@@ -338,6 +365,98 @@ export default function App() {
       window.clearTimeout(timerId);
     };
   }, [profile, firebaseUser, activeGuildId, activeGuildTag]);
+
+  // Real-time Firestore listener on users/{uid} for instant diamond/coin & account updates
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !firebaseUser.emailVerified) {
+      lastRemoteWalletRef.current = null;
+      return;
+    }
+
+    const uid = firebaseUser.uid;
+    let firstSnapshot = true;
+
+    const unsubscribe = subscribeUserCloudProfile(
+      uid,
+      (cloud) => {
+        if (cloud.guildId !== activeGuildIdRef.current) {
+          setActiveGuildId(cloud.guildId);
+          if (!cloud.guildId) {
+            setActiveGuildTag('');
+          }
+        }
+
+        const curr = latestProfileRef.current;
+        const nextDiamonds = cloud.diamonds;
+        const nextCoins = cloud.coins;
+        const prevRemote = lastRemoteWalletRef.current;
+
+        const remoteWalletChangedSinceLastSnapshot =
+          prevRemote !== null &&
+          ((nextDiamonds !== null && nextDiamonds !== prevRemote.crystals) ||
+            (nextCoins !== null && nextCoins !== prevRemote.coins));
+
+        if (nextDiamonds !== null || nextCoins !== null) {
+          lastRemoteWalletRef.current = {
+            crystals: nextDiamonds ?? prevRemote?.crystals ?? curr.crystals,
+            coins: nextCoins ?? prevRemote?.coins ?? curr.coins,
+          };
+        }
+
+        if (nextDiamonds !== null) {
+          syncDiamondsUI(nextDiamonds);
+        }
+
+        const allowInitialAdopt = firstSnapshot && !hasPendingCloudSyncRef.current;
+        const allowLiveAdopt = !firstSnapshot && (!hasPendingCloudSyncRef.current || remoteWalletChangedSinceLastSnapshot);
+
+        const shouldUpdateCrystals =
+          nextDiamonds !== null &&
+          nextDiamonds !== curr.crystals &&
+          (allowInitialAdopt || allowLiveAdopt);
+
+        const shouldUpdateCoins =
+          nextCoins !== null &&
+          nextCoins !== curr.coins &&
+          (allowInitialAdopt || allowLiveAdopt);
+
+        const shouldUpdateLevel =
+          cloud.accountLevel !== null &&
+          cloud.accountLevel !== curr.accountLevel &&
+          (allowInitialAdopt || (!firstSnapshot && !hasPendingCloudSyncRef.current));
+
+        firstSnapshot = false;
+
+        if (!shouldUpdateCrystals && !shouldUpdateCoins && !shouldUpdateLevel) {
+          return;
+        }
+
+        if (shouldUpdateCrystals && nextDiamonds !== null) {
+          lastFirestoreCrystalsSyncAtRef.current = Date.now();
+        }
+
+        setProfile((prev) => {
+          const updated: PlayerProfile = {
+            ...prev,
+            ...(shouldUpdateCrystals && nextDiamonds !== null ? { crystals: nextDiamonds } : {}),
+            ...(shouldUpdateCoins && nextCoins !== null ? { coins: nextCoins } : {}),
+            ...(shouldUpdateLevel && cloud.accountLevel !== null
+              ? { accountLevel: cloud.accountLevel }
+              : {}),
+          };
+          suppressNextCloudSyncProfileRef.current = updated;
+          return updated;
+        });
+      },
+      (error) => {
+        console.warn('Firestore user profile real-time sync warning:', error);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
 
   // Zero-data-loss lifecycle auto-save flush on tab backgrounding, page hide, or unload
   useEffect(() => {
@@ -397,17 +516,36 @@ export default function App() {
   }, []);
 
   const applyServerEconomySnapshot = (
-    res: Pick<EconomyApiResult, 'persistenceStatus' | 'serverBalances' | 'bag' | 'unlockedRecipes'>
+    res: Pick<EconomyApiResult, 'persistenceStatus' | 'serverBalances' | 'bag' | 'unlockedRecipes'>,
+    options?: { fromPassiveHydrate?: boolean }
   ) => {
     if (res.persistenceStatus !== 'server_synced') return;
     if (!res.serverBalances && !res.bag && !res.unlockedRecipes) return;
+    if (!options?.fromPassiveHydrate && res.serverBalances) {
+      lastServerEconomyMutationAtRef.current = Date.now();
+    }
+    const preserveNewerFirestoreWallet =
+      Boolean(options?.fromPassiveHydrate) &&
+      lastFirestoreCrystalsSyncAtRef.current > lastServerEconomyMutationAtRef.current &&
+      lastRemoteWalletRef.current !== null;
+
     setProfile((prev) => {
       const prevEco = normalizeEconomyState(prev.economy);
       const balances = res.serverBalances;
+      const nextCoins = preserveNewerFirestoreWallet
+        ? prev.coins
+        : balances
+          ? Math.max(0, balances.coins)
+          : prev.coins;
+      const nextCrystals = preserveNewerFirestoreWallet
+        ? prev.crystals
+        : balances
+          ? Math.max(0, balances.crystals)
+          : prev.crystals;
       return {
         ...prev,
-        coins: balances ? Math.max(0, balances.coins) : prev.coins,
-        crystals: balances ? Math.max(0, balances.crystals) : prev.crystals,
+        coins: nextCoins,
+        crystals: nextCrystals,
         campaign: balances
           ? {
               ...prev.campaign,
@@ -442,15 +580,163 @@ export default function App() {
       equipmentCount: targetProfile.inventory.length,
     });
     if (res.persistenceStatus === 'server_synced' && res.ok && !res.hydratedSeed) {
-      applyServerEconomySnapshot(res);
+      applyServerEconomySnapshot(res, { fromPassiveHydrate: true });
     }
     return res;
+  };
+
+  const openDiamondMarket = (
+    section: DiamondMarketSectionTab = 'vitrine',
+    category: PremiumCategoryId = 'destaques'
+  ) => {
+    setDiamondMarketSection(section);
+    setDiamondMarketCategory(category);
+    setDiamondMarketOpen(true);
+  };
+
+  const handleSyncPremiumEconomy = (payload: {
+    crystals?: number;
+    coins?: number;
+    premiumEconomy?: PremiumPlayerState;
+    maxEquipmentSlots?: number;
+  }) => {
+    if (typeof payload.crystals === 'number') {
+      lastServerEconomyMutationAtRef.current = Date.now();
+      syncDiamondsUI(payload.crystals);
+    }
+    setProfile((prev) => {
+      const prevEco = normalizeEconomyState(prev.economy);
+      const tierSlots = payload.premiumEconomy
+        ? getMaxEquipmentSlotsFromTier(payload.premiumEconomy.storageExpansionTier)
+        : prevEco.maxEquipmentSlots;
+      const nextMaxSlots = Math.max(
+        prevEco.maxEquipmentSlots,
+        tierSlots,
+        payload.maxEquipmentSlots ?? 0
+      );
+      return {
+        ...prev,
+        crystals: typeof payload.crystals === 'number' ? Math.max(0, payload.crystals) : prev.crystals,
+        coins: typeof payload.coins === 'number' ? Math.max(0, payload.coins) : prev.coins,
+        economy: {
+          ...prevEco,
+          maxEquipmentSlots: nextMaxSlots,
+        },
+        ...(payload.premiumEconomy ? { premiumEconomy: payload.premiumEconomy } : {}),
+      };
+    });
+  };
+
+  const handleEquipCosmetic = async (
+    slot:
+      | 'hero_skin'
+      | 'weapon_skin'
+      | 'armor_skin'
+      | 'mount'
+      | 'mount_saddle'
+      | 'mount_armor'
+      | 'mount_flight_vfx'
+      | 'mount_landing_vfx'
+      | 'mount_rider_style'
+      | 'skill_vfx'
+      | 'entrance_effect'
+      | 'emote'
+      | 'collection_aura',
+    cosmeticId: string | null,
+    heroId?: HeroId
+  ) => {
+    const res = await premiumEconomyApi.equipCosmetic({
+      playerId: profile.playerId,
+      slot,
+      productId: cosmeticId,
+      heroId,
+    });
+    if (res.ok && res.playerState) {
+      handleSyncPremiumEconomy({ premiumEconomy: res.playerState });
+    }
+  };
+
+  const handleSaveLoadoutPreset = async (slotIndex: number, name: string) => {
+    const eqCos = profile.premiumEconomy?.equippedCosmetics;
+    const preset: PremiumLoadoutPreset = {
+      id: `preset_${slotIndex + 1}`,
+      name,
+      equipped: { ...profile.equipped },
+      heroSkinId: eqCos?.heroSkins?.[profile.selectedHeroId] ?? null,
+      weaponSkinId: eqCos?.weaponSkinId ?? null,
+      armorSkinId: eqCos?.armorSkinId ?? null,
+      mountId: eqCos?.mountId ?? null,
+      updatedAt: Date.now(),
+    };
+    const res = await premiumEconomyApi.savePreset({
+      playerId: profile.playerId,
+      preset,
+    });
+    if (res.ok && res.playerState) {
+      handleSyncPremiumEconomy({ premiumEconomy: res.playerState });
+    }
+  };
+
+  const handleApplyLoadoutPreset = (preset: PremiumLoadoutPreset) => {
+    const inventoryIds = new Set(profile.inventory.map((i) => i.instanceId));
+    setProfile((prev) => {
+      const filteredEquipped = { ...prev.equipped };
+      EQUIPMENT_SLOT_ORDER.forEach((slot) => {
+        const candidateId = preset.equipped[slot];
+        filteredEquipped[slot] = candidateId && inventoryIds.has(candidateId) ? candidateId : null;
+      });
+      return {
+        ...prev,
+        equipped: filteredEquipped,
+      };
+    });
+  };
+
+  const handleAutoOrganizeInventory = (): { ok: boolean; message: string } => {
+    if (!profile.premiumEconomy?.autoOrganizeUnlocked) {
+      openDiamondMarket('vitrine', 'conveniencia');
+      return { ok: false, message: 'Desbloqueie o Organizador Rúnico na aba Conveniência.' };
+    }
+    const equippedSet = new Set(getEquippedInstanceIds(profile.equipped));
+    setProfile((prev) => {
+      const sorted = [...prev.inventory].sort((a, b) => {
+        const aEq = equippedSet.has(a.instanceId) ? 1 : 0;
+        const bEq = equippedSet.has(b.instanceId) ? 1 : 0;
+        if (aEq !== bEq) return bEq - aEq;
+        const rDiff = RARITY_META[b.rarity].order - RARITY_META[a.rarity].order;
+        if (rDiff !== 0) return rDiff;
+        if (b.level !== a.level) return b.level - a.level;
+        return a.name.localeCompare(b.name, 'pt-BR');
+      });
+      return { ...prev, inventory: sorted };
+    });
+    return {
+      ok: true,
+      message: 'Inventário organizado automaticamente por equipado, raridade e nível.',
+    };
   };
 
   // Hydrate server-side authoritative economy ledger on boot / auth change and when opening economy screens
   useEffect(() => {
     if (!authReady) return;
     void syncServerEconomyWallet(latestProfileRef.current);
+    void premiumEconomyApi
+      .hydrateState(
+        latestProfileRef.current.playerId,
+        latestProfileRef.current.premiumEconomy
+      )
+      .then((res) => {
+        if (res.ok && res.playerState) {
+          handleSyncPremiumEconomy({
+            crystals: res.serverBalances?.crystals,
+            coins: res.serverBalances?.coins,
+            premiumEconomy: res.playerState,
+            maxEquipmentSlots: getMaxEquipmentSlotsFromTier(
+              res.playerState.storageExpansionTier
+            ),
+          });
+        }
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, profile.playerId, firebaseUser?.uid]);
 
@@ -4548,6 +4834,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onOpenLogin={() => setLoginModalOpen(true)}
           onOpenGoogleDrive={() => setGoogleDriveOpen(true)}
+          onOpenDiamondMarket={openDiamondMarket}
           isAdmin={isAdminVerified}
           onOpenAdmin={() => {
             if (isAdminVerified) setAdminModalOpen(true);
@@ -4628,6 +4915,7 @@ export default function App() {
           onClaimReward={handleClaimBattlePassReward}
           onClaimBonusChest={handleClaimBonusBattlePassChest}
           onClaimAll={handleClaimAllBattlePassRewards}
+          onOpenDiamondMarket={openDiamondMarket}
           onGoToDragons={() => setScreen('dragons')}
           onBack={() => setScreen('menu')}
         />
@@ -4662,6 +4950,8 @@ export default function App() {
             setInventoryInitialSlot(slot);
             setScreen('inventory');
           }}
+          onOpenDiamondMarket={openDiamondMarket}
+          onEquipCosmetic={handleEquipCosmetic}
           onBack={() => setScreen('menu')}
           onPlayNow={startNewHunt}
         />
@@ -4825,6 +5115,8 @@ export default function App() {
           onDismantleItem={handleDismantleItem}
           onDismantleDuplicates={handleDismantleDuplicateLv1Items}
           onUseBagItem={handleUseBagItem}
+          onOpenDiamondMarket={openDiamondMarket}
+          onAutoOrganizeInventory={handleAutoOrganizeInventory}
           onGoToShop={() => setScreen('shop')}
           onGoToTreasures={() => setScreen('treasures')}
           onBack={() => {
@@ -4852,6 +5144,7 @@ export default function App() {
           onUnlockHero={handleUnlockHero}
           onSelectHero={handleSelectHero}
           onOpenBattlePass={() => setScreen('battle_pass')}
+          onOpenDiamondMarket={openDiamondMarket}
           onGrantMonetizationRewards={async ({
             coins,
             crystals,
@@ -4882,12 +5175,15 @@ export default function App() {
                 rolledItem = instantiateEquipment(pick, 1);
               }
             }
-            setProfile((prev) => ({
-              ...prev,
-              coins: prev.coins + Math.max(0, Math.round(coins)),
-              crystals: prev.crystals + Math.max(0, Math.round(crystals)),
-              inventory: rolledItem ? [rolledItem, ...prev.inventory] : prev.inventory,
-            }));
+            if (rolledItem) {
+              setProfile((prev) => ({
+                ...prev,
+                inventory: [rolledItem!, ...prev.inventory],
+              }));
+            }
+            if (coins > 0 || crystals > 0) {
+              await syncServerEconomyWallet(latestProfileRef.current);
+            }
             return rolledItem;
           }}
           onGoToInventory={() => setScreen('inventory')}
@@ -4900,6 +5196,7 @@ export default function App() {
           profile={profile}
           onClaimMission={handleClaimMission}
           onClaimWeeklyMission={handleClaimWeeklyMission}
+          onOpenFreeDiamonds={() => openDiamondMarket('gratuitos')}
           onBack={() => setScreen('menu')}
         />
       )}
@@ -4917,6 +5214,10 @@ export default function App() {
           onUnequipSlot={handleUnequipSlot}
           onOpenLogin={() => setLoginModalOpen(true)}
           onOpenGoogleDrive={() => setGoogleDriveOpen(true)}
+          onOpenDiamondMarket={openDiamondMarket}
+          onEquipCosmetic={handleEquipCosmetic}
+          onSaveLoadoutPreset={handleSaveLoadoutPreset}
+          onApplyLoadoutPreset={handleApplyLoadoutPreset}
           onSignOut={handleSignOutAccount}
           onRefreshVerification={handleRefreshEmailVerification}
           onBack={() => setScreen('menu')}
@@ -4970,6 +5271,15 @@ export default function App() {
         />
       )}
 
+      <DiamondMarketModal
+        open={diamondMarketOpen}
+        profile={profile}
+        initialSection={diamondMarketSection}
+        initialCategory={diamondMarketCategory}
+        onSyncBalancesAndState={handleSyncPremiumEconomy}
+        onClose={() => setDiamondMarketOpen(false)}
+      />
+
       {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Screens */}
       {screen !== 'splash' &&
         screen !== 'gameplay' &&
@@ -5010,6 +5320,10 @@ export default function App() {
         event={selectedSeasonalEvent}
         serverNowMs={seasonalServerNowMs}
         onClose={() => setSelectedSeasonalEvent(null)}
+        onOpenEventTreasures={() => {
+          setSelectedSeasonalEvent(null);
+          openDiamondMarket('vitrine', 'temporadas');
+        }}
         onLocateOnMap={(_ev, primaryLocation: EventMapLocation | null) => {
           const coordsKey = primaryLocation?.coordsKey ?? '0,0';
           setSelectedSeasonalEvent(null);

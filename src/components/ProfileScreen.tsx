@@ -40,7 +40,16 @@ import { audioEngine } from '../services/audio';
 import { isAdminUser, resendVerificationEmail } from '../services/firebase';
 import { getAccountXpForLevel } from '../services/storage';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
-import { EquipmentItem, EquipmentSlot, HeroId, PlayerProfile } from '../types/game';
+import { DEFAULT_PREMIUM_PRODUCTS, RELIC_SETS } from '../data/premiumEconomy';
+import {
+  EquipmentItem,
+  EquipmentSlot,
+  HeroId,
+  PlayerProfile,
+  PremiumCategoryId,
+  PremiumLoadoutPreset,
+} from '../types/game';
+import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { HeroAvatar } from './HeroAvatar';
 import { HunterEquipmentPanel } from './HunterEquipmentPanel';
 import { LobbyHeroStage3D } from './LobbyHeroStage3D';
@@ -55,6 +64,22 @@ interface ProfileScreenProps {
   onUnequipSlot?: (slot: EquipmentSlot) => void;
   onOpenLogin: () => void;
   onOpenGoogleDrive?: () => void;
+  onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
+  onEquipCosmetic?: (
+    slot:
+      | 'hero_skin'
+      | 'weapon_skin'
+      | 'armor_skin'
+      | 'mount'
+      | 'skill_vfx'
+      | 'entrance_effect'
+      | 'emote'
+      | 'collection_aura',
+    cosmeticId: string | null,
+    heroId?: HeroId
+  ) => Promise<void> | void;
+  onSaveLoadoutPreset?: (slotIndex: number, name: string) => Promise<void> | void;
+  onApplyLoadoutPreset?: (preset: PremiumLoadoutPreset) => void;
   onSignOut: () => Promise<void>;
   onRefreshVerification: () => Promise<boolean>;
   onBack: () => void;
@@ -70,6 +95,10 @@ export function ProfileScreen({
   onUnequipSlot,
   onOpenLogin,
   onOpenGoogleDrive,
+  onOpenDiamondMarket,
+  onEquipCosmetic,
+  onSaveLoadoutPreset,
+  onApplyLoadoutPreset,
   onSignOut,
   onRefreshVerification,
   onBack,
@@ -270,6 +299,178 @@ export function ProfileScreen({
             onUnequipSlot={onUnequipSlot}
           />
         )}
+
+        {/* Aparência Astral, Relíquias & Loadouts Salvos */}
+        {(() => {
+          const pe = profile.premiumEconomy;
+          const unlockedPresets = pe?.unlockedLoadoutPresets ?? 2;
+          const presets = pe?.loadoutPresets ?? [];
+          const ownedCosmeticSet = new Set(pe?.ownedProductIds ?? []);
+          const eq = pe?.equippedCosmetics;
+          const activeAuraSet = RELIC_SETS.find((s) =>
+            s.milestones.some((m) => m.unlockAuraId && m.unlockAuraId === eq?.collectionAuraId)
+          );
+          const mountDef = DEFAULT_PREMIUM_PRODUCTS.find((p) => p.id === eq?.mountId);
+          const emoteDef = DEFAULT_PREMIUM_PRODUCTS.find((p) => p.id === eq?.emoteId);
+          const ownedEmotes = DEFAULT_PREMIUM_PRODUCTS.filter(
+            (p) => p.utilityType === 'emote' && ownedCosmeticSet.has(p.id)
+          );
+
+          return (
+            <section className="rounded-2xl bg-[#120F1D] border border-sky-500/30 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm sm:text-base font-bold text-sky-200 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-sky-400" />
+                    <span>Identidade Astral, Montaria &amp; Loadouts Rápidos</span>
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Relíquias, emotes, montarias visuais e predefinições de equipamento salvas
+                  </p>
+                </div>
+                {onOpenDiamondMarket && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenDiamondMarket('reliquias');
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-xs font-bold text-sky-200 cursor-pointer"
+                  >
+                    Mercado dos Diamantes →
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-xl bg-[#0D0A16] border border-white/10 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                    Montaria Visual
+                  </div>
+                  <div className="font-semibold text-amber-200 mt-1">
+                    {mountDef ? mountDef.name : 'Nenhuma equipada'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#0D0A16] border border-white/10 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                    Aura de Relíquia
+                  </div>
+                  <div className="font-semibold text-purple-200 mt-1">
+                    {activeAuraSet
+                      ? `${activeAuraSet.name}`
+                      : `${pe?.ownedRelicIds?.length ?? 0} relíquia(s) coletada(s)`}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#0D0A16] border border-white/10 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                    Emote Especial
+                  </div>
+                  <div className="font-semibold text-sky-200 mt-1">
+                    {emoteDef
+                      ? emoteDef.name
+                      : ownedEmotes.length > 0
+                        ? 'Disponível para equipar'
+                        : 'Nenhum desbloqueado'}
+                  </div>
+                  {ownedEmotes.length > 0 && onEquipCosmetic && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {ownedEmotes.map((em) => (
+                        <button
+                          key={em.id}
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playUiClick();
+                            void onEquipCosmetic('emote', eq?.emoteId === em.id ? null : em.id);
+                          }}
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold cursor-pointer ${
+                            eq?.emoteId === em.id
+                              ? 'bg-sky-500/25 border-sky-300 text-sky-100'
+                              : 'bg-black/40 border-white/15 text-slate-300'
+                          }`}
+                        >
+                          {em.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Loadout Presets */}
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-amber-200">
+                    Predefinições de Loadout ({presets.length}/{unlockedPresets} slots liberados)
+                  </span>
+                  {unlockedPresets < 5 && onOpenDiamondMarket && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onOpenDiamondMarket('vitrine', 'conveniencia');
+                      }}
+                      className="text-sky-300 hover:text-sky-200 font-semibold cursor-pointer"
+                    >
+                      + Desbloquear slot extra →
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {Array.from({ length: unlockedPresets }, (_, idx) => {
+                    const preset = presets[idx] ?? null;
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-xl bg-[#0D0A16] border border-purple-500/25 p-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-100 truncate">
+                            {preset ? preset.name : `Slot de Loadout #${idx + 1}`}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {preset
+                              ? `${Object.values(preset.equipped).filter(Boolean).length}/6 equipamentos`
+                              : 'Vazio — salve seu conjunto atual'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {preset && onApplyLoadoutPreset && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playUiClick();
+                                onApplyLoadoutPreset(preset);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              Usar
+                            </button>
+                          )}
+                          {onSaveLoadoutPreset && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playUiClick();
+                                void onSaveLoadoutPreset(
+                                  idx,
+                                  `${activeHero.name} #${idx + 1}`
+                                );
+                              }}
+                              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              Salvar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          );
+        })()}
 
         {/* Cloud Account Binding / Status */}
         <section className="rounded-2xl bg-[#120F1D] border border-amber-400/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

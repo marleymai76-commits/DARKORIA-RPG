@@ -8,6 +8,7 @@ import {
   Crown,
   Database,
   Download,
+  Gem,
   Gift,
   Globe,
   HardDrive,
@@ -43,8 +44,9 @@ import type { DragonId, HeroId, ItemRarity } from '../types/game';
 import type { GuildDoc } from '../types/multiplayer';
 import { AdminPlayBillingTab } from './AdminPlayBillingTab';
 import { AdminSeasonalEventsTab } from './AdminSeasonalEventsTab';
+import { AdminPremiumEconomyTab } from './AdminPremiumEconomyTab';
 
-type AdminTab = 'backup' | 'players' | 'live' | 'play_billing' | 'seasonal_events' | 'logs';
+type AdminTab = 'backup' | 'players' | 'live' | 'play_billing' | 'seasonal_events' | 'premium_economy' | 'logs';
 
 interface AuditLogItem {
   id: string;
@@ -291,8 +293,8 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     if (!selectedUser) return;
     const p = selectedUser.profileData as Record<string, unknown>;
     const eco = (p.economy as Record<string, unknown>) ?? {};
-    setEditCoins(String(eco.coins ?? 0));
-    setEditCrystals(String(eco.crystals ?? 0));
+    setEditCoins(String(p.coins ?? eco.coins ?? 0));
+    setEditCrystals(String(p.crystals ?? p.diamonds ?? p.gems ?? eco.crystals ?? 0));
     setEditLevel(String(selectedUser.accountLevel ?? p.accountLevel ?? 1));
     setEditXp(String(p.accountXp ?? 0));
   }, [selectedUser]);
@@ -400,6 +402,8 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
         ...prevProfile,
         accountLevel,
         accountXp,
+        coins,
+        crystals,
         economy: { ...prevEco, coins, crystals },
       };
 
@@ -407,6 +411,22 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
         accountLevel,
         profileData: nextProfile,
       });
+
+      const targetPlayerId =
+        typeof prevProfile.playerId === 'string' ? prevProfile.playerId.trim() : '';
+      if (targetPlayerId) {
+        try {
+          const authHdr = await getBearerHeader();
+          await fetch('/api/admin/economy/sync-wallet', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHdr },
+            body: JSON.stringify({ playerId: targetPlayerId, coins, crystals }),
+          });
+        } catch {
+          // Non-fatal if Express endpoint is offline in static preview
+        }
+      }
+
       await sendAudit(
         'PLAYER_EDIT_ACCOUNT',
         selectedUser.uid,
@@ -703,6 +723,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
           { id: 'live', label: 'Mundo Ao Vivo & Chat', icon: Globe },
           { id: 'play_billing', label: 'Play Billing', icon: ShieldAlert },
           { id: 'seasonal_events', label: 'Eventos Sazonais', icon: ScrollText },
+          { id: 'premium_economy', label: 'Economia Premium', icon: Gem },
           { id: 'logs', label: 'Logs', icon: ScrollText },
         ] as const).map((t) => {
           const Icon = t.icon;
@@ -748,6 +769,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
         <div className="max-w-5xl mx-auto flex flex-col gap-4">
           {tab === 'play_billing' && <AdminPlayBillingTab firebaseUser={firebaseUser} />}
           {tab === 'seasonal_events' && <AdminSeasonalEventsTab firebaseUser={firebaseUser} />}
+          {tab === 'premium_economy' && <AdminPremiumEconomyTab onShowToast={showToast} />}
           {/* TAB 1: BACKUP GERAL */}
           {tab === 'backup' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

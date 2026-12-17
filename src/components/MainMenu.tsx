@@ -45,9 +45,10 @@ import {
   subscribeCloudSyncStatus,
 } from '../services/firebase';
 import { getAccountXpForLevel, normalizeEconomyState } from '../services/storage';
-import { GameSettings, PlayerProfile, ScreenId } from '../types/game';
+import { GameSettings, PlayerProfile, PremiumCategoryId, ScreenId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
+import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 
 interface MainMenuProps {
   profile: PlayerProfile;
@@ -60,6 +61,7 @@ interface MainMenuProps {
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onOpenLogin: () => void;
   onOpenGoogleDrive?: () => void;
+  onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
   isAdmin?: boolean;
   onOpenAdmin?: () => void;
 }
@@ -96,6 +98,7 @@ export function MainMenu({
   onUpdateSettings,
   onOpenLogin,
   onOpenGoogleDrive,
+  onOpenDiamondMarket,
   isAdmin = false,
   onOpenAdmin,
 }: MainMenuProps) {
@@ -485,15 +488,28 @@ export function MainMenu({
               </span>
             </div>
 
-            <div
-              className="flex items-center gap-1.5 text-xs sm:text-sm"
-              title="Cristais Arcanos"
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                if (onOpenDiamondMarket) {
+                  onOpenDiamondMarket('vitrine', 'destaques');
+                } else {
+                  handleMenuAction('shop');
+                }
+              }}
+              className="darkoria-btn-press min-h-[34px] px-2.5 py-1 rounded-xl bg-[#140F26]/90 hover:bg-[#1E1638] border border-sky-400/40 hover:border-sky-300/75 flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer transition-colors"
+              title="Abrir Mercado dos Diamantes"
+              aria-label="Abrir Mercado dos Diamantes"
             >
               <Gem className="w-4 h-4 text-sky-400 shrink-0" />
-              <span className="font-mono-num font-bold text-sky-100">
+              <span
+                data-hud-diamonds=""
+                className="font-mono-num font-bold text-sky-100"
+              >
                 {profile.crystals.toLocaleString('pt-BR')}
               </span>
-            </div>
+            </button>
 
             {/* Quick Audio Drawer Trigger */}
             <div className="relative" ref={audioPanelRef}>
@@ -931,6 +947,24 @@ export function MainMenu({
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                 <span>Tesouros Ancestrais</span>
               </button>
+              {onOpenDiamondMarket && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenDiamondMarket('vitrine', 'destaques');
+                    }}
+                    className="inline-flex items-center gap-1 text-sky-200 hover:text-sky-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Gem className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Mercado dos Diamantes</span>
+                  </button>
+                </>
+              )}
               <span aria-hidden="true" className="text-slate-600">
                 ·
               </span>
