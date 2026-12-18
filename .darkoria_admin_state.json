@@ -1,6 +1,123 @@
 {
   "auditLogs": [
     {
+      "id": "log_mxsuzysa_ae66a6",
+      "timestamp": "2026-12-18T10:42:26.650Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsuz328_14f568",
+      "timestamp": "2026-12-18T10:41:45.536Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsuy0b0_41eefb",
+      "timestamp": "2026-12-18T10:40:55.308Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsursag_e0e20b",
+      "timestamp": "2026-12-18T10:36:04.984Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsujih5_12eda5",
+      "timestamp": "2026-12-18T10:29:39.017Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsuivvd_fc01ee",
+      "timestamp": "2026-12-18T10:29:09.721Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsuc05s_deaa5b",
+      "timestamp": "2026-12-18T10:23:48.688Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsub75y_d93c0e",
+      "timestamp": "2026-12-18T10:23:11.110Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsua2k4_a8d9d2",
+      "timestamp": "2026-12-18T10:22:18.484Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxstkhop_803025",
+      "timestamp": "2026-12-18T10:02:25.034Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxstjtst_42f16b",
+      "timestamp": "2026-12-18T10:01:54.077Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxsthlqs_7e9dd1",
+      "timestamp": "2026-12-18T10:00:10.324Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
+      "id": "log_mxstgrxf_442e68",
+      "timestamp": "2026-12-18T09:59:31.683Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
       "id": "log_mxrp7nav_761673",
       "timestamp": "2026-12-17T15:12:41.143Z",
       "adminEmail": "marleymai76@gmail.com",

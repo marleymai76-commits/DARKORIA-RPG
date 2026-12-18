@@ -41,6 +41,11 @@ import {
   WORLD_MAP_BY_COORDS,
 } from '../data/worldMap';
 import {
+  createDefaultSeason2PlayerState,
+  getSeason2TileById,
+  getSeason2TileByNumber,
+} from '../data/season2World';
+import {
   ALL_SIDE_QUEST_IDS,
   computePermanentExplorationBuffs,
   createDefaultPermanentBuffs,
@@ -87,6 +92,7 @@ import {
   MatchResult,
   PlayerProfile,
   PremiumPlayerState,
+  Season2PlayerState,
   WorldExplorationState,
   WorldSideQuestId,
 } from '../types/game';
@@ -337,6 +343,53 @@ export function normalizePremiumPlayerState(
   };
 }
 
+export function normalizeSeason2PlayerState(
+  raw?: Partial<Season2PlayerState> | null
+): Season2PlayerState {
+  const def = createDefaultSeason2PlayerState();
+  const numRaw = Number(raw?.currentTerritoryNumber);
+  const candidateNum =
+    Number.isInteger(numRaw) && numRaw >= 1 && numRaw <= 16 ? numRaw : def.currentTerritoryNumber;
+  const candidateTile = getSeason2TileByNumber(candidateNum);
+  const safeNum =
+    candidateTile && candidateTile.prototypePlayable !== false ? candidateNum : 6;
+
+  const discovered = new Set<string>(['s2_06']);
+  if (Array.isArray(raw?.discoveredTerritories)) {
+    for (const id of raw.discoveredTerritories) {
+      if (typeof id === 'string' && getSeason2TileById(id)) {
+        discovered.add(id);
+      }
+    }
+  }
+  const unlockedZaaps = new Set<string>(['s2_06']);
+  if (Array.isArray(raw?.unlockedZaaps)) {
+    for (const id of raw.unlockedZaaps) {
+      const tile = typeof id === 'string' ? getSeason2TileById(id) : null;
+      if (tile && tile.hasZaap) {
+        unlockedZaaps.add(tile.id);
+      }
+    }
+  }
+
+  return {
+    activeContinent:
+      raw?.activeContinent === 'despertar_dos_ceus' ? 'despertar_dos_ceus' : 'darkoria_classic',
+    currentTerritoryNumber: safeNum,
+    discoveredTerritories: Array.from(discovered),
+    unlockedZaaps: Array.from(unlockedZaaps),
+    defeatedTerritorialBosses: Array.isArray(raw?.defeatedTerritorialBosses)
+      ? raw.defeatedTerritorialBosses.filter((x): x is string => typeof x === 'string')
+      : [],
+    discoveredSecrets: Array.isArray(raw?.discoveredSecrets)
+      ? raw.discoveredSecrets.filter((x): x is string => typeof x === 'string')
+      : [],
+    unlockedDungeons: Array.isArray(raw?.unlockedDungeons)
+      ? raw.unlockedDungeons.filter((x): x is string => typeof x === 'string')
+      : [],
+  };
+}
+
 export function createDefaultProfile(): PlayerProfile {
   const starterItems = createStarterInventory();
   const starterWeapon = starterItems.find((i) => i.slot === 'weapon') ?? null;
@@ -437,6 +490,7 @@ export function createDefaultProfile(): PlayerProfile {
     campaign: createDefaultCampaignState(playerId),
     economy: createDefaultEconomyState(),
     battlePass: createDefaultBattlePassState(),
+    season2: createDefaultSeason2PlayerState(),
   };
 }
 
@@ -1022,6 +1076,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
     })(),
     battlePass: normalizeBattlePassState(raw.battlePass),
     premiumEconomy: normalizePremiumPlayerState(raw.premiumEconomy),
+    season2: normalizeSeason2PlayerState(raw.season2),
   };
 }
 

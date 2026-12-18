@@ -33,6 +33,11 @@ import {
   getWorldTileByCoords,
 } from './data/worldMap';
 import {
+  createDefaultSeason2PlayerState,
+  getSeason2TileByNumber,
+  isSeason2TileId,
+} from './data/season2World';
+import {
   BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
   BATTLE_PASS_MAX_LEVEL,
   BATTLE_PASS_PREMIUM_COST_CRYSTALS,
@@ -152,6 +157,7 @@ import {
   playerRepository,
   recordEggDiscoveryInProfile,
 } from './services/storage';
+import type { DragonMountMode } from './data/dragonMount';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -208,6 +214,11 @@ export default function App() {
     x: number;
     y: number;
     facingAngle?: number;
+  } | null>(null);
+  const [openWorldMountTransfer, setOpenWorldMountTransfer] = useState<{
+    mounted: boolean;
+    mode: DragonMountMode;
+    altitude: number;
   } | null>(null);
   const [mapTransition, setMapTransition] = useState<MapTransitionState | null>(null);
   const mapTransitionSeqRef = useRef(0);
@@ -503,7 +514,11 @@ export default function App() {
   // Android / browser hardware back button ('popstate') support for sub-screens
   useEffect(() => {
     if (screen !== 'menu' && screen !== 'splash') {
-      window.history.pushState({ screen }, '');
+      try {
+        window.history.pushState({ screen }, '');
+      } catch {
+        // Third-party sandboxed iframes (e.g. itch.io) may restrict pushState
+      }
     }
   }, [screen]);
 
@@ -820,8 +835,12 @@ export default function App() {
   }, [screen]);
 
   useEffect(() => {
-    void resolveGoogleRedirectResult();
+    const authFallbackTimer = window.setTimeout(() => {
+      setAuthReady(true);
+    }, 1800);
+    void resolveGoogleRedirectResult().catch(() => null);
     const unsub = subscribeAuthState((user) => {
+      window.clearTimeout(authFallbackTimer);
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user) {
@@ -944,37 +963,70 @@ export default function App() {
     setActiveCampaignStageConfig(null);
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
+    setOpenWorldMountTransfer(null);
     setLastResult(null);
     setMatchKey((k) => k + 1);
     setScreen('gameplay');
   };
 
-  const handleStartOpenWorld = () => {
+  const handleStartOpenWorld = (targetContinent?: import('./types/game').WorldContinentId) => {
     if (activeMultiplayerMatch) {
       multiplayerService.leaveRoom();
     }
-    const targetCoords = profile.currentCoords ?? getDefaultWorldCoords();
-    const targetTile =
-      getWorldTileByCoords(targetCoords.x, targetCoords.y) ??
-      getWorldTileByCoords(0, 0);
-    const targetKey = targetTile ? getWorldCoordsKey(targetTile.coords) : '0,0';
+    const desiredContinent =
+      targetContinent ?? profile.season2?.activeContinent ?? 'darkoria_classic';
     setActiveMultiplayerMatch(null);
     setActiveCampaignStageConfig(null);
     setOpenWorldActive(true);
     setOpenWorldInitialSpawn(null);
-    setProfile((prev) => {
-      const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
-      discovered.add(targetKey);
-      const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
-      if (targetTile?.hasZaap) zaaps.add(targetKey);
-      return {
-        ...prev,
-        selectedGameMode: 'open_world',
-        currentCoords: targetTile?.coords ?? { x: 0, y: 0 },
-        discoveredMaps: Array.from(discovered),
-        unlockedZaaps: Array.from(zaaps),
-      };
-    });
+    setOpenWorldMountTransfer(null);
+
+    if (desiredContinent === 'despertar_dos_ceus') {
+      const s2Num = profile.season2?.currentTerritoryNumber ?? 6;
+      const targetS2Tile = getSeason2TileByNumber(s2Num) ?? getSeason2TileByNumber(6)!;
+      setProfile((prev) => {
+        const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
+        const discovered = new Set(s2.discoveredTerritories);
+        discovered.add(targetS2Tile.id);
+        const zaaps = new Set(s2.unlockedZaaps);
+        if (targetS2Tile.hasZaap) zaaps.add(targetS2Tile.id);
+        return {
+          ...prev,
+          selectedGameMode: 'open_world',
+          season2: {
+            ...s2,
+            activeContinent: 'despertar_dos_ceus',
+            currentTerritoryNumber: targetS2Tile.territoryNumber ?? 6,
+            discoveredTerritories: Array.from(discovered),
+            unlockedZaaps: Array.from(zaaps),
+          },
+        };
+      });
+    } else {
+      const targetCoords = profile.currentCoords ?? getDefaultWorldCoords();
+      const targetTile =
+        getWorldTileByCoords(targetCoords.x, targetCoords.y) ??
+        getWorldTileByCoords(0, 0);
+      const targetKey = targetTile ? getWorldCoordsKey(targetTile.coords) : '0,0';
+      setProfile((prev) => {
+        const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
+        discovered.add(targetKey);
+        const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
+        if (targetTile?.hasZaap) zaaps.add(targetKey);
+        const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
+        return {
+          ...prev,
+          selectedGameMode: 'open_world',
+          currentCoords: targetTile?.coords ?? { x: 0, y: 0 },
+          discoveredMaps: Array.from(discovered),
+          unlockedZaaps: Array.from(zaaps),
+          season2: {
+            ...s2,
+            activeContinent: 'darkoria_classic',
+          },
+        };
+      });
+    }
     setLastResult(null);
     setMatchKey((k) => k + 1);
     setScreen('gameplay');
@@ -998,47 +1050,109 @@ export default function App() {
     });
   };
 
-  const handleWorldTileTransition = (nextCoords: WorldCoords, exitDirection: WorldEdgeDirection) => {
-    const nextTile = getWorldTileByCoords(nextCoords.x, nextCoords.y);
-    if (!nextTile) return;
-    const nextKey = getWorldCoordsKey(nextTile.coords);
-    // Uses real arena size (2200x2200) and a safe 320px inner spawn margin so players never spawn near a portal
-    const entry = getOppositeEntryPosition(exitDirection, 2200, 320);
+  const handleWorldTileTransition = (
+    nextCoords: WorldCoords,
+    exitDirection: WorldEdgeDirection,
+    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null,
+    explicitTargetTile?: WorldMapTile
+  ) => {
+    const nextTile = explicitTargetTile ?? getWorldTileByCoords(nextCoords.x, nextCoords.y);
+    if (!nextTile || nextTile.prototypePlayable === false) return;
+    const ws = nextTile.worldSizePx ?? 2200;
+    const entry = getOppositeEntryPosition(exitDirection, ws, 320);
     triggerMapTransitionOverlay(nextTile);
     setOpenWorldInitialSpawn(entry);
+    setOpenWorldMountTransfer(mountTransfer ?? null);
     setOpenWorldActive(true);
     setProfile((prev) => {
+      if (isSeason2TileId(nextTile.id)) {
+        const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
+        const discovered = new Set(s2.discoveredTerritories);
+        discovered.add(nextTile.id);
+        const zaaps = new Set(s2.unlockedZaaps);
+        if (nextTile.hasZaap) zaaps.add(nextTile.id);
+        return {
+          ...prev,
+          selectedGameMode: 'open_world',
+          season2: {
+            ...s2,
+            activeContinent: 'despertar_dos_ceus',
+            currentTerritoryNumber: nextTile.territoryNumber ?? s2.currentTerritoryNumber,
+            discoveredTerritories: Array.from(discovered),
+            unlockedZaaps: Array.from(zaaps),
+          },
+        };
+      }
+      const nextKey = getWorldCoordsKey(nextTile.coords);
       const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
       discovered.add(nextKey);
       const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
       if (nextTile.hasZaap) zaaps.add(nextKey);
+      const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
       return {
         ...prev,
         selectedGameMode: 'open_world',
         currentCoords: nextTile.coords,
         discoveredMaps: Array.from(discovered),
         unlockedZaaps: Array.from(zaaps),
+        season2: {
+          ...s2,
+          activeContinent: 'darkoria_classic',
+        },
       };
     });
     setMatchKey((k) => k + 1);
   };
 
-  const handleWorldZaapTeleport = (tile: WorldMapTile) => {
-    const key = getWorldCoordsKey(tile.coords);
+  const handleWorldZaapTeleport = (
+    tile: WorldMapTile,
+    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null
+  ) => {
+    if (tile.prototypePlayable === false) return;
+    const ws = tile.worldSizePx ?? 2200;
     triggerMapTransitionOverlay(tile);
-    setOpenWorldInitialSpawn({ x: 1100, y: 1100, facingAngle: 0 });
+    setOpenWorldInitialSpawn({ x: ws * 0.5, y: ws * 0.5, facingAngle: 0 });
+    setOpenWorldMountTransfer(
+      mountTransfer?.mounted
+        ? { mounted: true, mode: 'ground', altitude: 0 }
+        : null
+    );
     setOpenWorldActive(true);
     setProfile((prev) => {
+      if (isSeason2TileId(tile.id)) {
+        const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
+        const discovered = new Set(s2.discoveredTerritories);
+        discovered.add(tile.id);
+        const zaaps = new Set(s2.unlockedZaaps);
+        if (tile.hasZaap) zaaps.add(tile.id);
+        return {
+          ...prev,
+          selectedGameMode: 'open_world',
+          season2: {
+            ...s2,
+            activeContinent: 'despertar_dos_ceus',
+            currentTerritoryNumber: tile.territoryNumber ?? s2.currentTerritoryNumber,
+            discoveredTerritories: Array.from(discovered),
+            unlockedZaaps: Array.from(zaaps),
+          },
+        };
+      }
+      const key = getWorldCoordsKey(tile.coords);
       const discovered = new Set(prev.discoveredMaps ?? getDefaultDiscoveredMaps());
       discovered.add(key);
       const zaaps = new Set(prev.unlockedZaaps ?? getDefaultUnlockedZaaps());
       if (tile.hasZaap) zaaps.add(key);
+      const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
       return {
         ...prev,
         selectedGameMode: 'open_world',
         currentCoords: tile.coords,
         discoveredMaps: Array.from(discovered),
         unlockedZaaps: Array.from(zaaps),
+        season2: {
+          ...s2,
+          activeContinent: 'darkoria_classic',
+        },
       };
     });
     setMatchKey((k) => k + 1);
@@ -1085,6 +1199,7 @@ export default function App() {
 
   const handleOpenWorldDefeat = () => {
     setOpenWorldInitialSpawn({ x: 900, y: 900, facingAngle: 0 });
+    setOpenWorldMountTransfer(null);
     setOpenWorldActive(true);
     setProfile((prev) => ({
       ...prev,
@@ -1160,6 +1275,7 @@ export default function App() {
     setActiveCampaignStageConfig(null);
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
+    setOpenWorldMountTransfer(null);
     setProfile((prev) => ({ ...prev, selectedMapId: regionId }));
     setLastResult(null);
     setMatchKey((k) => k + 1);
@@ -1185,6 +1301,7 @@ export default function App() {
     setActiveMultiplayerMatch(null);
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
+    setOpenWorldMountTransfer(null);
     setActiveCampaignStageConfig({
       stageId,
       difficulty: safeDiff,
@@ -4826,6 +4943,7 @@ export default function App() {
         <MainMenu
           profile={profile}
           firebaseUser={firebaseUser}
+          activeSeasonalEvents={activeSeasonalEvents}
           onNavigate={setScreen}
           onStartHunt={startNewHunt}
           onStartOpenWorld={handleStartOpenWorld}
@@ -4835,6 +4953,14 @@ export default function App() {
           onOpenLogin={() => setLoginModalOpen(true)}
           onOpenGoogleDrive={() => setGoogleDriveOpen(true)}
           onOpenDiamondMarket={openDiamondMarket}
+          onOpenWeapons={() => {
+            setInventoryInitialSlot('weapon');
+            setScreen('inventory');
+          }}
+          onOpenEvents={() => {
+            setJournalInitialTab('threats');
+            setScreen('journal');
+          }}
           isAdmin={isAdminVerified}
           onOpenAdmin={() => {
             if (isAdminVerified) setAdminModalOpen(true);
@@ -4999,15 +5125,52 @@ export default function App() {
           campaignStageConfig={activeCampaignStageConfig}
           openWorldTile={
             openWorldActive
-              ? (getWorldTileByCoords(
-                  (profile.currentCoords ?? getDefaultWorldCoords()).x,
-                  (profile.currentCoords ?? getDefaultWorldCoords()).y
-                ) ?? null)
+              ? profile.season2?.activeContinent === 'despertar_dos_ceus'
+                ? (getSeason2TileByNumber(profile.season2.currentTerritoryNumber ?? 6) ??
+                    getSeason2TileByNumber(6) ??
+                    null)
+                : (getWorldTileByCoords(
+                    (profile.currentCoords ?? getDefaultWorldCoords()).x,
+                    (profile.currentCoords ?? getDefaultWorldCoords()).y
+                  ) ?? null)
               : null
           }
           openWorldInitialSpawn={openWorldActive ? openWorldInitialSpawn : null}
+          initialMountState={openWorldActive ? openWorldMountTransfer : null}
           onWorldTileTransition={handleWorldTileTransition}
           onWorldZaapTeleport={handleWorldZaapTeleport}
+          onSeason2BossDefeated={(bossId) => {
+            setProfile((prev) => {
+              const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
+              if (s2.defeatedTerritorialBosses.includes(bossId)) return prev;
+              return {
+                ...prev,
+                season2: {
+                  ...s2,
+                  defeatedTerritorialBosses: [...s2.defeatedTerritorialBosses, bossId],
+                },
+              };
+            });
+          }}
+          onSeason2SecretDiscovered={(secretId) => {
+            setProfile((prev) => {
+              const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
+              if (s2.discoveredSecrets.includes(secretId)) return prev;
+              const unlockedDungeons =
+                secretId === 'sec_10_root_crypt' &&
+                !s2.unlockedDungeons.includes('crypt_of_ancient_roots')
+                  ? [...s2.unlockedDungeons, 'crypt_of_ancient_roots']
+                  : s2.unlockedDungeons;
+              return {
+                ...prev,
+                season2: {
+                  ...s2,
+                  discoveredSecrets: [...s2.discoveredSecrets, secretId],
+                  unlockedDungeons,
+                },
+              };
+            });
+          }}
           isTransitionOverlayActive={Boolean(mapTransition)}
           onOpenWorldNpcAction={handleOpenWorldNpcAction}
           onOpenWorldResourceGathered={handleOpenWorldResourceGathered}
@@ -5027,6 +5190,7 @@ export default function App() {
             setActiveCampaignStageConfig(null);
             setOpenWorldActive(false);
             setOpenWorldInitialSpawn(null);
+            setOpenWorldMountTransfer(null);
             setJournalInitialTab('threats');
             setJournalThreatCoords(null);
             setScreen('journal');
@@ -5039,6 +5203,7 @@ export default function App() {
             setActiveCampaignStageConfig(null);
             setOpenWorldActive(false);
             setOpenWorldInitialSpawn(null);
+            setOpenWorldMountTransfer(null);
             setGameplayFocusedMapCoords(null);
             setScreen('menu');
           }}

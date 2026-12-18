@@ -1,11 +1,15 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Compass,
   Crown,
   EyeOff,
+  Feather,
   Flame,
+  Lock,
   Menu,
   MessageSquare,
   PackageOpen,
@@ -27,6 +31,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { DragonMountHudState } from '../data/dragonMount';
 import { CAMPAIGN_DIFFICULTY_MAP } from '../data/campaign';
 import { RARITY_META } from '../data/equipment';
 import { ELITE_MODIFIER_META } from '../data/villains';
@@ -1725,6 +1730,332 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               />
             ))}
           </div>
+        </button>
+      </div>
+    </div>
+  );
+});
+
+export interface MountControlsClusterProps {
+  dragonMount: DragonMountHudState | null;
+  isCompactLandscape: boolean;
+  hudButtonScale?: number;
+  hudOpacity?: number;
+  swapped?: boolean;
+  offsetX?: number;
+  offsetY?: number;
+  onToggleMount: () => void;
+  onTakeoff: () => void;
+  onLand: () => void;
+  onAscendStart: () => void;
+  onAscendEnd: () => void;
+  onDescendStart: () => void;
+  onDescendEnd: () => void;
+  onBoostStart: () => void;
+  onBoostEnd: () => void;
+  onMountJump: () => void;
+  onTriggerMountSkill: () => void;
+}
+
+export const MountControlsCluster = memo(function MountControlsCluster({
+  dragonMount,
+  isCompactLandscape,
+  hudButtonScale = 1,
+  hudOpacity = 0.92,
+  swapped = false,
+  offsetX = 0,
+  offsetY = 0,
+  onToggleMount,
+  onTakeoff,
+  onLand,
+  onAscendStart,
+  onAscendEnd,
+  onDescendStart,
+  onDescendEnd,
+  onBoostStart,
+  onBoostEnd,
+  onMountJump,
+  onTriggerMountSkill,
+}: MountControlsClusterProps) {
+  if (!dragonMount) return null;
+
+  const scale = (isCompactLandscape ? 0.82 : 1) * Math.max(0.75, Math.min(1.25, hudButtonScale));
+  const opacity = Math.max(0.55, Math.min(1, hudOpacity));
+  const sideProp = swapped ? 'left' : 'right';
+  const sideBase = 216;
+  const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
+  const bottomBase = isCompactLandscape ? 14 : 18;
+  const bottomOffset = bottomBase - offsetY;
+
+  const isLockedStage = !dragonMount.unlocked;
+  const isBlockedArea = dragonMount.unlocked && !dragonMount.canMountHere && !dragonMount.mounted;
+  const mountDisabled = isLockedStage || isBlockedArea;
+  const mountTitle = isLockedStage
+    ? `${dragonMount.dragonName}: ${dragonMount.unlockRequirementLabel}`
+    : isBlockedArea
+      ? dragonMount.lockReason ?? 'Montaria bloqueada nesta área'
+      : dragonMount.mounted
+        ? `Desmontar de ${dragonMount.dragonName} [C]`
+        : `Montar em ${dragonMount.dragonName} [C]`;
+
+  const altMeters = Math.round(dragonMount.altitude * 0.65);
+
+  return (
+    <div
+      className={`pointer-events-none fixed z-[84] box-border select-none flex flex-col gap-1.5 ${
+        swapped ? 'items-start origin-bottom-left' : 'items-end origin-bottom-right'
+      }`}
+      style={{
+        [sideProp]: `max(12px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
+        bottom: `max(12px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
+        opacity: Math.max(0.84, opacity),
+        transform: `scale(${scale})`,
+      }}
+    >
+      {/* Compact Telemetry Strip when Mounted */}
+      {dragonMount.mounted && (
+        <div className="pointer-events-none rounded-xl border border-amber-400/45 bg-[#0E0919]/90 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.75)] flex flex-col gap-1 min-w-[144px]">
+          <div className="flex items-center justify-between gap-2 text-[10px] leading-none">
+            <span className="font-display font-bold text-amber-200 truncate">
+              {dragonMount.dragonName}
+            </span>
+            <span className="font-mono-num font-bold text-sky-200">
+              {dragonMount.inFlight
+                ? `${altMeters}m${dragonMount.glideActive ? ' · Planando' : ''}`
+                : 'Terra'}
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-black/75 overflow-hidden border border-white/10">
+            <div
+              className="h-full transition-[width] duration-100"
+              style={{
+                width: `${Math.max(4, Math.min(100, Math.round(dragonMount.staminaPct)))}%`,
+                background: dragonMount.boostActive
+                  ? 'linear-gradient(90deg, #F59E0B, #FEF08A)'
+                  : `linear-gradient(90deg, ${dragonMount.accentColor}, #38BDF8)`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Action Buttons Row */}
+      <div className="pointer-events-auto flex items-end gap-1.5">
+        {/* Hold-to-Ascend & Hold-to-Descend (when airborne) or Ground Jump */}
+        {dragonMount.mounted && dragonMount.inFlight && (
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                onAscendStart();
+              }}
+              onPointerUp={(e) => {
+                e.preventDefault();
+                onAscendEnd();
+              }}
+              onPointerCancel={onAscendEnd}
+              onLostPointerCapture={onAscendEnd}
+              className="touch-none min-w-[46px] min-h-[40px] px-2 rounded-xl border border-sky-300/70 bg-[#101C33]/92 text-sky-100 flex flex-col items-center justify-center shadow-lg active:scale-92 cursor-pointer"
+              aria-label="Segurar para ganhar altitude [Espaço]"
+              title="Subir [Espaço]"
+            >
+              <ArrowUp className="w-4 h-4" />
+              <span className="text-[8px] font-bold tracking-wider leading-none">SUBIR</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                onDescendStart();
+              }}
+              onPointerUp={(e) => {
+                e.preventDefault();
+                onDescendEnd();
+              }}
+              onPointerCancel={onDescendEnd}
+              onLostPointerCapture={onDescendEnd}
+              className="touch-none min-w-[46px] min-h-[40px] px-2 rounded-xl border border-indigo-300/60 bg-[#131128]/92 text-indigo-100 flex flex-col items-center justify-center shadow-lg active:scale-92 cursor-pointer"
+              aria-label="Segurar para descer altitude [Z]"
+              title="Descer [Z]"
+            >
+              <ArrowDown className="w-4 h-4" />
+              <span className="text-[8px] font-bold tracking-wider leading-none">DESCER</span>
+            </button>
+          </div>
+        )}
+
+        {/* Mounted Special Skill + Turbo Boost + Takeoff/Land Stack */}
+        {dragonMount.mounted && (
+          <div className="flex flex-col items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {/* Mount Special Skill */}
+              <button
+                type="button"
+                disabled={!dragonMount.canUseCombatHere || !dragonMount.mountSkillReady}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  onTriggerMountSkill();
+                }}
+                className={`touch-none relative w-[46px] h-[46px] rounded-full border-2 flex flex-col items-center justify-center overflow-hidden transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
+                  !dragonMount.canUseCombatHere
+                    ? 'border-slate-600/50 bg-[#110D1D]/85 text-slate-400 opacity-55'
+                    : dragonMount.mountSkillReady
+                      ? 'border-amber-300 text-white shadow-[0_0_14px_rgba(245,158,11,0.45)]'
+                      : 'border-amber-500/35 bg-[#120E1F]/88 text-amber-200'
+                }`}
+                style={
+                  dragonMount.canUseCombatHere && dragonMount.mountSkillReady
+                    ? {
+                        background: `radial-gradient(circle at 30% 25%, ${dragonMount.accentColor}dd 0%, #19102B 82%)`,
+                      }
+                    : undefined
+                }
+                aria-label={`Habilidade de montaria: ${dragonMount.mountSkillName} [X]`}
+                title={`${dragonMount.mountSkillName} [X]`}
+              >
+                {dragonMount.mountSkillReady ? (
+                  <>
+                    <Flame className="w-4 h-4" />
+                    <span className="text-[7.5px] font-extrabold leading-none mt-0.5 truncate max-w-[40px]">
+                      {dragonMount.mountSkillShortLabel}
+                    </span>
+                  </>
+                ) : (
+                  <span className="font-mono-num text-[11px] font-extrabold">
+                    {dragonMount.mountSkillCooldown.toFixed(1)}s
+                  </span>
+                )}
+              </button>
+
+              {/* Flight Boost / Ground Sprint */}
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  onBoostStart();
+                }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  onBoostEnd();
+                }}
+                onPointerCancel={onBoostEnd}
+                onLostPointerCapture={onBoostEnd}
+                className={`touch-none w-[44px] h-[44px] rounded-full border-2 flex flex-col items-center justify-center transition-transform active:scale-92 cursor-pointer ${
+                  dragonMount.boostActive
+                    ? 'border-yellow-200 bg-amber-500 text-[#0B0812] shadow-[0_0_14px_rgba(251,191,36,0.75)]'
+                    : 'border-amber-400/65 bg-[#140F22]/90 text-amber-100'
+                }`}
+                aria-label="Acelerar montaria [Shift]"
+                title="Acelerar [Shift]"
+              >
+                <Zap className="w-4 h-4" />
+                <span className="text-[7px] font-extrabold leading-none">TURBO</span>
+              </button>
+            </div>
+
+            {/* Takeoff / Land + Ground Leap */}
+            <div className="flex items-center gap-1.5">
+              {!dragonMount.inFlight ? (
+                <>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      onMountJump();
+                    }}
+                    className="touch-none min-w-[44px] h-[40px] px-2 rounded-xl border border-amber-400/55 bg-[#141024]/92 text-amber-100 flex flex-col items-center justify-center active:scale-92 cursor-pointer"
+                    aria-label="Salto dracônico [B]"
+                    title="Salto [B]"
+                  >
+                    <Feather className="w-3.5 h-3.5" />
+                    <span className="text-[7.5px] font-bold leading-none mt-0.5">SALTO</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!dragonMount.canFlyHere}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      onTakeoff();
+                    }}
+                    className={`touch-none min-w-[54px] h-[40px] px-2.5 rounded-xl border font-display font-bold text-[9px] flex items-center justify-center gap-1 active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
+                      dragonMount.canFlyHere
+                        ? 'border-sky-300/80 bg-gradient-to-b from-sky-600/85 to-indigo-900/90 text-white shadow-[0_0_12px_rgba(56,189,248,0.4)]'
+                        : 'border-slate-600/50 bg-[#100D1B]/85 text-slate-400 opacity-60'
+                    }`}
+                    aria-label={dragonMount.canFlyHere ? 'Decolar em voo [Espaço]' : 'Voo bloqueado nesta zona'}
+                    title={dragonMount.canFlyHere ? 'Decolar [Espaço]' : dragonMount.lockReason ?? 'Voo indisponível'}
+                  >
+                    <Wind className="w-3.5 h-3.5 shrink-0" />
+                    <span>VOAR</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    onLand();
+                  }}
+                  className={`touch-none min-w-[66px] h-[40px] px-3 rounded-xl border font-display font-bold text-[9px] flex items-center justify-center gap-1 active:scale-92 cursor-pointer ${
+                    dragonMount.hasSafeLandingBelow
+                      ? 'border-emerald-300/80 bg-gradient-to-b from-emerald-600/85 to-teal-900/90 text-white shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                      : 'border-amber-300/70 bg-amber-900/80 text-amber-100'
+                  }`}
+                  aria-label="Pousar dragão em segurança [H]"
+                  title="Pousar [H]"
+                >
+                  <ArrowDown className="w-3.5 h-3.5 shrink-0" />
+                  <span>POUSAR</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Primary MONTAR / DESMONTAR Medallion */}
+        <button
+          type="button"
+          disabled={mountDisabled}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            onToggleMount();
+          }}
+          className={`touch-none relative w-[54px] h-[54px] rounded-full border-2 flex flex-col items-center justify-center transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
+            mountDisabled
+              ? 'border-slate-600/55 bg-[#0F0C1A]/85 text-slate-400 opacity-75'
+              : dragonMount.mounted
+                ? 'border-amber-200 bg-gradient-to-b from-amber-500 to-orange-700 text-[#0B0812] shadow-[0_0_16px_rgba(245,158,11,0.65)]'
+                : 'border-[#d4af37]/85 bg-[#150F24]/92 text-amber-100 shadow-[0_4px_14px_rgba(0,0,0,0.85)]'
+          }`}
+          aria-label={mountTitle}
+          title={mountTitle}
+        >
+          {isLockedStage ? (
+            <>
+              <Lock className="w-4 h-4 text-slate-400" />
+              <span className="font-mono-num text-[8px] font-extrabold text-amber-300/85 leading-none mt-0.5">
+                NV.21
+              </span>
+            </>
+          ) : isBlockedArea ? (
+            <>
+              <Shield className="w-4 h-4 text-rose-300/80" />
+              <span className="text-[7px] font-extrabold text-rose-200 leading-none mt-0.5">
+                SELADO
+              </span>
+            </>
+          ) : (
+            <>
+              <Wind className="w-5 h-5" />
+              <span className="font-display text-[8px] font-extrabold tracking-wide leading-none mt-0.5">
+                {dragonMount.mounted ? 'APEIA' : 'MONTAR'}
+              </span>
+            </>
+          )}
         </button>
       </div>
     </div>

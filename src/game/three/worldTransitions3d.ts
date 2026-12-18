@@ -163,12 +163,23 @@ export class WorldTransitions3D {
       // Clear floating destination signpost sprite above the portal
       const targetTile = getWorldTileById(neighbor);
       if (targetTile) {
+        const isLockedFrontier = targetTile.prototypePlayable === false;
+        if (isLockedFrontier) {
+          glowMat.color.set('#F59E0B');
+          glowMat.emissive.set('#DC2626');
+          veil.material.color.set('#EF4444');
+        }
         const arrow =
           def.dir === 'north' ? '↑' : def.dir === 'south' ? '↓' : def.dir === 'east' ? '→' : '←';
+        const subText = isLockedFrontier
+          ? 'LIMITE CONTINENTAL SELADO'
+          : targetTile.continentId === 'despertar_dos_ceus'
+            ? `TERRITÓRIO ${String(targetTile.territoryNumber ?? '').padStart(2, '0')} • PORTAL T2`
+            : `[${targetTile.coords.x}, ${targetTile.coords.y}] • PORTAL`;
         const signTex = this.createPortalLabelTexture(
-          `${arrow} ${targetTile.name}`,
-          `[${targetTile.coords.x}, ${targetTile.coords.y}] • PORTAL`,
-          biomeColorHex
+          `${isLockedFrontier ? '🔒' : arrow} ${targetTile.name}`,
+          subText,
+          isLockedFrontier ? '#F59E0B' : biomeColorHex
         );
         const signMat = this.trackMat(
           new THREE.SpriteMaterial({

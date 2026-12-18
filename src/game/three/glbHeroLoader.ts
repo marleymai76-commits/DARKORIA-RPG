@@ -33,13 +33,13 @@ interface FlashableGlbMaterial {
 export function getHeroGlbCandidateUrls(heroId: HeroId): string[] {
   if (heroId === 'kael') {
     return [
-      '/hero_kael_1795260114237.glb',
-      '/models/hero_kael_1795260114237.glb',
-      '/models/kael.glb',
-      '/kael.glb',
+      './hero_kael_1795260114237.glb',
+      './models/hero_kael_1795260114237.glb',
+      './models/kael.glb',
+      './kael.glb',
     ];
   }
-  return [`/models/${heroId}.glb`, `/${heroId}.glb`];
+  return [`./models/${heroId}.glb`, `./${heroId}.glb`];
 }
 
 export function loadHeroGlbTemplate(

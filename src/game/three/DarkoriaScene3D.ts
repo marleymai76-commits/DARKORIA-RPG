@@ -30,6 +30,7 @@ import {
   createProceduralTexturePack,
   ProceduralTexturePack,
   resolveBiomePaletteForScene,
+  setActiveWorldSizePx,
   toWorldSize,
   toWorldX,
   toWorldZ,
@@ -53,6 +54,11 @@ import { VfxManager3D } from './vfx3d';
 import { isSoftwareWebGL } from './webglCapability';
 import { WorldTransitions3D } from './worldTransitions3d';
 import { buildMapLandmarks3D, MapLandmarks3DHandle } from './mapLandmarks3d';
+import { isSeason2TileId } from '../../data/season2World';
+import {
+  buildSeason2Environment3D,
+  Season2EnvironmentHandle,
+} from './season2Environment3d';
 
 export interface DarkoriaScene3DOptions {
   monitor?: GraphicsIntegrityMonitor;
@@ -107,6 +113,7 @@ export class DarkoriaScene3D {
   private readonly openWorld3D: OpenWorldObjects3D;
   private readonly worldTransitions3D: WorldTransitions3D | null = null;
   private readonly mapLandmarks3D: MapLandmarks3DHandle | null = null;
+  private readonly season2Env3D: Season2EnvironmentHandle | null = null;
   private readonly modelFactory: ModelFactory3D;
   private readonly heroRig: HeroRig3D;
   private readonly weaponAuraGroups: THREE.Group[] = [];
@@ -222,6 +229,7 @@ export class DarkoriaScene3D {
     options?: DarkoriaScene3DOptions
   ) {
     this.container = container;
+    setActiveWorldSizePx(engine.worldSize);
     this.isSoftwareGl = isSoftwareWebGL();
     this.integrityMonitor = options?.monitor ?? new GraphicsIntegrityMonitor(3);
     this.onRequestSceneRebuild = options?.onRequestSceneRebuild;
@@ -308,7 +316,8 @@ export class DarkoriaScene3D {
     // Scene & biome-coherent soft FogExp2 (hides horizon cutoff while preserving combat contrast)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(this.fallbackBgHex);
-    const clampedFogDensity = Math.min(0.0155, Math.max(0.0108, palette.fogDensity * 0.92));
+    const rawFogDensity = Math.min(0.0155, Math.max(0.0108, palette.fogDensity * 0.92));
+    const clampedFogDensity = engine.worldSize > 3000 ? rawFogDensity * 0.65 : rawFogDensity;
     this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, clampedFogDensity);
 
     // Studio IBL reflections for realistic metallic armor, weapons & wet ground sheen
@@ -316,7 +325,7 @@ export class DarkoriaScene3D {
     this.scene.environment = this.envTexture;
 
     // Angled Isometric 3D Camera (shallow 38° FOV for rich tabletop ARPG depth)
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 165);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, engine.worldSize > 3000 ? 240 : 165);
 
     // Biome-coherent HemisphereLight blended with neutral sky lift so dark regions stay readable
     const hemiSky = new THREE.Color(palette.skyTint).lerp(new THREE.Color(0x5c6488), 0.48);
@@ -563,6 +572,17 @@ export class DarkoriaScene3D {
     this.scene.add(this.openWorld3D.group);
 
     if (options?.worldTile) {
+      if (isSeason2TileId(options.worldTile.id)) {
+        this.season2Env3D = buildSeason2Environment3D(
+          options.worldTile,
+          engine.worldSize,
+          this.textures,
+          palette,
+          castShadows,
+          quality
+        );
+        this.scene.add(this.season2Env3D.group);
+      }
       this.worldTransitions3D = new WorldTransitions3D(options.worldTile, engine.worldSize);
       this.scene.add(this.worldTransitions3D.group);
       this.mapLandmarks3D = buildMapLandmarks3D(
@@ -1241,10 +1261,14 @@ export class DarkoriaScene3D {
     // 2. Sync & Animate Sculpted 3D Hero Rig & Companion Dragon (including real Saddle Attachment & Aerial Flight)
     const px = safeFinite(toWorldX(safeFinite(engine.player.x, engine.worldSize * 0.5)), 0);
     const pz = safeFinite(toWorldZ(safeFinite(engine.player.y, engine.worldSize * 0.5)), 0);
+    const terrainHeightY = safeFinite(engine.sampleTerrainHeight(engine.player.x, engine.player.y), 0);
+    if (this.season2Env3D) {
+      this.season2Env3D.update(elapsed, px, pz, this.quality, adaptiveState.tier);
+    }
     this.syncLocalCompanionRig(engine);
 
     const mountPhase: DragonMountPhase = engine.companion?.mountPhase ?? 'dismounted';
-    const altMeters = safeFinite(engine.companion?.mountAltitude, 0);
+    const altMeters = safeFinite(engine.companion?.mountAltitude ?? 0, 0);
     const altWorld = mountPhase === 'dismounted' ? 0 : Math.max(0, altMeters * 0.045);
     const isMountBoost = Boolean(engine.companion?.mountBoost);
     this.activeMountAltWorld = altWorld;
@@ -1270,9 +1294,12 @@ export class DarkoriaScene3D {
     const dz = this.companionRig && engine.companion
       ? safeFinite(toWorldZ(safeFinite(engine.companion.y, engine.player.y)), pz)
       : pz;
+    const companionTerrainY = engine.companion
+      ? safeFinite(engine.sampleTerrainHeight(engine.companion.x, engine.companion.y), 0)
+      : terrainHeightY;
 
     if (this.companionRig && engine.companion) {
-      this.companionRig.root.position.set(dx, altWorld, dz);
+      this.companionRig.root.position.set(dx, companionTerrainY + altWorld, dz);
       this.companionRig.update(engine.companion, elapsed, simDt);
 
       if (!frozen) {
@@ -1385,8 +1412,8 @@ export class DarkoriaScene3D {
     _tmpRiderMountPose.active = this.localMountBlend > 0.01;
     _tmpRiderMountPose.blend = this.localMountBlend;
     _tmpRiderMountPose.phase = mountPhase;
-    _tmpRiderMountPose.leanPitch = safeFinite(engine.companion?.mountPitchAngle, 0) * 0.55;
-    _tmpRiderMountPose.bankRoll = safeFinite(engine.companion?.mountBankAngle, 0);
+    _tmpRiderMountPose.leanPitch = safeFinite(engine.companion?.mountPitchAngle ?? 0, 0) * 0.55;
+    _tmpRiderMountPose.bankRoll = safeFinite(engine.companion?.mountBankAngle ?? 0, 0);
     _tmpRiderMountPose.isMoving = riderMoving;
     _tmpRiderMountPose.isBoosting = isMountBoost;
 
@@ -1397,15 +1424,16 @@ export class DarkoriaScene3D {
     if (this.companionRig?.saddleAnchor && this.localMountBlend > 0.005) {
       this.companionRig.root.updateMatrixWorld(true);
       this.companionRig.saddleAnchor.getWorldPosition(_tmpSaddleWorldPos);
-      const seatY = Math.max(0, _tmpSaddleWorldPos.y - 0.86);
+      const seatY = Math.max(terrainHeightY, _tmpSaddleWorldPos.y - 0.86);
       this.heroRig.root.position.set(
         THREE.MathUtils.lerp(px, _tmpSaddleWorldPos.x, this.localMountBlend),
-        THREE.MathUtils.lerp(0, seatY, this.localMountBlend),
+        THREE.MathUtils.lerp(terrainHeightY, seatY, this.localMountBlend),
         THREE.MathUtils.lerp(pz, _tmpSaddleWorldPos.z, this.localMountBlend)
       );
       this.heroFootRingGroup.visible = mountPhase === 'dismounted';
     } else {
-      this.heroRig.root.position.set(px, 0, pz);
+      this.heroRig.root.position.set(px, terrainHeightY, pz);
+      this.heroFootRingGroup.position.y = terrainHeightY;
       this.heroFootRingGroup.visible = true;
     }
 
@@ -1598,7 +1626,7 @@ export class DarkoriaScene3D {
       entry.rig.root.visible = !isVanished;
       entry.rig.root.position.set(
         safeFinite(toWorldX(enemy.x), px),
-        0,
+        safeFinite(engine.sampleTerrainHeight(enemy.x, enemy.y), 0),
         safeFinite(toWorldZ(enemy.y), pz)
       );
       if (!isVanished) {
@@ -1936,7 +1964,7 @@ export class DarkoriaScene3D {
       const remoteMountPhase = (rp.mountPhase as DragonMountPhase | undefined) ?? 'dismounted';
       const isRemoteMounted = remoteMountPhase !== 'dismounted' && Boolean(desiredDragonId);
       const remoteAltWorld = isRemoteMounted
-        ? Math.max(0, safeFinite(rp.mountAltitude, 0) * 0.045)
+        ? Math.max(0, safeFinite(rp.mountAltitude ?? 0, 0) * 0.045)
         : 0;
 
       if (
@@ -2008,7 +2036,7 @@ export class DarkoriaScene3D {
         entry.dragonProxy.skillAnimTimer = entry.dragonBreathTimer;
         entry.dragonProxy.attackAnimTimer = entry.dragonBreathTimer > 0 ? entry.dragonBreathTimer * 0.5 : 0;
         entry.dragonProxy.mountPhase = isRemoteMounted ? remoteMountPhase : 'dismounted';
-        entry.dragonProxy.mountAltitude = isRemoteMounted ? safeFinite(rp.mountAltitude, 0) : 0;
+        entry.dragonProxy.mountAltitude = isRemoteMounted ? safeFinite(rp.mountAltitude ?? 0, 0) : 0;
 
         entry.dragonRig.root.position.set(entry.dragonCurX, remoteAltWorld, entry.dragonCurZ);
         entry.dragonRig.update(entry.dragonProxy, elapsed, clampedDt);
@@ -2655,6 +2683,7 @@ export class DarkoriaScene3D {
       weather: spec?.weather ?? null,
       elevationScale: spec?.elevationScale ?? 1.0,
       soundscapeHint: spec?.soundscapeHint ?? null,
+      chunkMetrics: this.season2Env3D?.streamer.getMetrics() ?? null,
       objectCount: this.scene.children.length,
     };
   }
@@ -2706,6 +2735,9 @@ export class DarkoriaScene3D {
     }
     if (this.mapLandmarks3D) {
       this.mapLandmarks3D.dispose();
+    }
+    if (this.season2Env3D) {
+      this.season2Env3D.dispose();
     }
     this.modelFactory.dispose(true);
     this.vfx.dispose();

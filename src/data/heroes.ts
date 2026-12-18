@@ -1,10 +1,10 @@
 import type { HeroDefinition, HeroId, HeroRarity } from '../types/game.ts';
 
 export const SPLASH_BG_URL =
-  '/assets/images/darkoria_splash_bg_1795260101733.jpg';
+  './assets/images/darkoria_splash_bg_1795260101733.jpg';
 
 export const OFFICIAL_HOME_BG_URL =
-  '/assets/images/darkoria_official_home_bg_1795430454058.jpg';
+  './assets/images/darkoria_official_home_bg_1795430454058.jpg';
 
 export const HERO_RARITY_META: Record<
   HeroRarity,
@@ -62,7 +62,7 @@ export const HEROES: HeroDefinition[] = [
     rarityPowerMultiplier: 1.0,
     description:
       'Cavaleiro equilibrado e resistente (+22% de dano contra Chefes e Guardiões) que desfere cortes amplos com sua espada rúnica.',
-    portraitUrl: '/assets/images/figure_kael_1795610292561.jpg',
+    portraitUrl: './assets/images/figure_kael_1795610292561.jpg',
     accentColor: '#DC2626',
     secondaryColor: '#F59E0B',
     archetype: 'melee_cleave',
@@ -138,7 +138,7 @@ export const HEROES: HeroDefinition[] = [
     rarityPowerMultiplier: 1.12,
     description:
       'Atiradora de precisão com arco arcano. Ganha até +14% de chance crítica quanto maior a distância do alvo.',
-    portraitUrl: '/assets/images/figure_lunara_1795610292999.jpg',
+    portraitUrl: './assets/images/figure_lunara_1795610292999.jpg',
     accentColor: '#38BDF8',
     secondaryColor: '#9333EA',
     archetype: 'ranged_arrow',
@@ -214,7 +214,7 @@ export const HEROES: HeroDefinition[] = [
     rarityPowerMultiplier: 1.12,
     description:
       'Controlador de área AoE: seus orbes reduzem a resistência elemental dos inimigos atingidos em 10% por 4s.',
-    portraitUrl: '/assets/images/figure_morvan_1795610293308.jpg',
+    portraitUrl: './assets/images/figure_morvan_1795610293308.jpg',
     accentColor: '#9333EA',
     secondaryColor: '#C084FC',
     archetype: 'magic_orb',
@@ -290,7 +290,7 @@ export const HEROES: HeroDefinition[] = [
     rarityPowerMultiplier: 1.12,
     description:
       'Assassino de velocidade: cada acerto crítico reduz a recarga do Dash em 0,5s e acumula +5% de dano no próximo golpe (até 4x).',
-    portraitUrl: '/assets/images/figure_ryker_1795610294119.jpg',
+    portraitUrl: './assets/images/figure_ryker_1795610294119.jpg',
     accentColor: '#EF4444',
     secondaryColor: '#F43F5E',
     archetype: 'fast_daggers',
@@ -366,7 +366,7 @@ export const HEROES: HeroDefinition[] = [
     rarityPowerMultiplier: 1.25,
     description:
       'Herói ÉPICO Supremo com +15% atributos base, aura rúnica permanente e duas passivas exclusivas: Esmagamento Rúnico (3º golpe atordoa e causa 175% vs escudos) e Convocação Suprema (Frenesi Elemental 2x no dragão).',
-    portraitUrl: '/assets/images/figure_theron_1795610296015.jpg',
+    portraitUrl: './assets/images/figure_theron_1795610296015.jpg',
     accentColor: '#F59E0B',
     secondaryColor: '#A855F7',
     archetype: 'holy_hammer',

@@ -701,6 +701,8 @@ class DarkoriaMultiplayerService {
           isAttacking: false,
           activeSkillSlot: null,
           activeDragonSkillSlot: null,
+          mountPhase: typeof p.mountPhase === 'string' ? p.mountPhase : null,
+          mountAltitude: Number.isFinite(Number(p.mountAltitude)) ? Number(p.mountAltitude) : 0,
           isEnemyInPvP: false,
           lastSeenMs: now,
         });
@@ -732,6 +734,8 @@ class DarkoriaMultiplayerService {
         isAttacking: false,
         activeSkillSlot: null,
         activeDragonSkillSlot: null,
+        mountPhase: typeof p.mountPhase === 'string' ? p.mountPhase : null,
+        mountAltitude: Number.isFinite(Number(p.mountAltitude)) ? Number(p.mountAltitude) : 0,
         isEnemyInPvP: false,
         lastSeenMs: now,
       });
@@ -1060,6 +1064,8 @@ class DarkoriaMultiplayerService {
     isAttacking: boolean;
     activeSkillSlot: number | null;
     activeDragonSkillSlot?: DragonSkillSlot | null;
+    mountPhase?: string | null;
+    mountAltitude?: number;
     kills: number;
   }): void {
     const now = performance.now();
@@ -1115,7 +1121,14 @@ class DarkoriaMultiplayerService {
     this.send({ type: 'leave_map' });
   }
 
-  public sendMapMove(x: number, y: number, facingAngle: number, animState: RemoteAnimState): void {
+  public sendMapMove(
+    x: number,
+    y: number,
+    facingAngle: number,
+    animState: RemoteAnimState,
+    mountPhase?: string | null,
+    mountAltitude?: number
+  ): void {
     const now = performance.now();
     if (now - this.lastMapMoveSentAt < 85) return;
     this.lastMapMoveSentAt = now;
@@ -1125,6 +1138,8 @@ class DarkoriaMultiplayerService {
       y: Math.round(y),
       facingAngle: Number(facingAngle.toFixed(2)),
       animState,
+      mountPhase: mountPhase ?? null,
+      mountAltitude: Number.isFinite(mountAltitude) ? Math.round(mountAltitude ?? 0) : 0,
     });
   }
 

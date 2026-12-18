@@ -9,6 +9,7 @@ import type {
   WorldNpcDefinition,
   WorldResourceNode,
 } from '../types/game.ts';
+import { getSeason2TileById } from './season2World.ts';
 
 export const WORLD_GRID_MIN = -3;
 export const WORLD_GRID_MAX = 3;
@@ -903,7 +904,7 @@ export function getWorldTileByCoords(x: number, y: number): WorldMapTile | null 
 }
 
 export function getWorldTileById(id: string): WorldMapTile | null {
-  return WORLD_MAP_BY_ID[id] ?? null;
+  return WORLD_MAP_BY_ID[id] ?? getSeason2TileById(id) ?? null;
 }
 
 export function getDefaultWorldCoords(): WorldCoords {

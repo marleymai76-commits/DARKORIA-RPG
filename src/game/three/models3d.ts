@@ -1068,11 +1068,11 @@ export class ModelFactory3D {
     addItem(`hero:${heroId}`, getHeroGlbCandidateUrls(heroId));
     for (let i = 0; i < bossIds.length; i++) {
       const bId = bossIds[i];
-      addItem(`boss:${bId}`, `/models/bosses/${bId}.glb`);
+      addItem(`boss:${bId}`, `./models/bosses/${bId}.glb`);
     }
     for (let i = 0; i < monsterTypes.length; i++) {
       const mType = monsterTypes[i];
-      addItem(`monster:${mType}`, `/models/monsters/${mType}.glb`);
+      addItem(`monster:${mType}`, `./models/monsters/${mType}.glb`);
     }
 
     return glbAssetManager.preloadGlbBatch(

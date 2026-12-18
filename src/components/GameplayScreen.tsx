@@ -17,6 +17,7 @@ import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
+import { canTraverseSeason2Edge } from '../data/season2World';
 import { getDefaultWorldCoords, getWorldCoordsKey, getWorldTileByCoords, getWorldTileById } from '../data/worldMap';
 import {
   DynamicSectorEventDef,
@@ -26,7 +27,6 @@ import {
 } from '../data/worldQuestsAndEvents';
 import { DarkoriaEngine } from '../game/engine';
 import { renderFallbackMinimap } from '../game/renderer';
-import { DarkoriaScene3D } from '../game/three/DarkoriaScene3D';
 import { glbAssetManager } from '../game/three/glbAssetManager';
 import {
   GraphicsDiagnosticsSnapshot,
@@ -52,6 +52,9 @@ import {
   normalizeEconomyState,
   playerRepository,
 } from '../services/storage';
+import { DarkoriaScene3D } from '../game/three/DarkoriaScene3D';
+import type { DragonMountCosmeticAppearance } from '../game/three/models3d';
+import type { DragonMountMode } from '../data/dragonMount';
 import {
   CampaignDifficulty,
   CampaignRegionId,
@@ -70,6 +73,7 @@ import { EggDiscoveryCinematic } from './EggDiscoveryCinematic';
 import {
   ActionControlsCluster,
   BossAndRaidBanner,
+  MountControlsCluster,
   PauseOverlayModal,
   StageObjectiveAndBuffsPanel,
   TopCombatHeader,
@@ -114,8 +118,19 @@ interface GameplayScreenProps {
   onRestartMatch: () => void;
   openWorldTile?: WorldMapTile | null;
   openWorldInitialSpawn?: { x: number; y: number; facingAngle?: number } | null;
-  onWorldTileTransition?: (nextCoords: WorldCoords, exitDirection: WorldEdgeDirection) => void;
-  onWorldZaapTeleport?: (tile: WorldMapTile) => void;
+  initialMountState?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null;
+  onWorldTileTransition?: (
+    nextCoords: WorldCoords,
+    exitDirection: WorldEdgeDirection,
+    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null,
+    targetTile?: WorldMapTile
+  ) => void;
+  onWorldZaapTeleport?: (
+    tile: WorldMapTile,
+    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null
+  ) => void;
+  onSeason2BossDefeated?: (bossId: string, bossName: string) => void;
+  onSeason2SecretDiscovered?: (secretId: string, title: string) => void;
   onOpenWorldNpcAction?: (role: WorldNpcRole) => void;
   onOpenWorldResourceGathered?: (payload: { itemId: string; name: string; qty: number }) => void;
   onOpenWorldGroupDefeated?: (payload: {
@@ -150,12 +165,15 @@ export function GameplayScreen({
   onRestartMatch,
   openWorldTile = null,
   openWorldInitialSpawn = null,
+  initialMountState = null,
   onWorldTileTransition,
   onWorldZaapTeleport,
   onOpenWorldNpcAction,
   onOpenWorldResourceGathered,
   onOpenWorldGroupDefeated,
   onOpenWorldDefeat,
+  onSeason2BossDefeated,
+  onSeason2SecretDiscovered,
   onCraftTorinRecipe,
   isTransitionOverlayActive = false,
   focusedEventCoords = null,
@@ -234,6 +252,11 @@ export function GameplayScreen({
   onOpenWorldGroupDefeatedRef.current = onOpenWorldGroupDefeated;
   const onOpenWorldDefeatRef = useRef(onOpenWorldDefeat);
   onOpenWorldDefeatRef.current = onOpenWorldDefeat;
+  const onSeason2BossDefeatedRef = useRef(onSeason2BossDefeated);
+  onSeason2BossDefeatedRef.current = onSeason2BossDefeated;
+  const onSeason2SecretDiscoveredRef = useRef(onSeason2SecretDiscovered);
+  onSeason2SecretDiscoveredRef.current = onSeason2SecretDiscovered;
+  const sealedBorderNoticeIdRef = useRef<string | null>(null);
   const webglMountRef = useRef<HTMLDivElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -249,6 +272,14 @@ export function GameplayScreen({
   const skillQueuedRef = useRef<1 | 2 | 3 | 4 | null>(null);
   const dragonCommandQueuedRef = useRef(false);
   const dragonSkillQueuedRef = useRef<1 | 2 | 3 | null>(null);
+  const toggleMountQueuedRef = useRef(false);
+  const mountTakeoffQueuedRef = useRef(false);
+  const mountLandQueuedRef = useRef(false);
+  const mountAscendHeldRef = useRef(false);
+  const mountDescendHeldRef = useRef(false);
+  const mountBoostHeldRef = useRef(false);
+  const mountJumpQueuedRef = useRef(false);
+  const mountSkillQueuedRef = useRef(false);
   const finishedOnceRef = useRef(false);
   const settingsRef = useRef(profile.settings);
 
@@ -310,6 +341,7 @@ export function GameplayScreen({
     expedition: null,
     campaignStage: null,
     companion: null,
+    dragonMount: null,
     openWorld: {
       chestsOpened: 0,
       chestsTotal: 4,
@@ -604,7 +636,26 @@ export function GameplayScreen({
     mapModalOpenRef.current = mapModalOpen;
   }, [mapModalOpen]);
 
-  // Apply Settings changes live mid-match (audio, targetFps, damage numbers, screen shake, FPS counter, bloom/shadows)
+  const mountCosmetics = useMemo<DragonMountCosmeticAppearance>(() => {
+    const eqCos = profile.premiumEconomy?.equippedCosmetics;
+    return {
+      saddleId: eqCos?.mountSaddleId ?? null,
+      armorId: eqCos?.mountArmorId ?? null,
+      flightVfxId: eqCos?.mountFlightVfxId ?? null,
+      landingVfxId: eqCos?.mountLandingVfxId ?? null,
+      riderStyleId: eqCos?.mountRiderStyleId ?? null,
+    };
+  }, [
+    profile.premiumEconomy?.equippedCosmetics?.mountSaddleId,
+    profile.premiumEconomy?.equippedCosmetics?.mountArmorId,
+    profile.premiumEconomy?.equippedCosmetics?.mountFlightVfxId,
+    profile.premiumEconomy?.equippedCosmetics?.mountLandingVfxId,
+    profile.premiumEconomy?.equippedCosmetics?.mountRiderStyleId,
+  ]);
+  const mountCosmeticsRef = useRef<DragonMountCosmeticAppearance>(mountCosmetics);
+  mountCosmeticsRef.current = mountCosmetics;
+
+  // Apply Settings & Mount Cosmetics changes live mid-match
   useEffect(() => {
     settingsRef.current = profile.settings;
     if (engineRef.current) {
@@ -612,6 +663,10 @@ export function GameplayScreen({
     }
     scene3DRef.current?.applyLiveSettings(profile.settings);
   }, [profile.settings]);
+
+  useEffect(() => {
+    scene3DRef.current?.setMountCosmetics(mountCosmetics);
+  }, [mountCosmetics]);
 
   // Keep engine paused while the black map-transition tip screen is visible
   useEffect(() => {
@@ -761,6 +816,14 @@ export function GameplayScreen({
     basicAttackHeldRef.current = false;
     dodgeQueuedRef.current = false;
     skillQueuedRef.current = null;
+    toggleMountQueuedRef.current = false;
+    mountTakeoffQueuedRef.current = false;
+    mountLandQueuedRef.current = false;
+    mountAscendHeldRef.current = false;
+    mountDescendHeldRef.current = false;
+    mountBoostHeldRef.current = false;
+    mountJumpQueuedRef.current = false;
+    mountSkillQueuedRef.current = false;
     setNpcModalOpen(false);
     setMapModalOpen(false);
 
@@ -820,8 +883,10 @@ export function GameplayScreen({
       isPvpArena: activeMultiplayerMatchRef.current?.mode === 'pvp_arena',
       isSafeZone: Boolean(openWorldTile?.isSafeZone),
       isOpenWorld: Boolean(openWorldTile),
+      worldSize: openWorldTile?.worldSizePx,
       openWorldTile: openWorldTile ?? null,
       initialSpawn: openWorldInitialSpawn ?? undefined,
+      initialMountState: initialMountState ?? undefined,
       onOpenWorldResourceGathered: (payload) => {
         onOpenWorldResourceGatheredRef.current?.(payload);
       },
@@ -830,6 +895,12 @@ export function GameplayScreen({
       },
       onOpenWorldDefeat: () => {
         onOpenWorldDefeatRef.current?.();
+      },
+      onSeason2BossDefeated: (bossId, bossName) => {
+        onSeason2BossDefeatedRef.current?.(bossId, bossName);
+      },
+      onSeason2SecretDiscovered: (secretId, title) => {
+        onSeason2SecretDiscoveredRef.current?.(secretId, title);
       },
       weaponEnchantment: getEquippedWeaponEnchantment(profile),
       skillCooldownMultiplier: getActivePotionCooldownMultiplier(profile),
@@ -939,6 +1010,7 @@ export function GameplayScreen({
           monitor,
           disableComposer: forceDirect,
           worldTile: openWorldTile ?? null,
+          mountCosmetics: mountCosmeticsRef.current,
           onRequestSceneRebuild: (reason) => {
             scheduleSceneRebuild(reason);
           },
@@ -1023,7 +1095,11 @@ export function GameplayScreen({
         basicAttackHeldRef.current = true;
       } else if (k === 'shift' || k === 'k') {
         e.preventDefault();
-        dodgeQueuedRef.current = true;
+        if (k === 'shift' && engine.isPlayerMounted()) {
+          mountBoostHeldRef.current = true;
+        } else {
+          dodgeQueuedRef.current = true;
+        }
       } else if (k === '1' || k === 'q') {
         e.preventDefault();
         skillQueuedRef.current = 1;
@@ -1036,6 +1112,21 @@ export function GameplayScreen({
       } else if (k === '4' || k === 'r') {
         e.preventDefault();
         skillQueuedRef.current = 4;
+      } else if (k === 'c') {
+        e.preventDefault();
+        toggleMountQueuedRef.current = true;
+      } else if (k === 'x') {
+        e.preventDefault();
+        mountSkillQueuedRef.current = true;
+      } else if (k === 'h') {
+        e.preventDefault();
+        mountLandQueuedRef.current = true;
+      } else if (k === 'b') {
+        e.preventDefault();
+        mountJumpQueuedRef.current = true;
+      } else if (k === 'z') {
+        e.preventDefault();
+        mountDescendHeldRef.current = true;
       } else if (k === 'enter') {
         if (
           engine.getHudSnapshot().campaignStage?.activeDialogue &&
@@ -1061,6 +1152,11 @@ export function GameplayScreen({
         ) {
           engine.advanceCampaignDialogue();
           setHud(engine.getHudSnapshot());
+        } else if (engine.isPlayerMounted()) {
+          mountAscendHeldRef.current = true;
+          if (!engine.isPlayerAirborneMounted()) {
+            mountTakeoffQueuedRef.current = true;
+          }
         } else {
           specialQueuedRef.current = true;
         }
@@ -1091,7 +1187,11 @@ export function GameplayScreen({
             const gate = nearbyPortalGateRef.current;
             worldTransitionTriggeredRef.current = true;
             setNearbyPortalGate(null);
-            onWorldTileTransitionRef.current?.(gate.tile.coords, gate.dir);
+            onWorldTileTransitionRef.current?.(
+              gate.tile.coords,
+              gate.dir,
+              engine.getActiveMountTransferState()
+            );
           }
         }
       } else if (k === 'm') {
@@ -1128,12 +1228,21 @@ export function GameplayScreen({
       keysRef.current.delete(k);
       if (k === 'j') {
         basicAttackHeldRef.current = false;
+      } else if (k === ' ') {
+        mountAscendHeldRef.current = false;
+      } else if (k === 'z') {
+        mountDescendHeldRef.current = false;
+      } else if (k === 'shift') {
+        mountBoostHeldRef.current = false;
       }
     };
 
     const handleWindowBlur = () => {
       keysRef.current.clear();
       basicAttackHeldRef.current = false;
+      mountAscendHeldRef.current = false;
+      mountDescendHeldRef.current = false;
+      mountBoostHeldRef.current = false;
       joystickVecRef.current = { x: 0, y: 0 };
     };
 
@@ -1157,6 +1266,9 @@ export function GameplayScreen({
       if (document.hidden) {
         keysRef.current.clear();
         basicAttackHeldRef.current = false;
+        mountAscendHeldRef.current = false;
+        mountDescendHeldRef.current = false;
+        mountBoostHeldRef.current = false;
         aimVecRef.current = { x: 0, y: 0 };
         defendHeldRef.current = false;
         joystickVecRef.current = { x: 0, y: 0 };
@@ -1271,6 +1383,24 @@ export function GameplayScreen({
         const commandDragonSkill = dragonSkillQueuedRef.current;
         dragonSkillQueuedRef.current = null;
 
+        const toggleMount = toggleMountQueuedRef.current;
+        toggleMountQueuedRef.current = false;
+
+        const mountTakeoff = mountTakeoffQueuedRef.current;
+        mountTakeoffQueuedRef.current = false;
+
+        const mountLand = mountLandQueuedRef.current;
+        mountLandQueuedRef.current = false;
+
+        const mountJump = mountJumpQueuedRef.current;
+        mountJumpQueuedRef.current = false;
+
+        const mountSkill = mountSkillQueuedRef.current;
+        mountSkillQueuedRef.current = false;
+
+        const altitudeDelta =
+          (mountAscendHeldRef.current ? 1 : 0) - (mountDescendHeldRef.current ? 1 : 0);
+
         try {
           engine.step(dt, {
             tick: engine.tick + 1,
@@ -1286,6 +1416,13 @@ export function GameplayScreen({
             castSkillIndex,
             commandDragon,
             commandDragonSkill,
+            toggleMount,
+            mountTakeoff,
+            mountLand,
+            altitudeDelta,
+            mountBoost: mountBoostHeldRef.current,
+            mountJump,
+            mountSkill,
           });
         } catch (stepErr) {
           const msg = stepErr instanceof Error ? stepErr.message : String(stepErr);
@@ -1317,17 +1454,39 @@ export function GameplayScreen({
             { dir: 'west', x: 102, y: mid },
           ];
           let found: { dir: WorldEdgeDirection; tile: WorldMapTile } | null = null;
+          let nearLockedTargetId: string | null = null;
           for (const p of portalDefs) {
             const targetId = openWorldTile.neighbors[p.dir];
             if (!targetId) continue;
             const dist = Math.hypot(engine.player.x - p.x, engine.player.y - p.y);
             if (dist <= portalRadius) {
-              const targetTile = getWorldTileById(targetId);
-              if (targetTile) {
-                found = { dir: p.dir, tile: targetTile };
-                break;
+              if (openWorldTile.continentId === 'despertar_dos_ceus') {
+                const check = canTraverseSeason2Edge(openWorldTile, p.dir);
+                if (!check.allowed) {
+                  nearLockedTargetId = check.targetTile?.id ?? targetId;
+                  if (sealedBorderNoticeIdRef.current !== nearLockedTargetId) {
+                    sealedBorderNoticeIdRef.current = nearLockedTargetId;
+                    setExplorationToast(
+                      check.reason ?? 'Limite geográfico do continente.'
+                    );
+                  }
+                  break;
+                }
+                if (check.targetTile) {
+                  found = { dir: p.dir, tile: check.targetTile };
+                  break;
+                }
+              } else {
+                const targetTile = getWorldTileById(targetId);
+                if (targetTile) {
+                  found = { dir: p.dir, tile: targetTile };
+                  break;
+                }
               }
             }
+          }
+          if (!nearLockedTargetId) {
+            sealedBorderNoticeIdRef.current = null;
           }
           const prev = nearbyPortalGateRef.current;
           if (found?.dir !== prev?.dir || found?.tile.id !== prev?.tile.id) {
@@ -1364,6 +1523,8 @@ export function GameplayScreen({
               isAttacking: engine.player.swingAnimTimer > 0.02,
               activeSkillSlot: castSkillIndex ?? null,
               activeDragonSkillSlot: commandDragonSkill ?? null,
+              mountPhase: engine.companion?.mountPhase ?? null,
+              mountAltitude: engine.companion?.mountAltitude ?? 0,
               kills: engine.kills,
             });
 
@@ -1445,7 +1606,9 @@ export function GameplayScreen({
                 engine.player.x,
                 engine.player.y,
                 engine.player.facingAngle,
-                anim
+                anim,
+                engine.companion?.mountPhase ?? null,
+                engine.companion?.mountAltitude ?? 0
               );
             }
             if (liveMatch || openWorldTile) {
@@ -1776,6 +1939,50 @@ export function GameplayScreen({
 
   const handleTriggerDragonSkill = useCallback((slot: 1 | 2 | 3) => {
     dragonSkillQueuedRef.current = slot;
+  }, []);
+
+  const handleToggleMount = useCallback(() => {
+    toggleMountQueuedRef.current = true;
+  }, []);
+
+  const handleMountTakeoff = useCallback(() => {
+    mountTakeoffQueuedRef.current = true;
+  }, []);
+
+  const handleMountLand = useCallback(() => {
+    mountLandQueuedRef.current = true;
+  }, []);
+
+  const handleMountAscendStart = useCallback(() => {
+    mountAscendHeldRef.current = true;
+  }, []);
+
+  const handleMountAscendEnd = useCallback(() => {
+    mountAscendHeldRef.current = false;
+  }, []);
+
+  const handleMountDescendStart = useCallback(() => {
+    mountDescendHeldRef.current = true;
+  }, []);
+
+  const handleMountDescendEnd = useCallback(() => {
+    mountDescendHeldRef.current = false;
+  }, []);
+
+  const handleMountBoostStart = useCallback(() => {
+    mountBoostHeldRef.current = true;
+  }, []);
+
+  const handleMountBoostEnd = useCallback(() => {
+    mountBoostHeldRef.current = false;
+  }, []);
+
+  const handleMountJump = useCallback(() => {
+    mountJumpQueuedRef.current = true;
+  }, []);
+
+  const handleTriggerMountSkill = useCallback(() => {
+    mountSkillQueuedRef.current = true;
   }, []);
 
   const handleBasicAttackStart = useCallback(() => {
@@ -2428,6 +2635,35 @@ export function GameplayScreen({
         onTriggerDefendEnd={handleDefendEnd}
       />
 
+      {/* Dragon Mount & Aerial Controls Cluster */}
+      {!hud.isPaused &&
+        !hud.pendingLevelUpChoices &&
+        !hud.pendingEggDiscovery &&
+        !npcModalOpen &&
+        !mapModalOpen &&
+        !torinModalOpen && (
+          <MountControlsCluster
+            dragonMount={hud.dragonMount}
+            isCompactLandscape={isCompactLandscape}
+            hudButtonScale={profile.settings.hudButtonScale ?? 1}
+            hudOpacity={profile.settings.hudOpacity ?? 0.92}
+            swapped={Boolean(profile.settings.swapControlSides)}
+            offsetX={profile.settings.mountClusterOffsetX ?? 0}
+            offsetY={profile.settings.mountClusterOffsetY ?? 0}
+            onToggleMount={handleToggleMount}
+            onTakeoff={handleMountTakeoff}
+            onLand={handleMountLand}
+            onAscendStart={handleMountAscendStart}
+            onAscendEnd={handleMountAscendEnd}
+            onDescendStart={handleMountDescendStart}
+            onDescendEnd={handleMountDescendEnd}
+            onBoostStart={handleMountBoostStart}
+            onBoostEnd={handleMountBoostEnd}
+            onMountJump={handleMountJump}
+            onTriggerMountSkill={handleTriggerMountSkill}
+          />
+        )}
+
       {/* Open World Phase 3: Compact Circular Floating Chat Above Virtual Joystick */}
       {openWorldTile && (
         <div
@@ -2475,7 +2711,12 @@ export function GameplayScreen({
               const gate = nearbyPortalGate;
               setNearbyPortalGate(null);
               audioEngine.playUiClick();
-              onWorldTileTransitionRef.current?.(gate.tile.coords, gate.dir);
+              onWorldTileTransitionRef.current?.(
+                gate.tile.coords,
+                gate.dir,
+                engineRef.current?.getActiveMountTransferState() ?? null,
+                gate.tile
+              );
             }}
             className="flex items-center gap-2.5 rounded-2xl border-2 border-amber-400/85 bg-[#120d22]/95 px-4 py-2.5 text-amber-100 shadow-[0_10px_28px_rgba(0,0,0,0.85),0_0_20px_rgba(245,158,11,0.35)] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
           >
@@ -2490,7 +2731,9 @@ export function GameplayScreen({
             </span>
             <span className="flex flex-col items-start leading-tight">
               <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
-                Atravessar Portal [{nearbyPortalGate.tile.coords.x}, {nearbyPortalGate.tile.coords.y}]
+                {nearbyPortalGate.tile.continentId === 'despertar_dos_ceus'
+                  ? `Atravessar Portal T2 · Território ${String(nearbyPortalGate.tile.territoryNumber ?? '').padStart(2, '0')}`
+                  : `Atravessar Portal [${nearbyPortalGate.tile.coords.x}, ${nearbyPortalGate.tile.coords.y}]`}
               </span>
               <span className="font-display text-xs sm:text-sm font-bold text-slate-50">
                 {nearbyPortalGate.tile.name}
@@ -2594,7 +2837,7 @@ export function GameplayScreen({
       {/* Desktop controls hint (hidden on touch devices even in wide landscape) */}
       {!isTouch && (
         <div className="pointer-events-none hidden md:block absolute left-5 bottom-4 z-10 text-[11px] text-slate-300/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-          WASD · J Ataque · Shift Esquiva · 1/2/3 Habilidades · 4/Espaço Suprema · G Interagir · M Mapa
+          WASD · J Ataque · Shift Esquiva/Turbo · C Montar · Espaço/Z Subir/Descer · H Pousar · X Hab. Montaria · G Interagir · M Mapa
         </div>
       )}
 
@@ -2950,9 +3193,17 @@ export function GameplayScreen({
             serverNowMs={seasonalServerNowMs}
             onSelectSeasonalEvent={onOpenSeasonalEventDetails}
             onOpenChronicles={onOpenThreatChronicles}
+            season2State={profile.season2}
+            currentTileId={openWorldTile?.id ?? null}
             onTeleportZaap={(tile) => {
-              const target = getWorldTileByCoords(tile.coords.x, tile.coords.y) ?? tile;
-              onWorldZaapTeleport?.(target);
+              const target =
+                getWorldTileById(tile.id) ??
+                getWorldTileByCoords(tile.coords.x, tile.coords.y) ??
+                tile;
+              onWorldZaapTeleport?.(
+                target,
+                engineRef.current?.getActiveMountTransferState() ?? null
+              );
             }}
             radarContent={
               <div className="w-full max-w-lg">

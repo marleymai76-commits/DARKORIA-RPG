@@ -179,22 +179,22 @@ export function SettingsModal({
             {/* Quick Quality Presets */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
-                <div className="font-medium text-slate-200">Perfil Gráfico 3D</div>
+                <div className="font-medium text-slate-200">Qualidade Gráfica 3D (Android)</div>
                 <div className="text-xs text-slate-400">
-                  Configuração automática de sombras, resolução e partículas
+                  Baixa (entrada), Média (equilibrado) ou Alta (sombras e partículas avançadas) com ajuste automático de FPS
                 </div>
               </div>
               <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
                 <button
                   type="button"
-                  onClick={() => applyGraphicsPreset('high')}
+                  onClick={() => applyGraphicsPreset('mobile_eco')}
                   className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                    settings.performanceMode === 'high'
+                    settings.performanceMode === 'mobile_eco'
                       ? 'bg-amber-500 text-[#0B0812]'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Alto
+                  Baixa
                 </button>
                 <button
                   type="button"
@@ -205,18 +205,18 @@ export function SettingsModal({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Médio
+                  Média
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyGraphicsPreset('mobile_eco')}
+                  onClick={() => applyGraphicsPreset('high')}
                   className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                    settings.performanceMode === 'mobile_eco'
+                    settings.performanceMode === 'high'
                       ? 'bg-amber-500 text-[#0B0812]'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Mobile Eco
+                  Alta
                 </button>
               </div>
             </div>
@@ -423,6 +423,9 @@ export function SettingsModal({
                     swapControlSides: false,
                     actionClusterOffsetX: 0,
                     actionClusterOffsetY: 0,
+                    mountClusterOffsetX: 0,
+                    mountClusterOffsetY: 0,
+                    autoGlideEnabled: true,
                   })
                 }
                 className="px-2 py-1 rounded-lg border border-white/10 bg-[#141024] text-[10px] font-semibold text-slate-300 hover:text-amber-200 cursor-pointer"
@@ -592,6 +595,74 @@ export function SettingsModal({
                 />
               </label>
             </div>
+
+            {/* Controles de Montaria e Voo Dracônico */}
+            <div className="pt-2 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-medium text-amber-200">
+                    Planagem Automática em Voo (Dragão Adulto+)
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Planar suavemente quando soltar o comando de subir durante o voo
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ autoGlideEnabled: !(settings.autoGlideEnabled ?? true) })
+                  }
+                  className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                    (settings.autoGlideEnabled ?? true)
+                      ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                      : 'bg-[#080610] border-white/10 text-slate-400'
+                  }`}
+                >
+                  {(settings.autoGlideEnabled ?? true) ? 'Ativada' : 'Manual'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span>Botões Montaria (X)</span>
+                    <span className="font-mono-num text-amber-200">
+                      {settings.mountClusterOffsetX ?? 0}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    step={4}
+                    value={settings.mountClusterOffsetX ?? 0}
+                    onChange={(e) =>
+                      onUpdateSettings({ mountClusterOffsetX: Number(e.target.value) })
+                    }
+                    className="w-full accent-amber-400"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span>Botões Montaria (Y)</span>
+                    <span className="font-mono-num text-amber-200">
+                      {settings.mountClusterOffsetY ?? 0}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-60}
+                    max={60}
+                    step={4}
+                    value={settings.mountClusterOffsetY ?? 0}
+                    onChange={(e) =>
+                      onUpdateSettings({ mountClusterOffsetY: Number(e.target.value) })
+                    }
+                    className="w-full accent-amber-400"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
 
           {/* Match Duration (Hunt) */}
@@ -732,6 +803,15 @@ export function SettingsModal({
               <span className="text-amber-200">1–4</span> ou{' '}
               <span className="text-amber-200">Q / E / F / R</span> (Suprema) ·{' '}
               <span className="text-amber-200">V</span> Vínculo Dracônico.
+            </div>
+            <div>
+              · <span className="text-slate-100 font-medium">Montaria & Voo (Adulto+):</span>{' '}
+              <span className="text-amber-200">C</span> Montar/Desmontar ·{' '}
+              <span className="text-amber-200">Espaço</span> Decolar/Subir ·{' '}
+              <span className="text-amber-200">Z</span> Descer ·{' '}
+              <span className="text-amber-200">H</span> Pousar ·{' '}
+              <span className="text-amber-200">Shift</span> Acelerar ·{' '}
+              <span className="text-amber-200">X</span> Hab. Montaria.
             </div>
             <div>
               · <span className="text-slate-100 font-medium">Exploração:</span>{' '}

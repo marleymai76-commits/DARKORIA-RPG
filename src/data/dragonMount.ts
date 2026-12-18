@@ -7,6 +7,7 @@ import {
 } from '../types/game';
 import { getDragonEvolutionStage } from './dragons';
 import { WORLD_MAP_TILES } from './worldMap';
+import { SEASON2_TERRITORY_SIZE_PX, SEASON2_WORLD_TILES } from './season2World';
 
 export type DragonMountPhase =
   | 'dismounted'
@@ -416,7 +417,7 @@ export function getDragonMountTierPerks(level: number): DragonMountTierPerks {
     };
   }
   return {
-    stage: stageDef.id,
+    stage: stageDef.stage,
     stageLabel: stageDef.label,
     mountUnlocked: false,
     ancestralUpgradeUnlocked: false,
@@ -483,13 +484,14 @@ export function evaluateMountAreaRules(params: {
     };
   }
 
+  const isSeason2 = params.openWorldTile?.continentId === 'despertar_dos_ceus';
   return {
     canMount: true,
     canFly: true,
     canUseMountedCombat: true,
     autoLandOnEnter: false,
     autoDismountOnEnter: false,
-    maxAllowedAltitude: 340,
+    maxAllowedAltitude: isSeason2 ? 360 : 340,
     zoneLabel: params.openWorldTile?.name ?? 'Mundo Aberto',
     lockReason: null,
   };
@@ -513,4 +515,44 @@ export function getAll49MapMountCompatibility(): Array<{
       openWorldTile: tile,
     }),
   }));
+}
+
+export function getSeason2MountCompatibility(): Array<{
+  territoryNumber: number;
+  tileId: string;
+  name: string;
+  prototypePlayable: boolean;
+  landingZoneCount: number;
+  rules: MountAreaRules;
+}> {
+  return SEASON2_WORLD_TILES.map((tile) => ({
+    territoryNumber: tile.territoryNumber ?? 0,
+    tileId: tile.id,
+    name: tile.name,
+    prototypePlayable: tile.prototypePlayable !== false,
+    landingZoneCount: tile.landingZones?.length ?? 0,
+    rules: evaluateMountAreaRules({
+      mapId: tile.mapId,
+      isSafeZone: tile.isSafeZone,
+      openWorldTile: tile,
+    }),
+  }));
+}
+
+export function findNearbySeason2LandingZone(
+  tile: WorldMapTile | null | undefined,
+  x: number,
+  y: number
+) {
+  if (!tile?.landingZones?.length) return null;
+  const worldSize = tile.worldSizePx ?? SEASON2_TERRITORY_SIZE_PX;
+  for (const lz of tile.landingZones) {
+    const lx = lz.xPct * worldSize;
+    const ly = lz.yPct * worldSize;
+    const radiusPx = Math.max(90, lz.radiusPct * worldSize);
+    if (Math.hypot(x - lx, y - ly) <= radiusPx) {
+      return lz;
+    }
+  }
+  return null;
 }

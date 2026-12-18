@@ -73,6 +73,15 @@ const VALID_ANIMS: ReadonlySet<string> = new Set([
   'dodge',
 ]);
 
+const VALID_MOUNT_PHASES: ReadonlySet<string> = new Set([
+  'dismounted',
+  'mounted_ground',
+  'taking_off',
+  'flying',
+  'gliding',
+  'landing',
+]);
+
 const WORLD_BOSS_ROTATION: ReadonlyArray<{
   bossId: 'malgrath' | 'drakor' | 'vorax';
   name: string;
@@ -130,6 +139,8 @@ interface ServerClient {
   mapY: number;
   mapFacing: number;
   mapAnim: RemoteAnimState;
+  mapMountPhase?: string | null;
+  mapMountAltitude?: number;
   status: 'lobby' | 'in_room' | 'in_match';
   lastChatAt: number;
   lastHitAt: number;
@@ -324,6 +335,8 @@ export function attachRealtimeMultiplayerServer(
       y: c.mapY,
       facingAngle: c.mapFacing,
       animState: c.mapAnim,
+      mountPhase: c.mapMountPhase ?? null,
+      mountAltitude: c.mapMountAltitude ?? 0,
       room: c.mapRoomKey,
     };
   }
@@ -709,6 +722,9 @@ export function attachRealtimeMultiplayerServer(
         client.mapFacing = Number.isFinite(Number(msg.facingAngle)) ? Number(msg.facingAngle) : client.mapFacing;
         const animRaw = typeof msg.animState === 'string' ? msg.animState : 'idle';
         client.mapAnim = VALID_ANIMS.has(animRaw) ? (animRaw as RemoteAnimState) : 'idle';
+        const mpRaw = typeof msg.mountPhase === 'string' ? msg.mountPhase : '';
+        client.mapMountPhase = VALID_MOUNT_PHASES.has(mpRaw) ? mpRaw : null;
+        client.mapMountAltitude = clampFloat(msg.mountAltitude, 0, 240, 0);
         broadcastMapRoom(
           client.mapRoomKey,
           {
@@ -1120,6 +1136,15 @@ export function attachRealtimeMultiplayerServer(
         if (typeof msg.kills === 'number' && Number.isFinite(msg.kills)) {
           member.kills = clampInt(msg.kills, 0, 100000, member.kills);
         }
+        const rawMountPhase = typeof msg.mountPhase === 'string' ? msg.mountPhase : '';
+        const safeMountPhase =
+          VALID_MOUNT_PHASES.has(rawMountPhase)
+            ? room.mode === 'pvp_arena' && rawMountPhase !== 'dismounted'
+              ? 'mounted_ground'
+              : rawMountPhase
+            : null;
+        const safeMountAltitude =
+          room.mode === 'pvp_arena' ? 0 : clampFloat(msg.mountAltitude, 0, 240, 0);
 
         broadcastRoom(
           room,
@@ -1144,6 +1169,8 @@ export function attachRealtimeMultiplayerServer(
               dragonLevel: member.dragonLevel,
               dragonStage: member.dragonStage,
               activeDragonSkillSlot: member.activeDragonSkillSlot,
+              mountPhase: safeMountPhase,
+              mountAltitude: safeMountAltitude,
               isEnemyInPvP: room.mode === 'pvp_arena',
             },
           },

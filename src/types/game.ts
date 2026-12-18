@@ -782,6 +782,33 @@ export interface WorldMonsterGroup {
   isElite?: boolean;
 }
 
+export type WorldContinentId = 'darkoria_classic' | 'despertar_dos_ceus';
+
+export interface WorldLandingZoneDef {
+  id: string;
+  label: string;
+  xPct: number;
+  yPct: number;
+  radiusPct: number;
+  elevated?: boolean;
+  elevationMeters?: number;
+}
+
+export interface WorldTerritorialBossDef {
+  id: string;
+  name: string;
+  title: string;
+  xPct: number;
+  yPct: number;
+  patrolRadius: number;
+  aggroRadius: number;
+  color: string;
+  accentColor: string;
+  hpMultiplier: number;
+  speedMultiplier: number;
+  canChase: boolean;
+}
+
 export interface WorldMapTile {
   id: string;
   coords: WorldCoords;
@@ -803,6 +830,24 @@ export interface WorldMapTile {
   npcs: WorldNpcDefinition[];
   resourceNodes: WorldResourceNode[];
   monsterGroups: WorldMonsterGroup[];
+  continentId?: WorldContinentId;
+  territoryNumber?: number; // 1..16 on Season 2 4x4 grid
+  worldSizePx?: number; // 2200 for Classic T1, 5280 for Season 2
+  isCentralRegion?: boolean; // true for Season 2 central block 06, 07, 10, 11
+  prototypePlayable?: boolean; // true when unlocked in current release
+  subBiomeTag?: string;
+  landingZones?: WorldLandingZoneDef[];
+  territorialBoss?: WorldTerritorialBossDef;
+}
+
+export interface Season2PlayerState {
+  activeContinent: WorldContinentId;
+  currentTerritoryNumber: number; // 1..16 (default 6 = Capital Ancestral)
+  discoveredTerritories: string[]; // tile IDs e.g. ['s2_06']
+  unlockedZaaps: string[]; // tile IDs e.g. ['s2_06']
+  defeatedTerritorialBosses: string[];
+  discoveredSecrets: string[];
+  unlockedDungeons: string[];
 }
 
 export interface PlayerProfile {
@@ -852,6 +897,7 @@ export interface PlayerProfile {
   battlePass?: BattlePassState;
   worldExploration?: WorldExplorationState;
   premiumEconomy?: PremiumPlayerState;
+  season2?: Season2PlayerState;
 }
 
 export type WorldSideQuestId =

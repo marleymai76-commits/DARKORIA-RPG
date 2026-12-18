@@ -786,7 +786,7 @@ export function buildEnvironment3D(
   const leafBumpTex = trackTex(createOrganicLeafBumpTexture());
 
   // 1. Extended Ground Plane with Per-Map PBR Color, Roughness & Anti-Tiling Shader
-  const groundSize = 200;
+  const groundSize = Math.max(200, Math.ceil(arenaSize + 130));
   const groundGeo = trackGeo(new THREE.PlaneGeometry(groundSize, groundSize));
   groundGeo.rotateX(-Math.PI / 2);
 

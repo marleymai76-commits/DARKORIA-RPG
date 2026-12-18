@@ -83,8 +83,14 @@ import {
   WorldNpcDefinition,
   WorldQuestHudState,
   WorldResourceNode,
+  WorldTerritorialBossDef,
 } from '../types/game';
 import { getResourceMaterialForNode } from '../data/worldMap';
+import {
+  getSeason2BlueprintById,
+  isSeason2TileId,
+  sampleSeason2TerrainHeightMeters,
+} from '../data/season2World';
 import { ANDROID_MONSTER_PERF_BUDGET } from '../data/bestiaryExpansion';
 
 export type OpenWorldCombatPhase = 'exploration' | 'battle';
@@ -253,6 +259,15 @@ export interface EnemyEntity {
   poisonStacks?: number;
   attackSlowTimer?: number;
   noxMarked?: boolean;
+  isTerritorialBoss?: boolean;
+  territorialBossId?: string;
+  territorialBossTitle?: string;
+  patrolHomeX?: number;
+  patrolHomeY?: number;
+  patrolRadius?: number;
+  aggroRadius?: number;
+  territorialPatrolAngle?: number;
+  isChasingPlayer?: boolean;
 }
 
 export interface ClueEntity {
@@ -455,7 +470,7 @@ export interface FloatingText {
 }
 
 export class DarkoriaEngine {
-  public readonly worldSize = 2200;
+  public readonly worldSize: number;
   public readonly hero: HeroDefinition;
   public readonly map: MapDefinition;
   public readonly bossDef: BossDefinition;
@@ -473,6 +488,16 @@ export class DarkoriaEngine {
   public liveMonsterGroups: LiveMonsterGroup[] = [];
   public liveResourceNodes: LiveResourceNode[] = [];
   public liveTileNpcs: Array<{ npc: WorldNpcDefinition; x: number; y: number }> = [];
+  public liveSecrets: Array<{
+    id: string;
+    title: string;
+    kind: string;
+    x: number;
+    y: number;
+    requiresFlight: boolean;
+    discovered: boolean;
+    accentColor: string;
+  }> = [];
   public activeBattleRing: LiveBattleRing | null = null;
   public hiddenEggNest: {
     dragonId: DragonId;
@@ -487,6 +512,7 @@ export class DarkoriaEngine {
     ambushTriggered: boolean;
   } | null = null;
   public gatheringAnimTimer = 0;
+  private territorialBossRespawnTimer = 0;
   private onOpenWorldResourceGathered?: (payload: {
     itemId: string;
     name: string;
@@ -500,6 +526,8 @@ export class DarkoriaEngine {
     materials: Array<{ itemId: string; name: string; qty: number }>;
   }) => void;
   private onOpenWorldDefeat?: () => void;
+  private onSeason2BossDefeated?: (bossId: string, bossName: string) => void;
+  private onSeason2SecretDiscovered?: (secretId: string, title: string) => void;
   private openWorldDefeatTriggered = false;
   public readonly weaponEnchantment: EquipmentEnchantment | null;
   public readonly skillCooldownMultiplier: number;
@@ -735,6 +763,7 @@ export class DarkoriaEngine {
     isPvpArena?: boolean;
     isSafeZone?: boolean;
     isOpenWorld?: boolean;
+    worldSize?: number;
     openWorldTile?: WorldMapTile | null;
     initialSpawn?: { x: number; y: number; facingAngle?: number };
     onOpenWorldResourceGathered?: (payload: { itemId: string; name: string; qty: number }) => void;
@@ -746,6 +775,8 @@ export class DarkoriaEngine {
       materials: Array<{ itemId: string; name: string; qty: number }>;
     }) => void;
     onOpenWorldDefeat?: () => void;
+    onSeason2BossDefeated?: (bossId: string, bossName: string) => void;
+    onSeason2SecretDiscovered?: (secretId: string, title: string) => void;
     weaponEnchantment?: EquipmentEnchantment | null;
     skillCooldownMultiplier?: number;
     loadoutPassives?: HeroLoadoutPassives;
@@ -764,6 +795,10 @@ export class DarkoriaEngine {
     ) => void;
     onFinish?: (result: MatchResult) => void;
   }) {
+    this.worldSize = Math.max(
+      1200,
+      Math.round(options.worldSize ?? options.openWorldTile?.worldSizePx ?? 2200)
+    );
     this.hero = HERO_MAP[options.heroId];
     this.synergyResolution = resolveHeroDragonSynergy(
       options.heroId,
@@ -808,6 +843,8 @@ export class DarkoriaEngine {
     this.onOpenWorldResourceGathered = options.onOpenWorldResourceGathered;
     this.onOpenWorldGroupDefeated = options.onOpenWorldGroupDefeated;
     this.onOpenWorldDefeat = options.onOpenWorldDefeat;
+    this.onSeason2BossDefeated = options.onSeason2BossDefeated;
+    this.onSeason2SecretDiscovered = options.onSeason2SecretDiscovered;
     this.isSurvivalMode =
       Boolean(options.isSurvivalMode) &&
       !this.campaignStageDef &&
@@ -1032,12 +1069,99 @@ export class DarkoriaEngine {
     }
   }
 
+  public sampleTerrainHeight(x: number, y: number): number {
+    if (this.openWorldTile && isSeason2TileId(this.openWorldTile.id)) {
+      return sampleSeason2TerrainHeightMeters(this.openWorldTile.id, x, y, this.worldSize);
+    }
+    return 0;
+  }
+
+  private spawnTerritorialBoss(tb: WorldTerritorialBossDef, tile: WorldMapTile): void {
+    const ws = this.worldSize;
+    const base = this.bossDef;
+    const spawnX = Math.max(220, Math.min(ws - 220, Math.round(tb.xPct * ws)));
+    const spawnY = Math.max(220, Math.min(ws - 220, Math.round(tb.yPct * ws)));
+    const levelMid = Math.round((tile.levelRange[0] + tile.levelRange[1]) * 0.5);
+    const scale = 1 + Math.max(0, levelMid - 10) * 0.055;
+    const hp = Math.round(base.hp * scale * tb.hpMultiplier);
+    const damage = Math.round(base.damage * (0.92 + Math.max(0, levelMid - 10) * 0.032));
+    const speed = Math.round(base.speed * tb.speedMultiplier);
+
+    const bossEntity: EnemyEntity = {
+      id: this.nextEntityId++,
+      kind: 'boss',
+      enemyCategory: 'chefe_lendario',
+      modifiers: ['blindado'],
+      tacticalRole: 'protector',
+      flankSign: 1,
+      dodgeCooldown: 0,
+      modifierPulseTimer: 4.0,
+      bossId: base.id,
+      name: tb.name,
+      x: spawnX,
+      y: spawnY,
+      vx: 0,
+      vy: 0,
+      radius: Math.round(base.radius * 1.15),
+      hp,
+      maxHp: hp,
+      damage,
+      speed,
+      xpValue: 320,
+      facingAngle: Math.atan2(this.player.y - spawnY, this.player.x - spawnX),
+      walkPhase: 0,
+      hitFlashTimer: 0,
+      primaryColor: tb.color,
+      accentColor: tb.accentColor,
+      glowColor: tb.accentColor,
+      behavior: 'boss',
+      actionTimer: 2.2,
+      secondaryTimer: 0,
+      chargeVx: 0,
+      chargeVy: 0,
+      chargeTimer: 0,
+      bossAttackIndex: 0,
+      bossPhase: 1,
+      slowTimer: 0,
+      poisonTimer: 0,
+      poisonDps: 0,
+      poisonTickAccum: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTickAccum: 0,
+      isTerritorialBoss: true,
+      territorialBossId: tb.id,
+      territorialBossTitle: tb.title,
+      patrolHomeX: spawnX,
+      patrolHomeY: spawnY,
+      patrolRadius: tb.patrolRadius,
+      aggroRadius: tb.aggroRadius,
+      territorialPatrolAngle: 0,
+      isChasingPlayer: false,
+    };
+
+    this.resolveWorldAndObstacleCollision(bossEntity);
+    this.enemies.push(bossEntity);
+  }
+
   private setupOpenWorldPhase2(tile: WorldMapTile): void {
     const ws = this.worldSize;
     this.liveTileNpcs = tile.npcs.map((npc) => ({
       npc,
       x: Math.round(npc.xPct * ws),
       y: Math.round(npc.yPct * ws),
+    }));
+
+    const bp = getSeason2BlueprintById(tile.id);
+    this.liveSecrets = (bp?.secrets ?? []).map((sec) => ({
+      id: sec.id,
+      title: sec.title,
+      kind: sec.kind,
+      x: Math.max(180, Math.min(ws - 180, Math.round(sec.xPct * ws))),
+      y: Math.max(180, Math.min(ws - 180, Math.round(sec.yPct * ws))),
+      requiresFlight: Boolean(sec.requiresFlight),
+      discovered: false,
+      accentColor: sec.accentColor,
     }));
 
     if (tile.isSafeZone) {
@@ -1162,6 +1286,10 @@ export class DarkoriaEngine {
       };
     } else {
       this.hiddenEggNest = null;
+    }
+
+    if (tile.territorialBoss) {
+      this.spawnTerritorialBoss(tile.territorialBoss, tile);
     }
   }
 
@@ -1291,6 +1419,38 @@ export class DarkoriaEngine {
   private updateOpenWorldPhase2(dt: number): void {
     if (this.gatheringAnimTimer > 0) {
       this.gatheringAnimTimer = Math.max(0, this.gatheringAnimTimer - dt);
+    }
+
+    // Respawn territorial boss after cooldown if defeated
+    if (this.territorialBossRespawnTimer > 0) {
+      this.territorialBossRespawnTimer = Math.max(0, this.territorialBossRespawnTimer - dt);
+      if (
+        this.territorialBossRespawnTimer === 0 &&
+        this.openWorldTile?.territorialBoss &&
+        !this.enemies.some((e) => e.isTerritorialBoss)
+      ) {
+        this.spawnTerritorialBoss(this.openWorldTile.territorialBoss, this.openWorldTile);
+        this.pushWorldNotice(
+          `${this.openWorldTile.territorialBoss.name} retornou à patrulha territorial!`,
+          4.5
+        );
+      }
+    }
+
+    // Detect Season 2 secret POI discovery (ground or aerial flight altitude)
+    const mountAlt = this.companion?.mountAltitude ?? 0;
+    for (const sec of this.liveSecrets) {
+      if (sec.discovered) continue;
+      if (sec.requiresFlight && mountAlt < 58) continue;
+      if (Math.hypot(this.player.x - sec.x, this.player.y - sec.y) <= 175) {
+        sec.discovered = true;
+        this.spawnRing(sec.x, sec.y, 20, 190, sec.accentColor, 0.72, 6);
+        this.spawnBurst(sec.x, sec.y, sec.accentColor, 18);
+        this.addFloatingText(sec.x, sec.y - 42, `DESCOBERTO: ${sec.title.toUpperCase()}`, sec.accentColor, 1.18);
+        this.pushWorldNotice(`Local Secreto Descoberto: ${sec.title}`, 5.0);
+        audioEngine.playQuestComplete();
+        this.onSeason2SecretDiscovered?.(sec.id, sec.title);
+      }
     }
 
     // Tick resource node respawn timers
@@ -2156,7 +2316,9 @@ export class DarkoriaEngine {
 
   private generateObstacles(): void {
     const center = this.worldSize / 2;
-    const count = 24;
+    const isLargeS2 = this.worldSize > 3000;
+    const isSeason2 = Boolean(this.openWorldTile && isSeason2TileId(this.openWorldTile.id));
+    const count = isLargeS2 ? 46 : 24;
     let seed =
       this.map.id === 'cursed_forest'
         ? 1337
@@ -2182,17 +2344,52 @@ export class DarkoriaEngine {
     };
 
     let attempts = 0;
-    while (this.obstacles.length < count && attempts < 300) {
+    const maxAttempts = isLargeS2 ? 750 : 300;
+    while (this.obstacles.length < count && attempts < maxAttempts) {
       attempts++;
-      const x = 180 + nextRand() * (this.worldSize - 360);
-      const y = 180 + nextRand() * (this.worldSize - 360);
-      const radius = 26 + nextRand() * 20;
+      const margin = isLargeS2 ? 260 : 180;
+      const x = margin + nextRand() * (this.worldSize - margin * 2);
+      const y = margin + nextRand() * (this.worldSize - margin * 2);
+      const radius = (isLargeS2 ? 32 : 26) + nextRand() * 22;
 
-      if (Math.hypot(x - center, y - center) < 260) continue;
+      if (Math.hypot(x - center, y - center) < (isLargeS2 ? 380 : 260)) continue;
+
+      if (isSeason2 && this.openWorldTile) {
+        // Preserve clear royal plazas, main NS/EW arterial roads, bridges and landing pads
+        if (Math.abs(x - center) < 190 || Math.abs(y - center) < 190) continue;
+        if (
+          (this.openWorldTile.id === 's2_07' || this.openWorldTile.id === 's2_01') &&
+          Math.abs(x - this.worldSize * 0.52) < 220
+        ) {
+          continue;
+        }
+        if (this.openWorldTile.id === 's2_05' && Math.abs(y - this.worldSize * 0.5) < 220) {
+          continue;
+        }
+        if (this.openWorldTile.id === 's2_12' && Math.abs(x - this.worldSize * 0.5) < 230) {
+          continue;
+        }
+        let blocksFeature = false;
+        for (const npc of this.openWorldTile.npcs) {
+          if (Math.hypot(x - npc.xPct * this.worldSize, y - npc.yPct * this.worldSize) < 210) {
+            blocksFeature = true;
+            break;
+          }
+        }
+        if (!blocksFeature && this.openWorldTile.landingZones) {
+          for (const lz of this.openWorldTile.landingZones) {
+            if (Math.hypot(x - lz.xPct * this.worldSize, y - lz.yPct * this.worldSize) < 240) {
+              blocksFeature = true;
+              break;
+            }
+          }
+        }
+        if (blocksFeature) continue;
+      }
 
       let overlaps = false;
       for (const obs of this.obstacles) {
-        if (Math.hypot(x - obs.x, y - obs.y) < radius + obs.radius + 115) {
+        if (Math.hypot(x - obs.x, y - obs.y) < radius + obs.radius + (isLargeS2 ? 155 : 115)) {
           overlaps = true;
           break;
         }
@@ -3619,6 +3816,10 @@ export class DarkoriaEngine {
       comp.mountMaxStamina = Math.round(profile.maxStamina * perks.staminaMultiplier);
       comp.mountStamina = comp.mountMaxStamina;
     }
+    const maxMountStamina = comp.mountMaxStamina ?? Math.round(profile.maxStamina * perks.staminaMultiplier);
+    let curMountStamina = comp.mountStamina ?? maxMountStamina;
+    comp.mountMaxStamina = maxMountStamina;
+    comp.mountStamina = curMountStamina;
     comp.mountMaxAltitude = Math.min(
       rules.canFly ? rules.maxAllowedAltitude : profile.maxAltitude,
       Math.round(profile.maxAltitude * perks.maxAltitudeMultiplier)
@@ -3627,7 +3828,6 @@ export class DarkoriaEngine {
     comp.mountMode = comp.mountMode ?? 'ground';
     comp.mountAltitude = comp.mountAltitude ?? 0;
     comp.mountVerticalVelocity = comp.mountVerticalVelocity ?? 0;
-    comp.mountStamina = comp.mountStamina ?? comp.mountMaxStamina;
 
     // Enforce area rules dynamically (e.g. sanctum interior entry, safe zone, PvP)
     if (comp.mountPhase !== 'dismounted' && (!perks.mountUnlocked || !rules.canMount)) {
@@ -3703,10 +3903,11 @@ export class DarkoriaEngine {
       comp.mountGlide = false;
       comp.mountBankAngle = 0;
       comp.mountPitchAngle = 0;
-      comp.mountStamina = Math.min(
-        comp.mountMaxStamina,
-        comp.mountStamina + profile.groundStaminaRegen * perks.staminaMultiplier * dt * 1.15
+      curMountStamina = Math.min(
+        maxMountStamina,
+        curMountStamina + profile.groundStaminaRegen * perks.staminaMultiplier * dt * 1.15
       );
+      comp.mountStamina = curMountStamina;
       return { handledMovement: false };
     }
 
@@ -3729,6 +3930,7 @@ export class DarkoriaEngine {
     // Mounted special skill trigger
     if (skillPressed) {
       this.triggerMountedSpecialSkill();
+      curMountStamina = comp.mountStamina ?? curMountStamina;
     }
 
     // Takeoff / Land transitions
@@ -3737,7 +3939,7 @@ export class DarkoriaEngine {
     if (comp.mountPhase === 'mounted_ground' && (takeoffPressed || altDelta > 0.35)) {
       if (!rules.canFly) {
         this.pushWorldNotice(rules.lockReason ?? 'Voo aéreo bloqueado nesta zona.', 3.2);
-      } else if ((comp.mountStamina ?? 0) < 12) {
+      } else if (curMountStamina < 12) {
         this.pushWorldNotice('Stamina da montaria insuficiente para decolar!', 2.6);
       } else {
         comp.mountPhase = 'taking_off';
@@ -3759,13 +3961,13 @@ export class DarkoriaEngine {
 
     // Altitude State Machine + Stamina Budget
     let verticalVel = 0;
-    let boostActive = Boolean(input.mountBoost && (comp.mountStamina ?? 0) > 2);
+    let boostActive = Boolean(input.mountBoost && curMountStamina > 2);
     let glideActive = false;
 
     if (comp.mountPhase === 'taking_off') {
       verticalVel = profile.climbRate * 1.45;
       comp.mountAltitude += verticalVel * dt;
-      comp.mountStamina = Math.max(0, comp.mountStamina - profile.flightStaminaDrain * 1.3 * dt);
+      curMountStamina = Math.max(0, curMountStamina - profile.flightStaminaDrain * 1.3 * dt);
       if (comp.mountAltitude >= profile.minFlightAltitude) {
         comp.mountAltitude = profile.minFlightAltitude;
         comp.mountPhase = 'flying';
@@ -3798,7 +4000,7 @@ export class DarkoriaEngine {
       } else if (altDelta < -0.1) {
         verticalVel = profile.descendRate * altDelta;
         comp.mountPhase = 'flying';
-      } else if (this.settings.autoGlideEnabled !== false && !boostActive) {
+      } else if (this.settings.autoGlideEnabled !== false && !input.mountBoost && curMountStamina > 0.1) {
         glideActive = true;
         comp.mountPhase = 'gliding';
         verticalVel = comp.mountAltitude > profile.minFlightAltitude + 4 ? -8 : 0;
@@ -3818,12 +4020,12 @@ export class DarkoriaEngine {
       const staminaRate = glideActive
         ? -profile.glideStaminaRegen * perks.staminaMultiplier
         : (profile.flightStaminaDrain + (boostActive ? profile.boostStaminaDrain : 0));
-      comp.mountStamina = Math.max(
+      curMountStamina = Math.max(
         0,
-        Math.min(comp.mountMaxStamina, comp.mountStamina - staminaRate * dt)
+        Math.min(maxMountStamina, curMountStamina - staminaRate * dt)
       );
 
-      if (comp.mountStamina <= 0.1) {
+      if (curMountStamina <= 0.1) {
         comp.mountPhase = 'landing';
         this.dismountAfterLanding = false;
         boostActive = false;
@@ -3845,17 +4047,18 @@ export class DarkoriaEngine {
         }
       }
       if (boostActive && len > 0.08) {
-        comp.mountStamina = Math.max(0, comp.mountStamina - profile.boostStaminaDrain * 0.55 * dt);
-        if (comp.mountStamina <= 0.1) boostActive = false;
+        curMountStamina = Math.max(0, curMountStamina - profile.boostStaminaDrain * 0.55 * dt);
+        if (curMountStamina <= 0.1) boostActive = false;
       } else {
         boostActive = false;
-        comp.mountStamina = Math.min(
-          comp.mountMaxStamina,
-          comp.mountStamina + profile.groundStaminaRegen * perks.staminaMultiplier * dt
+        curMountStamina = Math.min(
+          maxMountStamina,
+          curMountStamina + profile.groundStaminaRegen * perks.staminaMultiplier * dt
         );
       }
     }
 
+    comp.mountStamina = curMountStamina;
     comp.mountVerticalVelocity = verticalVel;
     comp.mountBoost = boostActive;
     comp.mountGlide = glideActive;
@@ -4146,26 +4349,28 @@ export class DarkoriaEngine {
           : 3
         : null);
 
-    if (requestedSkill) {
-      this.castSkillSlot(requestedSkill);
-    }
+    if (!this.isSafeZone && !(this.isPvpArena && this.isPlayerAirborneMounted())) {
+      if (requestedSkill) {
+        this.castSkillSlot(requestedSkill);
+      }
 
-    // Attack Timer (supports dual-hand manual 360° aim, manual Basic Attack hold, and fluid ARPG auto-attack)
-    p.attackTimer -= dt;
-    if (p.attackTimer <= 0) {
-      if (this.manualAimAngle !== null) {
-        this.performDirectionalBasicAttack();
-        p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
-      } else {
-        const target = this.findNearestEnemy(p.x, p.y, p.range);
-        if (target) {
-          this.performAutoAttack(target);
-          p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
-        } else if (input.basicAttack) {
+      // Attack Timer (supports dual-hand manual 360° aim, manual Basic Attack hold, and fluid ARPG auto-attack)
+      p.attackTimer -= dt;
+      if (p.attackTimer <= 0) {
+        if (this.manualAimAngle !== null) {
           this.performDirectionalBasicAttack();
           p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
         } else {
-          p.attackTimer = 0.05;
+          const target = this.findNearestEnemy(p.x, p.y, p.range);
+          if (target) {
+            this.performAutoAttack(target);
+            p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
+          } else if (input.basicAttack) {
+            this.performDirectionalBasicAttack();
+            p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
+          } else {
+            p.attackTimer = 0.05;
+          }
         }
       }
     }
@@ -6080,6 +6285,37 @@ export class DarkoriaEngine {
       return;
     }
 
+    if (boss.isTerritorialBoss) {
+      const homeX = boss.patrolHomeX ?? boss.x;
+      const homeY = boss.patrolHomeY ?? boss.y;
+      const aggroR = boss.aggroRadius ?? 520;
+      const patrolR = boss.patrolRadius ?? 280;
+      const playerAirHigh = (this.companion?.mountAltitude ?? 0) >= 120;
+      const distFromHome = Math.hypot(boss.x - homeX, boss.y - homeY);
+
+      if (!boss.isChasingPlayer && !playerAirHigh && dist <= aggroR) {
+        boss.isChasingPlayer = true;
+        this.pushWorldNotice(`${boss.name} (${boss.territorialBossTitle ?? 'Chefe Territorial'}) entrou em perseguição!`, 4.0);
+        this.addFloatingText(boss.x, boss.y - boss.radius - 26, 'PERSEGUIÇÃO ATIVA!', boss.accentColor, 1.2);
+      } else if (boss.isChasingPlayer && dist > aggroR * 1.65 && distFromHome > patrolR + aggroR) {
+        boss.isChasingPlayer = false;
+      }
+
+      if (!boss.isChasingPlayer) {
+        boss.territorialPatrolAngle = (boss.territorialPatrolAngle ?? 0) + dt * 0.62;
+        const targetX = homeX + Math.cos(boss.territorialPatrolAngle) * patrolR * 0.85;
+        const targetY = homeY + Math.sin(boss.territorialPatrolAngle * 0.78) * patrolR * 0.68;
+        const pdx = targetX - boss.x;
+        const pdy = targetY - boss.y;
+        const pdist = Math.hypot(pdx, pdy) || 1;
+        boss.facingAngle = Math.atan2(pdy, pdx);
+        const patrolStep = Math.min(pdist, boss.speed * 0.7 * dt);
+        boss.x += (pdx / pdist) * patrolStep;
+        boss.y += (pdy / pdist) * patrolStep;
+        return;
+      }
+    }
+
     const moveMult = (dist > 110 ? 1 : 0.45) * phaseSpeedMult;
     boss.x += dirX * boss.speed * moveMult * dt;
     boss.y += dirY * boss.speed * moveMult * dt;
@@ -7211,6 +7447,26 @@ export class DarkoriaEngine {
     }
 
     if (enemy.kind === 'boss') {
+      if (enemy.isTerritorialBoss) {
+        const tCoins = 280;
+        const tXp = 480;
+        const healAmt = Math.round(this.player.maxHp * 0.3);
+        this.coinsCollectedInMatch += tCoins;
+        this.gainXp(tXp);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
+        this.ultimateCharge = Math.min(100, this.ultimateCharge + 40);
+        this.spawnRing(enemy.x, enemy.y, 24, 280, enemy.accentColor, 0.75, 8);
+        this.triggerShake(0.48, 11);
+        audioEngine.playQuestComplete();
+        this.addFloatingText(enemy.x, enemy.y - 44, `${enemy.name.toUpperCase()} ABATIDO!`, '#FDE047', 1.32);
+        this.pushWorldNotice(
+          `Chefe Territorial ${enemy.name} derrotado! +${tCoins} Ouro, +${tXp} XP e cura completa parcial.`,
+          5.5
+        );
+        this.territorialBossRespawnTimer = 90;
+        this.onSeason2BossDefeated?.(enemy.territorialBossId ?? enemy.name, enemy.name);
+        return;
+      }
       this.bossDefeated = true;
       this.spawnRing(enemy.x, enemy.y, 20, 260, '#F59E0B', 0.6, 8);
       this.triggerShake(0.5, 12);

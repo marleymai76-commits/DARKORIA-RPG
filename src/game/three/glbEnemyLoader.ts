@@ -26,13 +26,13 @@ export function resolveEnemyGlbDescriptor(enemy: Pick<EnemyEntity, 'kind' | 'bos
     const bossId: BossId = enemy.bossId ?? 'drakor';
     return {
       key: `boss:${bossId}`,
-      url: `/models/bosses/${bossId}.glb`,
+      url: `./models/bosses/${bossId}.glb`,
     };
   }
   const monsterType: MonsterTypeId = enemy.monsterType ?? 'goblin';
   return {
     key: `monster:${monsterType}`,
-    url: `/models/monsters/${monsterType}.glb`,
+    url: `./models/monsters/${monsterType}.glb`,
   };
 }
 

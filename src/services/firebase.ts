@@ -281,13 +281,29 @@ function clearCloudSyncCaches(): void {
 }
 
 export function subscribeAuthState(callback: (user: User | null) => void): () => void {
-  return onAuthStateChanged(auth, (user) => {
-    if (!user) {
-      cachedDriveAccessToken = null;
-      clearCloudSyncCaches();
-    }
-    callback(user);
-  });
+  try {
+    return onAuthStateChanged(
+      auth,
+      (user) => {
+        if (!user) {
+          cachedDriveAccessToken = null;
+          clearCloudSyncCaches();
+        }
+        callback(user);
+      },
+      () => {
+        // Fallback for sandboxed/third-party iframes (e.g. itch.io) where browser storage is blocked
+        cachedDriveAccessToken = null;
+        clearCloudSyncCaches();
+        callback(null);
+      }
+    );
+  } catch {
+    cachedDriveAccessToken = null;
+    clearCloudSyncCaches();
+    callback(null);
+    return () => {};
+  }
 }
 
 function getAuthErrorCode(err: unknown): string {

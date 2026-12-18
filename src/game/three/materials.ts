@@ -9,12 +9,29 @@ import { CampaignChapterId, MapId } from '../../types/game';
 export const WORLD_SCALE = 1 / 32;
 export const WORLD_HALF_PX = 1100;
 
-export function toWorldX(engineX: number): number {
-  return (engineX - WORLD_HALF_PX) * WORLD_SCALE;
+let activeWorldHalfPx = WORLD_HALF_PX;
+
+export function setActiveWorldSizePx(worldSizePx: number): void {
+  const safe = Number.isFinite(worldSizePx) && worldSizePx >= 800 ? worldSizePx : 2200;
+  activeWorldHalfPx = safe * 0.5;
 }
 
-export function toWorldZ(engineY: number): number {
-  return (engineY - WORLD_HALF_PX) * WORLD_SCALE;
+export function resetActiveWorldSizePx(): void {
+  activeWorldHalfPx = WORLD_HALF_PX;
+}
+
+export function getActiveWorldHalfPx(): number {
+  return activeWorldHalfPx;
+}
+
+export function toWorldX(engineX: number, worldSizePx?: number): number {
+  const halfPx = worldSizePx !== undefined ? worldSizePx * 0.5 : activeWorldHalfPx;
+  return (engineX - halfPx) * WORLD_SCALE;
+}
+
+export function toWorldZ(engineY: number, worldSizePx?: number): number {
+  const halfPx = worldSizePx !== undefined ? worldSizePx * 0.5 : activeWorldHalfPx;
+  return (engineY - halfPx) * WORLD_SCALE;
 }
 
 export function toWorldSize(engineDist: number): number {

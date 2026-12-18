@@ -39,6 +39,11 @@ import {
   normalizeDragonTraining,
   SANCTUARY_DRAGON_BANNER_URL,
 } from '../data/dragons';
+import {
+  DRAGON_MOUNT_PROFILES,
+  getDragonMountTierPerks,
+  isDragonMountUnlocked,
+} from '../data/dragonMount';
 import { DRAGON_RARITY_META, DRAGON_UNLOCK_REQUIREMENTS } from '../data/dragonRituals';
 import {
   countAwakenedDragonsExcluding,
@@ -1135,6 +1140,93 @@ export function MyDragonsScreen({
                       })}
                     </div>
                   </div>
+
+                  {/* Montaria & Voo Dracônico (Desbloqueio Natural por Evolução) */}
+                  {(() => {
+                    const mountProfile = DRAGON_MOUNT_PROFILES[def.id];
+                    const mountUnlocked = isDragonMountUnlocked(dragon.level);
+                    const mountPerks = getDragonMountTierPerks(dragon.level);
+                    return (
+                      <div
+                        className={`rounded-xl border p-4 space-y-2.5 ${
+                          mountUnlocked
+                            ? 'bg-gradient-to-br from-[#1A132B] to-[#0E0A19] border-amber-400/45'
+                            : 'bg-[#0D0A16] border-purple-500/25'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Wind className="w-4 h-4 text-amber-300" />
+                            <span className="font-display text-sm font-bold text-amber-200">
+                              Montaria &amp; Voo Dracônico
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              mountUnlocked
+                                ? 'bg-emerald-950/75 border-emerald-400/50 text-emerald-200'
+                                : 'bg-[#161124] border-white/15 text-slate-300'
+                            }`}
+                          >
+                            {mountUnlocked
+                              ? `${mountPerks.stageLabel} · Montaria Desbloqueada`
+                              : `Desbloqueia no Nv. 21 (Fase Adulto)`}
+                          </span>
+                        </div>
+
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          {mountProfile.specialFeatureLabel}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
+                          <div
+                            className={`rounded-lg border px-2.5 py-2 ${
+                              dragon.level >= 21
+                                ? 'bg-emerald-950/35 border-emerald-400/45 text-emerald-100'
+                                : 'bg-[#120E1D] border-white/10 text-slate-400'
+                            }`}
+                          >
+                            <div className="font-bold">Nv. 21 · Adulto</div>
+                            <div>Montaria terrestre, voo e pouso em mundo aberto</div>
+                          </div>
+                          <div
+                            className={`rounded-lg border px-2.5 py-2 ${
+                              dragon.level >= 31
+                                ? 'bg-sky-950/35 border-sky-400/45 text-sky-100'
+                                : 'bg-[#120E1D] border-white/10 text-slate-400'
+                            }`}
+                          >
+                            <div className="font-bold">Nv. 31 · Ancestral</div>
+                            <div>+14% veloc., +30% vigor aéreo e habilidade reforçada</div>
+                          </div>
+                          <div
+                            className={`rounded-lg border px-2.5 py-2 ${
+                              dragon.level >= 41
+                                ? 'bg-amber-950/35 border-amber-400/55 text-amber-100'
+                                : 'bg-[#120E1D] border-white/10 text-slate-400'
+                            }`}
+                          >
+                            <div className="font-bold">Nv. 41 · Lendário</div>
+                            <div>Trilha celestial, altitude máxima (+25%) e dano +35%</div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg bg-[#140F22] border border-amber-500/25 px-3 py-2 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-amber-200">
+                              Habilidade Montada: {mountProfile.specialSkill.name}
+                            </span>
+                            <span className="font-mono-num text-sky-300">
+                              {mountProfile.specialSkill.cooldownSec}s · [X]
+                            </span>
+                          </div>
+                          <p className="text-slate-300 mt-0.5 leading-snug">
+                            {mountProfile.specialSkill.description}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* 3 Exclusive Combat Skills */}
                   <div className="space-y-2">
