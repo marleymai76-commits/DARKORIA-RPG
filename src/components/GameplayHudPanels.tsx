@@ -1129,6 +1129,7 @@ export interface ActionControlsClusterProps {
   heroId: HeroId;
   heroAccentColor: string;
   isCompactLandscape: boolean;
+  isMobilePortrait?: boolean;
   skills: HudSnapshot['skills'];
   dodge: HudSnapshot['dodge'];
   basicStep: number;
@@ -1153,6 +1154,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   heroId,
   heroAccentColor,
   isCompactLandscape,
+  isMobilePortrait = false,
   skills,
   dodge,
   basicStep,
@@ -1187,7 +1189,8 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   const [defending, setDefending] = useState(false);
 
   const clampedScale =
-    (isCompactLandscape ? 0.8 : 1) * Math.max(0.75, Math.min(1.25, hudButtonScale));
+    (isCompactLandscape ? 0.8 : isMobilePortrait ? 0.86 : 1) *
+    Math.max(0.75, Math.min(1.25, hudButtonScale));
   const clampedOpacity = Math.max(0.45, Math.min(1, hudOpacity));
   const clampedSens = Math.max(0.6, Math.min(1.6, sensitivity));
   const isTwoHand = controlMode === 'two_hand';

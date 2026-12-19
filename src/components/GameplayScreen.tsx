@@ -7,6 +7,7 @@ import {
   MessageSquare,
   RefreshCw,
   ScrollText,
+  Smartphone,
   Sparkles,
   Swords,
   X,
@@ -548,21 +549,9 @@ export function GameplayScreen({
 
     computeLayout();
 
-    const initialTouch =
-      pointerMql.matches ||
-      (('ontouchstart' in window || navigator.maxTouchPoints > 0) && widthMql.matches);
     const orientApi = window.screen?.orientation as
       | (ScreenOrientation & { lock?: (orientation: string) => Promise<void>; unlock?: () => void })
       | undefined;
-    if (initialTouch && orientApi?.lock) {
-      try {
-        void orientApi.lock('landscape').catch(() => {
-          // Browsers outside fullscreen/PWA reject orientation lock silently
-        });
-      } catch {
-        // Ignore synchronous orientation lock rejections
-      }
-    }
 
     const bindMql = (mql: MediaQueryList, cb: () => void) => {
       if (typeof mql.addEventListener === 'function') {
@@ -604,22 +593,32 @@ export function GameplayScreen({
 
   const handleRotateToLandscape = useCallback(async () => {
     audioEngine.playUiClick();
+    const targetOrientation = viewportLayoutRef.current.isLandscape ? 'portrait' : 'landscape';
     const orientApi = window.screen?.orientation as
-      | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+      | (ScreenOrientation & { lock?: (orientation: string) => Promise<void>; unlock?: () => void })
       | undefined;
     try {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen().catch(() => undefined);
-      }
       if (orientApi?.lock) {
-        await orientApi.lock('landscape');
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen().catch(() => undefined);
+        }
+        await orientApi.lock(targetOrientation);
         setRotateToast(null);
         return;
       }
     } catch {
-      // Browser blocked programmatic rotation (e.g. iOS Safari)
+      // Browser blocked programmatic rotation (e.g. iOS Safari or non-fullscreen webview)
+      try {
+        orientApi?.unlock?.();
+      } catch {
+        // Ignore unlock errors
+      }
     }
-    setRotateToast('Gire o aparelho para o modo horizontal.');
+    setRotateToast(
+      targetOrientation === 'landscape'
+        ? 'Gire o telefone para a horizontal (ou jogue na vertical normalmente).'
+        : 'Gire o telefone para a vertical (ou jogue na horizontal normalmente).'
+    );
     if (rotateToastTimerRef.current) {
       window.clearTimeout(rotateToastTimerRef.current);
     }
@@ -2403,6 +2402,25 @@ export function GameplayScreen({
               />
             </span>
           )}
+          {isTouch && (
+            <button
+              type="button"
+              onClick={handleRotateToLandscape}
+              className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-200 hover:border-amber-400/75 active:scale-95 transition-all cursor-pointer ${
+                isCompactLandscape || isMobilePortrait
+                  ? 'w-8 h-8'
+                  : 'w-9 h-9 sm:w-10 sm:h-10'
+              }`}
+              title={isLandscape ? 'Alternar para Vertical' : 'Alternar para Horizontal'}
+              aria-label={isLandscape ? 'Alternar tela para vertical' : 'Alternar tela para horizontal'}
+            >
+              <Smartphone
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  isLandscape ? 'rotate-0' : 'rotate-90'
+                }`}
+              />
+            </button>
+          )}
           <button
             type="button"
             onClick={handleTogglePause}
@@ -2615,6 +2633,7 @@ export function GameplayScreen({
         heroId={hero.id}
         heroAccentColor={hero.accentColor}
         isCompactLandscape={isCompactLandscape}
+        isMobilePortrait={isMobilePortrait}
         skills={hud.skills}
         dodge={hud.dodge}
         basicStep={hud.combo.basicStep}

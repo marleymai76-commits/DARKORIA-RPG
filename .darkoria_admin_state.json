@@ -1,6 +1,15 @@
 {
   "auditLogs": [
     {
+      "id": "log_mxu55zit_c27ea5",
+      "timestamp": "2026-12-19T08:14:49.878Z",
+      "adminEmail": "marleymai76@gmail.com",
+      "adminUid": "uid_admin",
+      "action": "ADMIN_WALLET_SYNC",
+      "target": "hunter_test123",
+      "details": "coins=4500, crystals=1250"
+    },
+    {
       "id": "log_mxsuzysa_ae66a6",
       "timestamp": "2026-12-18T10:42:26.650Z",
       "adminEmail": "marleymai76@gmail.com",

@@ -1054,7 +1054,8 @@ export class DarkoriaScene3D {
 
     // Automatically widen isometric framing slightly during boss encounters, portrait phones, or aerial flight
     const aspect = this.width / Math.max(1, this.height);
-    const portraitBoost = aspect < 0.85 ? 1.24 : aspect < 1.1 ? 1.12 : 1.0;
+    const portraitBoost =
+      aspect < 0.7 ? 1.32 : aspect < 0.88 ? 1.22 : aspect < 1.15 ? 1.1 : aspect > 1.85 ? 0.94 : 1.0;
     const bossBoost = engine.enemies.some((e) => e.kind === 'boss') ? 1.1 : 1.0;
     const altWorld = safeFinite(this.activeMountAltWorld, 0);
     const altNorm = THREE.MathUtils.clamp(altWorld / 4.2, 0, 1);
