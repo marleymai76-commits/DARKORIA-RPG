@@ -672,6 +672,8 @@ export interface NarrativeCampaignState {
   claimedChapterRewards: CampaignChapterId[];
   nightmareUnlocked: boolean;
   azrakDefeated: boolean;
+  season1CompletedAt?: number | null;
+  season2Unlocked?: boolean;
   lastSyncedAt: number | null;
 }
 
@@ -848,6 +850,8 @@ export interface Season2PlayerState {
   defeatedTerritorialBosses: string[];
   discoveredSecrets: string[];
   unlockedDungeons: string[];
+  season1CompletedAt?: number | null;
+  season2Unlocked?: boolean;
 }
 
 export interface PlayerProfile {

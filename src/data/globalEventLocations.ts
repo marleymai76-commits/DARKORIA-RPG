@@ -492,6 +492,83 @@ export function prioritizeEventsForLocation(
     });
 }
 
+export interface SeasonalEventGameplayModifiers {
+  xpMultiplier: number;
+  goldMultiplier: number;
+  essenceMultiplier: number;
+  dragonXpMultiplier: number;
+  localEventIds: string[];
+  localEventNames: string[];
+  globalActiveCount: number;
+}
+
+export const NEUTRAL_SEASONAL_EVENT_MODIFIERS: SeasonalEventGameplayModifiers = {
+  xpMultiplier: 1,
+  goldMultiplier: 1,
+  essenceMultiplier: 1,
+  dragonXpMultiplier: 1,
+  localEventIds: [],
+  localEventNames: [],
+  globalActiveCount: 0,
+};
+
+/**
+ * Converte eventos sazonais ativos (controlados pelo servidor/Admin) em bônus reais
+ * de gameplay para o setor atual do jogador, com limites seguros anti-inflação.
+ * Nunca concede ovos nem dragões.
+ */
+export function computeActiveSeasonalEventModifiers(
+  activeEvents: ActiveSeasonalEventPayload[],
+  playerCoords?: WorldCoords | null,
+  currentTileBiome?: WorldBiomeId | null
+): SeasonalEventGameplayModifiers {
+  if (!activeEvents || activeEvents.length === 0) {
+    return { ...NEUTRAL_SEASONAL_EVENT_MODIFIERS };
+  }
+
+  let xpBonus = 0;
+  let goldBonus = 0;
+  let essenceBonus = 0;
+  let dragonXpBonus = 0;
+  const localEventIds: string[] = [];
+  const localEventNames: string[] = [];
+
+  for (const ev of activeEvents) {
+    if (ev.containsEggOrDragon) continue;
+    const scope = evaluateEventThreatScopeForLocation(ev, playerCoords, currentTileBiome).scope;
+    const isLocalOrRegional = scope === 'local' || scope === 'regional';
+    if (isLocalOrRegional) {
+      localEventIds.push(ev.id);
+      localEventNames.push(ev.name);
+      xpBonus += scope === 'local' ? 0.25 : 0.15;
+      goldBonus += scope === 'local' ? 0.2 : 0.12;
+      essenceBonus += scope === 'local' ? 0.15 : 0.1;
+      if (ev.id === 'despertar_dos_dragoes') {
+        dragonXpBonus += 0.25;
+      } else {
+        dragonXpBonus += scope === 'local' ? 0.1 : 0.05;
+      }
+    } else {
+      xpBonus += 0.05;
+      goldBonus += 0.05;
+      essenceBonus += 0.04;
+      if (ev.id === 'despertar_dos_dragoes') {
+        dragonXpBonus += 0.15;
+      }
+    }
+  }
+
+  return {
+    xpMultiplier: Math.min(1.75, +(1 + xpBonus).toFixed(2)),
+    goldMultiplier: Math.min(1.75, +(1 + goldBonus).toFixed(2)),
+    essenceMultiplier: Math.min(1.6, +(1 + essenceBonus).toFixed(2)),
+    dragonXpMultiplier: Math.min(1.6, +(1 + dragonXpBonus).toFixed(2)),
+    localEventIds,
+    localEventNames,
+    globalActiveCount: activeEvents.length,
+  };
+}
+
 export function formatEventRemainingTime(endsAtMs: number | null, serverNowMs: number): string {
   if (!endsAtMs) return 'Em andamento';
   const diffSec = Math.max(0, Math.floor((endsAtMs - serverNowMs) / 1000));

@@ -75,6 +75,10 @@ import {
   grantDragonXp,
   MAX_DRAGON_TRAINING_RANK,
 } from './src/data/dragons.ts';
+import {
+  evaluateSeason2Unlock,
+  SEASON2_LOCK_MESSAGE,
+} from './src/data/season2Progression.ts';
 import type {
   BattlePassState,
   CampaignChapterId,
@@ -4301,16 +4305,28 @@ async function startServer() {
     const fiveDragonsAwakened = Boolean(req.body?.fiveDragonsAwakened);
     const azrakDefeated = current.azrakDefeated || Boolean(mergedCompleted['cap7_s4']);
     const nightmareUnlocked = current.nightmareUnlocked || azrakDefeated || fiveDragonsAwakened;
+    const preEval = evaluateSeason2Unlock({
+      ...current,
+      completedStages: mergedCompleted,
+      azrakDefeated,
+      nightmareUnlocked,
+    });
+    const season2Unlocked = preEval.unlocked;
+    const season1CompletedAt = season2Unlocked
+      ? current.season1CompletedAt ?? mergedCompleted['cap7_s4']?.firstClearedAt ?? Date.now()
+      : null;
     const updated: NarrativeCampaignState = {
       ...current,
       completedStages: mergedCompleted,
       claimedChapterRewards,
       azrakDefeated,
       nightmareUnlocked,
+      season1CompletedAt,
+      season2Unlocked,
       lastSyncedAt: Date.now(),
     };
     accountCampaignLedger.set(playerId, updated);
-    res.json({ ok: true, narrative: updated });
+    res.json({ ok: true, narrative: updated, season2Access: evaluateSeason2Unlock(updated) });
   });
 
   app.post('/api/campaign/stage/start', (req, res) => {
@@ -4499,6 +4515,15 @@ async function startServer() {
       state.azrakDefeated = true;
       state.nightmareUnlocked = true;
     }
+    const prevSeason2Unlocked = Boolean(state.season2Unlocked);
+    const s2Eval = evaluateSeason2Unlock(state);
+    const newlyUnlockedSeason2 = !prevSeason2Unlocked && s2Eval.unlocked;
+    if (s2Eval.unlocked) {
+      state.season2Unlocked = true;
+      if (!state.season1CompletedAt) {
+        state.season1CompletedAt = now;
+      }
+    }
     state.lastSyncedAt = now;
 
     const currentIdx = CAMPAIGN_STAGE_ORDER.indexOf(stageId);
@@ -4534,11 +4559,63 @@ async function startServer() {
       },
       unlockedDragonEggId,
       unlockedNightmare: newlyUnlockedNightmare,
+      unlockedSeason2: newlyUnlockedSeason2,
       unlockedNextStageId,
       narrative: state,
       serverBalances: serializeWalletBalances(wallet),
       bag: wallet.bag,
       unlockedRecipes: Array.from(wallet.unlockedRecipes),
+    });
+  });
+
+  // Authoritative Season 2 sequential access check & entry gate
+  app.get('/api/season2/access/:playerId', (req, res) => {
+    const playerId = req.params.playerId;
+    if (!isValidPlayerId(playerId)) {
+      res.status(400).json({ ok: false, error: 'invalid_player_id' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const state = getOrCreateCampaignLedger(playerId);
+    const access = evaluateSeason2Unlock(state);
+    res.json({
+      ok: true,
+      playerId,
+      allowed: access.unlocked,
+      unlocked: access.unlocked,
+      access,
+      message: access.message,
+    });
+  });
+
+  app.post('/api/season2/enter', (req, res) => {
+    const { playerId, territoryNumber } = req.body ?? {};
+    if (!isValidPlayerId(playerId)) {
+      res.status(400).json({ ok: false, error: 'invalid_player_id' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const state = getOrCreateCampaignLedger(playerId);
+    const access = evaluateSeason2Unlock(state);
+    if (!access.unlocked) {
+      res.status(403).json({
+        ok: false,
+        allowed: false,
+        unlocked: false,
+        error: 'season1_incomplete',
+        message: SEASON2_LOCK_MESSAGE,
+        access,
+      });
+      return;
+    }
+    const num = Number(territoryNumber);
+    const safeTerritory = Number.isInteger(num) && num >= 1 && num <= 16 ? num : 6;
+    res.json({
+      ok: true,
+      allowed: true,
+      unlocked: true,
+      territoryNumber: safeTerritory,
+      access,
     });
   });
 

@@ -2382,6 +2382,8 @@ export function createDefaultNarrativeCampaignState(): NarrativeCampaignState {
     claimedChapterRewards: [],
     nightmareUnlocked: false,
     azrakDefeated: false,
+    season1CompletedAt: null,
+    season2Unlocked: false,
     lastSyncedAt: null,
   };
 }
@@ -2421,6 +2423,13 @@ export function normalizeNarrativeCampaignState(
 
   const azrakDefeated = Boolean(raw.azrakDefeated) || Boolean(completedStages['cap7_s4']);
   const nightmareUnlocked = Boolean(raw.nightmareUnlocked) || azrakDefeated;
+  const allStagesCompleted = CAMPAIGN_STAGE_ORDER.every((id) => Boolean(completedStages[id]));
+  const season2Unlocked = allStagesCompleted && azrakDefeated;
+  const season1CompletedAt = season2Unlocked
+    ? typeof raw.season1CompletedAt === 'number' && raw.season1CompletedAt > 0
+      ? raw.season1CompletedAt
+      : completedStages['cap7_s4']?.firstClearedAt ?? null
+    : null;
 
   const claimedChapterRewards: CampaignChapterId[] = Array.isArray(raw.claimedChapterRewards)
     ? Array.from(
@@ -2458,6 +2467,8 @@ export function normalizeNarrativeCampaignState(
     claimedChapterRewards,
     nightmareUnlocked,
     azrakDefeated,
+    season1CompletedAt,
+    season2Unlocked,
     lastSyncedAt: typeof raw.lastSyncedAt === 'number' ? raw.lastSyncedAt : null,
   };
 }

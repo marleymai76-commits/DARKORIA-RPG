@@ -23,7 +23,12 @@ import {
 export type { SeasonalEventsBroadcastPayload };
 
 const PRIMARY_ADMIN_EMAIL = 'marleymai76@gmail.com';
-const DEFAULT_STORE_FILE_PATH = path.resolve(process.cwd(), '.data', 'seasonal-events.json');
+const LEGACY_STORE_FILE_PATH = path.resolve(process.cwd(), '.data', 'seasonal-events.json');
+function resolveDefaultStoreFilePath(): string {
+  const dataDir = process.env.DARKORIA_DATA_DIR?.trim();
+  if (dataDir) return path.resolve(dataDir, 'seasonal-events.json');
+  return LEGACY_STORE_FILE_PATH;
+}
 const SAFE_UID_RE = /^[a-zA-Z0-9_\-:.]{2,128}$/;
 
 interface DecodedToken {
@@ -74,20 +79,29 @@ export function registerSeasonalEventsRoutes(
   waitForReady: () => Promise<void>;
   dispose: () => void;
 } {
-  const storeFilePath = deps.storeFilePath ?? DEFAULT_STORE_FILE_PATH;
+  const storeFilePath = deps.storeFilePath ?? resolveDefaultStoreFilePath();
   const adminDocCache = new Map<string, { allowed: boolean; expiresAt: number }>();
 
-  function loadState(): SeasonalEventsServerState {
+  function readStateFromFile(targetPath: string): SeasonalEventsServerState | null {
     try {
-      if (fs.existsSync(storeFilePath)) {
-        const raw = fs.readFileSync(storeFilePath, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<SeasonalEventsServerState>;
-        if (parsed && typeof parsed === 'object' && parsed.events) {
-          return tickSeasonalEvents(normalizeSeasonalEventsState(parsed));
-        }
+      if (!fs.existsSync(targetPath)) return null;
+      const raw = fs.readFileSync(targetPath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<SeasonalEventsServerState>;
+      if (parsed && typeof parsed === 'object' && parsed.events) {
+        return tickSeasonalEvents(normalizeSeasonalEventsState(parsed));
       }
     } catch {
-      // Fallback cleanly to empty safe state
+      // Fallback cleanly if file is unreadable or corrupt
+    }
+    return null;
+  }
+
+  function loadState(): SeasonalEventsServerState {
+    const primary = readStateFromFile(storeFilePath);
+    if (primary) return primary;
+    if (!deps.storeFilePath && storeFilePath !== LEGACY_STORE_FILE_PATH) {
+      const legacy = readStateFromFile(LEGACY_STORE_FILE_PATH);
+      if (legacy) return legacy;
     }
     return createInitialSeasonalEventsState();
   }
@@ -98,7 +112,9 @@ export function registerSeasonalEventsRoutes(
     try {
       const dir = path.dirname(storeFilePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(storeFilePath, JSON.stringify(next, null, 2), 'utf8');
+      const tmpPath = `${storeFilePath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, storeFilePath);
     } catch {
       // Non-fatal in read-only filesystems
     }

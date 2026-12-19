@@ -17,6 +17,10 @@ import {
   formatEventRemainingTime,
 } from '../data/globalEventLocations';
 import {
+  evaluateSeason2Unlock,
+  SEASON2_LOCK_MESSAGE,
+} from '../data/season2Progression';
+import {
   getSeason2TileById,
   SEASON2_CONTINENT_ID,
   SEASON2_CONTINENT_NAME,
@@ -32,6 +36,7 @@ import {
 } from '../data/worldMap';
 import { getQuestsInSector } from '../data/worldQuestsAndEvents';
 import {
+  NarrativeCampaignState,
   Season2PlayerState,
   WorldContinentId,
   WorldCoords,
@@ -54,6 +59,7 @@ interface WorldMapModalProps {
   onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
   onOpenChronicles?: () => void;
   season2State?: Season2PlayerState | null;
+  narrativeCampaign?: NarrativeCampaignState | null;
   currentTileId?: string | null;
 }
 
@@ -84,8 +90,13 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   onSelectSeasonalEvent,
   onOpenChronicles,
   season2State,
+  narrativeCampaign,
   currentTileId,
 }) => {
+  const s2Access = useMemo(
+    () => evaluateSeason2Unlock(narrativeCampaign, season2State),
+    [narrativeCampaign, season2State]
+  );
   const isCurrentlySeason2 =
     Boolean(currentTileId?.startsWith('s2_')) ||
     season2State?.activeContinent === SEASON2_CONTINENT_ID;
@@ -174,7 +185,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     : Boolean(isOpenWorld && !currentTileId?.startsWith('s2_') && selectedTileKey === currentKey);
 
   const canTeleportToSelected =
-    Boolean(selectedTile) && selectedIsZaapUnlocked && !selectedIsCurrent;
+    Boolean(selectedTile) &&
+    selectedIsZaapUnlocked &&
+    !selectedIsCurrent &&
+    (!isS2View || s2Access.unlocked);
 
   const selectedBiome = selectedTile ? WORLD_BIOME_META[selectedTile.biome] : null;
   const selectedCluster = !isS2View ? seasonalClusters.get(selectedTileKey) ?? null : null;
@@ -203,7 +217,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
               </h2>
               <p className="text-[10px] sm:text-xs text-zinc-400 truncate">
                 {isS2View
-                  ? `Continente Completo Ativo (16 territórios 4×4 · 165m²) · ${s2DiscoveredSet.size}/16 explorados`
+                  ? `16 territórios 4×4 · 165m × 165m (27.225 m² cada) · ${s2DiscoveredSet.size}/16 explorados`
                   : `Posição atual [${currentCoords.x}, ${currentCoords.y}] · ${discoveredSet.size}/${WORLD_MAP_TILES.length} zonas descobertas`}
               </p>
             </div>
@@ -277,8 +291,15 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   : 'bg-zinc-900/60 border-zinc-800 text-zinc-300 hover:border-sky-500/40'
               }`}
             >
-              <Crown className="w-3.5 h-3.5 text-sky-300" />
-              <span>Continente II · O Despertar dos Céus (4×4)</span>
+              {s2Access.unlocked ? (
+                <Crown className="w-3.5 h-3.5 text-sky-300" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-amber-300" />
+              )}
+              <span>
+                Continente II · O Despertar dos Céus (4×4)
+                {!s2Access.unlocked ? ` · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}` : ''}
+              </span>
             </button>
           </div>
         )}
@@ -620,7 +641,17 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
 
                 {/* Zaap fast-travel CTA */}
                 <div className="border-t border-zinc-800 pt-2.5">
-                  {selectedTile.prototypePlayable === false ? (
+                  {isS2View && !s2Access.unlocked ? (
+                    <div className="text-center text-[11px] text-amber-200 py-2 px-2.5 rounded-lg bg-amber-950/35 border border-amber-500/45 space-y-1">
+                      <div className="flex items-center justify-center gap-1.5 font-bold">
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                        <span>{SEASON2_LOCK_MESSAGE}</span>
+                      </div>
+                      <div className="text-[10px] text-zinc-300 font-mono">
+                        Progresso T1: {s2Access.completedStageCount}/{s2Access.totalRequiredStages} ({s2Access.progressPct}%)
+                      </div>
+                    </div>
+                  ) : selectedTile.prototypePlayable === false ? (
                     <div className="text-center text-[11px] text-amber-200/90 py-2 px-2 rounded-lg bg-amber-950/25 border border-amber-500/35 flex items-center justify-center gap-1.5">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
                       Território temporariamente selado

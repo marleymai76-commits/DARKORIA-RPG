@@ -49,7 +49,7 @@ type ViewPresetId = 'front' | 'side' | 'back';
 
 const VIEW_PRESETS: { id: ViewPresetId; label: string; yaw: number }[] = [
   { id: 'front', label: 'Frente', yaw: 0 },
-  { id: 'side', label: 'Lado', yaw: 0.78 },
+  { id: 'side', label: 'Lado', yaw: Math.PI / 2 },
   { id: 'back', label: 'Costas', yaw: Math.PI },
 ];
 

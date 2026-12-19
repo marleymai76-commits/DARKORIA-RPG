@@ -32,6 +32,14 @@ import {
   getWorldCoordsKey,
   getWorldTileByCoords,
 } from './data/worldMap';
+import { Crown, Sparkles, X } from 'lucide-react';
+import { Season2LockModal } from './components/Season2LockModal';
+import {
+  evaluateSeason2Unlock,
+  SEASON2_UNLOCK_NOTIFICATION_BODY,
+  SEASON2_UNLOCK_NOTIFICATION_TITLE,
+  type Season2UnlockEvaluation,
+} from './data/season2Progression';
 import {
   createDefaultSeason2PlayerState,
   getSeason2TileByNumber,
@@ -123,7 +131,7 @@ import {
   type ActiveSeasonalEventPayload,
   type EventMapLocation,
 } from './data/globalEventLocations';
-import { audioEngine } from './services/audio';
+import { audioEngine, getBgmTrackForScreen } from './services/audio';
 import { campaignApiService } from './services/campaignApi';
 import { invalidateServerSession } from './services/clientAuth';
 import { syncDiamondsUI } from './services/currencySync';
@@ -241,6 +249,10 @@ export default function App() {
     useState<DiamondMarketSectionTab>('vitrine');
   const [diamondMarketCategory, setDiamondMarketCategory] =
     useState<PremiumCategoryId>('destaques');
+  const [season2LockModalOpen, setSeason2LockModalOpen] = useState(false);
+  const [season2LockAccessOverride, setSeason2LockAccessOverride] =
+    useState<Season2UnlockEvaluation | null>(null);
+  const [season2UnlockBannerOpen, setSeason2UnlockBannerOpen] = useState(false);
 
   const {
     activeEvents: activeSeasonalEvents,
@@ -793,22 +805,33 @@ export default function App() {
             serverNarrative.azrakDefeated ||
             Boolean(mergedStages['cap7_s4']);
           const allFive = VALID_DRAGON_IDS.every((id) => prev.campaign.dragons[id]?.unlocked);
+          const mergedNarrative = normalizeNarrativeCampaignState({
+            ...prevN,
+            completedStages: mergedStages,
+            claimedChapterRewards: mergedClaims,
+            azrakDefeated,
+            nightmareUnlocked:
+              prevN.nightmareUnlocked ||
+              serverNarrative.nightmareUnlocked ||
+              azrakDefeated ||
+              allFive,
+            season1CompletedAt:
+              prevN.season1CompletedAt ?? serverNarrative.season1CompletedAt ?? null,
+            lastSyncedAt: Date.now(),
+          });
+          const s2Eval = evaluateSeason2Unlock(mergedNarrative, prev.season2);
+          const prevS2 = prev.season2 ?? createDefaultSeason2PlayerState();
           return {
             ...prev,
             campaign: {
               ...prev.campaign,
-              narrative: normalizeNarrativeCampaignState({
-                ...prevN,
-                completedStages: mergedStages,
-                claimedChapterRewards: mergedClaims,
-                azrakDefeated,
-                nightmareUnlocked:
-                  prevN.nightmareUnlocked ||
-                  serverNarrative.nightmareUnlocked ||
-                  azrakDefeated ||
-                  allFive,
-                lastSyncedAt: Date.now(),
-              }),
+              narrative: mergedNarrative,
+            },
+            season2: {
+              ...prevS2,
+              season1CompletedAt: s2Eval.permanentlyUnlockedAt,
+              season2Unlocked: s2Eval.unlocked,
+              activeContinent: s2Eval.unlocked ? prevS2.activeContinent : 'darkoria_classic',
             },
           };
         });
@@ -829,10 +852,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (screen !== 'gameplay' && screen !== 'splash') {
-      audioEngine.setBgmTrack('menu');
+    if (screen !== 'gameplay') {
+      audioEngine.setBgmTrack(getBgmTrackForScreen(screen, lastResult?.victory));
     }
-  }, [screen]);
+  }, [screen, lastResult?.victory]);
 
   useEffect(() => {
     const authFallbackTimer = window.setTimeout(() => {
@@ -885,12 +908,12 @@ export default function App() {
   useEffect(() => {
     const handleVisibility = () => {
       if (document.hidden) {
-        audioEngine.stopBgm();
-      } else {
-        multiplayerService.forceReconnectIfNeeded();
-        if (latestProfileRef.current.settings.bgmEnabled) {
-          audioEngine.setBgmTrack('menu');
-        }
+        // audioEngine pauses active BGM buses internally while preserving desiredTrack (boss/biome/menu)
+        return;
+      }
+      multiplayerService.forceReconnectIfNeeded();
+      if (latestProfileRef.current.settings.bgmEnabled && !audioEngine.getDesiredTrack()) {
+        audioEngine.setBgmTrack(getBgmTrackForScreen(screen, lastResult?.victory));
       }
     };
     const handleOnline = () => {
@@ -969,7 +992,10 @@ export default function App() {
     setScreen('gameplay');
   };
 
-  const handleStartOpenWorld = (targetContinent?: import('./types/game').WorldContinentId) => {
+  const handleStartOpenWorld = (
+    targetContinent?: import('./types/game').WorldContinentId,
+    targetTerritoryNumber?: number
+  ) => {
     if (activeMultiplayerMatch) {
       multiplayerService.leaveRoom();
     }
@@ -982,7 +1008,14 @@ export default function App() {
     setOpenWorldMountTransfer(null);
 
     if (desiredContinent === 'despertar_dos_ceus') {
-      const s2Num = profile.season2?.currentTerritoryNumber ?? 6;
+      const localS2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
+      if (!localS2Access.unlocked) {
+        setOpenWorldActive(false);
+        setSeason2LockAccessOverride(localS2Access);
+        setSeason2LockModalOpen(true);
+        return;
+      }
+      const s2Num = targetTerritoryNumber ?? profile.season2?.currentTerritoryNumber ?? 6;
       const targetS2Tile = getSeason2TileByNumber(s2Num) ?? getSeason2TileByNumber(6)!;
       setProfile((prev) => {
         const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
@@ -999,9 +1032,29 @@ export default function App() {
             currentTerritoryNumber: targetS2Tile.territoryNumber ?? 6,
             discoveredTerritories: Array.from(discovered),
             unlockedZaaps: Array.from(zaaps),
+            season2Unlocked: true,
+            season1CompletedAt: localS2Access.permanentlyUnlockedAt ?? s2.season1CompletedAt ?? Date.now(),
           },
         };
       });
+      void campaignApiService
+        .requestEnterSeason2(profile.playerId, s2Num, profile.campaign.narrative)
+        .then((accessRes) => {
+          if (!accessRes.allowed) {
+            setOpenWorldActive(false);
+            setScreen('menu');
+            setProfile((prev) => ({
+              ...prev,
+              season2: {
+                ...(prev.season2 ?? createDefaultSeason2PlayerState()),
+                activeContinent: 'darkoria_classic',
+                season2Unlocked: false,
+              },
+            }));
+            setSeason2LockAccessOverride(accessRes.access);
+            setSeason2LockModalOpen(true);
+          }
+        });
     } else {
       const targetCoords = profile.currentCoords ?? getDefaultWorldCoords();
       const targetTile =
@@ -1058,6 +1111,17 @@ export default function App() {
   ) => {
     const nextTile = explicitTargetTile ?? getWorldTileByCoords(nextCoords.x, nextCoords.y);
     if (!nextTile || nextTile.prototypePlayable === false) return;
+    if (isSeason2TileId(nextTile.id)) {
+      const s2Access = evaluateSeason2Unlock(
+        latestProfileRef.current.campaign.narrative,
+        latestProfileRef.current.season2
+      );
+      if (!s2Access.unlocked) {
+        setSeason2LockAccessOverride(s2Access);
+        setSeason2LockModalOpen(true);
+        return;
+      }
+    }
     const ws = nextTile.worldSizePx ?? 2200;
     const entry = getOppositeEntryPosition(exitDirection, ws, 320);
     triggerMapTransitionOverlay(nextTile);
@@ -1109,6 +1173,17 @@ export default function App() {
     mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null
   ) => {
     if (tile.prototypePlayable === false) return;
+    if (isSeason2TileId(tile.id)) {
+      const s2Access = evaluateSeason2Unlock(
+        latestProfileRef.current.campaign.narrative,
+        latestProfileRef.current.season2
+      );
+      if (!s2Access.unlocked) {
+        setSeason2LockAccessOverride(s2Access);
+        setSeason2LockModalOpen(true);
+        return;
+      }
+    }
     const ws = tile.worldSizePx ?? 2200;
     triggerMapTransitionOverlay(tile);
     setOpenWorldInitialSpawn({ x: ws * 0.5, y: ws * 0.5, facingAngle: 0 });
@@ -1555,9 +1630,17 @@ export default function App() {
     const activeDragonId = baseProfileSnapshot.campaign.activeDragonId;
 
     const updatedProfileSnapshot = applyMatchResultToProfile(baseProfileSnapshot, result);
+    const prevS2Unlock = evaluateSeason2Unlock(prevNarrativeSnapshot, baseProfileSnapshot.season2);
+    const nextS2Unlock = evaluateSeason2Unlock(
+      updatedProfileSnapshot.campaign.narrative,
+      updatedProfileSnapshot.season2
+    );
     setLastResult(result);
     setProfile((prev) => applyMatchResultToProfile(prev, result));
     setScreen('result');
+    if (!prevS2Unlock.unlocked && nextS2Unlock.unlocked) {
+      setSeason2UnlockBannerOpen(true);
+    }
 
     if (firebaseUser && firebaseUser.emailVerified) {
       hasPendingCloudSyncRef.current = false;
@@ -1605,6 +1688,9 @@ export default function App() {
                 bag: stageRes.bag,
                 unlockedRecipes: stageRes.unlockedRecipes,
               });
+            }
+            if (stageRes.unlockedSeason2) {
+              setSeason2UnlockBannerOpen(true);
             }
           }
         } catch {
@@ -4986,6 +5072,9 @@ export default function App() {
         <WorldMapScreen
           profile={profile}
           onStartRegionExpedition={handleStartRegionExpedition}
+          onEnterSeason2Territory={(territoryNumber) =>
+            handleStartOpenWorld('despertar_dos_ceus', territoryNumber)
+          }
           onSelectSeasonalEvent={setSelectedSeasonalEvent}
           onNavigate={setScreen}
           onBack={() => setScreen('menu')}
@@ -5529,6 +5618,87 @@ export default function App() {
           setScreen('journal');
         }}
       />
+
+      {/* Season 2 Sequential Progression Lock Modal */}
+      <Season2LockModal
+        open={season2LockModalOpen}
+        access={
+          season2LockAccessOverride ??
+          evaluateSeason2Unlock(profile.campaign.narrative, profile.season2)
+        }
+        onClose={() => {
+          setSeason2LockModalOpen(false);
+          setSeason2LockAccessOverride(null);
+        }}
+        onContinueSeason1={() => {
+          setSeason2LockModalOpen(false);
+          setSeason2LockAccessOverride(null);
+          setScreen('campaign');
+        }}
+      />
+
+      {/* Special Notification when Season 2 is Officially Unlocked */}
+      {season2UnlockBannerOpen && (
+        <div
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/82 p-3 sm:p-4"
+          onClick={() => setSeason2UnlockBannerOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Segunda Temporada desbloqueada"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-sky-400/70 bg-gradient-to-b from-[#11192E] to-[#0A0B14] text-slate-100 shadow-[0_0_48px_rgba(56,189,248,0.35)] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl border border-sky-400/60 bg-sky-500/20 flex items-center justify-center shrink-0">
+                  <Crown className="w-6 h-6 text-amber-300" />
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-sky-300 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Conquista Permanente</span>
+                  </div>
+                  <h2 className="font-display text-xl font-bold text-amber-100">
+                    {SEASON2_UNLOCK_NOTIFICATION_TITLE}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSeason2UnlockBannerOpen(false)}
+                className="min-w-[34px] min-h-[34px] rounded-lg border border-zinc-700 bg-zinc-900/80 hover:bg-zinc-800 flex items-center justify-center text-slate-200 cursor-pointer shrink-0"
+                aria-label="Fechar notificação"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-200 leading-relaxed">
+              {SEASON2_UNLOCK_NOTIFICATION_BODY}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSeason2UnlockBannerOpen(false);
+                  handleStartOpenWorld('despertar_dos_ceus');
+                }}
+                className="flex-1 min-h-[46px] rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-amber-400 hover:brightness-110 text-[#090B12] font-display font-extrabold text-sm tracking-wide cursor-pointer"
+              >
+                Explorar Temporada 2
+              </button>
+              <button
+                type="button"
+                onClick={() => setSeason2UnlockBannerOpen(false)}
+                className="min-h-[46px] px-4 rounded-xl bg-[#181326] hover:bg-[#231B36] border border-purple-500/30 text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                Continuar na T1
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -16,6 +16,7 @@ import {
   Gem,
   Globe,
   HardDrive,
+  Lock,
   LogIn,
   Map as MapIcon,
   Music,
@@ -44,8 +45,9 @@ import {
   getClaimableAchievementsCount,
   getEquippedTitle,
 } from '../data/progression';
+import { evaluateSeason2Unlock, SEASON2_LOCK_MESSAGE } from '../data/season2Progression';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
-import { audioEngine } from '../services/audio';
+import { audioEngine, getBgmTrackForScreen } from '../services/audio';
 import { CloudSyncStatus, getCloudSyncStatus, subscribeCloudSyncStatus } from '../services/firebase';
 import { getCombinedHeroCombatStats } from '../services/storage';
 import {
@@ -729,7 +731,7 @@ export function MainMenu({
                           audioEngine.unlockAudio();
                           const next = !profile.settings.bgmEnabled;
                           onUpdateSettings({ bgmEnabled: next });
-                          if (next) audioEngine.setBgmTrack('menu');
+                          if (next) audioEngine.setBgmTrack(getBgmTrackForScreen('menu'));
                         }}
                         className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${
                           profile.settings.bgmEnabled
@@ -893,22 +895,39 @@ export function MainMenu({
               </span>
             </button>
 
-            {onStartOpenWorld && (
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  onStartOpenWorld('despertar_dos_ceus');
-                }}
-                className="darkoria-btn-press min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#161018]/90 hover:bg-[#241724] border border-amber-400/45 text-amber-200 flex items-center gap-1.5 cursor-pointer shadow-lg"
-                title="Temporada 2: O Despertar dos Céus"
-              >
-                <Compass className="w-4 h-4 shrink-0 text-amber-400" />
-                <span className="hidden sm:inline font-display text-[10px] font-bold tracking-wider">
-                  T2 · {String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}
-                </span>
-              </button>
-            )}
+            {onStartOpenWorld && (() => {
+              const s2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onStartOpenWorld('despertar_dos_ceus');
+                  }}
+                  className={`darkoria-btn-press min-h-[40px] px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer shadow-lg ${
+                    s2Access.unlocked
+                      ? 'bg-[#161018]/90 hover:bg-[#241724] border-amber-400/45 text-amber-200'
+                      : 'bg-[#14101C]/90 hover:bg-[#1E162B] border-zinc-600/70 text-zinc-300'
+                  }`}
+                  title={
+                    s2Access.unlocked
+                      ? 'Temporada 2: O Despertar dos Céus'
+                      : `${SEASON2_LOCK_MESSAGE} (${s2Access.completedStageCount}/${s2Access.totalRequiredStages})`
+                  }
+                >
+                  {s2Access.unlocked ? (
+                    <Compass className="w-4 h-4 shrink-0 text-amber-400" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300/80" />
+                  )}
+                  <span className="hidden sm:inline font-display text-[10px] font-bold tracking-wider">
+                    {s2Access.unlocked
+                      ? `T2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
+                      : `T2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
+                  </span>
+                </button>
+              );
+            })()}
 
             <button
               type="button"
@@ -948,7 +967,7 @@ export function MainMenu({
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="font-display text-[11px] font-extrabold tracking-wide text-amber-100 truncate">
-                  RANQUEADO
+                  MAPAS E ARENAS
                 </span>
                 <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               </div>
@@ -1036,6 +1055,19 @@ export function MainMenu({
           >
             <span>{isLegendComplete ? 'Desafio Final: Azrak' : 'Continuar Campanha'}</span>
             <ChevronRight className="w-4 h-4 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setSummaryDrawerOpen(false);
+              onNavigate('campaign');
+            }}
+            className="darkoria-btn-press w-full min-h-[34px] px-3 py-1 rounded-lg bg-[#1A1426] border border-amber-400/35 text-[11px] font-semibold text-amber-200 flex items-center justify-between cursor-pointer"
+          >
+            <span>Fases da Campanha</span>
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
 
           {onOpenGoogleDrive && (

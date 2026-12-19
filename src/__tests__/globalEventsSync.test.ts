@@ -19,6 +19,7 @@ import {
   type SeasonalEventsBroadcastPayload,
   buildLocationsForSeasonalEvent,
   clusterMapMarkers,
+  computeActiveSeasonalEventModifiers,
   evaluateEventThreatScopeForLocation,
   formatCompactBadgeCountdown,
   getCompassBearingForCoords,
@@ -27,6 +28,9 @@ import {
   getSeasonalEventPresentation,
   prioritizeEventsForLocation,
 } from '../data/globalEventLocations.ts';
+import { HERO_MAP } from '../data/heroes.ts';
+import { DarkoriaEngine } from '../game/engine.ts';
+import { createDefaultProfile } from '../services/storage.ts';
 import { attachRealtimeMultiplayerServer } from '../multiplayer/realtimeServer.ts';
 import { registerSeasonalEventsRoutes } from '../server/seasonalEventsRoutes.ts';
 import { stripUndefinedDeep } from '../services/firebase.ts';
@@ -637,5 +641,36 @@ describe('DARKORIA Global Seasonal Events Sync & Visual Indicators', () => {
     const fallback = getSeasonalEventPresentation('unknown_event');
     expect(fallback.themeId).toBe('aether');
     expect(fallback.hudTag).toBe('EVENTO');
+  });
+
+  it('converts active seasonal events into capped gameplay modifiers and applies them to DarkoriaEngine', () => {
+    const baseState = createInitialSeasonalEventsState(1_000);
+    const active = activateSeasonalEvent(baseState, 'invasao_das_chamas', 'admin@darkoria.app', 1_000);
+    const def = SEASONAL_EVENTS_CATALOG.find((e) => e.id === 'invasao_das_chamas')!;
+    const payload: ActiveSeasonalEventPayload = {
+      ...def,
+      runtime: active.state.events.invasao_das_chamas,
+    };
+
+    const localMods = computeActiveSeasonalEventModifiers([payload], { x: -1, y: 0 }, 'ignar_volcanic');
+    expect(localMods.xpMultiplier).toBe(1.25);
+    expect(localMods.goldMultiplier).toBe(1.2);
+    expect(localMods.localEventIds).toContain('invasao_das_chamas');
+
+    const globalMods = computeActiveSeasonalEventModifiers([payload], { x: 0, y: 0 }, 'bastilha_hub');
+    expect(globalMods.xpMultiplier).toBe(1.05);
+    expect(globalMods.goldMultiplier).toBe(1.05);
+    expect(globalMods.localEventIds).toHaveLength(0);
+
+    const profile = createDefaultProfile();
+    const engine = new DarkoriaEngine({
+      heroId: 'kael',
+      mapId: 'cursed_forest',
+      effectiveStats: { ...HERO_MAP.kael.baseStats },
+      settings: { ...profile.settings, sfxEnabled: false, bgmEnabled: false },
+    });
+    engine.setActiveSeasonalEventModifiers(localMods);
+    expect(engine.getSeasonalEventModifiers().xpMultiplier).toBe(1.25);
+    expect(engine.worldNotice).toContain('Invasão das Chamas');
   });
 });

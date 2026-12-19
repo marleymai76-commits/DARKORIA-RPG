@@ -3,9 +3,15 @@ import {
   CAMPAIGN_DIFFICULTY_MAP,
   CAMPAIGN_STAGE_MAP,
   CAMPAIGN_STAGE_ORDER,
+  createDefaultNarrativeCampaignState,
   isChapterCompleted,
   isStageUnlocked,
 } from '../data/campaign';
+import {
+  evaluateSeason2Unlock,
+  SEASON2_LOCK_MESSAGE,
+  type Season2UnlockEvaluation,
+} from '../data/season2Progression';
 import {
   CampaignChapterId,
   CampaignDifficulty,
@@ -41,6 +47,7 @@ export interface CampaignCompleteStageResponse {
   };
   unlockedDragonEggId?: DragonId | null;
   unlockedNightmare?: boolean;
+  unlockedSeason2?: boolean;
   unlockedNextStageId?: string | null;
   narrative?: NarrativeCampaignState;
   serverBalances?: ServerWalletBalances;
@@ -48,6 +55,16 @@ export interface CampaignCompleteStageResponse {
   unlockedRecipes?: string[];
   offlineFallback?: boolean;
   error?: string;
+}
+
+export interface Season2AccessResponse {
+  ok: boolean;
+  allowed: boolean;
+  access: Season2UnlockEvaluation;
+  territoryNumber?: number;
+  message?: string;
+  error?: string;
+  offlineFallback?: boolean;
 }
 
 class CampaignApiService {
@@ -202,6 +219,31 @@ class CampaignApiService {
         ? CAMPAIGN_STAGE_ORDER[currentIdx + 1]
         : null;
 
+    const existingRec = localNarrative?.completedStages?.[stageId];
+    const now = Date.now();
+    const simulatedCompleted = {
+      ...(localNarrative?.completedStages ?? {}),
+      [stageId]: {
+        stageId,
+        completedDifficulties: Array.from(
+          new Set([...(existingRec?.completedDifficulties ?? []), difficulty])
+        ),
+        firstClearedAt: existingRec?.firstClearedAt ?? now,
+        lastClearedAt: now,
+        clearCount: (existingRec?.clearCount ?? 0) + 1,
+        bestTimeSec: existingRec
+          ? Math.min(existingRec.bestTimeSec, Math.round(durationSec))
+          : Math.round(durationSec),
+        sideQuestCompleted: Boolean(existingRec?.sideQuestCompleted || sideQuestCompleted),
+      },
+    };
+    const prevUnlock = evaluateSeason2Unlock(localNarrative);
+    const nextUnlock = evaluateSeason2Unlock({
+      ...(localNarrative ?? createDefaultNarrativeCampaignState()),
+      completedStages: simulatedCompleted,
+      azrakDefeated: Boolean(localNarrative?.azrakDefeated || stageId === 'cap7_s4'),
+    });
+
     return {
       ok: true,
       verified: false,
@@ -219,7 +261,122 @@ class CampaignApiService {
       },
       unlockedDragonEggId: isFirstClear ? stageDef.firstClearRewards.dragonEggId ?? null : null,
       unlockedNightmare: Boolean(!localNarrative?.nightmareUnlocked && stageId === 'cap7_s4'),
+      unlockedSeason2: Boolean(!prevUnlock.unlocked && nextUnlock.unlocked),
       unlockedNextStageId,
+    };
+  }
+
+  public async checkSeason2Access(
+    playerId: string,
+    localNarrative?: NarrativeCampaignState | null
+  ): Promise<Season2AccessResponse> {
+    const localEval = evaluateSeason2Unlock(localNarrative);
+    try {
+      const authHeaders = await getAuthHeaders(playerId);
+      const res = await fetch(`/api/season2/access/${encodeURIComponent(playerId)}`, {
+        method: 'GET',
+        headers: { ...authHeaders },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          allowed?: boolean;
+          access?: Season2UnlockEvaluation;
+        };
+        if (data.access) {
+          return {
+            ok: Boolean(data.ok),
+            allowed: Boolean(data.allowed && data.access.unlocked),
+            access: data.access,
+          };
+        }
+      }
+      if (res.status === 403) {
+        const data = (await res.json().catch(() => ({}))) as {
+          access?: Season2UnlockEvaluation;
+          message?: string;
+          error?: string;
+        };
+        return {
+          ok: false,
+          allowed: false,
+          access: data.access ?? localEval,
+          message: data.message ?? SEASON2_LOCK_MESSAGE,
+          error: data.error ?? 'season1_incomplete',
+        };
+      }
+    } catch {
+      // Offline fallback still strictly enforces local evaluation of all 28 stages + Azrak
+    }
+    return {
+      ok: true,
+      allowed: localEval.unlocked,
+      access: localEval,
+      message: localEval.unlocked ? undefined : SEASON2_LOCK_MESSAGE,
+      offlineFallback: true,
+    };
+  }
+
+  public async requestEnterSeason2(
+    playerId: string,
+    territoryNumber = 6,
+    localNarrative?: NarrativeCampaignState | null
+  ): Promise<Season2AccessResponse> {
+    const localEval = evaluateSeason2Unlock(localNarrative);
+    if (!localEval.unlocked) {
+      return {
+        ok: false,
+        allowed: false,
+        access: localEval,
+        message: SEASON2_LOCK_MESSAGE,
+        error: 'season1_incomplete',
+      };
+    }
+
+    try {
+      await this.hydrateServerProgress(playerId, localNarrative ?? undefined);
+      const authHeaders = await getAuthHeaders(playerId);
+      const res = await fetch('/api/season2/enter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ playerId, territoryNumber }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        allowed?: boolean;
+        access?: Season2UnlockEvaluation;
+        territoryNumber?: number;
+        message?: string;
+        error?: string;
+      };
+      if (res.ok && data.ok && data.allowed && data.access?.unlocked) {
+        return {
+          ok: true,
+          allowed: true,
+          access: data.access,
+          territoryNumber: data.territoryNumber ?? territoryNumber,
+        };
+      }
+      if (res.status === 403) {
+        return {
+          ok: false,
+          allowed: false,
+          access: data.access ?? localEval,
+          message: data.message ?? SEASON2_LOCK_MESSAGE,
+          error: data.error ?? 'season1_incomplete',
+        };
+      }
+    } catch {
+      // Offline fallback only allows if localEval already proved all 28 stages + Azrak cleared
+    }
+
+    return {
+      ok: localEval.unlocked,
+      allowed: localEval.unlocked,
+      access: localEval,
+      territoryNumber,
+      message: localEval.unlocked ? undefined : SEASON2_LOCK_MESSAGE,
+      offlineFallback: true,
     };
   }
 

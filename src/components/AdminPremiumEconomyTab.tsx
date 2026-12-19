@@ -64,6 +64,10 @@ export const AdminPremiumEconomyTab: React.FC<AdminPremiumEconomyTabProps> = ({ 
   const [campaignColor, setCampaignColor] = useState('#D4AF37');
   const [campaignActive, setCampaignActive] = useState(true);
 
+  // Price Editor Modal (replaces window.prompt for iframe & Android WebView safety)
+  const [editingPriceProduct, setEditingPriceProduct] = useState<PremiumProductDefinition | null>(null);
+  const [editingPriceValue, setEditingPriceValue] = useState('');
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -148,19 +152,26 @@ export const AdminPremiumEconomyTab: React.FC<AdminPremiumEconomyTabProps> = ({ 
     }
   };
 
-  const handleUpdateProductPrice = async (p: PremiumProductDefinition) => {
-    const nextStr = window.prompt(`Novo preço em diamantes para "${p.name}":`, String(p.priceDiamonds));
-    if (!nextStr) return;
-    const priceDiamonds = Math.round(Number(nextStr) || 0);
+  const handleUpdateProductPrice = (p: PremiumProductDefinition) => {
+    setEditingPriceProduct(p);
+    setEditingPriceValue(String(p.priceDiamonds));
+  };
+
+  const handleConfirmProductPrice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPriceProduct || busy) return;
+    const priceDiamonds = Math.round(Number(editingPriceValue) || 0);
     if (priceDiamonds <= 0) {
-      onShowToast('err', 'Preço inválido.');
+      onShowToast('err', 'Preço inválido. Informe um valor maior que zero.');
       return;
     }
+    const target = editingPriceProduct;
     setBusy(true);
     try {
-      const res = await premiumEconomyApi.adminUpdateProduct(p.id, { priceDiamonds });
+      const res = await premiumEconomyApi.adminUpdateProduct(target.id, { priceDiamonds });
       if (res.ok) {
-        onShowToast('ok', `Preço de "${p.name}" alterado para ${priceDiamonds} diamantes.`);
+        onShowToast('ok', `Preço de "${target.name}" alterado para ${priceDiamonds} diamantes.`);
+        setEditingPriceProduct(null);
         await loadData();
       } else {
         onShowToast('err', String(res.data.message ?? 'Erro ao atualizar preço.'));
@@ -532,7 +543,7 @@ export const AdminPremiumEconomyTab: React.FC<AdminPremiumEconomyTabProps> = ({ 
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleUpdateProductPrice(p)}
+                    onClick={() => handleUpdateProductPrice(p)}
                     className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 cursor-pointer"
                   >
                     Preço
@@ -864,6 +875,63 @@ export const AdminPremiumEconomyTab: React.FC<AdminPremiumEconomyTabProps> = ({ 
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {editingPriceProduct && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar preço em diamantes"
+          onClick={() => !busy && setEditingPriceProduct(null)}
+        >
+          <form
+            onSubmit={handleConfirmProductPrice}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-amber-400/35 bg-[#120E1E] p-5 shadow-2xl space-y-4"
+          >
+            <div>
+              <h3 className="text-sm font-black uppercase tracking-wide text-amber-200">
+                Alterar Preço em Diamantes
+              </h3>
+              <p className="mt-1 text-xs text-slate-300">
+                Produto: <strong className="text-white">{editingPriceProduct.name}</strong>
+              </p>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Novo preço (diamantes)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                required
+                autoFocus
+                value={editingPriceValue}
+                onChange={(e) => setEditingPriceValue(e.target.value)}
+                className="w-full rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-sm font-bold text-white outline-none focus:border-amber-400/70"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setEditingPriceProduct(null)}
+                className="px-3.5 py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-bold text-slate-200 hover:bg-white/10 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-xs font-black text-[#120E1E] cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'Salvando...' : 'Salvar Preço'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

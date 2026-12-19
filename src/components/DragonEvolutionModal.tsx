@@ -36,6 +36,7 @@ export function DragonEvolutionModal({ event, onClose }: DragonEvolutionModalPro
   const newStats = getDragonEffectiveStats(event.dragonId, event.newLevel);
 
   useEffect(() => {
+    audioEngine.pushTemporaryTrack('dragon_evolution', 0.35);
     audioEngine.playDragonEvolution();
     const roarTimer = window.setTimeout(() => {
       audioEngine.playDragonElementalRoar(event.dragonId);
@@ -51,6 +52,7 @@ export function DragonEvolutionModal({ event, onClose }: DragonEvolutionModalPro
     return () => {
       window.clearTimeout(roarTimer);
       window.removeEventListener('keydown', onKeyDown);
+      audioEngine.popTemporaryTrack(0.55);
     };
   }, [event.dragonId, onClose]);
 

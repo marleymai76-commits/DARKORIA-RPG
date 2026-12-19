@@ -34,7 +34,7 @@ import {
   GraphicsIntegrityMonitor,
 } from '../game/three/graphicsIntegrity';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
-import { audioEngine, getBgmTrackForMap } from '../services/audio';
+import { audioEngine, getBgmTrackForBiome, getBgmTrackForMap } from '../services/audio';
 import { auth, recordWorldBossVictory } from '../services/firebase';
 import {
   multiplayerService,
@@ -82,6 +82,7 @@ import {
 } from './GameplayHudPanels';
 import {
   type ActiveSeasonalEventPayload,
+  computeActiveSeasonalEventModifiers,
   getRegionalEventGuidance,
 } from '../data/globalEventLocations';
 import { useGlobalSeasonalEvents } from '../services/globalEventsSync';
@@ -196,6 +197,18 @@ export function GameplayScreen({
       openWorldTile.biome
     );
   }, [activeSeasonalEvents, openWorldTile]);
+  const seasonalEventModifiers = useMemo(
+    () =>
+      computeActiveSeasonalEventModifiers(
+        activeSeasonalEvents,
+        openWorldTile?.coords ?? null,
+        openWorldTile?.biome ?? null
+      ),
+    [activeSeasonalEvents, openWorldTile]
+  );
+  useEffect(() => {
+    engineRef.current?.setActiveSeasonalEventModifiers(seasonalEventModifiers);
+  }, [seasonalEventModifiers]);
   useEffect(() => {
     const unsub = multiplayerService.subscribe(setRtSnapshot);
     return () => unsub();
@@ -678,27 +691,31 @@ export function GameplayScreen({
     }
   }, [isTransitionOverlayActive]);
 
-  // Dynamic Gameplay BGM (Biome theme -> Boss Battle -> Boss Enraged Phase III)
+  // Dynamic Gameplay BGM (Biome/Map theme -> Common combat -> Boss -> Legendary Boss Phase III -> back to Region)
   const bossPhase = hud.bossActive?.phase ?? 0;
   const worldBossPhase =
     activeMultiplayerMatch?.mode === 'world_boss' ? (rtSnap.worldBoss?.phase ?? 1) : 0;
   const hasBossActive = Boolean(hud.bossActive) || activeMultiplayerMatch?.mode === 'world_boss';
+  const isLegendaryBoss =
+    bossPhase >= 3 ||
+    worldBossPhase >= 3 ||
+    (Boolean(hud.bossActive) && activeMultiplayerMatch?.mode === 'world_boss');
+  const isCombatActive = Boolean(hud.miniBossActive) || Boolean(hud.openWorld?.portal?.engaged);
+  const regionBgmTrack = openWorldTile
+    ? getBgmTrackForBiome(openWorldTile.biome)
+    : getBgmTrackForMap(profile.selectedMapId);
 
   useEffect(() => {
-    if (bossPhase === 3 || worldBossPhase === 3) {
-      audioEngine.setBgmTrack('boss_enraged');
+    if (isLegendaryBoss) {
+      audioEngine.setBgmTrack('boss_legendary');
     } else if (hasBossActive) {
       audioEngine.setBgmTrack('boss');
+    } else if (isCombatActive) {
+      audioEngine.setBgmTrack('combat');
     } else {
-      audioEngine.setBgmTrack(getBgmTrackForMap(profile.selectedMapId));
+      audioEngine.setRegionTrack(regionBgmTrack);
     }
-  }, [profile.selectedMapId, hasBossActive, bossPhase, worldBossPhase]);
-
-  useEffect(() => {
-    return () => {
-      audioEngine.setBgmTrack('menu');
-    };
-  }, []);
+  }, [regionBgmTrack, hasBossActive, isLegendaryBoss, isCombatActive]);
 
   useEffect(() => {
     if (!activeMultiplayerMatch) return;
@@ -944,6 +961,13 @@ export function GameplayScreen({
     });
 
     engineRef.current = engine;
+    engine.setActiveSeasonalEventModifiers(
+      computeActiveSeasonalEventModifiers(
+        activeSeasonalEvents,
+        openWorldTile?.coords ?? null,
+        openWorldTile?.biome ?? null
+      )
+    );
     if (isTransitionOverlayActiveRef.current) {
       engine.setPaused(true);
     }
@@ -3213,6 +3237,7 @@ export function GameplayScreen({
             onSelectSeasonalEvent={onOpenSeasonalEventDetails}
             onOpenChronicles={onOpenThreatChronicles}
             season2State={profile.season2}
+            narrativeCampaign={profile.campaign.narrative}
             currentTileId={openWorldTile?.id ?? null}
             onTeleportZaap={(tile) => {
               const target =

@@ -84,19 +84,39 @@ const EXCLUDED_NAMES: ReadonlySet<string> = new Set([
   '.git',
   'dist',
   'build',
+  '.data',
+  'Jps@45250505',
   '.darkoria_admin_state.json',
   '.darkoria_server_state.json',
+  'darkoria-server-state.json',
+  'darkoria-premium-economy.json',
+  'play_billing_ledger.json',
+  'seasonal-events.json',
+  'session.secret',
 ]);
 
 function isExcludedRelativePath(relPath: string): boolean {
   const normalized = relPath.replace(/\\/g, '/');
   const parts = normalized.split('/');
+  const configuredDataDir = process.env.DARKORIA_DATA_DIR?.trim();
+  const configuredDataBase = configuredDataDir ? path.basename(path.resolve(configuredDataDir)) : '';
   for (const part of parts) {
     if (!part) continue;
     if (EXCLUDED_NAMES.has(part)) return true;
+    if (configuredDataBase && part === configuredDataBase) return true;
     if (part.startsWith('.env') && part !== '.env.example') return true;
+    if (part.startsWith('.security_backup') || part === '.mode_fix_backup' || (part.startsWith('.world_') && part.endsWith('_backup'))) {
+      return true;
+    }
     const lower = part.toLowerCase();
-    if (lower.endsWith('.pem') || lower.endsWith('.key') || lower.endsWith('.p12') || lower.endsWith('.jks')) {
+    if (
+      lower.endsWith('.pem') ||
+      lower.endsWith('.key') ||
+      lower.endsWith('.p12') ||
+      lower.endsWith('.jks') ||
+      lower.endsWith('.secret') ||
+      lower.endsWith('.tmp')
+    ) {
       return true;
     }
   }
@@ -139,7 +159,9 @@ export function createAdminController(deps: AdminRouteDeps) {
     try {
       const resolved = path.resolve(stateFilePath);
       if (!resolved.startsWith(deps.projectRoot + path.sep)) return;
-      fs.writeFileSync(resolved, JSON.stringify(state, null, 2), 'utf8');
+      const tmpPath = `${resolved}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, resolved);
     } catch {
       // Ignore write errors on read-only containers
     }

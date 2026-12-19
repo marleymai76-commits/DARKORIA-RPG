@@ -47,6 +47,9 @@ function stepFrames(
   inputOrFactory: Partial<NetworkInputCommand> | ((frame: number) => Partial<NetworkInputCommand>)
 ): void {
   for (let i = 0; i < frames; i++) {
+    if (engine.pendingLevelUpChoices && engine.pendingLevelUpChoices.length > 0) {
+      engine.selectEvolution(engine.pendingLevelUpChoices[0].id);
+    }
     const patch = typeof inputOrFactory === 'function' ? inputOrFactory(i) : inputOrFactory;
     engine.step(dt, makeInput({ tick: i + 1, ...patch }));
   }

@@ -36,6 +36,10 @@ import {
 } from '../data/worldEggs';
 import { REGIONAL_WORLD_CONFIG } from '../data/worldEvents';
 import {
+  NEUTRAL_SEASONAL_EVENT_MODIFIERS,
+  SeasonalEventGameplayModifiers,
+} from '../data/globalEventLocations';
+import {
   BOSS_CATEGORY_BY_ID,
   calculateDynamicEnemyScaling,
   calculateDynamicHeroPower,
@@ -92,6 +96,11 @@ import {
   sampleSeason2TerrainHeightMeters,
 } from '../data/season2World';
 import { ANDROID_MONSTER_PERF_BUDGET } from '../data/bestiaryExpansion';
+import {
+  getSeason2CharactersForTerritory,
+  getSeason2MonstersForTerritory,
+  resolveSeason2MonsterRuntimeSpec,
+} from '../data/season2Progression';
 
 export type OpenWorldCombatPhase = 'exploration' | 'battle';
 
@@ -103,6 +112,12 @@ export interface LiveMonsterGroup {
     count: number;
     level: number;
     isElite?: boolean;
+    season2MonsterId?: string;
+    displayName?: string;
+    tintHex?: string;
+    hpMult?: number;
+    dmgMult?: number;
+    scaleMult?: number;
   }>;
   totalLevel: number;
   x: number;
@@ -560,6 +575,9 @@ export class DarkoriaEngine {
   public worldNpc: WorldNpcEntity | null = null;
   public worldPortal: WorldPortalEntity | null = null;
   public activeWorldEvent: WorldEventHudState | null = null;
+  private seasonalEventModifiers: SeasonalEventGameplayModifiers = {
+    ...NEUTRAL_SEASONAL_EVENT_MODIFIERS,
+  };
   public worldNotice: string | null = null;
   public worldNoticeTimerSec = 0;
   private rareEventTriggered = false;
@@ -1152,6 +1170,35 @@ export class DarkoriaEngine {
       y: Math.round(npc.yPct * ws),
     }));
 
+    // Integrate Season 2 named parallel characters directly into their territories
+    if (tile.continentId === 'despertar_dos_ceus' && tile.territoryNumber) {
+      const s2Chars = getSeason2CharactersForTerritory(tile.territoryNumber);
+      s2Chars.forEach((ch, idx) => {
+        if (this.liveTileNpcs.some((entry) => entry.npc.id === ch.id)) return;
+        const accentColor =
+          ch.faction === 'antagonista'
+            ? '#F43F5E'
+            : ch.faction === 'neutro'
+              ? '#10B981'
+              : '#38BDF8';
+        this.liveTileNpcs.push({
+          npc: {
+            id: ch.id,
+            name: ch.name,
+            title: ch.title,
+            role: 'guia',
+            xPct: Math.min(0.82, 0.34 + idx * 0.12),
+            yPct: Math.min(0.76, 0.56 + (idx % 2) * 0.08),
+            accentColor,
+            greeting: ch.bio,
+            actionLabel: ch.faction === 'antagonista' ? 'Avaliar Ameaça' : 'Ouvir Relato Paralelo',
+          },
+          x: Math.round(Math.min(0.82, 0.34 + idx * 0.12) * ws),
+          y: Math.round(Math.min(0.76, 0.56 + (idx % 2) * 0.08) * ws),
+        });
+      });
+    }
+
     const bp = getSeason2BlueprintById(tile.id);
     this.liveSecrets = (bp?.secrets ?? []).map((sec) => ({
       id: sec.id,
@@ -1220,29 +1267,73 @@ export class DarkoriaEngine {
     };
     const prefix = biomePrefixes[tile.biome] ?? 'Bando Sombrio';
 
+    const s2TerritoryMonsters =
+      tile.continentId === 'despertar_dos_ceus' && tile.territoryNumber
+        ? getSeason2MonstersForTerritory(tile.territoryNumber)
+        : [];
+
     this.liveMonsterGroups = [];
     for (let i = 0; i < targetCount; i++) {
-      const primary = basePool[i % Math.max(1, basePool.length)];
-      const secondary = basePool[(i + 1) % Math.max(1, basePool.length)];
       const members: LiveMonsterGroup['members'] = [];
-      if (primary) {
+      let groupName = `${prefix} #${i + 1}`;
+      let groupColor = i % 2 === 1 || tile.levelRange[0] >= 11 ? '#EF4444' : '#F59E0B';
+
+      if (s2TerritoryMonsters.length > 0) {
+        const s2Primary = s2TerritoryMonsters[i % s2TerritoryMonsters.length];
+        const specPrimary = resolveSeason2MonsterRuntimeSpec(s2Primary);
+        groupName = s2Primary.name;
+        groupColor = specPrimary.tintHex;
         members.push({
-          monsterType: primary.monsterType,
-          count: Math.max(2, Math.min(6, primary.count || 4)),
-          level: primary.level || tile.levelRange[0],
-          isElite: primary.isElite,
+          monsterType: specPrimary.monsterType,
+          count: s2Primary.threatTier === 'lendario' ? 1 : s2Primary.threatTier === 'elite' ? 2 : 3,
+          level: s2Primary.levelRange[0],
+          isElite: specPrimary.isElite,
+          season2MonsterId: s2Primary.id,
+          displayName: s2Primary.name,
+          tintHex: specPrimary.tintHex,
+          hpMult: specPrimary.hpMult,
+          dmgMult: specPrimary.dmgMult,
+          scaleMult: specPrimary.scaleMult,
         });
+        if (s2TerritoryMonsters.length > 1) {
+          const s2Secondary = s2TerritoryMonsters[(i + 1) % s2TerritoryMonsters.length];
+          const specSecondary = resolveSeason2MonsterRuntimeSpec(s2Secondary);
+          members.push({
+            monsterType: specSecondary.monsterType,
+            count: 2,
+            level: s2Secondary.levelRange[0],
+            isElite: specSecondary.isElite,
+            season2MonsterId: s2Secondary.id,
+            displayName: s2Secondary.name,
+            tintHex: specSecondary.tintHex,
+            hpMult: specSecondary.hpMult,
+            dmgMult: specSecondary.dmgMult,
+            scaleMult: specSecondary.scaleMult,
+          });
+        }
       } else {
-        members.push({ monsterType: 'shadow_wolf', count: 4, level: tile.levelRange[0] });
+        const primary = basePool[i % Math.max(1, basePool.length)];
+        const secondary = basePool[(i + 1) % Math.max(1, basePool.length)];
+        if (primary) {
+          members.push({
+            monsterType: primary.monsterType,
+            count: Math.max(2, Math.min(6, primary.count || 4)),
+            level: primary.level || tile.levelRange[0],
+            isElite: primary.isElite,
+          });
+        } else {
+          members.push({ monsterType: 'shadow_wolf', count: 4, level: tile.levelRange[0] });
+        }
+        if (secondary && secondary.id !== primary?.id) {
+          members.push({
+            monsterType: secondary.monsterType,
+            count: 2,
+            level: secondary.level || tile.levelRange[1],
+            isElite: i === targetCount - 1,
+          });
+        }
       }
-      if (secondary && secondary.id !== primary?.id) {
-        members.push({
-          monsterType: secondary.monsterType,
-          count: 2,
-          level: secondary.level || tile.levelRange[1],
-          isElite: i === targetCount - 1,
-        });
-      }
+
       const totalLevel = members.reduce((sum, m) => sum + m.level * m.count, 0);
       const [ax, ay] = groupAnchors[i % groupAnchors.length];
       const homeX = Math.round(ax * ws);
@@ -1250,7 +1341,7 @@ export class DarkoriaEngine {
       const aggressive = i % 2 === 1 || tile.levelRange[0] >= 11;
       this.liveMonsterGroups.push({
         id: `${tile.id}_grp_${i + 1}`,
-        name: `${prefix} #${i + 1}`,
+        name: groupName,
         members,
         totalLevel,
         x: homeX,
@@ -1265,7 +1356,7 @@ export class DarkoriaEngine {
         touchRadius: 68,
         state: 'patrolling',
         respawnTimerSec: 0,
-        color: aggressive ? '#EF4444' : '#F59E0B',
+        color: groupColor,
       });
     }
 
@@ -1393,6 +1484,23 @@ export class DarkoriaEngine {
         const sx = ringX + Math.cos(angle) * 180;
         const sy = ringY + Math.sin(angle) * 180;
         const spawned = this.spawnMonster(Boolean(member.isElite), member.monsterType, sx, sy);
+        if (member.season2MonsterId) {
+          spawned.name = member.displayName ?? spawned.name;
+          if (member.tintHex) {
+            spawned.primaryColor = member.tintHex;
+            spawned.glowColor = member.tintHex;
+          }
+          if (member.hpMult && member.hpMult > 0) {
+            spawned.maxHp = Math.round(spawned.maxHp * member.hpMult);
+            spawned.hp = spawned.maxHp;
+          }
+          if (member.dmgMult && member.dmgMult > 0) {
+            spawned.damage = Math.round(spawned.damage * member.dmgMult);
+          }
+          if (member.scaleMult && member.scaleMult > 0) {
+            spawned.radius = Math.round(spawned.radius * member.scaleMult);
+          }
+        }
         enemyIds.add(spawned.id);
         idx++;
       }
@@ -2408,6 +2516,43 @@ export class DarkoriaEngine {
   public setPaused(paused: boolean): void {
     if (this.isFinished) return;
     this.isPaused = paused;
+  }
+
+  public getSeasonalEventModifiers(): SeasonalEventGameplayModifiers {
+    return {
+      ...this.seasonalEventModifiers,
+      localEventIds: [...this.seasonalEventModifiers.localEventIds],
+      localEventNames: [...this.seasonalEventModifiers.localEventNames],
+    };
+  }
+
+  public setActiveSeasonalEventModifiers(mods: SeasonalEventGameplayModifiers | null): void {
+    const prevLocalIds = new Set(this.seasonalEventModifiers.localEventIds);
+    const next: SeasonalEventGameplayModifiers = mods
+      ? {
+          xpMultiplier: Math.max(1, Math.min(1.75, Number.isFinite(mods.xpMultiplier) ? mods.xpMultiplier : 1)),
+          goldMultiplier: Math.max(1, Math.min(1.75, Number.isFinite(mods.goldMultiplier) ? mods.goldMultiplier : 1)),
+          essenceMultiplier: Math.max(1, Math.min(1.6, Number.isFinite(mods.essenceMultiplier) ? mods.essenceMultiplier : 1)),
+          dragonXpMultiplier: Math.max(1, Math.min(1.6, Number.isFinite(mods.dragonXpMultiplier) ? mods.dragonXpMultiplier : 1)),
+          localEventIds: Array.isArray(mods.localEventIds) ? [...mods.localEventIds] : [],
+          localEventNames: Array.isArray(mods.localEventNames) ? [...mods.localEventNames] : [],
+          globalActiveCount: Math.max(0, Math.round(mods.globalActiveCount || 0)),
+        }
+      : { ...NEUTRAL_SEASONAL_EVENT_MODIFIERS };
+
+    const newlyActivatedName = next.localEventNames.find(
+      (_, idx) => next.localEventIds[idx] && !prevLocalIds.has(next.localEventIds[idx])
+    );
+    this.seasonalEventModifiers = next;
+
+    if (newlyActivatedName && !this.isFinished) {
+      const xpPct = Math.round((next.xpMultiplier - 1) * 100);
+      const goldPct = Math.round((next.goldMultiplier - 1) * 100);
+      this.pushWorldNotice(
+        `Evento Mundial ativo: ${newlyActivatedName} (+${xpPct}% XP · +${goldPct}% Ouro)!`,
+        5.5
+      );
+    }
   }
 
   private getXpToNextLevel(level: number): number {
@@ -7554,6 +7699,8 @@ export class DarkoriaEngine {
     }
 
     const invasionBonus = this.activeWorldEvent?.kind === 'invasion' ? 1.5 : 1;
+    const seasonalXpMult = this.seasonalEventModifiers.xpMultiplier;
+    const seasonalGoldMult = this.seasonalEventModifiers.goldMultiplier;
     const xpKind: PickupEntity['kind'] =
       enemy.xpValue >= 55 ? 'xp_epic' : enemy.xpValue >= 32 ? 'xp_rare' : 'xp_common';
     this.pickups.push({
@@ -7561,7 +7708,7 @@ export class DarkoriaEngine {
       kind: xpKind,
       x: enemy.x,
       y: enemy.y,
-      value: Math.round(enemy.xpValue * invasionBonus),
+      value: Math.round(enemy.xpValue * invasionBonus * seasonalXpMult),
       bobPhase: Math.random() * Math.PI * 2,
       magnetized: false,
     });
@@ -7573,7 +7720,7 @@ export class DarkoriaEngine {
         kind: 'coin',
         x: enemy.x + (Math.random() - 0.5) * 26,
         y: enemy.y + (Math.random() - 0.5) * 26,
-        value: Math.round((4 + Math.random() * 5) * invasionBonus),
+        value: Math.round((4 + Math.random() * 5) * invasionBonus * seasonalGoldMult),
         bobPhase: Math.random() * Math.PI * 2,
         magnetized: false,
       });
@@ -7838,13 +7985,18 @@ export class DarkoriaEngine {
     }
 
     const mult = this.map.rewardMultiplier;
+    const sGold = this.seasonalEventModifiers.goldMultiplier;
+    const sXp = this.seasonalEventModifiers.xpMultiplier;
+    const sEssence = this.seasonalEventModifiers.essenceMultiplier;
+    const sDragonXp = this.seasonalEventModifiers.dragonXpMultiplier;
     let coins = Math.round(
       (this.coinsCollectedInMatch +
         this.kills * 3 +
         this.player.level * 12 +
         (victory ? 120 : 35) +
         (this.bossDefeated ? 180 : 0)) *
-        mult
+        mult *
+        sGold
     );
 
     let crystals = Math.round(
@@ -7855,17 +8007,18 @@ export class DarkoriaEngine {
     );
 
     let accountXp = Math.round(
-      (55 + this.kills * 4 + this.player.level * 16 + (this.bossDefeated ? 140 : 0)) * mult
+      (55 + this.kills * 4 + this.player.level * 16 + (this.bossDefeated ? 140 : 0)) * mult * sXp
     );
     let heroXp = Math.round(accountXp * 0.85);
     const cluesCollectedCount = this.clues.filter((c) => c.collected).length;
     let elementalEssence = Math.round(
       (12 + this.kills * 0.8 + cluesCollectedCount * 10 + (this.bossDefeated ? 35 : 0) + (victory ? 18 : 6)) *
-        mult
+        mult *
+        sEssence
     );
     let ancestralFragments = 0;
     const dragonXp = this.companion
-      ? Math.round((45 + this.kills * 3 + (this.bossDefeated ? 95 : 0) + (victory ? 40 : 12)) * mult)
+      ? Math.round((45 + this.kills * 3 + (this.bossDefeated ? 95 : 0) + (victory ? 40 : 12)) * mult * sDragonXp)
       : 0;
     const incubationGain = Math.round(
       14 +

@@ -46,6 +46,11 @@ import {
   getSeason2TileByNumber,
 } from '../data/season2World';
 import {
+  evaluateSeason2Unlock,
+  SEASON2_UNLOCK_NOTIFICATION_BODY,
+  SEASON2_UNLOCK_NOTIFICATION_TITLE,
+} from '../data/season2Progression';
+import {
   ALL_SIDE_QUEST_IDS,
   computePermanentExplorationBuffs,
   createDefaultPermanentBuffs,
@@ -90,6 +95,7 @@ import {
   JournalEntry,
   MarketTransaction,
   MatchResult,
+  NarrativeCampaignState,
   PlayerProfile,
   PremiumPlayerState,
   Season2PlayerState,
@@ -344,7 +350,8 @@ export function normalizePremiumPlayerState(
 }
 
 export function normalizeSeason2PlayerState(
-  raw?: Partial<Season2PlayerState> | null
+  raw?: Partial<Season2PlayerState> | null,
+  narrative?: NarrativeCampaignState | null
 ): Season2PlayerState {
   const def = createDefaultSeason2PlayerState();
   const numRaw = Number(raw?.currentTerritoryNumber);
@@ -372,9 +379,22 @@ export function normalizeSeason2PlayerState(
     }
   }
 
+  const unlockEval = narrative ? evaluateSeason2Unlock(narrative, raw) : null;
+  const season2Unlocked = unlockEval ? unlockEval.unlocked : Boolean(raw?.season2Unlocked && raw?.season1CompletedAt);
+  const season1CompletedAt = unlockEval
+    ? unlockEval.permanentlyUnlockedAt
+    : typeof raw?.season1CompletedAt === 'number' && raw.season1CompletedAt > 0
+      ? raw.season1CompletedAt
+      : null;
+
+  const requestedContinent =
+    raw?.activeContinent === 'despertar_dos_ceus' ? 'despertar_dos_ceus' : 'darkoria_classic';
+  // Se o jogador ainda não concluiu a Temporada 1, mantém acesso à T1 sem apagar nenhum dado descoberto da T2.
+  const activeContinent =
+    narrative && !season2Unlocked ? 'darkoria_classic' : requestedContinent;
+
   return {
-    activeContinent:
-      raw?.activeContinent === 'despertar_dos_ceus' ? 'despertar_dos_ceus' : 'darkoria_classic',
+    activeContinent,
     currentTerritoryNumber: safeNum,
     discoveredTerritories: Array.from(discovered),
     unlockedZaaps: Array.from(unlockedZaaps),
@@ -387,6 +407,8 @@ export function normalizeSeason2PlayerState(
     unlockedDungeons: Array.isArray(raw?.unlockedDungeons)
       ? raw.unlockedDungeons.filter((x): x is string => typeof x === 'string')
       : [],
+    season1CompletedAt,
+    season2Unlocked,
   };
 }
 
@@ -1047,36 +1069,41 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           ? raw.settings.showEvents
           : true,
     },
-    campaign: (() => {
-      const normalizedBp = normalizeBattlePassState(raw.battlePass);
+    ...(() => {
+      const normalizedBattlePass = normalizeBattlePassState(raw.battlePass);
       const bpUnlockedDragonIds = new Set<DragonId>();
       for (const tier of BATTLE_PASS_TIERS) {
         if (
-          normalizedBp.claimedFreeLevels.includes(tier.level) &&
+          normalizedBattlePass.claimedFreeLevels.includes(tier.level) &&
           tier.free.kind === 'dragon_unlock' &&
           tier.free.dragonId
         ) {
           bpUnlockedDragonIds.add(tier.free.dragonId);
         }
         if (
-          normalizedBp.claimedPremiumLevels.includes(tier.level) &&
+          normalizedBattlePass.claimedPremiumLevels.includes(tier.level) &&
           tier.premium.kind === 'dragon_unlock' &&
           tier.premium.dragonId
         ) {
           bpUnlockedDragonIds.add(tier.premium.dragonId);
         }
       }
-      return normalizeCampaignState(raw.campaign, playerId, bpUnlockedDragonIds);
+      const normalizedCampaign = normalizeCampaignState(raw.campaign, playerId, bpUnlockedDragonIds);
+      const normalizedEconomy = (() => {
+        const eco = normalizeEconomyState(raw.economy);
+        const prem = normalizePremiumPlayerState(raw.premiumEconomy);
+        const minSlots = getMaxEquipmentSlotsFromTier(prem.storageExpansionTier);
+        return eco.maxEquipmentSlots < minSlots ? { ...eco, maxEquipmentSlots: minSlots } : eco;
+      })();
+
+      return {
+        campaign: normalizedCampaign,
+        economy: normalizedEconomy,
+        battlePass: normalizedBattlePass,
+        premiumEconomy: normalizePremiumPlayerState(raw.premiumEconomy),
+        season2: normalizeSeason2PlayerState(raw.season2, normalizedCampaign.narrative),
+      };
     })(),
-    economy: (() => {
-      const eco = normalizeEconomyState(raw.economy);
-      const prem = normalizePremiumPlayerState(raw.premiumEconomy);
-      const minSlots = getMaxEquipmentSlotsFromTier(prem.storageExpansionTier);
-      return eco.maxEquipmentSlots < minSlots ? { ...eco, maxEquipmentSlots: minSlots } : eco;
-    })(),
-    battlePass: normalizeBattlePassState(raw.battlePass),
-    premiumEconomy: normalizePremiumPlayerState(raw.premiumEconomy),
-    season2: normalizeSeason2PlayerState(raw.season2),
   };
 }
 
@@ -2288,20 +2315,47 @@ export function applyMatchResultToProfile(
       });
     }
 
+    const nextNarrativeDraft: NarrativeCampaignState = {
+      ...prevNarrative,
+      selectedChapterId: nextChapterId,
+      selectedStageId: nextStageId,
+      completedStages: nextCompletedStages,
+      nightmareUnlocked: nextNightmareUnlocked,
+      azrakDefeated: nextAzrakDefeated,
+      lastSyncedAt: now,
+    };
+    const prevSeason2Eval = evaluateSeason2Unlock(prevNarrative, nextProfile.season2);
+    const nextSeason2Eval = evaluateSeason2Unlock(nextNarrativeDraft, nextProfile.season2);
+    const nextSeason1CompletedAt = nextSeason2Eval.unlocked
+      ? prevNarrative.season1CompletedAt ?? nextProfile.season2?.season1CompletedAt ?? now
+      : null;
+
+    if (!prevSeason2Eval.unlocked && nextSeason2Eval.unlocked) {
+      nextJournal = appendJournalEntryUnique(nextJournal, {
+        id: 'season2_unlocked_official',
+        timestamp: now,
+        category: 'historia',
+        title: SEASON2_UNLOCK_NOTIFICATION_TITLE,
+        text: SEASON2_UNLOCK_NOTIFICATION_BODY,
+      });
+    }
+
+    const baseS2 = nextProfile.season2 ?? createDefaultSeason2PlayerState();
     nextProfile = {
       ...nextProfile,
       campaign: {
         ...nextProfile.campaign,
         journal: nextJournal,
         narrative: {
-          ...prevNarrative,
-          selectedChapterId: nextChapterId,
-          selectedStageId: nextStageId,
-          completedStages: nextCompletedStages,
-          nightmareUnlocked: nextNightmareUnlocked,
-          azrakDefeated: nextAzrakDefeated,
-          lastSyncedAt: now,
+          ...nextNarrativeDraft,
+          season1CompletedAt: nextSeason1CompletedAt,
+          season2Unlocked: nextSeason2Eval.unlocked,
         },
+      },
+      season2: {
+        ...baseS2,
+        season1CompletedAt: nextSeason1CompletedAt,
+        season2Unlocked: nextSeason2Eval.unlocked,
       },
     };
 
