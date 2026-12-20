@@ -11,7 +11,12 @@ import type {
   PremiumTimedOffer,
   RelicSetDefinition,
 } from '../types/game';
-import { getAuthHeaders, invalidateServerSession } from './clientAuth';
+import {
+  ensureServerSession,
+  getAuthHeaders,
+  invalidateServerSession,
+  isRetryableSessionAuthError,
+} from './clientAuth';
 import type { ServerWalletBalances } from './economyApi';
 import { auth } from './firebase';
 
@@ -130,9 +135,20 @@ async function fetchWithPlayerAuth(
         ...(init?.headers ?? {}),
       },
     });
-    if (res.status === 401 && retry) {
-      invalidateServerSession(playerId);
-      return exec(false);
+    if (retry) {
+      if (res.status === 401) {
+        invalidateServerSession(playerId);
+        await ensureServerSession(playerId, true);
+        return exec(false);
+      }
+      if (res.status === 403) {
+        const peek = (await res.clone().json().catch(() => ({}))) as { error?: unknown };
+        if (isRetryableSessionAuthError(403, peek.error)) {
+          invalidateServerSession(playerId);
+          await ensureServerSession(playerId, true);
+          return exec(false);
+        }
+      }
     }
     return res;
   };

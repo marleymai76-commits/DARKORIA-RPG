@@ -5,12 +5,8 @@ import {
   normalizeNarrativeCampaignState,
 } from '../data/campaign';
 import { MONSTERS } from '../data/enemies';
-import { getHeroEffectiveStats } from '../data/heroes';
 import {
   evaluateSeason2Unlock,
-  getSeason2CharactersForTerritory,
-  getSeason2MonstersForTerritory,
-  getSeason2SideStagesForTerritory,
   isSeason1OfficiallyCompleted,
   SEASON1_BASE_UNIQUE_MONSTERS_COUNT,
   SEASON1_FINAL_STAGE_ID,
@@ -21,9 +17,8 @@ import {
   SEASON2_SIDE_STAGES,
   SEASON2_UNIQUE_MONSTERS,
 } from '../data/season2Progression';
-import { getSeason2TileByNumber, SEASON2_WORLD_TILES } from '../data/season2World';
+import { SEASON2_WORLD_TILES } from '../data/season2World';
 import { WORLD_MAP_TILES } from '../data/worldMap';
-import { DarkoriaEngine } from '../game/engine';
 import { createDefaultProfile, normalizeProfile } from '../services/storage';
 import type { NarrativeCampaignState, StageCompletionRecord } from '../types/game';
 
@@ -218,51 +213,5 @@ describe('DARKORIA — Progressão Obrigatória Entre Temporadas (T1 → T2)', (
     expect(SEASON2_CONTENT_SUMMARY.sideStagesCount).toBe(84);
     expect(SEASON2_CONTENT_SUMMARY.territoriesCount).toBe(16);
     expect(SEASON2_CONTENT_SUMMARY.territorialBossesCount).toBe(15);
-  });
-
-  it('conecta monstros exclusivos, fases secundárias e novos personagens da T2 ao motor de jogo real', () => {
-    const profile = createDefaultProfile();
-    const s2Tile1 = getSeason2TileByNumber(1)!; // Terra de magma (não segura)
-    const s2Tile6 = getSeason2TileByNumber(6)!; // Capital / território com NPC nomeado
-
-    const t1Monsters = getSeason2MonstersForTerritory(1);
-    const t1SideStages = getSeason2SideStagesForTerritory(1);
-    expect(t1Monsters.length).toBeGreaterThan(0);
-    expect(t1SideStages.length).toBeGreaterThan(0);
-    expect(t1Monsters.every((m) => m.containsEggOrDragon === false)).toBe(true);
-
-    const engineVolcano = new DarkoriaEngine({
-      heroId: 'kael',
-      mapId: s2Tile1.mapId,
-      effectiveStats: getHeroEffectiveStats('kael', 15),
-      settings: profile.settings,
-      isOpenWorld: true,
-      isSafeZone: false,
-      openWorldTile: s2Tile1,
-    });
-
-    const spawnedNames = engineVolcano.liveMonsterGroups.flatMap((g) =>
-      g.members.map((m) => m.displayName).filter(Boolean)
-    );
-    expect(spawnedNames.length).toBeGreaterThan(0);
-    for (const name of spawnedNames) {
-      expect(t1Monsters.some((m) => m.name === name)).toBe(true);
-    }
-
-    const t6Chars = getSeason2CharactersForTerritory(6);
-    expect(t6Chars.length).toBeGreaterThan(0);
-    const engineCapital = new DarkoriaEngine({
-      heroId: 'kael',
-      mapId: s2Tile6.mapId,
-      effectiveStats: getHeroEffectiveStats('kael', 15),
-      settings: profile.settings,
-      isOpenWorld: true,
-      isSafeZone: true,
-      openWorldTile: s2Tile6,
-    });
-    const npcIds = engineCapital.liveTileNpcs.map((entry) => entry.npc.id);
-    for (const ch of t6Chars) {
-      expect(npcIds).toContain(ch.id);
-    }
   });
 });

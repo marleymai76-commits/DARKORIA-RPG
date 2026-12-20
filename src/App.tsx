@@ -131,7 +131,7 @@ import {
   type ActiveSeasonalEventPayload,
   type EventMapLocation,
 } from './data/globalEventLocations';
-import { audioEngine, getBgmTrackForScreen } from './services/audio';
+import { audioEngine } from './services/audio';
 import { campaignApiService } from './services/campaignApi';
 import { invalidateServerSession } from './services/clientAuth';
 import { syncDiamondsUI } from './services/currencySync';
@@ -852,10 +852,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (screen !== 'gameplay') {
-      audioEngine.setBgmTrack(getBgmTrackForScreen(screen, lastResult?.victory));
+    if (screen !== 'gameplay' && screen !== 'splash') {
+      audioEngine.setBgmTrack('menu');
     }
-  }, [screen, lastResult?.victory]);
+  }, [screen]);
 
   useEffect(() => {
     const authFallbackTimer = window.setTimeout(() => {
@@ -864,6 +864,7 @@ export default function App() {
     void resolveGoogleRedirectResult().catch(() => null);
     const unsub = subscribeAuthState((user) => {
       window.clearTimeout(authFallbackTimer);
+      invalidateServerSession(latestProfileRef.current.playerId);
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user) {
@@ -908,12 +909,12 @@ export default function App() {
   useEffect(() => {
     const handleVisibility = () => {
       if (document.hidden) {
-        // audioEngine pauses active BGM buses internally while preserving desiredTrack (boss/biome/menu)
-        return;
-      }
-      multiplayerService.forceReconnectIfNeeded();
-      if (latestProfileRef.current.settings.bgmEnabled && !audioEngine.getDesiredTrack()) {
-        audioEngine.setBgmTrack(getBgmTrackForScreen(screen, lastResult?.victory));
+        audioEngine.stopBgm();
+      } else {
+        multiplayerService.forceReconnectIfNeeded();
+        if (latestProfileRef.current.settings.bgmEnabled) {
+          audioEngine.setBgmTrack('menu');
+        }
       }
     };
     const handleOnline = () => {

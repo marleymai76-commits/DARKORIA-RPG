@@ -580,7 +580,7 @@ export function DragonStage3D({
       Math.min(8, renderer.capabilities.getMaxAnisotropy()),
       isSoftwareGl ? 'mobile_eco' : 'high'
     );
-    const modelFactory = new ModelFactory3D(textures, !isSoftwareGl, isSoftwareGl);
+    const modelFactory = new ModelFactory3D(textures, !isSoftwareGl, false);
 
     const turntable = new THREE.Group();
     scene.add(turntable);

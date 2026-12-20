@@ -9,7 +9,12 @@ import type {
   ItemRarity,
   MarketCurrency,
 } from '../types/game';
-import { getAuthHeaders, invalidateServerSession } from './clientAuth';
+import {
+  ensureServerSession,
+  getAuthHeaders,
+  invalidateServerSession,
+  isRetryableSessionAuthError,
+} from './clientAuth';
 
 export type EconomySyncStatus = 'server_synced' | 'local_offline';
 
@@ -65,9 +70,20 @@ async function postEconomy<T extends EconomyApiResult>(
       },
       body: JSON.stringify(body),
     });
-    if (res.status === 401 && retryOnUnauthorized && playerId) {
-      invalidateServerSession(playerId);
-      return executeFetch(false);
+    if (retryOnUnauthorized && playerId) {
+      if (res.status === 401) {
+        invalidateServerSession(playerId);
+        await ensureServerSession(playerId, true);
+        return executeFetch(false);
+      }
+      if (res.status === 403) {
+        const peek = (await res.clone().json().catch(() => ({}))) as { error?: unknown };
+        if (isRetryableSessionAuthError(403, peek.error)) {
+          invalidateServerSession(playerId);
+          await ensureServerSession(playerId, true);
+          return executeFetch(false);
+        }
+      }
     }
     return res;
   };

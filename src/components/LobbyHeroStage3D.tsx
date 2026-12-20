@@ -45,12 +45,13 @@ const HERO_SIGNATURE_ACTION: Partial<
   theron: { id: 'ultimate', label: 'Suprema' },
 };
 
-type ViewPresetId = 'front' | 'side' | 'back';
+type ViewPresetId = 'front' | 'face' | 'side' | 'back';
 
-const VIEW_PRESETS: { id: ViewPresetId; label: string; yaw: number }[] = [
-  { id: 'front', label: 'Frente', yaw: 0 },
-  { id: 'side', label: 'Lado', yaw: Math.PI / 2 },
-  { id: 'back', label: 'Costas', yaw: Math.PI },
+const VIEW_PRESETS: { id: ViewPresetId; label: string; yaw: number; zoom?: number }[] = [
+  { id: 'front', label: 'Frente', yaw: 0, zoom: 1.0 },
+  { id: 'face', label: 'Rosto', yaw: 0, zoom: 2.8 },
+  { id: 'side', label: 'Lado', yaw: 0.78, zoom: 1.0 },
+  { id: 'back', label: 'Costas', yaw: Math.PI, zoom: 1.0 },
 ];
 
 interface HeroStage3DPalette {
@@ -117,7 +118,7 @@ const HERO_STAGE_PALETTES: Record<HeroId, HeroStage3DPalette> = {
 };
 
 const MIN_ZOOM = 0.78;
-const MAX_ZOOM = 1.48;
+const MAX_ZOOM = 3.2;
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
@@ -242,6 +243,8 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     stageStateRef.current.actionElapsed = 0;
     stageStateRef.current.targetYaw = 0;
     stageStateRef.current.yaw = 0;
+    stageStateRef.current.targetZoom = 1;
+    stageStateRef.current.zoom = 1;
     stageStateRef.current.angularVelocity = 0;
   }, [heroId]);
 
@@ -270,6 +273,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     activeDragonRig: CompanionDragonRig3D | null;
     activeDragonAnchor: THREE.Group | null;
     companionProxy: CompanionDragonEntity | null;
+    renderNow: () => void;
   }
 
   const stageRuntimeRef = useRef<LobbyStageRuntime | null>(null);
@@ -351,7 +355,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x160f29, 0.74);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(initPal.keyHex, 2.35);
+    const keyLight = new THREE.DirectionalLight(initPal.keyHex, 2.05);
     keyLight.position.set(2.4, 4.6, 3.4);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
@@ -365,19 +369,23 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0x94a3b8, 0.95);
+    const fillLight = new THREE.DirectionalLight(0x94a3b8, 0.9);
     fillLight.position.set(-2.8, 2.1, 2.2);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(initPal.rimHex, 2.35);
+    const faceFillLight = new THREE.DirectionalLight(0xfff1dc, 0.58);
+    faceFillLight.position.set(0.35, 1.55, 3.8);
+    scene.add(faceFillLight);
+
+    const rimLight = new THREE.DirectionalLight(initPal.rimHex, 2.3);
     rimLight.position.set(-1.8, 3.1, -3.3);
     scene.add(rimLight);
 
-    const counterRimLight = new THREE.DirectionalLight(initPal.runeHex, 1.85);
+    const counterRimLight = new THREE.DirectionalLight(initPal.runeHex, 1.8);
     counterRimLight.position.set(2.1, 2.7, -3.1);
     scene.add(counterRimLight);
 
-    const warmSideFill = new THREE.PointLight(0xffe7cc, 1.15, 9.0, 1.6);
+    const warmSideFill = new THREE.PointLight(0xffe7cc, 0.92, 9.0, 1.6);
     warmSideFill.position.set(-2.3, 2.1, 2.1);
     scene.add(warmSideFill);
 
@@ -393,7 +401,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const texQuality = isSoftwareGl || isMobile ? 'mobile_eco' : 'balanced';
     const texturePack = createProceduralTexturePack('cursed_forest', maxAniso, texQuality);
-    const modelFactory = new ModelFactory3D(texturePack, !isSoftwareGl, isMobile || isSoftwareGl);
+    const modelFactory = new ModelFactory3D(texturePack, !isSoftwareGl, false);
 
     const stageGeos: THREE.BufferGeometry[] = [];
     const stageMats: THREE.Material[] = [];
@@ -557,6 +565,60 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     const emberPoints = new THREE.Points(emberGeo, emberMat);
     turntableGroup.add(emberPoints);
 
+    const headWorldPos = new THREE.Vector3();
+    const playerProxy = createLobbyPlayerProxy();
+    let contextLost = false;
+    let isInViewport = true;
+    let isTabVisible = typeof document !== 'undefined' ? !document.hidden : true;
+    let frameId = 0;
+    let disposed = false;
+    let prevNow = performance.now();
+    let elapsedSec = 0;
+
+    const syncCameraAndRig = (stepDt: number) => {
+      const state = stageStateRef.current;
+      turntableGroup.rotation.y = state.yaw;
+
+      playerProxy.facingAngle = Math.PI / 2;
+      playerProxy.walkPhase =
+        state.action === 'move' || state.action === 'walk' || state.action === 'run'
+          ? elapsedSec * 9.5
+          : 0;
+      if (runtime.activeHeroRig) {
+        runtime.activeHeroRig.update(playerProxy, elapsedSec, stepDt);
+        runtime.activeHeroRig.auraRing.visible = false;
+      }
+
+      if (runtime.activeDragonRig && runtime.companionProxy) {
+        if (runtime.activeDragonAnchor) {
+          runtime.activeDragonAnchor.position.y = 1.15 + Math.sin(elapsedSec * 2.2) * 0.06;
+        }
+        runtime.activeDragonRig.update(runtime.companionProxy, elapsedSec, stepDt);
+      }
+
+      let targetHeadY = 1.54;
+      if (runtime.activeHeroRig?.head) {
+        runtime.activeHeroRig.root.updateWorldMatrix(true, true);
+        runtime.activeHeroRig.head.getWorldPosition(headWorldPos);
+        if (Number.isFinite(headWorldPos.y)) {
+          targetHeadY = headWorldPos.y + 0.06;
+        }
+      }
+
+      const camZ = 4.68 / state.zoom;
+      const zoomPortT = clamp((state.zoom - 1) / (MAX_ZOOM - 1), 0, 1);
+      const camY = THREE.MathUtils.lerp(1.46, targetHeadY + 0.03, zoomPortT);
+      const lookY = THREE.MathUtils.lerp(0.98, targetHeadY, zoomPortT);
+      camera.position.set(0, camY, camZ);
+      camera.lookAt(0, lookY, 0);
+    };
+
+    const renderNow = () => {
+      if (disposed || contextLost || !renderer) return;
+      syncCameraAndRig(0.016);
+      renderer.render(scene, camera);
+    };
+
     const runtime: LobbyStageRuntime = {
       renderer,
       scene,
@@ -578,18 +640,9 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
       activeDragonRig: null,
       activeDragonAnchor: null,
       companionProxy: null,
+      renderNow,
     };
     stageRuntimeRef.current = runtime;
-
-    // --- Reusable Proxies & Paced Loop ---
-    const playerProxy = createLobbyPlayerProxy();
-    let contextLost = false;
-    let isInViewport = true;
-    let isTabVisible = typeof document !== 'undefined' ? !document.hidden : true;
-    let frameId = 0;
-    let disposed = false;
-    let prevNow = performance.now();
-    let elapsedSec = 0;
 
     const afterDraw = (cb: () => void) => {
       const gl2 = renderer?.getContext() as WebGL2RenderingContext | null;
@@ -673,30 +726,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
         state.yaw += yawDiff * Math.min(1, rawDt * 12);
         state.zoom += (state.targetZoom - state.zoom) * Math.min(1, rawDt * 10);
 
-        turntableGroup.rotation.y = state.yaw;
-
-        const camZ = 4.68 / state.zoom;
-        const camY = 1.46 - (state.zoom - 1) * 0.18;
-        const lookY = 1.0 + (state.zoom - 1) * 0.06;
-        camera.position.set(0, camY, camZ);
-        camera.lookAt(0, lookY, 0);
-
-        playerProxy.facingAngle = Math.PI / 2;
-        playerProxy.walkPhase =
-          state.action === 'move' || state.action === 'walk' || state.action === 'run'
-            ? elapsedSec * 9.5
-            : 0;
-        if (runtime.activeHeroRig) {
-          runtime.activeHeroRig.update(playerProxy, elapsedSec, rawDt);
-          runtime.activeHeroRig.auraRing.visible = false;
-        }
-
-        if (runtime.activeDragonRig && runtime.companionProxy) {
-          if (runtime.activeDragonAnchor) {
-            runtime.activeDragonAnchor.position.y = 1.15 + Math.sin(elapsedSec * 2.2) * 0.06;
-          }
-          runtime.activeDragonRig.update(runtime.companionProxy, elapsedSec, rawDt);
-        }
+        syncCameraAndRig(rawDt);
 
         const isActionBoost = state.action !== 'idle';
         runeDisc.rotation.y = elapsedSec * (isActionBoost ? 1.15 : 0.42);
@@ -763,6 +793,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
       keyLight.shadow.map?.dispose();
       keyLight.dispose();
       fillLight.dispose();
+      faceFillLight.dispose();
       rimLight.dispose();
       counterRimLight.dispose();
       warmSideFill.dispose();
@@ -890,6 +921,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
         // Skip precompile if context was temporarily unavailable
       }
     }
+    runtime.renderNow();
   }, [heroId, activeDragonId, activeDragonLevel, palette]);
 
   useEffect(() => {
@@ -986,7 +1018,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
 
   const handleSelectViewPreset = (
     e: React.MouseEvent<HTMLButtonElement>,
-    preset: { id: ViewPresetId; yaw: number }
+    preset: { id: ViewPresetId; yaw: number; zoom?: number }
   ) => {
     e.stopPropagation();
     setAutoSpin(false);
@@ -994,7 +1026,15 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     state.angularVelocity = 0;
     const currentCycle = Math.round(state.yaw / (Math.PI * 2)) * (Math.PI * 2);
     state.targetYaw = currentCycle + preset.yaw;
+    if (preset.id === 'face') {
+      state.targetZoom = preset.zoom ?? 2.8;
+    } else if (activeView === 'face' || state.targetZoom > 1.75) {
+      state.targetZoom = preset.zoom ?? 1.0;
+    }
+    state.yaw += normalizeAngleDiff(state.targetYaw, state.yaw);
+    state.zoom = state.targetZoom;
     setActiveView(preset.id);
+    stageRuntimeRef.current?.renderNow();
   };
 
   const handleSelectAction = (
@@ -1010,6 +1050,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     if (action === 'victory' || action === 'ultimate' || action === 'spell_nova') {
       dragonRigRef.current?.triggerFireBreath?.(1.65);
     }
+    stageRuntimeRef.current?.renderNow();
   };
 
   const actionsList = useMemo(() => {

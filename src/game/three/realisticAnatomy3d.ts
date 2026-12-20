@@ -83,6 +83,7 @@ export interface AnatomySkinMaps {
   colorMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  lipColorHex: number;
   dispose: () => void;
 }
 
@@ -94,12 +95,20 @@ function makeDeterministicRand(seedInit: number): () => number {
   };
 }
 
+export const SKIN_LIP_TONES: Record<SkinTonePreset, number> = {
+  warrior: 0x8d443c,
+  paladin: 0x9c5145,
+  elven: 0xb45562,
+  gaunt: 0x694566,
+  assassin: 0x883f3d,
+};
+
 export function createAnatomySkinMaps(
   preset: SkinTonePreset,
   anisotropy: number,
   isMobileEco: boolean
 ): AnatomySkinMaps {
-  const res = isMobileEco ? 128 : 256;
+  const res = isMobileEco ? 192 : 256;
   const maxAniso = Math.min(isMobileEco ? 2 : 4, Math.max(1, anisotropy));
   const rand = makeDeterministicRand(
     preset === 'warrior'
@@ -118,34 +127,34 @@ export function createAnatomySkinMaps(
     { top: string; mid: string; shadow: string; flush: string }
   > = {
     warrior: {
-      top: '#e2ab8a',
-      mid: '#ce916e',
-      shadow: '#9b6247',
-      flush: 'rgba(186, 72, 58, 0.16)',
+      top: '#cf9473',
+      mid: '#b87a58',
+      shadow: '#854e37',
+      flush: 'rgba(176, 66, 52, 0.2)',
     },
     paladin: {
-      top: '#eac09d',
-      mid: '#d5a079',
-      shadow: '#a87452',
-      flush: 'rgba(194, 88, 66, 0.14)',
+      top: '#d9a784',
+      mid: '#c18a64',
+      shadow: '#936040',
+      flush: 'rgba(182, 76, 58, 0.18)',
     },
     elven: {
-      top: '#f2d9cb',
-      mid: '#e3bfb0',
-      shadow: '#b88f84',
-      flush: 'rgba(210, 118, 130, 0.14)',
+      top: '#d6ac9c',
+      mid: '#bf8e7e',
+      shadow: '#8c5d53',
+      flush: 'rgba(184, 82, 98, 0.2)',
     },
     gaunt: {
-      top: '#c7b8c9',
-      mid: '#a899b0',
-      shadow: '#6e5e7d',
-      flush: 'rgba(126, 86, 152, 0.16)',
+      top: '#b3a3b8',
+      mid: '#92829d',
+      shadow: '#5b4b6b',
+      flush: 'rgba(110, 72, 136, 0.2)',
     },
     assassin: {
-      top: '#cfa28a',
-      mid: '#b08069',
-      shadow: '#734a3e',
-      flush: 'rgba(155, 62, 62, 0.15)',
+      top: '#bc8d76',
+      mid: '#9d6c57',
+      shadow: '#653e33',
+      flush: 'rgba(148, 56, 56, 0.18)',
     },
   };
 
@@ -194,7 +203,7 @@ export function createAnatomySkinMaps(
   rCtx.fillRect(0, 0, res, res);
 
   // Realistic organic micro-pores & fine skin grain
-  const poreCount = isMobileEco ? 360 : 920;
+  const poreCount = isMobileEco ? 480 : 960;
   for (let i = 0; i < poreCount; i++) {
     const x = rand() * res;
     const y = rand() * res;
@@ -232,6 +241,7 @@ export function createAnatomySkinMaps(
     colorMap,
     bumpMap,
     roughnessMap,
+    lipColorHex: SKIN_LIP_TONES[preset],
     dispose: () => {
       colorMap.dispose();
       bumpMap.dispose();
@@ -249,6 +259,7 @@ export interface SculptedHumanHeadOptions {
   browProminence?: number; // 0.6..1.35
   noseProminence?: number; // 0.7..1.3
   isMobileEco?: boolean;
+  lodLevel?: 0 | 1 | 2;
 }
 
 /**
@@ -266,8 +277,9 @@ export function createSculptedHumanHeadGeo(
   const cheekHollow = opts.cheekHollow ?? 0.3;
   const browProm = opts.browProminence ?? 1.0;
   const noseProm = opts.noseProminence ?? 1.0;
-  const segW = opts.isMobileEco ? 20 : 30;
-  const segH = opts.isMobileEco ? 16 : 24;
+  const lod = opts.lodLevel ?? 0;
+  const segW = lod === 2 ? 16 : lod === 1 ? 26 : opts.isMobileEco ? 32 : 42;
+  const segH = lod === 2 ? 12 : lod === 1 ? 20 : opts.isMobileEco ? 26 : 34;
 
   const geo = new THREE.SphereGeometry(1, segW, segH);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -283,82 +295,96 @@ export function createSculptedHumanHeadGeo(
 
     // 1. Cranial vault depth at back + subtle temporal narrowing on upper sides
     if (uz < -0.05) {
-      z -= Math.pow(-uz, 1.3) * d * 0.14 * Math.max(0, 1 - Math.abs(uy) * 0.6);
+      z -= Math.pow(-uz, 1.3) * d * 0.16 * Math.max(0, 1 - Math.abs(uy) * 0.55);
     }
-    if (uy > 0.1 && Math.abs(ux) > 0.65 && uz > 0) {
-      x *= 0.93;
+    if (uy > 0.08 && Math.abs(ux) > 0.62 && uz > 0) {
+      x *= 0.92;
     }
 
-    // 2. Jaw taper & strong chin toward lower face
-    if (uy < -0.1) {
-      const lowerT = Math.min(1, (-uy - 0.1) / 0.85);
-      const widthScale = THREE.MathUtils.lerp(1.0, jawWidth * 0.66, lowerT * 0.92);
+    // 2. Jaw taper, gonial angle & strong chin toward lower face
+    if (uy < -0.08) {
+      const lowerT = Math.min(1, (-uy - 0.08) / 0.87);
+      const widthScale = THREE.MathUtils.lerp(1.0, jawWidth * 0.67, lowerT * 0.9);
       x *= widthScale;
-      // Subtle cheek hollow under cheekbones
-      if (uz > 0.1 && Math.abs(ux) > 0.35 && uy > -0.55) {
-        x *= 1 - cheekHollow * 0.11 * Math.sin(lowerT * Math.PI);
+      if (uz > 0.08 && Math.abs(ux) > 0.34 && uy > -0.58) {
+        x *= 1 - cheekHollow * 0.13 * Math.sin(lowerT * Math.PI);
       }
-      // Chin projection & jaw bottom flattening
-      if (uz > 0.35 && Math.abs(ux) < 0.45 && uy < -0.5) {
-        const chinFactor = (1 - Math.abs(ux) / 0.45) * Math.min(1, (-uy - 0.5) / 0.45);
-        z += chinFactor * d * 0.15;
+      if (Math.abs(ux) > 0.52 && uy < -0.34 && uy > -0.72 && uz > -0.25 && uz < 0.35) {
+        const jawCorner = Math.exp(-Math.pow((uy + 0.5) / 0.16, 2));
+        x += Math.sign(ux) * jawCorner * w * Math.max(0, jawWidth - 0.72) * 0.18;
+      }
+      if (uz > 0.32 && Math.abs(ux) < 0.44 && uy < -0.48) {
+        const chinFactor = (1 - Math.abs(ux) / 0.44) * Math.min(1, (-uy - 0.48) / 0.44);
+        z += chinFactor * d * 0.18;
       }
     }
 
-    // 3. Facial landmarks on anterior hemisphere (uz > 0.25)
-    if (uz > 0.2) {
-      const frontBlend = Math.min(1, (uz - 0.2) / 0.65);
+    // 3. Facial landmarks on anterior hemisphere
+    if (uz > 0.18) {
+      const frontBlend = Math.min(1, (uz - 0.18) / 0.62);
 
       // Brow ridge (supraorbital arch)
-      const browDist = Math.abs(uy - 0.28);
-      if (browDist < 0.2 && Math.abs(ux) < 0.68) {
-        const arch = (1 - browDist / 0.2) * (1 - Math.pow(Math.abs(ux) / 0.68, 2));
-        z += arch * d * 0.085 * browProm * frontBlend;
+      const browDist = Math.abs(uy - 0.27);
+      if (browDist < 0.2 && Math.abs(ux) < 0.7) {
+        const arch = (1 - browDist / 0.2) * (1 - Math.pow(Math.abs(ux) / 0.7, 2));
+        z += arch * d * 0.1 * browProm * frontBlend;
       }
 
       // Recessed orbital eye sockets
       const eyeX = Math.abs(ux) - 0.34;
       const eyeY = uy - 0.12;
-      const eyeDist = Math.hypot(eyeX * 1.45, eyeY * 2.2);
-      if (eyeDist < 0.28) {
-        const socket = 1 - eyeDist / 0.28;
-        z -= socket * socket * d * 0.11 * frontBlend;
+      const eyeDist = Math.hypot(eyeX * 1.45, eyeY * 2.15);
+      if (eyeDist < 0.3) {
+        const socket = 1 - eyeDist / 0.3;
+        z -= socket * socket * d * 0.135 * frontBlend;
       }
 
       // Prominent cheekbones
-      const cheekX = Math.abs(ux) - 0.52;
+      const cheekX = Math.abs(ux) - 0.5;
       const cheekY = uy + 0.06;
-      const cheekDist = Math.hypot(cheekX * 1.5, cheekY * 1.9);
-      if (cheekDist < 0.34) {
-        const cb = 1 - cheekDist / 0.34;
-        z += cb * d * 0.085 * frontBlend;
-        x += Math.sign(ux) * cb * w * 0.065 * frontBlend;
+      const cheekDist = Math.hypot(cheekX * 1.45, cheekY * 1.85);
+      if (cheekDist < 0.35) {
+        const cb = 1 - cheekDist / 0.35;
+        z += cb * d * 0.1 * frontBlend;
+        x += Math.sign(ux) * cb * w * 0.075 * frontBlend;
       }
 
       // Contoured Nasal Bridge + Nasal Tip + Alar Wings
-      if (Math.abs(ux) < 0.2 && uy > -0.22 && uy < 0.32) {
+      if (Math.abs(ux) < 0.23 && uy > -0.22 && uy < 0.32) {
         const bridgeProfile =
           uy > 0
             ? 1 - Math.abs(uy - 0.05) / 0.28
-            : Math.max(0, 1 - Math.abs(uy + 0.08) / 0.16);
+            : Math.max(0, 1 - Math.abs(uy + 0.08) / 0.15);
         const noseSide = 1 - Math.abs(ux) / 0.2;
-        const tipBoost = Math.exp(-Math.pow((uy + 0.08) / 0.09, 2)) * 1.35;
-        z +=
-          (bridgeProfile * 0.12 + tipBoost * 0.11) *
-          noseSide *
-          noseSide *
-          d *
-          noseProm *
-          frontBlend;
+        const tipBoost = Math.exp(-Math.pow((uy + 0.09) / 0.085, 2)) * 1.48;
+        if (Math.abs(ux) < 0.2) {
+          z +=
+            (bridgeProfile * 0.145 + tipBoost * 0.13) *
+            noseSide *
+            noseSide *
+            d *
+            noseProm *
+            frontBlend;
+        }
+        const alarWing =
+          Math.exp(-Math.pow((uy + 0.115) / 0.055, 2)) *
+          Math.exp(-Math.pow((Math.abs(ux) - 0.105) / 0.065, 2));
+        z += alarWing * d * 0.08 * noseProm * frontBlend;
+        x += Math.sign(ux) * alarWing * w * 0.032 * frontBlend;
       }
 
-      // Upper & lower lips + subtle mouth cleft
-      if (Math.abs(ux) < 0.26 && uy > -0.46 && uy < -0.18) {
-        const lipW = 1 - Math.pow(Math.abs(ux) / 0.26, 2);
-        const upperLip = Math.exp(-Math.pow((uy + 0.26) / 0.045, 2));
-        const lowerLip = Math.exp(-Math.pow((uy + 0.36) / 0.05, 2));
-        const cleft = Math.exp(-Math.pow((uy + 0.31) / 0.022, 2));
-        z += (upperLip * 0.068 + lowerLip * 0.062 - cleft * 0.036) * lipW * d * frontBlend;
+      // Philtrum dimple under nose leading down to upper lip
+      if (Math.abs(ux) < 0.08 && uy > -0.25 && uy < -0.13) {
+        const phil = (1 - Math.abs(ux) / 0.08) * Math.sin(((uy + 0.25) / 0.12) * Math.PI);
+        z -= phil * d * 0.025 * frontBlend;
+      }
+
+      // Oral socket bed & mentolabial fold beneath lower lip (supports dedicated 3D lip/jaw meshes)
+      if (Math.abs(ux) < 0.28 && uy > -0.52 && uy < -0.2) {
+        const lipW = 1 - Math.pow(Math.abs(ux) / 0.28, 2);
+        const oralRecess = Math.exp(-Math.pow((uy + 0.31) / 0.075, 2));
+        const chinFold = Math.exp(-Math.pow((uy + 0.46) / 0.045, 2));
+        z += (oralRecess * 0.024 - chinFold * 0.034) * lipW * d * frontBlend;
       }
     }
 
@@ -591,8 +617,8 @@ export function createAnatomicalLimbGeo(
     (part === 'thigh' ? 0.052 : part === 'shin' ? 0.038 : part === 'upper_arm' ? 0.042 : 0.032);
   const tone = opts.muscleTone ?? 1.0;
 
-  const segR = opts.isMobileEco ? 12 : 18;
-  const segH = opts.isMobileEco ? 10 : 16;
+  const segR = opts.isMobileEco ? 16 : 22;
+  const segH = opts.isMobileEco ? 12 : 18;
 
   const geo = new THREE.CylinderGeometry(1, 1, len, segR, segH, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -602,7 +628,6 @@ export function createAnatomicalLimbGeo(
     const rawY = pos.getY(i);
     const rawZ = pos.getZ(i);
     const radialLen = Math.hypot(rawX, rawZ);
-    // t = 0 at top joint, 1 at bottom joint
     const t = THREE.MathUtils.clamp((len * 0.5 - rawY) / len, 0, 1);
     if (radialLen < 1e-4) continue;
 
@@ -615,52 +640,42 @@ export function createAnatomicalLimbGeo(
         ? THREE.MathUtils.lerp(rTop, rMid, t / 0.45)
         : THREE.MathUtils.lerp(rMid, rBot, (t - 0.45) / 0.55);
 
-    // Subtle organic joint rounding at ends
-    if (t < 0.08) r *= 0.88 + (t / 0.08) * 0.12;
-    if (t > 0.92) r *= 0.9 + ((1 - t) / 0.08) * 0.1;
+    if (t < 0.08) r *= 0.9 + (t / 0.08) * 0.1;
+    if (t > 0.92) r *= 0.92 + ((1 - t) / 0.08) * 0.08;
 
     let x = sinA * r * radialLen;
     let z = cosA * r * radialLen;
 
     if (radialLen > 0.5) {
       if (part === 'thigh') {
-        // Quadriceps anterior curve + teardrop vastus medialis above knee
         const quad = Math.exp(-Math.pow((t - 0.36) / 0.28, 2));
-        if (cosA > 0) z += quad * rTop * 0.22 * tone * cosA;
-        // Hamstring posterior sweep
+        if (cosA > 0) z += quad * rTop * 0.24 * tone * cosA;
         const ham = Math.exp(-Math.pow((t - 0.4) / 0.25, 2));
-        if (cosA < 0) z += ham * rTop * 0.14 * tone * cosA;
-        // Slight lateral IT-band flattening
+        if (cosA < 0) z += ham * rTop * 0.15 * tone * cosA;
         x *= 0.92;
         z *= 1.08;
       } else if (part === 'shin') {
-        // High gastrocnemius calf belly on posterior-upper shin (t ~ 0.28)
         const calfBelly = Math.exp(-Math.pow((t - 0.28) / 0.18, 2));
         if (cosA < 0) {
-          z += calfBelly * rTop * 0.34 * tone * cosA;
-          x *= 1 + calfBelly * 0.12 * tone;
+          z += calfBelly * rTop * 0.36 * tone * cosA;
+          x *= 1 + calfBelly * 0.14 * tone;
         }
-        // Defined anterior tibia ridge
         if (cosA > 0.4) {
-          z += (1 - t * 0.4) * rTop * 0.08 * cosA;
+          z += (1 - t * 0.4) * rTop * 0.09 * cosA;
         }
-        // Slender Achilles taper near ankle (t > 0.72)
         if (t > 0.72) {
           const ankleK = (t - 0.72) / 0.28;
           x *= 1 - ankleK * 0.18;
         }
       } else if (part === 'upper_arm') {
-        // Deltoid cap near shoulder (t ~ 0.16)
         const deltoid = Math.exp(-Math.pow((t - 0.16) / 0.15, 2));
-        x += Math.sign(sinA) * deltoid * rTop * 0.16 * tone * Math.abs(sinA);
-        // Bicep anterior belly (t ~ 0.52) & tricep posterior horseshoe
+        x += Math.sign(sinA) * deltoid * rTop * 0.18 * tone * Math.abs(sinA);
         const bicep = Math.exp(-Math.pow((t - 0.52) / 0.22, 2));
-        if (cosA > 0) z += bicep * rTop * 0.18 * tone * cosA;
-        if (cosA < 0) z += bicep * rTop * 0.14 * tone * cosA;
+        if (cosA > 0) z += bicep * rTop * 0.2 * tone * cosA;
+        if (cosA < 0) z += bicep * rTop * 0.16 * tone * cosA;
       } else {
-        // Forearm brachioradialis bulge near elbow (t ~ 0.24) tapering to oval wrist
         const flex = Math.exp(-Math.pow((t - 0.24) / 0.2, 2));
-        x *= 1.06 + flex * 0.12 * tone;
+        x *= 1.06 + flex * 0.14 * tone;
         z *= 0.86 + (1 - t) * 0.12;
       }
     }
@@ -668,6 +683,29 @@ export function createAnatomicalLimbGeo(
     pos.setXYZ(i, x, rawY, z);
   }
 
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Generates a subtle sculpted joint transition capsule (patella/olecranon bridge)
+ * replacing bare geometric spheres on knees and elbows.
+ */
+export function createAnatomicalJointBridgeGeo(
+  radius = 0.048,
+  isMobileEco = false
+): THREE.BufferGeometry {
+  const segR = isMobileEco ? 12 : 16;
+  const segH = isMobileEco ? 8 : 12;
+  const geo = new THREE.SphereGeometry(radius, segR, segH);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    pos.setXYZ(i, x * 0.86, y * 1.18, z * (z > 0 ? 1.05 : 0.85));
+  }
   pos.needsUpdate = true;
   geo.computeVertexNormals();
   return geo;
@@ -835,6 +873,34 @@ export function createTaperedHairLockGeo(
   return geo;
 }
 
+export type FacialExpressionState =
+  | 'idle'
+  | 'move'
+  | 'attack'
+  | 'defend'
+  | 'damage'
+  | 'victory'
+  | 'cast';
+
+export interface FaceRigHandle {
+  jawPivot: THREE.Group;
+  upperLipMesh: THREE.Mesh;
+  lowerLipMesh: THREE.Mesh;
+  leftEyeGroup: THREE.Group;
+  rightEyeGroup: THREE.Group;
+  leftUpperLid: THREE.Group;
+  rightUpperLid: THREE.Group;
+  leftBrow: THREE.Group;
+  rightBrow: THREE.Group;
+  lipMat: THREE.MeshStandardMaterial;
+  update: (
+    expression: FacialExpressionState,
+    elapsedSec: number,
+    dt: number,
+    intensity?: number
+  ) => void;
+}
+
 export interface DetailedHumanEyesOptions {
   eyeOffsetX?: number;
   eyeOffsetY?: number;
@@ -844,12 +910,19 @@ export interface DetailedHumanEyesOptions {
   irisEmissive?: number;
   irisEmissiveIntensity?: number;
   browColor?: number;
+  lipColor?: number;
+  headCenterY?: number;
+  headCenterZ?: number;
+  headWidth?: number;
+  headHeight?: number;
+  headDepth?: number;
   skinMat: THREE.Material;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
   eyebrowArchTilt?: number;
   includeEyelashes?: boolean;
   elvenEars?: boolean;
+  skinPreset?: SkinTonePreset;
 }
 
 function createProceduralIrisTexture(irisColorHex: number): THREE.CanvasTexture {
@@ -869,10 +942,10 @@ function createProceduralIrisTexture(irisColorHex: number): THREE.CanvasTexture 
   const cy = size * 0.5;
   const rad = size * 0.48;
 
-  const grad = ctx.createRadialGradient(cx, cy, rad * 0.18, cx, cy, rad);
+  const grad = ctx.createRadialGradient(cx, cy, rad * 0.16, cx, cy, rad);
   grad.addColorStop(0, '#040509');
   grad.addColorStop(0.28, '#040509');
-  grad.addColorStop(0.34, `#${lightCol.getHexString()}`);
+  grad.addColorStop(0.35, `#${lightCol.getHexString()}`);
   grad.addColorStop(0.68, `#${col.getHexString()}`);
   grad.addColorStop(0.92, `#${darkCol.getHexString()}`);
   grad.addColorStop(1, '#07090f');
@@ -881,7 +954,6 @@ function createProceduralIrisTexture(irisColorHex: number): THREE.CanvasTexture 
   ctx.arc(cx, cy, rad, 0, Math.PI * 2);
   ctx.fill();
 
-  // Radial iris fibers
   for (let i = 0; i < 42; i++) {
     const a = (i / 42) * Math.PI * 2;
     ctx.strokeStyle =
@@ -893,61 +965,247 @@ function createProceduralIrisTexture(irisColorHex: number): THREE.CanvasTexture 
     ctx.stroke();
   }
 
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.beginPath();
+  ctx.arc(cx - rad * 0.22, cy - rad * 0.22, rad * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /**
+ * Generates a sculpted 3D lip ribbon geometry (upper Cupid's bow OR lower pillowed lip)
+ * wrapping naturally around the dental arc so it catches light from all camera angles.
+ */
+export function createSculptedLipGeo(
+  isUpper: boolean,
+  mouthWidth: number,
+  lipThickness: number,
+  archDepth: number
+): THREE.BufferGeometry {
+  const segU = 18;
+  const segV = 8;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV;
+    const crossAngle = (v - 0.5) * Math.PI * 1.04;
+    const crossOut = Math.cos(crossAngle);
+    const crossY = Math.sin(crossAngle) * (isUpper ? -1 : 1);
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const nx = u * 2 - 1;
+      const absX = Math.abs(nx);
+      const cornerTaper = Math.max(0.1, Math.pow(Math.max(0, 1 - absX * absX), 0.72));
+
+      const x = nx * mouthWidth * 0.5;
+      const wrapZ = -absX * absX * archDepth;
+
+      let bowShape = 1.0;
+      if (isUpper) {
+        const peak = Math.exp(-Math.pow((absX - 0.24) / 0.18, 2));
+        const dip = Math.exp(-Math.pow(absX / 0.11, 2));
+        bowShape = 0.85 + peak * 0.34 - dip * 0.14;
+      } else {
+        const centerFull = Math.exp(-Math.pow(absX / 0.48, 2));
+        bowShape = 0.78 + centerFull * 0.34;
+      }
+
+      const localH = lipThickness * cornerTaper * bowShape;
+      const z = wrapZ + crossOut * localH * 0.94;
+      const y = (isUpper ? 1 : -1) * (localH * 0.34 + crossY * localH * 0.54);
+
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * (segU + 1) + iu;
+      const b = a + 1;
+      const c = (iv + 1) * (segU + 1) + iu;
+      const d = c + 1;
+      if (isUpper) {
+        indices.push(a, b, c);
+        indices.push(b, d, c);
+      } else {
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Generates an anatomically contoured curved 3D ear shell (human or pointed elven pinna).
+ */
+export function createSculptedEarGeo(elven = false, scale = 1.0): THREE.BufferGeometry {
+  const segU = 10;
+  const segV = 8;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV;
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const theta = v * Math.PI * 1.15 - 0.15;
+      const hSpan = elven ? 0.056 : 0.042;
+      const wSpan = elven ? 0.042 : 0.022;
+
+      let y = (v - 0.42) * hSpan * scale;
+      let x = Math.sin(theta) * u * wSpan * scale;
+      if (elven && v > 0.55) {
+        const pt = (v - 0.55) / 0.45;
+        x += pt * u * 0.028 * scale;
+        y += pt * u * 0.016 * scale;
+      }
+      const helixRidge = Math.sin(u * Math.PI) * 0.004 * scale;
+      const bowl = Math.sin(u * Math.PI * 0.85) * Math.sin(v * Math.PI) * 0.006 * scale;
+      const flareBack = -u * u * 0.012 * scale;
+      const z = flareBack + (u > 0.72 ? helixRidge : -bowl);
+
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * (segU + 1) + iu;
+      const b = a + 1;
+      const c = (iv + 1) * (segU + 1) + iu;
+      const d = c + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Generates an organic tapered 3D eyebrow curve (thick inner brow head -> sculpted arch -> fine tail).
+ */
+export function createTaperedBrowGeo(scale = 1.0): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.017 * scale, -0.0015 * scale, 0.003 * scale),
+    new THREE.Vector3(-0.004 * scale, 0.0042 * scale, 0.0045 * scale),
+    new THREE.Vector3(0.015 * scale, -0.0018 * scale, -0.001 * scale),
+  ]);
+  const segs = 10;
+  const radSegs = 6;
+  const frames = curve.computeFrenetFrames(segs, false);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const pt = curve.getPoint(t);
+    const r = (0.0044 - t * 0.0024) * scale;
+    const n = frames.normals[i];
+    const b = frames.binormals[i];
+    for (let j = 0; j < radSegs; j++) {
+      const a = (j / radSegs) * Math.PI * 2;
+      const ca = Math.cos(a) * r;
+      const sa = Math.sin(a) * r * 0.72;
+      positions.push(pt.x + n.x * ca + b.x * sa, pt.y + n.y * ca + b.y * sa, pt.z + n.z * ca + b.z * sa);
+      uvs.push(t, j / radSegs);
+    }
+    if (i < segs) {
+      const r0 = i * radSegs;
+      const r1 = (i + 1) * radSegs;
+      for (let j = 0; j < radSegs; j++) {
+        const jn = (j + 1) % radSegs;
+        indices.push(r0 + j, r1 + j, r1 + jn);
+        indices.push(r0 + j, r1 + jn, r0 + jn);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Adds anatomically recessed 3D sclera globes, spherical textured iris/cornea domes,
- * curved upper & lower sculpted eyelids, tapered contoured eyebrows, and human/elven ears.
+ * pivoted blinking upper eyelids & lashes, sculpted eyebrows, curved 3D human/elven ears,
+ * and a COMPLETE 3D articulated Mouth + Upper/Lower Lips + Oral Cavity + Teeth + Tongue + Jaw
+ * returning a FaceRigHandle for blinking, speech/roar jaw articulation & facial expressions.
  */
 export function buildDetailedHumanEyesAndEars(
   head: THREE.Group,
   opts: DetailedHumanEyesOptions
-): void {
+): FaceRigHandle {
   const ex = opts.eyeOffsetX ?? 0.035;
   const ey = opts.eyeOffsetY ?? 0.052;
   const ez = opts.eyeOffsetZ ?? 0.094;
   const sc = opts.eyeScale ?? 1.0;
 
-  const scleraGeo = opts.trackGeo(new THREE.SphereGeometry(0.0135 * sc, 12, 10));
-  // Spherical forward cornea/iris dome (no flat circle stickers!)
+  const skullW = opts.headWidth ?? Math.max(0.092, ex * 2.72);
+  const skullH = opts.headHeight ?? skullW * 1.24;
+  const skullD = opts.headDepth ?? Math.max(0.098, ez * 1.02);
+  const headCy = opts.headCenterY ?? ey - skullH * 0.12;
+  const headCz = opts.headCenterZ ?? ez - skullD * 0.91;
+
+  const scleraGeo = opts.trackGeo(new THREE.SphereGeometry(0.0145 * sc, 16, 12));
   const corneaGeo = opts.trackGeo(
-    new THREE.SphereGeometry(0.0086 * sc, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.42)
+    new THREE.SphereGeometry(0.0102 * sc, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.46)
   );
   corneaGeo.rotateX(Math.PI / 2);
 
-  const upperLidGeo = opts.trackGeo(
-    new THREE.TorusGeometry(0.0142 * sc, 0.0033 * sc, 6, 12, Math.PI * 0.96)
+  const upperLidDomeGeo = opts.trackGeo(
+    new THREE.SphereGeometry(0.0162 * sc, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48)
+  );
+  const upperLidLashGeo = opts.trackGeo(
+    new THREE.TorusGeometry(0.0158 * sc, 0.0022 * sc, 6, 14, Math.PI * 0.92)
   );
   const lowerLidGeo = opts.trackGeo(
-    new THREE.TorusGeometry(0.0136 * sc, 0.0022 * sc, 5, 10, Math.PI * 0.85)
+    new THREE.TorusGeometry(0.0148 * sc, 0.002 * sc, 6, 12, Math.PI * 0.88)
   );
-
-  const browCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.016 * sc, -0.002 * sc, 0.002 * sc),
-    new THREE.Vector3(-0.003 * sc, 0.0035 * sc, 0.004 * sc),
-    new THREE.Vector3(0.014 * sc, -0.0015 * sc, 0.0),
-  ]);
-  const browGeo = opts.trackGeo(new THREE.TubeGeometry(browCurve, 8, 0.0036 * sc, 6, false));
+  const browGeo = opts.trackGeo(createTaperedBrowGeo(sc));
 
   const scleraMat = opts.trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xece8e1,
+      color: 0xf4f0e8,
       roughness: 0.24,
       metalness: 0.0,
     })
   );
   const irisTex = createProceduralIrisTexture(opts.irisColor ?? 0x3b82f6);
   const irisMat = opts.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: irisTex,
       emissive: opts.irisEmissive ?? 0x000000,
       emissiveIntensity: opts.irisEmissiveIntensity ?? 0,
       roughness: 0.14,
-      metalness: 0.08,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
     })
   );
   const origIrisDispose = irisMat.dispose.bind(irisMat);
@@ -959,85 +1217,290 @@ export function buildDetailedHumanEyesAndEars(
   const browMat = opts.trackMat(
     new THREE.MeshStandardMaterial({
       color: opts.browColor ?? 0x1a1514,
-      roughness: 0.85,
+      roughness: 0.82,
+      metalness: 0.04,
+    })
+  );
+  const lashContrastMat = opts.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x181115,
+      roughness: 0.72,
       metalness: 0.05,
     })
   );
 
+  const eyeGroups: THREE.Group[] = [];
+  const upperLids: THREE.Group[] = [];
+  const browPivots: THREE.Group[] = [];
+  const baseBrowTilt = opts.eyebrowArchTilt ?? -0.18;
+  const baseBrowY = ey + 0.0185 * sc;
+
   for (const side of [-1, 1] as const) {
     const eyeGroup = new THREE.Group();
-    eyeGroup.position.set(side * ex, ey, ez);
-    eyeGroup.rotation.y = side * 0.15;
+    eyeGroup.position.set(side * ex, ey, ez + 0.0015);
+    eyeGroup.rotation.y = side * 0.13;
 
     const sclera = new THREE.Mesh(scleraGeo, scleraMat);
-    sclera.scale.set(1.16, 0.66, 0.66);
+    sclera.scale.set(1.16, 0.86, 0.78);
     eyeGroup.add(sclera);
 
     const irisDome = new THREE.Mesh(corneaGeo, irisMat);
-    irisDome.position.set(0, 0, 0.0015 * sc);
-    irisDome.scale.set(0.95, 0.95, 1.05);
+    irisDome.position.set(0, 0, 0.0022 * sc);
+    irisDome.scale.set(1.0, 1.0, 1.08);
     eyeGroup.add(irisDome);
 
-    // Upper & Lower sculpted eyelids curving around eyeball
-    const upperLid = new THREE.Mesh(upperLidGeo, opts.skinMat);
-    upperLid.position.set(0, 0.0015 * sc, 0.0022 * sc);
-    upperLid.rotation.set(0.28, 0, 0.06);
-    eyeGroup.add(upperLid);
+    const upperLidPivot = new THREE.Group();
+    upperLidPivot.rotation.x = -0.54;
+    const upperLidMesh = new THREE.Mesh(upperLidDomeGeo, opts.skinMat);
+    upperLidMesh.scale.set(1.15, 0.86, 0.86);
+    upperLidPivot.add(upperLidMesh);
+
+    const lashRim = new THREE.Mesh(
+      upperLidLashGeo,
+      opts.includeEyelashes ? browMat : lashContrastMat
+    );
+    lashRim.position.set(0, 0.0005 * sc, 0.0024 * sc);
+    lashRim.rotation.set(Math.PI * 0.42, 0, 0.08);
+    lashRim.scale.set(1.08, opts.includeEyelashes ? 1.24 : 0.96, 0.92);
+    upperLidPivot.add(lashRim);
+
+    eyeGroup.add(upperLidPivot);
+    upperLids.push(upperLidPivot);
 
     const lowerLid = new THREE.Mesh(lowerLidGeo, opts.skinMat);
-    lowerLid.position.set(0, -0.002 * sc, 0.0018 * sc);
-    lowerLid.rotation.set(-0.22, 0, Math.PI + 0.24);
+    lowerLid.position.set(0, -0.0028 * sc, 0.0022 * sc);
+    lowerLid.rotation.set(-0.24, 0, Math.PI + 0.22);
     eyeGroup.add(lowerLid);
 
-    if (opts.includeEyelashes) {
-      const lash = new THREE.Mesh(upperLidGeo, browMat);
-      lash.position.set(0, 0.003 * sc, 0.0035 * sc);
-      lash.scale.setScalar(1.03);
-      eyeGroup.add(lash);
-    }
-
     head.add(eyeGroup);
+    eyeGroups.push(eyeGroup);
 
-    // Sculpted Contoured Eyebrow Arch
-    const brow = new THREE.Mesh(browGeo, browMat);
-    brow.position.set(side * (ex + 0.001), ey + 0.0165 * sc, ez + 0.004);
-    brow.scale.x = side;
-    brow.rotation.set(0.14, side * 0.16, side * (opts.eyebrowArchTilt ?? -0.18));
-    head.add(brow);
+    const browPivot = new THREE.Group();
+    browPivot.position.set(side * (ex + 0.001), baseBrowY, ez + 0.0045);
+    browPivot.scale.x = side;
+    browPivot.rotation.set(0.14, side * 0.16, side * baseBrowTilt);
+    const browMesh = new THREE.Mesh(browGeo, browMat);
+    browPivot.add(browMesh);
+    head.add(browPivot);
+    browPivots.push(browPivot);
   }
 
-  // Sculpted Human or Elven Ears framing the head
-  const earShape = new THREE.Shape();
-  if (opts.elvenEars) {
-    earShape.moveTo(0, -0.022);
-    earShape.quadraticCurveTo(0.022, -0.014, 0.044, 0.016);
-    earShape.quadraticCurveTo(0.068, 0.042, 0.088, 0.058);
-    earShape.quadraticCurveTo(0.045, 0.038, 0.018, 0.026);
-    earShape.quadraticCurveTo(0, 0.016, 0, -0.022);
-  } else {
-    earShape.moveTo(0, -0.022);
-    earShape.quadraticCurveTo(0.016, -0.022, 0.022, -0.004);
-    earShape.quadraticCurveTo(0.024, 0.02, 0.012, 0.026);
-    earShape.quadraticCurveTo(0.0, 0.02, 0, -0.022);
-  }
-  const earGeo = opts.trackGeo(
-    new THREE.ExtrudeGeometry(earShape, {
-      depth: 0.009,
-      bevelEnabled: true,
-      bevelThickness: 0.003,
-      bevelSize: 0.003,
-      bevelSegments: 2,
+  // Sculpted 3D Recessed Nostrils
+  const noseMat = opts.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x2a1414,
+      roughness: 0.92,
+      metalness: 0.0,
     })
   );
-  earGeo.center();
+  const nostrilGeo = opts.trackGeo(new THREE.SphereGeometry(0.0024 * sc, 6, 6));
+  for (const side of [-1, 1] as const) {
+    const nostril = new THREE.Mesh(nostrilGeo, noseMat);
+    nostril.scale.set(1.25, 0.65, 1.4);
+    nostril.position.set(
+      side * 0.0062 * sc,
+      headCy - skullH * 0.138,
+      headCz + skullD * 1.07
+    );
+    head.add(nostril);
+  }
 
+  // Sculpted 3D Curved Ears
+  const earGeo = opts.trackGeo(createSculptedEarGeo(Boolean(opts.elvenEars), sc));
   for (const side of [-1, 1] as const) {
     const ear = new THREE.Mesh(earGeo, opts.skinMat);
-    ear.position.set(side * (ex * 2.55), ey - 0.008, -0.002);
+    ear.position.set(side * (skullW * 0.94), ey - 0.01 * sc, headCz + 0.002);
     ear.scale.x = side;
-    ear.rotation.set(0.06, -side * (opts.elvenEars ? 0.55 : 0.72), side * 0.08);
+    ear.rotation.set(0.06, -side * (opts.elvenEars ? 0.52 : 0.68), side * 0.06);
     head.add(ear);
   }
+
+  // --- COMPLETE ARTICULATED 3D MOUTH, LIPS, ORAL CAVITY, TEETH, TONGUE & JAW ---
+  const mouthW = skullW * 0.46;
+  const lipThick = Math.max(0.0076, skullH * 0.068);
+  const mouthArchD = skullD * 0.11;
+  const mouthY = headCy - skullH * 0.31;
+  const mouthZ = headCz + skullD * 0.996;
+
+  const lipColorHex =
+    opts.lipColor ??
+    (opts.skinPreset ? SKIN_LIP_TONES[opts.skinPreset] : SKIN_LIP_TONES.warrior);
+
+  const lipMat = opts.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: lipColorHex,
+      roughness: 0.42,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
+  );
+  const oralCavityMat = opts.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1b070c,
+      roughness: 0.95,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    })
+  );
+  const teethMat = opts.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6decb,
+      roughness: 0.28,
+      metalness: 0.04,
+    })
+  );
+  const tongueMat = opts.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x9b444c,
+      roughness: 0.42,
+      metalness: 0.02,
+    })
+  );
+
+  const upperLipGeo = opts.trackGeo(createSculptedLipGeo(true, mouthW, lipThick, mouthArchD));
+  const lowerLipGeo = opts.trackGeo(createSculptedLipGeo(false, mouthW * 0.92, lipThick * 1.06, mouthArchD));
+
+  const upperLipMesh = new THREE.Mesh(upperLipGeo, lipMat);
+  upperLipMesh.position.set(0, mouthY + lipThick * 0.32, mouthZ + 0.003);
+  head.add(upperLipMesh);
+
+  const oralBackGeo = opts.trackGeo(new THREE.SphereGeometry(mouthW * 0.34, 12, 8));
+  const oralBack = new THREE.Mesh(oralBackGeo, oralCavityMat);
+  oralBack.scale.set(1.0, 0.52, 0.45);
+  oralBack.position.set(0, mouthY - 0.001, mouthZ - 0.009);
+  head.add(oralBack);
+
+  const teethArcGeo = opts.trackGeo(
+    new THREE.CylinderGeometry(
+      mouthW * 0.32,
+      mouthW * 0.32,
+      lipThick * 0.55,
+      12,
+      1,
+      true,
+      -Math.PI * 0.32,
+      Math.PI * 0.64
+    )
+  );
+  const upperTeeth = new THREE.Mesh(teethArcGeo, teethMat);
+  upperTeeth.position.set(0, mouthY + lipThick * 0.06, mouthZ - mouthW * 0.31);
+  head.add(upperTeeth);
+
+  const lipPartLineGeo = opts.trackGeo(
+    createSculptedLipGeo(false, mouthW * 0.9, lipThick * 0.28, mouthArchD * 0.96)
+  );
+  const lipPartLine = new THREE.Mesh(lipPartLineGeo, oralCavityMat);
+  lipPartLine.position.set(0, mouthY - lipThick * 0.02, mouthZ + 0.0016);
+  head.add(lipPartLine);
+
+  const jawPivot = new THREE.Group();
+  jawPivot.position.set(0, headCy - skullH * 0.16, headCz + skullD * 0.28);
+  head.add(jawPivot);
+
+  const relMouthY = mouthY - jawPivot.position.y;
+  const relMouthZ = mouthZ - jawPivot.position.z;
+
+  const lowerLipMesh = new THREE.Mesh(lowerLipGeo, lipMat);
+  lowerLipMesh.position.set(0, relMouthY - lipThick * 0.32, relMouthZ + 0.0024);
+  jawPivot.add(lowerLipMesh);
+
+  const lowerTeeth = new THREE.Mesh(teethArcGeo, teethMat);
+  lowerTeeth.position.set(0, relMouthY - lipThick * 0.12, relMouthZ - mouthW * 0.32);
+  jawPivot.add(lowerTeeth);
+
+  const tongueGeo = opts.trackGeo(new THREE.SphereGeometry(mouthW * 0.22, 10, 8));
+  const tongue = new THREE.Mesh(tongueGeo, tongueMat);
+  tongue.scale.set(0.92, 0.35, 1.2);
+  tongue.position.set(0, relMouthY - lipThick * 0.16, relMouthZ - 0.01);
+  jawPivot.add(tongue);
+
+  let currentJawOpen = 0;
+  let currentBlink = 0;
+  let currentBrowSlant = 0;
+  let currentBrowLift = 0;
+
+  return {
+    jawPivot,
+    upperLipMesh,
+    lowerLipMesh,
+    leftEyeGroup: eyeGroups[0],
+    rightEyeGroup: eyeGroups[1],
+    leftUpperLid: upperLids[0],
+    rightUpperLid: upperLids[1],
+    leftBrow: browPivots[0],
+    rightBrow: browPivots[1],
+    lipMat,
+    update: (
+      expression: FacialExpressionState,
+      elapsedSec: number,
+      dt: number,
+      intensity = 1.0
+    ) => {
+      const safeDt = Math.min(0.1, Math.max(0.001, dt));
+      const breathPulse = Math.sin(elapsedSec * 2.4) * 0.5 + 0.5;
+
+      const blinkCycle = (elapsedSec * 0.95) % 4.1;
+      const naturalBlink =
+        blinkCycle < 0.15 ? Math.sin((blinkCycle / 0.15) * Math.PI) : 0;
+
+      let targetJaw = 0.012 + breathPulse * 0.015;
+      let targetBlink = naturalBlink;
+      let targetSlant = 0;
+      let targetLift = 0;
+
+      if (expression === 'attack' || expression === 'cast') {
+        targetJaw = (0.14 + Math.sin(elapsedSec * 8.5) * 0.06 + 0.06) * intensity;
+        targetBlink = Math.max(naturalBlink, 0.18 * intensity);
+        targetSlant = 0.2 * intensity;
+        targetLift = -0.0022 * sc;
+      } else if (expression === 'damage') {
+        targetJaw = 0.21 * intensity;
+        targetBlink = Math.max(naturalBlink, 0.68 * intensity);
+        targetSlant = 0.24 * intensity;
+        targetLift = -0.0028 * sc;
+      } else if (expression === 'defend') {
+        targetJaw = 0.0;
+        targetBlink = Math.max(naturalBlink, 0.15);
+        targetSlant = 0.16;
+        targetLift = -0.0016 * sc;
+      } else if (expression === 'victory') {
+        targetJaw = 0.075 + breathPulse * 0.03;
+        targetSlant = -0.08;
+        targetLift = 0.0022 * sc;
+      } else if (expression === 'move') {
+        targetJaw = 0.03 + breathPulse * 0.02;
+        targetSlant = 0.06;
+      }
+
+      currentJawOpen = THREE.MathUtils.damp(currentJawOpen, targetJaw, 18, safeDt);
+      currentBlink = THREE.MathUtils.damp(currentBlink, targetBlink, 26, safeDt);
+      currentBrowSlant = THREE.MathUtils.damp(currentBrowSlant, targetSlant, 14, safeDt);
+      currentBrowLift = THREE.MathUtils.damp(currentBrowLift, targetLift, 14, safeDt);
+
+      jawPivot.rotation.x = currentJawOpen;
+      const lidAngle = THREE.MathUtils.lerp(-0.54, 0.34, THREE.MathUtils.clamp(currentBlink, 0, 1));
+      upperLids[0].rotation.x = lidAngle;
+      upperLids[1].rotation.x = lidAngle;
+
+      browPivots[0].position.y = baseBrowY + currentBrowLift;
+      browPivots[1].position.y = baseBrowY + currentBrowLift;
+      browPivots[0].rotation.z = -(baseBrowTilt - currentBrowSlant);
+      browPivots[1].rotation.z = baseBrowTilt - currentBrowSlant;
+    },
+  };
+}
+
+export interface FingerBonePair {
+  prox: THREE.Group;
+  dist: THREE.Group;
+  baseSpread: number;
+}
+
+export interface HandRigHandle {
+  group: THREE.Group;
+  fingers: FingerBonePair[];
+  thumb: FingerBonePair;
+  setPose: (gripCurl: number, spread?: number) => void;
 }
 
 export interface SculptedHandOptions {
@@ -1046,116 +1509,144 @@ export interface SculptedHandOptions {
   knuckleMat: THREE.Material;
   scale?: number;
   side: -1 | 1;
-  gripCurl?: number; // 0.25 open .. 1.0 closed fist
+  gripCurl?: number; // 0.15 open .. 1.0 closed fist
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
 }
 
+function createSculptedPalmGeo(scale: number): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.036 * scale, 12, 10);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const yt = THREE.MathUtils.clamp((y + 0.036 * scale) / (0.072 * scale), 0, 1);
+    const wScale = THREE.MathUtils.lerp(1.02, 0.72, yt);
+    x *= wScale * 0.96;
+    y *= 1.05;
+    z *= 0.44;
+    if (z > 0) z *= 1.05;
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
- * Builds an anatomically correct 5-finger articulated hand / armored gauntlet:
- * beveled metacarpal palm, knuckle plate ridge, 2-segment angled thumb, and
- * 4 individually proportioned 2-phalanx curved fingers (index, middle, ring, pinky).
+ * Builds an articulated 5-finger anatomical hand / armored gauntlet returning HandRigHandle
+ * for real-time finger curl & splay animation (weapon grip, cast splay, bow pinch, fist).
  */
-export function buildSculptedHandGroup(opts: SculptedHandOptions): THREE.Group {
+export function buildArticulatedHandRig(opts: SculptedHandOptions): HandRigHandle {
   const g = new THREE.Group();
   const s = opts.scale ?? 1.0;
-  const curl = opts.gripCurl ?? 0.65;
+  const initCurl = opts.gripCurl ?? 0.65;
 
-  // Sculpted beveled metacarpal palm
-  const palmShape = new THREE.Shape();
-  palmShape.moveTo(-0.026 * s, 0.026 * s);
-  palmShape.lineTo(0.026 * s, 0.026 * s);
-  palmShape.quadraticCurveTo(0.036 * s, -0.005 * s, 0.032 * s, -0.034 * s);
-  palmShape.lineTo(-0.032 * s, -0.034 * s);
-  palmShape.quadraticCurveTo(-0.036 * s, -0.005 * s, -0.026 * s, 0.026 * s);
-  palmShape.closePath();
-
-  const palmGeo = opts.trackGeo(
-    new THREE.ExtrudeGeometry(palmShape, {
-      depth: 0.018 * s,
-      bevelEnabled: true,
-      bevelSegments: 2,
-      steps: 1,
-      bevelSize: 0.005 * s,
-      bevelThickness: 0.005 * s,
-    })
-  );
-  palmGeo.center();
-
+  const palmGeo = opts.trackGeo(createSculptedPalmGeo(s));
   const proxPhalanxGeo = opts.trackGeo(
-    new THREE.CylinderGeometry(0.0072 * s, 0.006 * s, 0.026 * s, 6)
+    new THREE.CylinderGeometry(0.0074 * s, 0.0061 * s, 0.026 * s, 8)
   );
   const distPhalanxGeo = opts.trackGeo(
-    new THREE.CylinderGeometry(0.0058 * s, 0.0044 * s, 0.02 * s, 6)
+    new THREE.CylinderGeometry(0.0059 * s, 0.0042 * s, 0.02 * s, 8)
   );
-  const knucklePlateGeo = opts.trackGeo(new THREE.OctahedronGeometry(0.01 * s, 0));
+  const jointCapGeo = opts.trackGeo(new THREE.SphereGeometry(0.0066 * s, 8, 6));
+  const knucklePlateGeo = opts.trackGeo(new THREE.SphereGeometry(0.0086 * s, 8, 6));
 
   const palm = new THREE.Mesh(palmGeo, opts.palmMat);
   g.add(palm);
 
-  // 4-knuckle dorsal guard plates
   const fingerSpecs = [
-    { x: -0.024, len: 0.95, spread: -0.08 }, // index / pinky depending on side
+    { x: -0.024, len: 0.95, spread: -0.09 },
     { x: -0.008, len: 1.08, spread: -0.02 },
     { x: 0.009, len: 0.98, spread: 0.03 },
-    { x: 0.025, len: 0.8, spread: 0.09 },
+    { x: 0.025, len: 0.8, spread: 0.1 },
   ];
+
+  const fingers: FingerBonePair[] = [];
 
   for (let i = 0; i < fingerSpecs.length; i++) {
     const spec = fingerSpecs[i];
     const xPos = (opts.side === 1 ? spec.x : -spec.x) * s;
 
     const kn = new THREE.Mesh(knucklePlateGeo, opts.knuckleMat);
-    kn.position.set(xPos, -0.032 * s, 0.012 * s);
-    kn.scale.set(0.9, 0.72, 0.72);
+    kn.position.set(xPos, -0.032 * s, 0.01 * s);
+    kn.scale.set(0.95, 0.72, 0.68);
     g.add(kn);
 
-    // Proximal phalanx pivot
     const proxPivot = new THREE.Group();
     proxPivot.position.set(xPos, -0.034 * s, 0.002 * s);
-    proxPivot.rotation.set(0.35 + curl * 0.72, 0, opts.side * spec.spread);
 
     const proxMesh = new THREE.Mesh(proxPhalanxGeo, opts.fingerMat);
     proxMesh.scale.set(1.0, spec.len, 1.0);
     proxMesh.position.y = -0.013 * s * spec.len;
     proxPivot.add(proxMesh);
 
-    // Distal phalanx joint curling inward
+    const midJoint = new THREE.Mesh(jointCapGeo, opts.fingerMat);
+    midJoint.position.y = -0.025 * s * spec.len;
+    proxPivot.add(midJoint);
+
     const distPivot = new THREE.Group();
     distPivot.position.y = -0.025 * s * spec.len;
-    distPivot.rotation.x = 0.42 + curl * 0.85;
 
     const distMesh = new THREE.Mesh(distPhalanxGeo, opts.fingerMat);
     distMesh.scale.set(1.0, spec.len, 1.0);
     distMesh.position.y = -0.01 * s * spec.len;
     distPivot.add(distMesh);
 
+    const tipCap = new THREE.Mesh(jointCapGeo, opts.fingerMat);
+    tipCap.scale.setScalar(0.68);
+    tipCap.position.y = -0.02 * s * spec.len;
+    distPivot.add(tipCap);
+
     proxPivot.add(distPivot);
     g.add(proxPivot);
+    fingers.push({ prox: proxPivot, dist: distPivot, baseSpread: spec.spread });
   }
 
-  // 2-Segment Articulated Opposable Thumb
   const thumbProxPivot = new THREE.Group();
-  thumbProxPivot.position.set(-opts.side * 0.032 * s, -0.01 * s, 0.012 * s);
-  thumbProxPivot.rotation.set(0.45 + curl * 0.35, 0, opts.side * 0.65);
+  thumbProxPivot.position.set(-opts.side * 0.032 * s, -0.009 * s, 0.012 * s);
 
   const thumbProx = new THREE.Mesh(proxPhalanxGeo, opts.fingerMat);
-  thumbProx.scale.set(1.12, 0.82, 1.12);
+  thumbProx.scale.set(1.12, 0.84, 1.12);
   thumbProx.position.y = -0.01 * s;
   thumbProxPivot.add(thumbProx);
 
   const thumbDistPivot = new THREE.Group();
   thumbDistPivot.position.y = -0.02 * s;
-  thumbDistPivot.rotation.set(0.35 + curl * 0.55, 0, -opts.side * 0.32);
 
   const thumbDist = new THREE.Mesh(distPhalanxGeo, opts.fingerMat);
-  thumbDist.scale.set(1.08, 0.82, 1.08);
+  thumbDist.scale.set(1.08, 0.84, 1.08);
   thumbDist.position.y = -0.008 * s;
   thumbDistPivot.add(thumbDist);
 
   thumbProxPivot.add(thumbDistPivot);
   g.add(thumbProxPivot);
 
-  return g;
+  const thumb: FingerBonePair = {
+    prox: thumbProxPivot,
+    dist: thumbDistPivot,
+    baseSpread: 0.65,
+  };
+
+  const setPose = (gripCurl: number, spread = 1.0) => {
+    const c = THREE.MathUtils.clamp(gripCurl, 0, 1.15);
+    for (let i = 0; i < fingers.length; i++) {
+      const f = fingers[i];
+      f.prox.rotation.set(0.22 + c * 0.82, 0, opts.side * f.baseSpread * spread);
+      f.dist.rotation.x = 0.28 + c * 0.96;
+    }
+    thumb.prox.rotation.set(0.38 + c * 0.42, 0, opts.side * (0.68 - c * 0.14));
+    thumb.dist.rotation.set(0.28 + c * 0.62, 0, -opts.side * 0.34);
+  };
+
+  setPose(initCurl, 1.0);
+  const rig: HandRigHandle = { group: g, fingers, thumb, setPose };
+  g.userData.handRig = rig;
+  return rig;
+}
+
+export function buildSculptedHandGroup(opts: SculptedHandOptions): THREE.Group {
+  return buildArticulatedHandRig(opts).group;
 }
 
 /**

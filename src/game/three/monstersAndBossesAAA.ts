@@ -210,6 +210,11 @@ function makeMesh(
   return m;
 }
 
+function keepDetailMat<T extends THREE.Object3D>(obj: T): T {
+  obj.userData.preserveDetailMaterial = true;
+  return obj;
+}
+
 function addRecessedEyes(
   head: THREE.Group,
   geos: CreatureGeometryBank,
@@ -220,8 +225,8 @@ function addRecessedEyes(
   z: number,
   scale = 1
 ): void {
-  head.add(makeMesh(geos.eyeOrbGeo, eyeMat, false, 1.15 * scale, 0.78 * scale, 0.85 * scale, -spreadX, y, z));
-  head.add(makeMesh(geos.eyeOrbGeo, eyeMat, false, 1.15 * scale, 0.78 * scale, 0.85 * scale, spreadX, y, z));
+  head.add(keepDetailMat(makeMesh(geos.eyeOrbGeo, eyeMat, false, 1.15 * scale, 0.78 * scale, 0.85 * scale, -spreadX, y, z)));
+  head.add(keepDetailMat(makeMesh(geos.eyeOrbGeo, eyeMat, false, 1.15 * scale, 0.78 * scale, 0.85 * scale, spreadX, y, z)));
   void castShadows;
 }
 
@@ -443,10 +448,15 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
   let torsoGroup: THREE.Object3D | undefined;
   let headGroup: THREE.Object3D | undefined;
+  let jawPivot: THREE.Object3D | undefined;
   let leftArm: THREE.Object3D | undefined;
   let rightArm: THREE.Object3D | undefined;
+  let leftForearm: THREE.Object3D | undefined;
+  let rightForearm: THREE.Object3D | undefined;
   let leftLimb: THREE.Object3D | undefined;
   let rightLimb: THREE.Object3D | undefined;
+  let leftKnee: THREE.Object3D | undefined;
+  let rightKnee: THREE.Object3D | undefined;
   let hindLeftLimb: THREE.Object3D | undefined;
   let hindRightLimb: THREE.Object3D | undefined;
   let leftWing: THREE.Object3D | undefined;
@@ -459,6 +469,11 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
   let defaultTorsoPitch = baseLeanX;
   let defaultLeftArmX = 0;
   let defaultRightArmX = 0;
+  let defaultLeftForearmX = -0.22;
+  let defaultRightForearmX = -0.22;
+  let defaultJawPitch = 0.08;
+
+  const szScale = (v: number) => Math.max(0.5, Math.abs(v) * 0.65);
 
   const addHumanoidArm = (
     parent: THREE.Object3D,
@@ -469,23 +484,30 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     armMat: THREE.Material,
     forearmMat: THREE.Material,
     withPauldronMat: THREE.Material | null
-  ): THREE.Group => {
-    const g = new THREE.Group();
-    g.position.set(sx, sy, sz);
+  ): { shoulder: THREE.Group; forearm: THREE.Group } => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(sx, sy, sz);
     if (withPauldronMat) {
       const paul = makeMesh(geos.pauldronGeo, withPauldronMat, castShadows, 0.72 * szScale(sy), 0.72 * szScale(sy), 0.72 * szScale(sy), side * 0.04, 0.04, 0);
       paul.rotation.z = -side * 0.34;
-      g.add(paul);
+      shoulder.add(paul);
     }
-    const upper = makeMesh(geos.limbUpperGeo, armMat, castShadows, 1, 1, 1, 0, -0.2, 0);
-    const fore = makeMesh(geos.limbForearmGeo, forearmMat, castShadows, 1, 1, 1, 0, -0.52, 0.05);
-    fore.rotation.x = -0.22;
-    const hand = makeMesh(geos.clawedHandGeo, armMat, castShadows, 1.05, 1.05, 1.05, 0, -0.74, 0.11);
-    hand.rotation.x = -0.25;
-    g.add(upper, fore, hand);
-    parent.add(g);
-    return g;
+    const upper = makeMesh(geos.limbUpperGeo, armMat, castShadows, 1, 1, 1, 0, -0.18, 0);
+
+    const elbowPivot = new THREE.Group();
+    elbowPivot.position.set(0, -0.36, 0.01);
+    elbowPivot.rotation.x = -0.22;
+    const elbowCap = makeMesh(geos.jointBridgeGeo, armMat, castShadows, 1.05, 1.05, 1.05, 0, 0, 0);
+    const fore = makeMesh(geos.limbForearmGeo, forearmMat, castShadows, 1, 1, 1, 0, -0.16, 0.01);
+    const hand = makeMesh(geos.clawedHandGeo, armMat, castShadows, 1.05, 1.05, 1.05, 0, -0.38, 0.03);
+    hand.rotation.x = -0.14;
+    elbowPivot.add(elbowCap, fore, hand);
+
+    shoulder.add(upper, elbowPivot);
+    parent.add(shoulder);
+    return { shoulder, forearm: elbowPivot };
   };
+
   const addSculptedMonsterLeg = (
     parent: THREE.Object3D,
     px: number,
@@ -497,7 +519,7 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     shinMat: THREE.Material,
     footMat: THREE.Material,
     clawedFoot = true
-  ): THREE.Group => {
+  ): { hip: THREE.Group; knee: THREE.Group } => {
     const leg = new THREE.Group();
     leg.position.set(px, py, pz);
     const thigh = makeMesh(
@@ -512,6 +534,20 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       0.015 * lengthScale
     );
     thigh.rotation.x = -0.06;
+
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -0.31 * lengthScale, 0.01 * lengthScale);
+    const kneeCap = makeMesh(
+      geos.jointBridgeGeo,
+      thighMat,
+      castShadows,
+      widthScale * 0.96,
+      widthScale * 0.96,
+      widthScale * 0.96,
+      0,
+      0,
+      0
+    );
     const shin = makeMesh(
       geos.limbForearmGeo,
       shinMat,
@@ -520,8 +556,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       lengthScale * 0.62,
       widthScale * 0.96,
       0,
-      -0.44 * lengthScale,
-      -0.02 * lengthScale
+      -0.13 * lengthScale,
+      -0.03 * lengthScale
     );
     shin.rotation.x = 0.08;
     const foot = makeMesh(
@@ -532,15 +568,16 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       widthScale * 0.72,
       widthScale * 1.15,
       0,
-      -0.63 * lengthScale,
-      0.08 * widthScale
+      -0.32 * lengthScale,
+      0.07 * widthScale
     );
     foot.rotation.x = clawedFoot ? Math.PI * 0.48 : 0.08;
-    leg.add(thigh, shin, foot);
+    kneePivot.add(kneeCap, shin, foot);
+
+    leg.add(thigh, kneePivot);
     parent.add(leg);
-    return leg;
+    return { hip: leg, knee: kneePivot };
   };
-  const szScale = (v: number) => Math.max(0.5, Math.abs(v) * 0.65);
 
   // ============================================================================
   // BOSS BUILDERS (15 DISTINCT AAA BOSSES)
@@ -656,15 +693,23 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 1.56 * s, 0.44 * s);
       const skull = makeMesh(geos.dragonSkullGeo, scaleMat, castShadows, 1.24 * s, 1.15 * s, 1.28 * s, 0, 0.04 * s, 0.04 * s);
-      const lowerJaw = makeMesh(geos.dragonJawGeo, darkMat, castShadows, 1.05 * s, 0.9 * s, 1.08 * s, 0, -0.12 * s, 0.14 * s);
-      lowerJaw.rotation.x = 0.22;
-      hg.add(skull, lowerJaw);
+      const bossJaw = new THREE.Group();
+      bossJaw.position.set(0, -0.09 * s, 0.04 * s);
+      const lowerJaw = makeMesh(geos.dragonJawGeo, darkMat, castShadows, 1.05 * s, 0.9 * s, 1.08 * s, 0, -0.03 * s, 0.1 * s);
+      bossJaw.add(lowerJaw);
+      defaultJawPitch = 0.18;
+      bossJaw.rotation.x = defaultJawPitch;
+      jawPivot = bossJaw;
+      hg.add(skull, bossJaw);
 
-      // Fangs inside jaw
+      // Fangs inside upper & lower jaws
       for (const side of [-1, 1]) {
-        const fang = makeMesh(geos.fangGeo, boneMat, castShadows, 1.1 * s, 1.2 * s, 1.1 * s, side * 0.12 * s, -0.04 * s, 0.42 * s);
+        const fang = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 1.1 * s, 1.2 * s, 1.1 * s, side * 0.12 * s, -0.04 * s, 0.42 * s));
         fang.rotation.x = Math.PI;
         hg.add(fang);
+
+        const lowerFang = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 0.88 * s, 0.95 * s, 0.88 * s, side * 0.1 * s, 0.02 * s, 0.34 * s));
+        bossJaw.add(lowerFang);
       }
 
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.18 * s, 0.08 * s, 0.2 * s, 1.35 * s);
@@ -733,10 +778,14 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       bodyPivot.add(tg);
 
       // 4 Digitigrade Clawed Dragon Legs
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.36 * s, 0.8 * s, 0.08 * s, 1.38 * s, 1.24 * s, primaryMat, scaleMat, forgedSteelMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.36 * s, 0.8 * s, 0.08 * s, 1.38 * s, 1.24 * s, primaryMat, scaleMat, forgedSteelMat, true);
-      hindLeftLimb = addSculptedMonsterLeg(bodyPivot, -0.34 * s, 0.68 * s, -0.28 * s, 1.26 * s, 1.08 * s, darkMat, scaleMat, forgedSteelMat, true);
-      hindRightLimb = addSculptedMonsterLeg(bodyPivot, 0.34 * s, 0.68 * s, -0.28 * s, 1.26 * s, 1.08 * s, darkMat, scaleMat, forgedSteelMat, true);
+      const dLegFL = addSculptedMonsterLeg(bodyPivot, -0.36 * s, 0.8 * s, 0.08 * s, 1.38 * s, 1.24 * s, primaryMat, scaleMat, forgedSteelMat, true);
+      const dLegFR = addSculptedMonsterLeg(bodyPivot, 0.36 * s, 0.8 * s, 0.08 * s, 1.38 * s, 1.24 * s, primaryMat, scaleMat, forgedSteelMat, true);
+      leftLimb = dLegFL.hip;
+      rightLimb = dLegFR.hip;
+      leftKnee = dLegFL.knee;
+      rightKnee = dLegFR.knee;
+      hindLeftLimb = addSculptedMonsterLeg(bodyPivot, -0.34 * s, 0.68 * s, -0.28 * s, 1.26 * s, 1.08 * s, darkMat, scaleMat, forgedSteelMat, true).hip;
+      hindRightLimb = addSculptedMonsterLeg(bodyPivot, 0.34 * s, 0.68 * s, -0.28 * s, 1.26 * s, 1.08 * s, darkMat, scaleMat, forgedSteelMat, true).hip;
 
       // Azrak: 5 Orbiting Stolen Dragon Soul Orbs
       if (bossId === 'azrak') {
@@ -753,7 +802,9 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
           });
           ownedMaterials.push(orbMat);
           orbitGroup.add(
-            makeMesh(geos.eyeOrbGeo, orbMat, false, 2.2 * s, 2.2 * s, 2.2 * s, Math.cos(a) * 1.12 * s, Math.sin(a * 2) * 0.18 * s, Math.sin(a) * 1.12 * s)
+            keepDetailMat(
+              makeMesh(geos.eyeOrbGeo, orbMat, false, 2.2 * s, 2.2 * s, 2.2 * s, Math.cos(a) * 1.12 * s, Math.sin(a * 2) * 0.18 * s, Math.sin(a) * 1.12 * s)
+            )
           );
         }
         bodyPivot.add(orbitGroup);
@@ -809,20 +860,17 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.2;
       defaultRightArmX = -0.38;
-      leftArm = new THREE.Group();
-      leftArm.position.set(-0.56 * s, 0.8 * s, 0);
-      leftArm.add(makeMesh(geos.pauldronGeo, goldTrimMat, castShadows, 1.08 * s, 1.08 * s, 1.08 * s, -0.06 * s, 0.04 * s, 0));
-      leftArm.add(makeMesh(geos.limbUpperGeo, armorMat, castShadows, 1.08 * s, 1.05 * s, 1.08 * s, 0, -0.24 * s, 0));
-      leftArm.add(makeMesh(geos.limbForearmGeo, goldTrimMat, castShadows, 1.05 * s, 1.05 * s, 1.05 * s, 0, -0.56 * s, 0.06 * s));
+      const solLArm = addHumanoidArm(tg, -1, -0.56 * s, 0.8 * s, 0, armorMat, goldTrimMat, goldTrimMat);
+      solLArm.shoulder.scale.setScalar(1.06 * s);
+      leftArm = solLArm.shoulder;
+      leftForearm = solLArm.forearm;
 
-      rightArm = new THREE.Group();
-      rightArm.position.set(0.56 * s, 0.8 * s, 0);
-      rightArm.add(makeMesh(geos.pauldronGeo, goldTrimMat, castShadows, 1.08 * s, 1.08 * s, 1.08 * s, 0.06 * s, 0.04 * s, 0));
-      rightArm.add(makeMesh(geos.limbUpperGeo, armorMat, castShadows, 1.08 * s, 1.05 * s, 1.08 * s, 0, -0.24 * s, 0));
-      rightArm.add(makeMesh(geos.limbForearmGeo, goldTrimMat, castShadows, 1.05 * s, 1.05 * s, 1.05 * s, 0, -0.56 * s, 0.06 * s));
-      rightArm.add(makeMesh(geos.greatswordBladeGeo, eyeGlowMat, castShadows, 1.15 * s, 1.15 * s, 1.38 * s, 0, -0.58 * s, 0.78 * s));
-      rightArm.add(makeMesh(geos.dragonScalePlateGeo, goldTrimMat, castShadows, 0.9 * s, 0.45 * s, 0.55 * s, 0, -0.58 * s, 0.2 * s));
-      tg.add(leftArm, rightArm);
+      const solRArm = addHumanoidArm(tg, 1, 0.56 * s, 0.8 * s, 0, armorMat, goldTrimMat, goldTrimMat);
+      solRArm.shoulder.scale.setScalar(1.06 * s);
+      rightArm = solRArm.shoulder;
+      rightForearm = solRArm.forearm;
+      rightForearm.add(keepDetailMat(makeMesh(geos.greatswordBladeGeo, eyeGlowMat, castShadows, 1.08, 1.08, 1.3, 0, -0.38, 0.72)));
+      rightForearm.add(makeMesh(geos.dragonScalePlateGeo, goldTrimMat, castShadows, 0.85, 0.42, 0.52, 0, -0.38, 0.16));
 
       // Sweeping Seraphim Feathered Wings
       leftWing = new THREE.Group();
@@ -837,8 +885,12 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.24 * s, 0.88 * s, 0, 1.22 * s, 1.36 * s, armorMat, goldTrimMat, armorMat, false);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.24 * s, 0.88 * s, 0, 1.22 * s, 1.36 * s, armorMat, goldTrimMat, armorMat, false);
+      const sLegL = addSculptedMonsterLeg(bodyPivot, -0.24 * s, 0.88 * s, 0, 1.22 * s, 1.36 * s, armorMat, goldTrimMat, armorMat, false);
+      const sLegR = addSculptedMonsterLeg(bodyPivot, 0.24 * s, 0.88 * s, 0, 1.22 * s, 1.36 * s, armorMat, goldTrimMat, armorMat, false);
+      leftLimb = sLegL.hip;
+      rightLimb = sLegR.hip;
+      leftKnee = sLegL.knee;
+      rightKnee = sLegR.knee;
     } else if (isNecro) {
       // MALGRATH / UMBRAX / SOUL LORD: Lich Sovereign in Tattered Robes, Bone Cuirass, Crowned Skull & Great Scythe
       const tg = new THREE.Group();
@@ -854,8 +906,14 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       hg.position.set(0, 1.72 * s, 0.04 * s);
       hg.add(makeMesh(geos.hoodedCowlGeo, darkMat, castShadows, 1.18 * s, 1.28 * s, 1.22 * s, 0, 0.04 * s, -0.02 * s));
       hg.add(makeMesh(geos.humanoidCraniumGeo, boneMat, castShadows, 1.05 * s, 1.08 * s, 1.05 * s, 0, 0.02 * s, 0.08 * s));
-      hg.add(makeMesh(geos.jawGeo, boneMat, castShadows, 0.95 * s, 0.85 * s, 0.95 * s, 0, -0.14 * s, 0.14 * s));
-      hg.add(makeMesh(geos.jaggedCrownGeo, goldTrimMat, castShadows, 0.95 * s, 1.1 * s, 0.95 * s, 0, 0.2 * s, 0.06 * s));
+      const necroJaw = new THREE.Group();
+      necroJaw.position.set(0, -0.1 * s, 0.06 * s);
+      necroJaw.add(makeMesh(geos.jawGeo, boneMat, castShadows, 0.95 * s, 0.85 * s, 0.95 * s, 0, -0.04 * s, 0.08 * s));
+      defaultJawPitch = 0.1;
+      necroJaw.rotation.x = defaultJawPitch;
+      jawPivot = necroJaw;
+      hg.add(necroJaw);
+      hg.add(keepDetailMat(makeMesh(geos.jaggedCrownGeo, goldTrimMat, castShadows, 0.95 * s, 1.1 * s, 0.95 * s, 0, 0.2 * s, 0.06 * s)));
       if (bossId === 'umbrax') {
         for (const side of [-1, 1]) {
           const h = makeMesh(geos.curvedHornGeo, forgedSteelMat, castShadows, side * 0.9 * s, s, 0.9 * s, side * 0.15 * s, 0.12 * s, 0);
@@ -869,25 +927,22 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.25;
       defaultRightArmX = -0.35;
-      leftArm = new THREE.Group();
-      leftArm.position.set(-0.52 * s, 1.42 * s, 0.05 * s);
-      leftArm.add(makeMesh(geos.pauldronGeo, forgedSteelMat, castShadows, 0.96 * s, 0.96 * s, 0.96 * s, -0.04 * s, 0.04 * s, 0));
-      leftArm.add(makeMesh(geos.limbUpperGeo, boneMat, castShadows, 0.82 * s, 1.0 * s, 0.82 * s, 0, -0.24 * s, 0));
-      leftArm.add(makeMesh(geos.clawedHandGeo, boneMat, castShadows, 1.12 * s, 1.12 * s, 1.12 * s, 0, -0.58 * s, 0.12 * s));
+      const necroLArm = addHumanoidArm(tg, -1, -0.52 * s, 1.42 * s, 0.05 * s, boneMat, boneMat, forgedSteelMat);
+      necroLArm.shoulder.scale.set(0.92 * s, 1.02 * s, 0.92 * s);
+      leftArm = necroLArm.shoulder;
+      leftForearm = necroLArm.forearm;
 
-      rightArm = new THREE.Group();
-      rightArm.position.set(0.52 * s, 1.42 * s, 0.05 * s);
-      rightArm.add(makeMesh(geos.pauldronGeo, forgedSteelMat, castShadows, 0.96 * s, 0.96 * s, 0.96 * s, 0.04 * s, 0.04 * s, 0));
-      rightArm.add(makeMesh(geos.limbUpperGeo, boneMat, castShadows, 0.82 * s, 1.0 * s, 0.82 * s, 0, -0.24 * s, 0));
-      rightArm.add(makeMesh(geos.clawedHandGeo, boneMat, castShadows, 1.12 * s, 1.12 * s, 1.12 * s, 0, -0.58 * s, 0.12 * s));
+      const necroRArm = addHumanoidArm(tg, 1, 0.52 * s, 1.42 * s, 0.05 * s, boneMat, boneMat, forgedSteelMat);
+      necroRArm.shoulder.scale.set(0.92 * s, 1.02 * s, 0.92 * s);
+      rightArm = necroRArm.shoulder;
+      rightForearm = necroRArm.forearm;
 
       // Great Necromancer Scythe / Soul Staff
-      const staff = makeMesh(geos.limbForearmGeo, darkMat, castShadows, 0.55 * s, 3.6 * s, 0.55 * s, 0, -0.15 * s, 0.34 * s);
+      const staff = makeMesh(geos.limbForearmGeo, darkMat, castShadows, 0.55, 3.5, 0.55, 0, 0.08, 0.28);
       staff.rotation.x = 0.32;
-      const scythe = makeMesh(geos.scytheBladeGeo, eyeGlowMat, castShadows, 1.15 * s, 1.15 * s, 1.15 * s, 0, 0.52 * s, 0.6 * s);
+      const scythe = keepDetailMat(makeMesh(geos.scytheBladeGeo, eyeGlowMat, castShadows, 1.12, 1.12, 1.12, 0, 0.72, 0.54));
       scythe.rotation.y = Math.PI / 2;
-      rightArm.add(staff, scythe);
-      tg.add(leftArm, rightArm);
+      rightForearm.add(staff, scythe);
 
       torsoGroup = tg;
       bodyPivot.add(tg);
@@ -926,13 +981,22 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 1.02 * s, 0.24 * s);
       hg.add(makeMesh(geos.beastCraniumGeo, primaryMat, castShadows, 1.45 * s, 1.32 * s, 1.45 * s, 0, 0, 0));
-      hg.add(makeMesh(geos.jawGeo, darkMat, castShadows, 1.22 * s, 0.95 * s, 1.2 * s, 0, -0.14 * s, 0.14 * s));
-      hg.add(makeMesh(geos.jaggedCrownGeo, goldTrimMat, castShadows, 1.28 * s, 1.25 * s, 1.28 * s, 0, 0.2 * s, 0));
+      const gkJaw = new THREE.Group();
+      gkJaw.position.set(0, -0.1 * s, 0.06 * s);
+      gkJaw.add(makeMesh(geos.jawGeo, darkMat, castShadows, 1.22 * s, 0.95 * s, 1.2 * s, 0, -0.04 * s, 0.08 * s));
+      for (const side of [-1, 1]) {
+        const tusk = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 1.0 * s, 1.2 * s, 1.0 * s, side * 0.1 * s, 0.02 * s, 0.22 * s));
+        gkJaw.add(tusk);
+      }
+      defaultJawPitch = 0.12;
+      gkJaw.rotation.x = defaultJawPitch;
+      jawPivot = gkJaw;
+      hg.add(gkJaw);
+      hg.add(keepDetailMat(makeMesh(geos.jaggedCrownGeo, goldTrimMat, castShadows, 1.28 * s, 1.25 * s, 1.28 * s, 0, 0.2 * s, 0)));
       for (const side of [-1, 1]) {
         const ear = makeMesh(geos.pointedEarGeo, primaryMat, castShadows, side * 1.6 * s, 1.35 * s, 1.2 * s, side * 0.34 * s, 0.05 * s, -0.02 * s);
         ear.rotation.z = side * 0.28;
-        const tusk = makeMesh(geos.fangGeo, boneMat, castShadows, 1.0 * s, 1.2 * s, 1.0 * s, side * 0.1 * s, -0.08 * s, 0.28 * s);
-        hg.add(ear, tusk);
+        hg.add(ear);
       }
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.12 * s, 0.04 * s, 0.26 * s, 1.1 * s);
       headGroup = hg;
@@ -940,17 +1004,25 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.18;
       defaultRightArmX = -0.45;
-      leftArm = addHumanoidArm(tg, -1, -0.62 * s, 0.72 * s, 0.06 * s, primaryMat, leatherMat, rustedIronMat);
-      leftArm.add(makeMesh(geos.spikedBucklerGeo, goldTrimMat, castShadows, 1.22 * s, 1.22 * s, 1.1 * s, -0.18 * s, -0.42 * s, 0.24 * s));
+      const gkLArm = addHumanoidArm(tg, -1, -0.62 * s, 0.72 * s, 0.06 * s, primaryMat, leatherMat, rustedIronMat);
+      leftArm = gkLArm.shoulder;
+      leftForearm = gkLArm.forearm;
+      leftForearm.add(keepDetailMat(makeMesh(geos.spikedBucklerGeo, goldTrimMat, castShadows, 1.22 * s, 1.22 * s, 1.1 * s, -0.14 * s, -0.14 * s, 0.16 * s)));
 
-      rightArm = addHumanoidArm(tg, 1, 0.62 * s, 0.72 * s, 0.06 * s, primaryMat, leatherMat, rustedIronMat);
-      rightArm.add(makeMesh(geos.cleaverBladeGeo, forgedSteelMat, castShadows, 1.38 * s, 1.38 * s, 1.55 * s, 0, -0.62 * s, 0.36 * s));
+      const gkRArm = addHumanoidArm(tg, 1, 0.62 * s, 0.72 * s, 0.06 * s, primaryMat, leatherMat, rustedIronMat);
+      rightArm = gkRArm.shoulder;
+      rightForearm = gkRArm.forearm;
+      rightForearm.add(keepDetailMat(makeMesh(geos.cleaverBladeGeo, forgedSteelMat, castShadows, 1.38 * s, 1.38 * s, 1.55 * s, 0, -0.3 * s, 0.26 * s)));
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.28 * s, 0.72 * s, 0, 1.28 * s, 1.14 * s, primaryMat, leatherMat, rustedIronMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.28 * s, 0.72 * s, 0, 1.28 * s, 1.14 * s, primaryMat, leatherMat, rustedIronMat, true);
+      const gkLegL = addSculptedMonsterLeg(bodyPivot, -0.28 * s, 0.72 * s, 0, 1.28 * s, 1.14 * s, primaryMat, leatherMat, rustedIronMat, true);
+      const gkLegR = addSculptedMonsterLeg(bodyPivot, 0.28 * s, 0.72 * s, 0, 1.28 * s, 1.14 * s, primaryMat, leatherMat, rustedIronMat, true);
+      leftLimb = gkLegL.hip;
+      rightLimb = gkLegR.hip;
+      leftKnee = gkLegL.knee;
+      rightKnee = gkLegR.knee;
     } else if (bossId === 'giant_king' || bossId === 'kryon') {
       // GIANT KING / KRYON: Frost Jotun Monarch vs Crystalline Glacier Colossus
       const isKryon = bossId === 'kryon';
@@ -983,30 +1055,38 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 1.32 * s, 0.08 * s);
       hg.add(makeMesh(isKryon ? geos.crystalMonolithGeo : geos.beastCraniumGeo, isKryon ? iceMat : primaryMat, castShadows, 1.25 * s, 1.15 * s, 1.25 * s, 0, 0.04 * s, 0));
-      hg.add(makeMesh(geos.jaggedCrownGeo, iceMat, castShadows, 1.15 * s, 1.45 * s, 1.15 * s, 0, 0.24 * s, 0));
+      hg.add(keepDetailMat(makeMesh(geos.jaggedCrownGeo, iceMat, castShadows, 1.15 * s, 1.45 * s, 1.15 * s, 0, 0.24 * s, 0)));
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.12 * s, 0.04 * s, 0.26 * s, 1.25 * s);
       headGroup = hg;
       tg.add(hg);
 
       defaultLeftArmX = -0.14;
       defaultRightArmX = -0.34;
-      leftArm = addHumanoidArm(tg, -1, -0.78 * s, 0.92 * s, 0, primaryMat, iceMat, iceMat);
-      rightArm = addHumanoidArm(tg, 1, 0.78 * s, 0.92 * s, 0, primaryMat, iceMat, iceMat);
+      const giLArm = addHumanoidArm(tg, -1, -0.78 * s, 0.92 * s, 0, primaryMat, iceMat, iceMat);
+      leftArm = giLArm.shoulder;
+      leftForearm = giLArm.forearm;
+      const giRArm = addHumanoidArm(tg, 1, 0.78 * s, 0.92 * s, 0, primaryMat, iceMat, iceMat);
+      rightArm = giRArm.shoulder;
+      rightForearm = giRArm.forearm;
 
       if (!isKryon) {
-        const haft = makeMesh(geos.limbForearmGeo, forgedSteelMat, castShadows, 0.72 * s, 2.8 * s, 0.72 * s, 0, -0.58 * s, 0.48 * s);
+        const haft = makeMesh(geos.limbForearmGeo, forgedSteelMat, castShadows, 0.72 * s, 2.8 * s, 0.72 * s, 0, -0.28 * s, 0.36 * s);
         haft.rotation.x = Math.PI / 2;
-        const hammer = makeMesh(geos.warhammerHeadGeo, iceMat, castShadows, 1.45 * s, 1.45 * s, 1.45 * s, 0, -0.58 * s, 1.05 * s);
-        rightArm.add(haft, hammer);
+        const hammer = makeMesh(geos.warhammerHeadGeo, iceMat, castShadows, 1.45 * s, 1.45 * s, 1.45 * s, 0, -0.28 * s, 0.92 * s);
+        rightForearm.add(haft, hammer);
       } else {
-        rightArm.add(makeMesh(geos.crystalMonolithGeo, iceMat, castShadows, 0.72 * s, 1.15 * s, 0.72 * s, 0, -0.76 * s, 0.2 * s));
+        rightForearm.add(makeMesh(geos.crystalMonolithGeo, iceMat, castShadows, 0.72 * s, 1.15 * s, 0.72 * s, 0, -0.4 * s, 0.1 * s));
       }
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.34 * s, 0.98 * s, 0, 1.5 * s, 1.48 * s, primaryMat, iceMat, iceMat, false);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.34 * s, 0.98 * s, 0, 1.5 * s, 1.48 * s, primaryMat, iceMat, iceMat, false);
+      const giLegL = addSculptedMonsterLeg(bodyPivot, -0.34 * s, 0.98 * s, 0, 1.5 * s, 1.48 * s, primaryMat, iceMat, iceMat, false);
+      const giLegR = addSculptedMonsterLeg(bodyPivot, 0.34 * s, 0.98 * s, 0, 1.5 * s, 1.48 * s, primaryMat, iceMat, iceMat, false);
+      leftLimb = giLegL.hip;
+      rightLimb = giLegR.hip;
+      leftKnee = giLegL.knee;
+      rightKnee = giLegR.knee;
 
       if (isKryon) {
         orbitGroup = new THREE.Group();
@@ -1048,21 +1128,29 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.22;
       defaultRightArmX = -0.28;
-      leftArm = addHumanoidArm(tg, -1, -0.78 * s, 0.88 * s, 0.04 * s, barkMat, primaryMat, barkMat);
-      rightArm = addHumanoidArm(tg, 1, 0.78 * s, 0.88 * s, 0.04 * s, barkMat, primaryMat, barkMat);
-      rightArm.add(makeMesh(geos.spikedClubGeo, barkMat, castShadows, 1.25 * s, 1.25 * s, 1.25 * s, 0, -0.66 * s, 0.26 * s));
+      const acLArm = addHumanoidArm(tg, -1, -0.78 * s, 0.88 * s, 0.04 * s, barkMat, primaryMat, barkMat);
+      leftArm = acLArm.shoulder;
+      leftForearm = acLArm.forearm;
+      const acRArm = addHumanoidArm(tg, 1, 0.78 * s, 0.88 * s, 0.04 * s, barkMat, primaryMat, barkMat);
+      rightArm = acRArm.shoulder;
+      rightForearm = acRArm.forearm;
+      rightForearm.add(makeMesh(geos.spikedClubGeo, barkMat, castShadows, 1.25 * s, 1.25 * s, 1.25 * s, 0, -0.34 * s, 0.16 * s));
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.36 * s, 0.92 * s, 0, 1.56 * s, 1.44 * s, barkMat, primaryMat, barkMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.36 * s, 0.92 * s, 0, 1.56 * s, 1.44 * s, barkMat, primaryMat, barkMat, true);
+      const acLegL = addSculptedMonsterLeg(bodyPivot, -0.36 * s, 0.92 * s, 0, 1.56 * s, 1.44 * s, barkMat, primaryMat, barkMat, true);
+      const acLegR = addSculptedMonsterLeg(bodyPivot, 0.36 * s, 0.92 * s, 0, 1.56 * s, 1.44 * s, barkMat, primaryMat, barkMat, true);
+      leftLimb = acLegL.hip;
+      rightLimb = acLegR.hip;
+      leftKnee = acLegL.knee;
+      rightKnee = acLegR.knee;
 
       orbitGroup = new THREE.Group();
       orbitGroup.position.y = 1.35 * s;
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI * 2) / 4;
-        orbitGroup.add(makeMesh(geos.eyeOrbGeo, eyeGlowMat, false, 1.9 * s, 1.9 * s, 1.9 * s, Math.cos(a) * 0.95 * s, Math.sin(a) * 0.14 * s, Math.sin(a) * 0.95 * s));
+        orbitGroup.add(keepDetailMat(makeMesh(geos.eyeOrbGeo, eyeGlowMat, false, 1.9 * s, 1.9 * s, 1.9 * s, Math.cos(a) * 0.95 * s, Math.sin(a) * 0.14 * s, Math.sin(a) * 0.95 * s)));
       }
       bodyPivot.add(orbitGroup);
     } else {
@@ -1079,7 +1167,7 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       hg.add(makeMesh(geos.beastCraniumGeo, primaryMat, castShadows, 1.32 * s, 1.24 * s, 1.32 * s, 0, 0, 0));
       // 3 Abyssal eyes (left, right, center crown)
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.13 * s, 0.02 * s, 0.26 * s, 1.15 * s);
-      hg.add(makeMesh(geos.eyeOrbGeo, eyeGlowMat, false, 1.4 * s, 1.0 * s, 1.0 * s, 0, 0.14 * s, 0.25 * s));
+      hg.add(keepDetailMat(makeMesh(geos.eyeOrbGeo, eyeGlowMat, false, 1.4 * s, 1.0 * s, 1.0 * s, 0, 0.14 * s, 0.25 * s)));
       for (const side of [-1, 1]) {
         const h = makeMesh(geos.curvedHornGeo, forgedSteelMat, castShadows, side * 1.1 * s, 1.2 * s, 1.1 * s, side * 0.18 * s, 0.1 * s, -0.05 * s);
         h.rotation.set(-0.4, 0, -side * 0.42);
@@ -1109,14 +1197,22 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.25;
       defaultRightArmX = -0.25;
-      leftArm = addHumanoidArm(tg, -1, -0.76 * s, 0.88 * s, 0.08 * s, primaryMat, darkMat, forgedSteelMat);
-      rightArm = addHumanoidArm(tg, 1, 0.76 * s, 0.88 * s, 0.08 * s, primaryMat, darkMat, forgedSteelMat);
+      const vLArm = addHumanoidArm(tg, -1, -0.76 * s, 0.88 * s, 0.08 * s, primaryMat, darkMat, forgedSteelMat);
+      leftArm = vLArm.shoulder;
+      leftForearm = vLArm.forearm;
+      const vRArm = addHumanoidArm(tg, 1, 0.76 * s, 0.88 * s, 0.08 * s, primaryMat, darkMat, forgedSteelMat);
+      rightArm = vRArm.shoulder;
+      rightForearm = vRArm.forearm;
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.34 * s, 0.9 * s, 0, 1.48 * s, 1.42 * s, primaryMat, darkMat, forgedSteelMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.34 * s, 0.9 * s, 0, 1.48 * s, 1.42 * s, primaryMat, darkMat, forgedSteelMat, true);
+      const vLegL = addSculptedMonsterLeg(bodyPivot, -0.34 * s, 0.9 * s, 0, 1.48 * s, 1.42 * s, primaryMat, darkMat, forgedSteelMat, true);
+      const vLegR = addSculptedMonsterLeg(bodyPivot, 0.34 * s, 0.9 * s, 0, 1.48 * s, 1.42 * s, primaryMat, darkMat, forgedSteelMat, true);
+      leftLimb = vLegL.hip;
+      rightLimb = vLegR.hip;
+      leftKnee = vLegL.knee;
+      rightKnee = vLegR.knee;
 
       orbitGroup = new THREE.Group();
       orbitGroup.position.y = 1.38 * s;
@@ -1146,10 +1242,18 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.68 * s, 0.14 * s);
       hg.add(makeMesh(geos.beastCraniumGeo, primaryMat, castShadows, 0.98 * s, 0.92 * s, 0.98 * s, 0, 0, 0));
-      hg.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.82 * s, 0.72 * s, 0.82 * s, 0, -0.08 * s, 0.08 * s));
+      const gJaw = new THREE.Group();
+      gJaw.position.set(0, -0.06 * s, 0.04 * s);
+      gJaw.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.82 * s, 0.72 * s, 0.82 * s, 0, -0.03 * s, 0.06 * s));
+      defaultJawPitch = 0.1;
+      gJaw.rotation.x = defaultJawPitch;
+      jawPivot = gJaw;
+      hg.add(gJaw);
       for (const side of [-1, 1]) {
         const ear = makeMesh(geos.pointedEarGeo, primaryMat, castShadows, side * 1.15 * s, 0.9 * s, 0.9 * s, side * 0.22 * s, 0.04 * s, -0.02 * s);
         ear.rotation.z = side * 0.26;
+        const fang = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 0.52 * s, 0.62 * s, 0.52 * s, side * 0.06 * s, 0.015 * s, 0.14 * s));
+        gJaw.add(fang);
         hg.add(ear);
       }
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.082 * s, 0.035 * s, 0.2 * s, 0.85 * s);
@@ -1158,22 +1262,30 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.22;
       defaultRightArmX = -0.44;
-      leftArm = addHumanoidArm(tg, -1, -0.34 * s, 0.52 * s, 0.04 * s, primaryMat, leatherMat, null);
+      const gLArm = addHumanoidArm(tg, -1, -0.34 * s, 0.52 * s, 0.04 * s, primaryMat, leatherMat, null);
+      leftArm = gLArm.shoulder;
+      leftForearm = gLArm.forearm;
       if (variantIdx % 2 === 1) {
-        leftArm.add(makeMesh(geos.spikedBucklerGeo, leatherMat, castShadows, 0.68 * s, 0.68 * s, 0.68 * s, -0.1 * s, -0.32 * s, 0.14 * s));
+        leftForearm.add(makeMesh(geos.spikedBucklerGeo, leatherMat, castShadows, 0.68 * s, 0.68 * s, 0.68 * s, -0.1 * s, -0.1 * s, 0.1 * s));
       }
-      rightArm = addHumanoidArm(tg, 1, 0.34 * s, 0.52 * s, 0.04 * s, primaryMat, leatherMat, null);
+      const gRArm = addHumanoidArm(tg, 1, 0.34 * s, 0.52 * s, 0.04 * s, primaryMat, leatherMat, null);
+      rightArm = gRArm.shoulder;
+      rightForearm = gRArm.forearm;
       if (variantIdx === 0 || variantIdx === 2) {
-        rightArm.add(makeMesh(geos.serratedDaggerGeo, rustedIronMat, castShadows, 0.92 * s, 0.92 * s, 0.95 * s, 0, -0.46 * s, 0.18 * s));
+        rightForearm.add(keepDetailMat(makeMesh(geos.serratedDaggerGeo, rustedIronMat, castShadows, 0.92 * s, 0.92 * s, 0.95 * s, 0, -0.26 * s, 0.12 * s)));
       } else {
-        rightArm.add(makeMesh(geos.spikedClubGeo, leatherMat, castShadows, 0.72 * s, 0.72 * s, 0.72 * s, 0, -0.46 * s, 0.18 * s));
+        rightForearm.add(makeMesh(geos.spikedClubGeo, leatherMat, castShadows, 0.72 * s, 0.72 * s, 0.72 * s, 0, -0.26 * s, 0.12 * s));
       }
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.14 * s, 0.46 * s, 0, 0.72 * s, 0.72 * s, primaryMat, leatherMat, darkMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.14 * s, 0.46 * s, 0, 0.72 * s, 0.72 * s, primaryMat, leatherMat, darkMat, true);
+      const gLegL = addSculptedMonsterLeg(bodyPivot, -0.14 * s, 0.46 * s, 0, 0.72 * s, 0.72 * s, primaryMat, leatherMat, darkMat, true);
+      const gLegR = addSculptedMonsterLeg(bodyPivot, 0.14 * s, 0.46 * s, 0, 0.72 * s, 0.72 * s, primaryMat, leatherMat, darkMat, true);
+      leftLimb = gLegL.hip;
+      rightLimb = gLegR.hip;
+      leftKnee = gLegL.knee;
+      rightKnee = gLegR.knee;
     } else if (mType === 'skeleton') {
       // 2. SKELETON: Anatomical Ribcage, Spine, Pelvis, Pitted Cranium & Shield/Blade
       defaultTorsoPitch = 0.06;
@@ -1189,25 +1301,39 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.84 * s, 0.02 * s);
       hg.add(makeMesh(geos.humanoidCraniumGeo, boneMat, castShadows, 0.92 * s, 0.96 * s, 0.94 * s, 0, 0, 0));
-      hg.add(makeMesh(geos.jawGeo, boneMat, castShadows, 0.82 * s, 0.72 * s, 0.82 * s, 0, -0.1 * s, 0.08 * s));
+      const skJaw = new THREE.Group();
+      skJaw.position.set(0, -0.08 * s, 0.03 * s);
+      skJaw.add(makeMesh(geos.jawGeo, boneMat, castShadows, 0.82 * s, 0.72 * s, 0.82 * s, 0, -0.03 * s, 0.06 * s));
+      defaultJawPitch = 0.08;
+      skJaw.rotation.x = defaultJawPitch;
+      jawPivot = skJaw;
+      hg.add(skJaw);
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.078 * s, 0.025 * s, 0.19 * s, 0.84 * s);
       headGroup = hg;
       tg.add(hg);
 
       defaultLeftArmX = -0.16;
       defaultRightArmX = -0.38;
-      leftArm = addHumanoidArm(tg, -1, -0.34 * s, 0.64 * s, 0, boneMat, boneMat, null);
+      const skLArm = addHumanoidArm(tg, -1, -0.34 * s, 0.64 * s, 0, boneMat, boneMat, null);
+      leftArm = skLArm.shoulder;
+      leftForearm = skLArm.forearm;
       if (variantIdx % 2 === 1) {
-        leftArm.add(makeMesh(geos.spikedBucklerGeo, rustedIronMat, castShadows, 0.78 * s, 0.78 * s, 0.78 * s, -0.12 * s, -0.36 * s, 0.16 * s));
+        leftForearm.add(makeMesh(geos.spikedBucklerGeo, rustedIronMat, castShadows, 0.78 * s, 0.78 * s, 0.78 * s, -0.1 * s, -0.12 * s, 0.12 * s));
       }
-      rightArm = addHumanoidArm(tg, 1, 0.34 * s, 0.64 * s, 0, boneMat, boneMat, null);
-      rightArm.add(makeMesh(geos.greatswordBladeGeo, forgedSteelMat, castShadows, 0.68 * s, 0.68 * s, 0.78 * s, 0, -0.48 * s, 0.44 * s));
+      const skRArm = addHumanoidArm(tg, 1, 0.34 * s, 0.64 * s, 0, boneMat, boneMat, null);
+      rightArm = skRArm.shoulder;
+      rightForearm = skRArm.forearm;
+      rightForearm.add(keepDetailMat(makeMesh(geos.greatswordBladeGeo, forgedSteelMat, castShadows, 0.68 * s, 0.68 * s, 0.78 * s, 0, -0.26 * s, 0.36 * s)));
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.14 * s, 0.58 * s, 0, 0.58 * s, 0.92 * s, boneMat, boneMat, rustedIronMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.14 * s, 0.58 * s, 0, 0.58 * s, 0.92 * s, boneMat, boneMat, rustedIronMat, true);
+      const skLegL = addSculptedMonsterLeg(bodyPivot, -0.14 * s, 0.58 * s, 0, 0.58 * s, 0.92 * s, boneMat, boneMat, rustedIronMat, true);
+      const skLegR = addSculptedMonsterLeg(bodyPivot, 0.14 * s, 0.58 * s, 0, 0.58 * s, 0.92 * s, boneMat, boneMat, rustedIronMat, true);
+      leftLimb = skLegL.hip;
+      rightLimb = skLegR.hip;
+      leftKnee = skLegL.knee;
+      rightKnee = skLegR.knee;
     } else if (mType === 'shadow_wolf') {
       // 3. SHADOW WOLF: Sculpted Lupine Torso, Fur Ruff, Canine Snout/Fangs, 4 Articulated Legs & Bushy Tail
       defaultTorsoPitch = 0.04;
@@ -1225,14 +1351,20 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.24 * s, 0.62 * s);
       hg.add(makeMesh(geos.wolfHeadGeo, primaryMat, castShadows, 1.05 * s, 1.02 * s, 1.08 * s, 0, 0, 0));
-      const wJaw = makeMesh(geos.wolfJawGeo, darkMat, castShadows, 0.95 * s, 0.85 * s, 0.95 * s, 0, -0.09 * s, 0.14 * s);
-      wJaw.rotation.x = 0.2;
-      hg.add(wJaw);
+      const wolfJawGroup = new THREE.Group();
+      wolfJawGroup.position.set(0, -0.07 * s, 0.05 * s);
+      wolfJawGroup.add(makeMesh(geos.wolfJawGeo, darkMat, castShadows, 0.95 * s, 0.85 * s, 0.95 * s, 0, -0.02 * s, 0.1 * s));
+      defaultJawPitch = 0.18;
+      wolfJawGroup.rotation.x = defaultJawPitch;
+      jawPivot = wolfJawGroup;
+      hg.add(wolfJawGroup);
       for (const side of [-1, 1]) {
         const ear = makeMesh(geos.pointedEarGeo, darkMat, castShadows, side * 0.95 * s, 1.15 * s, 0.9 * s, side * 0.12 * s, 0.16 * s, -0.05 * s);
         ear.rotation.z = side * 0.18;
-        const fang = makeMesh(geos.fangGeo, boneMat, castShadows, 0.65 * s, 0.72 * s, 0.65 * s, side * 0.06 * s, -0.04 * s, 0.28 * s);
+        const fang = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 0.65 * s, 0.72 * s, 0.65 * s, side * 0.06 * s, -0.04 * s, 0.28 * s));
         fang.rotation.x = Math.PI;
+        const lFang = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 0.52 * s, 0.58 * s, 0.52 * s, side * 0.05 * s, 0.02 * s, 0.21 * s));
+        wolfJawGroup.add(lFang);
         hg.add(ear, fang);
       }
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.095 * s, 0.06 * s, 0.18 * s, 0.82 * s);
@@ -1273,7 +1405,7 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       hg.position.set(0, 0.06 * s, 0.42 * s);
       for (const side of [-1, 1]) {
         const chel = makeMesh(geos.spiderCheliceraGeo, darkMat, castShadows, side * s, s, s, side * 0.09 * s, -0.02 * s, 0.06 * s);
-        const fang = makeMesh(geos.fangGeo, boneMat, castShadows, 0.72 * s, 0.85 * s, 0.72 * s, side * 0.08 * s, -0.1 * s, 0.22 * s);
+        const fang = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 0.72 * s, 0.85 * s, 0.72 * s, side * 0.08 * s, -0.1 * s, 0.22 * s));
         fang.rotation.x = Math.PI * 0.85;
         hg.add(chel, fang);
       }
@@ -1319,21 +1451,37 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.8 * s, 0.1 * s);
       hg.add(makeMesh(geos.humanoidCraniumGeo, primaryMat, castShadows, 0.98 * s, 1.0 * s, 0.98 * s, 0, 0, 0));
-      hg.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.84 * s, 0.78 * s, 0.84 * s, 0, -0.1 * s, 0.08 * s));
+      const zJaw = new THREE.Group();
+      zJaw.position.set(0, -0.08 * s, 0.03 * s);
+      zJaw.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.84 * s, 0.78 * s, 0.84 * s, 0, -0.03 * s, 0.06 * s));
+      defaultJawPitch = 0.18;
+      zJaw.rotation.x = defaultJawPitch;
+      jawPivot = zJaw;
+      hg.add(zJaw);
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.08 * s, 0.03 * s, 0.2 * s, 0.8 * s);
       headGroup = hg;
       tg.add(hg);
 
       defaultLeftArmX = -1.08;
       defaultRightArmX = -1.08;
-      leftArm = addHumanoidArm(tg, -1, -0.35 * s, 0.62 * s, 0.08 * s, primaryMat, darkMat, null);
-      rightArm = addHumanoidArm(tg, 1, 0.35 * s, 0.62 * s, 0.08 * s, primaryMat, darkMat, null);
+      defaultLeftForearmX = -0.14;
+      defaultRightForearmX = -0.14;
+      const zLArm = addHumanoidArm(tg, -1, -0.35 * s, 0.62 * s, 0.08 * s, primaryMat, darkMat, null);
+      const zRArm = addHumanoidArm(tg, 1, 0.35 * s, 0.62 * s, 0.08 * s, primaryMat, darkMat, null);
+      leftArm = zLArm.shoulder;
+      leftForearm = zLArm.forearm;
+      rightArm = zRArm.shoulder;
+      rightForearm = zRArm.forearm;
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.16 * s, 0.56 * s, 0, 0.76 * s, 0.88 * s, darkMat, leatherMat, darkMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.16 * s, 0.56 * s, 0, 0.76 * s, 0.88 * s, darkMat, leatherMat, darkMat, true);
+      const zLegL = addSculptedMonsterLeg(bodyPivot, -0.16 * s, 0.56 * s, 0, 0.76 * s, 0.88 * s, darkMat, leatherMat, darkMat, true);
+      const zLegR = addSculptedMonsterLeg(bodyPivot, 0.16 * s, 0.56 * s, 0, 0.76 * s, 0.88 * s, darkMat, leatherMat, darkMat, true);
+      leftLimb = zLegL.hip;
+      rightLimb = zLegR.hip;
+      leftKnee = zLegL.knee;
+      rightKnee = zLegR.knee;
     } else if (mType === 'orc') {
       // 6. ORC BRUTE: Broad Muscular Shoulders, Iron Pauldrons, Tusked Beast Skull & Battleaxe/Warhammer
       defaultTorsoPitch = 0.16;
@@ -1345,34 +1493,48 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.88 * s, 0.12 * s);
       hg.add(makeMesh(geos.beastCraniumGeo, primaryMat, castShadows, 1.12 * s, 1.06 * s, 1.12 * s, 0, 0, 0));
-      hg.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.98 * s, 0.88 * s, 0.98 * s, 0, -0.11 * s, 0.1 * s));
+      const oJaw = new THREE.Group();
+      oJaw.position.set(0, -0.09 * s, 0.04 * s);
+      oJaw.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.98 * s, 0.88 * s, 0.98 * s, 0, -0.03 * s, 0.07 * s));
       for (const side of [-1, 1]) {
-        const tusk = makeMesh(geos.fangGeo, boneMat, castShadows, 0.82 * s, 1.05 * s, 0.82 * s, side * 0.08 * s, -0.06 * s, 0.22 * s);
-        hg.add(tusk);
+        const tusk = keepDetailMat(makeMesh(geos.fangGeo, boneMat, castShadows, 0.82 * s, 1.05 * s, 0.82 * s, side * 0.08 * s, 0.03 * s, 0.18 * s));
+        oJaw.add(tusk);
       }
+      defaultJawPitch = 0.1;
+      oJaw.rotation.x = defaultJawPitch;
+      jawPivot = oJaw;
+      hg.add(oJaw);
       addRecessedEyes(hg, geos, eyeGlowMat, castShadows, 0.09 * s, 0.035 * s, 0.22 * s, 0.9 * s);
       headGroup = hg;
       tg.add(hg);
 
       defaultLeftArmX = -0.14;
       defaultRightArmX = -0.34;
-      leftArm = addHumanoidArm(tg, -1, -0.46 * s, 0.68 * s, 0.04 * s, primaryMat, forgedSteelMat, rustedIronMat);
-      rightArm = addHumanoidArm(tg, 1, 0.46 * s, 0.68 * s, 0.04 * s, primaryMat, forgedSteelMat, rustedIronMat);
+      const oLArm = addHumanoidArm(tg, -1, -0.46 * s, 0.68 * s, 0.04 * s, primaryMat, forgedSteelMat, rustedIronMat);
+      leftArm = oLArm.shoulder;
+      leftForearm = oLArm.forearm;
+      const oRArm = addHumanoidArm(tg, 1, 0.46 * s, 0.68 * s, 0.04 * s, primaryMat, forgedSteelMat, rustedIronMat);
+      rightArm = oRArm.shoulder;
+      rightForearm = oRArm.forearm;
       if (variantIdx % 2 === 0) {
-        const haft = makeMesh(geos.limbForearmGeo, leatherMat, castShadows, 0.45 * s, 1.95 * s, 0.45 * s, 0, -0.48 * s, 0.36 * s);
+        const haft = makeMesh(geos.limbForearmGeo, leatherMat, castShadows, 0.45 * s, 1.95 * s, 0.45 * s, 0, -0.28 * s, 0.28 * s);
         haft.rotation.x = Math.PI / 2;
-        const axe = makeMesh(geos.warAxeBladeGeo, forgedSteelMat, castShadows, 1.12 * s, 1.12 * s, 1.12 * s, 0, -0.48 * s, 0.72 * s);
+        const axe = keepDetailMat(makeMesh(geos.warAxeBladeGeo, forgedSteelMat, castShadows, 1.12 * s, 1.12 * s, 1.12 * s, 0, -0.28 * s, 0.64 * s));
         axe.rotation.y = Math.PI / 2;
-        rightArm.add(haft, axe);
+        rightForearm.add(haft, axe);
       } else {
-        rightArm.add(makeMesh(geos.cleaverBladeGeo, forgedSteelMat, castShadows, 1.05 * s, 1.05 * s, 1.18 * s, 0, -0.52 * s, 0.24 * s));
+        rightForearm.add(keepDetailMat(makeMesh(geos.cleaverBladeGeo, forgedSteelMat, castShadows, 1.05 * s, 1.05 * s, 1.18 * s, 0, -0.32 * s, 0.16 * s)));
       }
 
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.22 * s, 0.64 * s, 0, 1.02 * s, 1.02 * s, primaryMat, leatherMat, rustedIronMat, false);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.22 * s, 0.64 * s, 0, 1.02 * s, 1.02 * s, primaryMat, leatherMat, rustedIronMat, false);
+      const oLegL = addSculptedMonsterLeg(bodyPivot, -0.22 * s, 0.64 * s, 0, 1.02 * s, 1.02 * s, primaryMat, leatherMat, rustedIronMat, false);
+      const oLegR = addSculptedMonsterLeg(bodyPivot, 0.22 * s, 0.64 * s, 0, 1.02 * s, 1.02 * s, primaryMat, leatherMat, rustedIronMat, false);
+      leftLimb = oLegL.hip;
+      rightLimb = oLegR.hip;
+      leftKnee = oLegL.knee;
+      rightKnee = oLegR.knee;
     } else if (mType === 'gargoyle') {
       // 7. GARGOYLE: Sculpted Stone-Carved Winged Beast with Curved Horns, Taloned Arms & Sweeping Wings
       defaultTorsoPitch = 0.2;
@@ -1383,6 +1545,13 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.86 * s, 0.12 * s);
       hg.add(makeMesh(geos.beastCraniumGeo, primaryMat, castShadows, 1.08 * s, 1.05 * s, 1.12 * s, 0, 0, 0));
+      const gaJaw = new THREE.Group();
+      gaJaw.position.set(0, -0.07 * s, 0.04 * s);
+      gaJaw.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.86 * s, 0.72 * s, 0.9 * s, 0, -0.02 * s, 0.06 * s));
+      defaultJawPitch = 0.08;
+      gaJaw.rotation.x = defaultJawPitch;
+      jawPivot = gaJaw;
+      hg.add(gaJaw);
       for (const side of [-1, 1]) {
         const h = makeMesh(geos.curvedHornGeo, darkMat, castShadows, side * 0.78 * s, 0.88 * s, 0.78 * s, side * 0.13 * s, 0.1 * s, -0.02 * s);
         h.rotation.set(-0.4, 0, -side * 0.34);
@@ -1392,8 +1561,12 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       headGroup = hg;
       tg.add(hg);
 
-      leftArm = addHumanoidArm(tg, -1, -0.44 * s, 0.66 * s, 0.05 * s, primaryMat, darkMat, null);
-      rightArm = addHumanoidArm(tg, 1, 0.44 * s, 0.66 * s, 0.05 * s, primaryMat, darkMat, null);
+      const gaLArm = addHumanoidArm(tg, -1, -0.44 * s, 0.66 * s, 0.05 * s, primaryMat, darkMat, null);
+      const gaRArm = addHumanoidArm(tg, 1, 0.44 * s, 0.66 * s, 0.05 * s, primaryMat, darkMat, null);
+      leftArm = gaLArm.shoulder;
+      leftForearm = gaLArm.forearm;
+      rightArm = gaRArm.shoulder;
+      rightForearm = gaRArm.forearm;
 
       leftWing = new THREE.Group();
       leftWing.position.set(-0.28 * s, 0.64 * s, -0.2 * s);
@@ -1406,8 +1579,12 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.2 * s, 0.64 * s, 0, 0.94 * s, 1.02 * s, primaryMat, darkMat, darkMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.2 * s, 0.64 * s, 0, 0.94 * s, 1.02 * s, primaryMat, darkMat, darkMat, true);
+      const gaLegL = addSculptedMonsterLeg(bodyPivot, -0.2 * s, 0.64 * s, 0, 0.94 * s, 1.02 * s, primaryMat, darkMat, darkMat, true);
+      const gaLegR = addSculptedMonsterLeg(bodyPivot, 0.2 * s, 0.64 * s, 0, 0.94 * s, 1.02 * s, primaryMat, darkMat, darkMat, true);
+      leftLimb = gaLegL.hip;
+      rightLimb = gaLegR.hip;
+      leftKnee = gaLegL.knee;
+      rightKnee = gaLegR.knee;
     } else if (mType === 'demon') {
       // 8. DEMON: Muscular Abyssal Fiend with Sweeping Horns, Bat Wings & Ember Claws
       defaultTorsoPitch = 0.14;
@@ -1419,7 +1596,13 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const hg = new THREE.Group();
       hg.position.set(0, 0.9 * s, 0.08 * s);
       hg.add(makeMesh(geos.beastCraniumGeo, primaryMat, castShadows, 1.06 * s, 1.04 * s, 1.08 * s, 0, 0, 0));
-      hg.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.92 * s, 0.82 * s, 0.92 * s, 0, -0.1 * s, 0.08 * s));
+      const dJaw = new THREE.Group();
+      dJaw.position.set(0, -0.08 * s, 0.03 * s);
+      dJaw.add(makeMesh(geos.jawGeo, darkMat, castShadows, 0.92 * s, 0.82 * s, 0.92 * s, 0, -0.02 * s, 0.06 * s));
+      defaultJawPitch = 0.12;
+      dJaw.rotation.x = defaultJawPitch;
+      jawPivot = dJaw;
+      hg.add(dJaw);
       for (const side of [-1, 1]) {
         const h = makeMesh(geos.curvedHornGeo, darkMat, castShadows, side * 0.92 * s, 1.05 * s, 0.92 * s, side * 0.14 * s, 0.12 * s, -0.02 * s);
         h.rotation.set(-0.35, 0, -side * 0.32);
@@ -1429,9 +1612,13 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       headGroup = hg;
       tg.add(hg);
 
-      leftArm = addHumanoidArm(tg, -1, -0.45 * s, 0.68 * s, 0.04 * s, primaryMat, darkMat, null);
-      rightArm = addHumanoidArm(tg, 1, 0.45 * s, 0.68 * s, 0.04 * s, primaryMat, darkMat, null);
-      rightArm.add(makeMesh(geos.greatswordBladeGeo, eyeGlowMat, castShadows, 0.72 * s, 0.72 * s, 0.88 * s, 0, -0.5 * s, 0.48 * s));
+      const dLArm = addHumanoidArm(tg, -1, -0.45 * s, 0.68 * s, 0.04 * s, primaryMat, darkMat, null);
+      const dRArm = addHumanoidArm(tg, 1, 0.45 * s, 0.68 * s, 0.04 * s, primaryMat, darkMat, null);
+      leftArm = dLArm.shoulder;
+      leftForearm = dLArm.forearm;
+      rightArm = dRArm.shoulder;
+      rightForearm = dRArm.forearm;
+      rightForearm.add(keepDetailMat(makeMesh(geos.greatswordBladeGeo, eyeGlowMat, castShadows, 0.72 * s, 0.72 * s, 0.88 * s, 0, -0.28 * s, 0.4 * s)));
 
       leftWing = new THREE.Group();
       leftWing.position.set(-0.28 * s, 0.68 * s, -0.2 * s);
@@ -1444,8 +1631,12 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       torsoGroup = tg;
       bodyPivot.add(tg);
 
-      leftLimb = addSculptedMonsterLeg(bodyPivot, -0.2 * s, 0.62 * s, 0, 0.92 * s, 1.02 * s, darkMat, primaryMat, darkMat, true);
-      rightLimb = addSculptedMonsterLeg(bodyPivot, 0.2 * s, 0.62 * s, 0, 0.92 * s, 1.02 * s, darkMat, primaryMat, darkMat, true);
+      const dLegL = addSculptedMonsterLeg(bodyPivot, -0.2 * s, 0.62 * s, 0, 0.92 * s, 1.02 * s, darkMat, primaryMat, darkMat, true);
+      const dLegR = addSculptedMonsterLeg(bodyPivot, 0.2 * s, 0.62 * s, 0, 0.92 * s, 1.02 * s, darkMat, primaryMat, darkMat, true);
+      leftLimb = dLegL.hip;
+      rightLimb = dLegR.hip;
+      leftKnee = dLegL.knee;
+      rightKnee = dLegR.knee;
     } else if (mType === 'elemental') {
       // 9. ELEMENTAL: Floating Craggy Stone/Crystal Golem Bust with Fractured Glowing Core & Orbiting Monolith Shards
       const tg = new THREE.Group();
@@ -1460,8 +1651,12 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       headGroup = hg;
       tg.add(hg);
 
-      leftArm = addHumanoidArm(tg, -1, -0.52 * s, 0.64 * s, 0, primaryMat, eyeGlowMat, primaryMat);
-      rightArm = addHumanoidArm(tg, 1, 0.52 * s, 0.64 * s, 0, primaryMat, eyeGlowMat, primaryMat);
+      const elLArm = addHumanoidArm(tg, -1, -0.52 * s, 0.64 * s, 0, primaryMat, eyeGlowMat, primaryMat);
+      const elRArm = addHumanoidArm(tg, 1, 0.52 * s, 0.64 * s, 0, primaryMat, eyeGlowMat, primaryMat);
+      leftArm = elLArm.shoulder;
+      leftForearm = elLArm.forearm;
+      rightArm = elRArm.shoulder;
+      rightForearm = elRArm.forearm;
       torsoGroup = tg;
       bodyPivot.add(tg);
 
@@ -1516,15 +1711,19 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
       defaultLeftArmX = -0.35;
       defaultRightArmX = -0.35;
-      leftArm = addHumanoidArm(tg, -1, -0.4 * s, 1.04 * s, 0.08 * s, darkMat, boneMat, null);
-      const scL = makeMesh(geos.scytheBladeGeo, eyeGlowMat, castShadows, 0.72 * s, 0.72 * s, 0.72 * s, 0, -0.42 * s, 0.2 * s);
+      const shLArm = addHumanoidArm(tg, -1, -0.4 * s, 1.04 * s, 0.08 * s, darkMat, boneMat, null);
+      leftArm = shLArm.shoulder;
+      leftForearm = shLArm.forearm;
+      const scL = keepDetailMat(makeMesh(geos.scytheBladeGeo, eyeGlowMat, castShadows, 0.72 * s, 0.72 * s, 0.72 * s, 0, -0.2 * s, 0.16 * s));
       scL.rotation.set(Math.PI / 2, 0, -0.45);
-      leftArm.add(scL);
+      leftForearm.add(scL);
 
-      rightArm = addHumanoidArm(tg, 1, 0.4 * s, 1.04 * s, 0.08 * s, darkMat, boneMat, null);
-      const scR = makeMesh(geos.scytheBladeGeo, eyeGlowMat, castShadows, -0.72 * s, 0.72 * s, 0.72 * s, 0, -0.42 * s, 0.2 * s);
+      const shRArm = addHumanoidArm(tg, 1, 0.4 * s, 1.04 * s, 0.08 * s, darkMat, boneMat, null);
+      rightArm = shRArm.shoulder;
+      rightForearm = shRArm.forearm;
+      const scR = keepDetailMat(makeMesh(geos.scytheBladeGeo, eyeGlowMat, castShadows, -0.72 * s, 0.72 * s, 0.72 * s, 0, -0.2 * s, 0.16 * s));
       scR.rotation.set(Math.PI / 2, 0, 0.45);
-      rightArm.add(scR);
+      rightForearm.add(scR);
 
       torsoGroup = tg;
       bodyPivot.add(tg);
@@ -1572,10 +1771,15 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     bodyPivot,
     torsoGroup,
     headGroup,
+    jawPivot,
     leftArm,
     rightArm,
+    leftForearm,
+    rightForearm,
     leftLimb,
     rightLimb,
+    leftKnee,
+    rightKnee,
     hindLeftLimb,
     hindRightLimb,
     leftWing,
@@ -1690,10 +1894,26 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
         }
       }
 
+      if (jawPivot) {
+        const jawOpen =
+          isCharging
+            ? defaultJawPitch + 0.34
+            : atkP > 0
+              ? defaultJawPitch + atkPulse * 0.42
+              : defaultJawPitch + Math.max(0, breath) * 0.09 * idleW;
+        jawPivot.rotation.x = safeDamp(jawPivot.rotation.x, jawOpen, 18, safeDt, defaultJawPitch);
+      }
+
       if (leftLimb && rightLimb) {
         const swing = Math.sin(phase) * (isCharging ? 0.96 : 0.66) * smoothSpeedRatio;
         leftLimb.rotation.x = safeDamp(leftLimb.rotation.x, swing, 18, safeDt, 0);
         rightLimb.rotation.x = safeDamp(rightLimb.rotation.x, -swing, 18, safeDt, 0);
+        if (leftKnee && rightKnee) {
+          const lKneeFlex = Math.max(0, -swing) * 0.72 + (isCharging ? 0.14 : 0);
+          const rKneeFlex = Math.max(0, swing) * 0.72 + (isCharging ? 0.14 : 0);
+          leftKnee.rotation.x = safeDamp(leftKnee.rotation.x, lKneeFlex, 18, safeDt, 0);
+          rightKnee.rotation.x = safeDamp(rightKnee.rotation.x, rKneeFlex, 18, safeDt, 0);
+        }
         if (hindLeftLimb && hindRightLimb) {
           hindLeftLimb.rotation.x = safeDamp(hindLeftLimb.rotation.x, -swing * 0.92, 18, safeDt, 0);
           hindRightLimb.rotation.x = safeDamp(hindRightLimb.rotation.x, swing * 0.92, 18, safeDt, 0);
@@ -1714,6 +1934,19 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
         leftArm.rotation.x = safeDamp(leftArm.rotation.x, targetLArmX, 18, safeDt, defaultLeftArmX);
         rightArm.rotation.x = safeDamp(rightArm.rotation.x, targetRArmX, 20, safeDt, defaultRightArmX);
         rightArm.rotation.y = safeDamp(rightArm.rotation.y, targetRArmY, 20, safeDt, 0);
+
+        if (leftForearm) {
+          const targetLForeX = defaultLeftForearmX - Math.max(0, armSwing) * 0.38 - atkPulse * 0.25;
+          leftForearm.rotation.x = safeDamp(leftForearm.rotation.x, targetLForeX, 18, safeDt, defaultLeftForearmX);
+        }
+        if (rightForearm) {
+          const targetRForeX = isCharging
+            ? defaultRightForearmX - 0.32
+            : atkP > 0
+              ? defaultRightForearmX - 0.48 + atkP * 0.72
+              : defaultRightForearmX - Math.max(0, -armSwing) * 0.38;
+          rightForearm.rotation.x = safeDamp(rightForearm.rotation.x, targetRForeX, 20, safeDt, defaultRightForearmX);
+        }
       } else if (rightArm) {
         const targetRArmX =
           defaultRightArmX + Math.sin(elapsedSec * 3.5 + e.id) * 0.35 - atkPulse * 0.95;
@@ -1842,6 +2075,19 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
         const m = coreMaterials[i];
         m.emissive.setHex(p < 0.18 ? 0xffffff : p < 0.4 ? 0xef4444 : accentHex);
         m.emissiveIntensity = (1 - p * 0.7) * 2.2;
+      }
+    },
+    dispose: () => {
+      for (let i = 0; i < ownedMaterials.length; i++) {
+        ownedMaterials[i].dispose();
+      }
+      ownedMaterials.length = 0;
+      const variantMats = root.userData?.clonedVariantMats as THREE.Material[] | undefined;
+      if (Array.isArray(variantMats)) {
+        for (let i = 0; i < variantMats.length; i++) {
+          variantMats[i].dispose();
+        }
+        variantMats.length = 0;
       }
     },
   };

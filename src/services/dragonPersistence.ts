@@ -5,7 +5,12 @@ import {
   DragonSkillSlot,
   DragonTrainingAttribute,
 } from '../types/game';
-import { getAuthHeaders, invalidateServerSession } from './clientAuth';
+import {
+  ensureServerSession,
+  getAuthHeaders,
+  invalidateServerSession,
+  isRetryableSessionAuthError,
+} from './clientAuth';
 import type { ServerWalletBalances } from './economyApi';
 
 export type IncubationAdvanceSource =
@@ -97,9 +102,20 @@ class DragonPersistenceService {
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify(body),
       });
-      if (res.status === 401 && retryOnUnauthorized) {
-        invalidateServerSession(playerId);
-        return execute(false);
+      if (retryOnUnauthorized) {
+        if (res.status === 401) {
+          invalidateServerSession(playerId);
+          await ensureServerSession(playerId, true);
+          return execute(false);
+        }
+        if (res.status === 403) {
+          const peek = (await res.clone().json().catch(() => ({}))) as { error?: unknown };
+          if (isRetryableSessionAuthError(403, peek.error)) {
+            invalidateServerSession(playerId);
+            await ensureServerSession(playerId, true);
+            return execute(false);
+          }
+        }
       }
       return res;
     };

@@ -116,13 +116,6 @@ export function EggIncubationSanctuary({
   }, []);
 
   useEffect(() => {
-    audioEngine.pushTemporaryTrack('incubation');
-    return () => {
-      audioEngine.popTemporaryTrack();
-    };
-  }, []);
-
-  useEffect(() => {
     let active = true;
     void dragonPersistenceService.fetchServerState(profile.playerId).then((res) => {
       if (!active) return;

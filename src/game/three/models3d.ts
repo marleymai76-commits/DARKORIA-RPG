@@ -13,7 +13,11 @@ import {
   buildDistinctDragonAAARig,
   DragonShowcaseAction,
 } from './dragonsAAA';
-import type { HeroVisualLoadout } from './realisticAnatomy3d';
+import type {
+  FaceRigHandle,
+  HandRigHandle,
+  HeroVisualLoadout,
+} from './realisticAnatomy3d';
 import {
   buildLunaraAAAHeroRig,
   createLunaraPbrTextures,
@@ -91,6 +95,11 @@ export interface HeroRig3D {
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
   hitFlashMeshes: THREE.MeshStandardMaterial[];
+  faceRig?: FaceRigHandle;
+  hands?: {
+    left?: HandRigHandle;
+    right?: HandRigHandle;
+  };
   specialSpinTimer: number;
   lastSpecialCooldown: number;
   deathProgress: number;
@@ -107,10 +116,15 @@ export interface EnemyRig3D {
   bodyPivot: THREE.Group;
   torsoGroup?: THREE.Object3D;
   headGroup?: THREE.Object3D;
+  jawPivot?: THREE.Object3D;
   leftArm?: THREE.Object3D;
   rightArm?: THREE.Object3D;
+  leftForearm?: THREE.Object3D;
+  rightForearm?: THREE.Object3D;
   leftLimb?: THREE.Object3D;
   rightLimb?: THREE.Object3D;
+  leftKnee?: THREE.Object3D;
+  rightKnee?: THREE.Object3D;
   hindLeftLimb?: THREE.Object3D;
   hindRightLimb?: THREE.Object3D;
   leftWing?: THREE.Object3D;

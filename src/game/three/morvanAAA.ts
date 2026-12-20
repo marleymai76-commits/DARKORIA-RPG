@@ -4,8 +4,9 @@ import { HeroShowcaseAction } from './kaelAAA';
 import { computeBloomEmissiveIntensity } from './materials';
 import {
   attachHeroEquipmentVisuals,
+  buildArticulatedHandRig,
   buildDetailedHumanEyesAndEars,
-  buildSculptedHandGroup,
+  createAnatomicalJointBridgeGeo,
   createAnatomicalLimbGeo,
   createAnatomicalPelvisGeo,
   createAnatomicalTorsoGeo,
@@ -13,6 +14,9 @@ import {
   createHairStrandMaps,
   createSculptedHumanHeadGeo,
   createTaperedHairLockGeo,
+  FaceRigHandle,
+  FacialExpressionState,
+  HandRigHandle,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
 import type { MountPoseState } from './models3d';
@@ -42,6 +46,8 @@ export interface MorvanAAAHeroHandle {
   orbMesh: THREE.Group;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
+  faceRig?: FaceRigHandle;
+  hands?: { left?: HandRigHandle; right?: HandRigHandle };
   hitFlashMeshes: THREE.MeshStandardMaterial[];
   specialSpinTimer: number;
   lastSpecialCooldown: number;
@@ -813,10 +819,10 @@ export function buildMorvanAAAHeroRig(
     return m;
   };
 
-  const segS = isMobileEco ? 12 : 16;
-  const segR = isMobileEco ? 10 : 14;
-  const segT = isMobileEco ? 16 : 24;
-  const segL = isMobileEco ? 14 : 20;
+  const segS = isMobileEco ? 14 : 18;
+  const segR = isMobileEco ? 14 : 20;
+  const segT = isMobileEco ? 20 : 28;
+  const segL = isMobileEco ? 16 : 24;
 
   // --- PBR Materials (Collectible Statue Finish) ---
   const obsidianArmorMat = trackMat(
@@ -1209,8 +1215,6 @@ export function buildMorvanAAAHeroRig(
   addMesh(pelvisGroup, longRobeGeo, shadowClothMat, 1.02, 1.0, 0.96, 0, -0.66, 0);
 
   for (const side of [-1, 1] as const) {
-    const chestPlate = addMesh(torsoPivot, chestPlateGeo, obsidianArmorMat, 1, 1, 1, side * 0.095, 0.36, 0.155);
-    chestPlate.rotation.set(-0.14, side * 0.22, side * 0.08);
     addMesh(torsoPivot, clavFiligreeGeo, violetTrimMat, side, 1, 1, 0, 0, 0);
   }
 
@@ -1318,7 +1322,7 @@ export function buildMorvanAAAHeroRig(
     })
   );
   addMesh(head, sculptedHeadGeo, voidFaceMat, 1, 1, 1, 0, 0.052, 0.01);
-  buildDetailedHumanEyesAndEars(head, {
+  const faceRig = buildDetailedHumanEyesAndEars(head, {
     eyeOffsetX: 0.037,
     eyeOffsetY: 0.064,
     eyeOffsetZ: 0.106,
@@ -1327,6 +1331,13 @@ export function buildMorvanAAAHeroRig(
     irisEmissive: 0x9333ea,
     irisEmissiveIntensity: 0.95,
     browColor: 0x140d1c,
+    headCenterY: 0.052,
+    headCenterZ: 0.01,
+    headWidth: 0.098,
+    headHeight: 0.124,
+    headDepth: 0.106,
+    skinPreset: 'gaunt',
+    lipColor: 0x6b4b75,
     skinMat: voidFaceMat,
     trackGeo,
     trackMat,
@@ -1377,7 +1388,8 @@ export function buildMorvanAAAHeroRig(
   torsoPivot.add(cape);
 
   // --- 6. ARMORED ARCANE ARMS (0.28m + 0.28m), GAUNTLETS & LEVITATING LEFT-HAND ORB ---
-  const buildArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
+  const elbowBridgeGeo = trackGeo(createAnatomicalJointBridgeGeo(0.044, isMobileEco));
+  const buildArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group; handRig: HandRigHandle } => {
     const arm = new THREE.Group();
     arm.position.set(side * (shoulderX + 0.02), 0.475, 0);
     addMesh(arm, upperArmCapGeo, shadowClothMat, 0.94, 1.0, 0.94, 0, -0.15, 0);
@@ -1386,13 +1398,13 @@ export function buildMorvanAAAHeroRig(
     forearm.position.set(0, -0.28, 0);
     arm.add(forearm);
 
-    addMesh(forearm, sphereGeo, obsidianArmorMat, 0.1, 0.1, 0.1, side * 0.015, 0, -0.02);
+    addMesh(forearm, elbowBridgeGeo, obsidianArmorMat, 1, 1, 1, side * 0.008, 0, -0.015);
     addMesh(forearm, forearmCapGeo, shadowClothMat, 0.94, 1.0, 0.94, 0, -0.14, 0);
     addMesh(forearm, cuffGeo, obsidianArmorMat, 1.0, 1.0, 1.0, 0, -0.26, 0);
     const rim = addMesh(forearm, torusGeo, violetTrimMat, 0.145, 0.145, 0.18, 0, -0.22, 0);
     rim.rotation.x = Math.PI / 2;
     addMesh(forearm, octaGeo, crystalGlowMat, 0.04, 0.075, 0.04, side * 0.062, -0.14, 0.025);
-    const glove = buildSculptedHandGroup({
+    const handRig = buildArticulatedHandRig({
       palmMat: obsidianArmorMat,
       fingerMat: voidFaceMat,
       knuckleMat: violetTrimMat,
@@ -1401,10 +1413,10 @@ export function buildMorvanAAAHeroRig(
       gripCurl: side === 1 ? 0.85 : 0.3,
       trackGeo,
     });
-    glove.position.set(0, -0.28, 0.018);
-    glove.rotation.x = 0.32;
-    forearm.add(glove);
-    return { arm, forearm };
+    handRig.group.position.set(0, -0.28, 0.018);
+    handRig.group.rotation.x = 0.32;
+    forearm.add(handRig.group);
+    return { arm, forearm, handRig };
   };
   const leftArmRig = buildArm(-1);
   const rightArmRig = buildArm(1);
@@ -1412,6 +1424,8 @@ export function buildMorvanAAAHeroRig(
   const rightArm = rightArmRig.arm;
   const leftForearm = leftArmRig.forearm;
   const rightForearm = rightArmRig.forearm;
+  const leftHandRig = leftArmRig.handRig;
+  const rightHandRig = rightArmRig.handRig;
   torsoPivot.add(leftArm, rightArm);
 
   // Levitating Purple Arcane Energy Sphere hovering above open left palm
@@ -1772,6 +1786,8 @@ export function buildMorvanAAAHeroRig(
     orbMesh,
     shieldDome,
     auraRing,
+    faceRig,
+    hands: { left: leftHandRig, right: rightHandRig },
     hitFlashMeshes,
     specialSpinTimer: 0,
     lastSpecialCooldown: 0,
@@ -2323,6 +2339,39 @@ export function buildMorvanAAAHeroRig(
         shieldDome.scale.setScalar(1 + Math.sin(elapsedSec * 8) * 0.03);
       }
       auraRing.rotation.z = elapsedSec * 0.65;
+
+      const morvanFaceExpr: FacialExpressionState =
+        isDamage || heroFlashCountdown > 0
+          ? 'damage'
+          : isNova || isStorm || isUltimate
+            ? 'cast'
+            : isShowcaseAttack || player.swingAnimTimer > 0
+              ? 'attack'
+              : isDefend
+                ? 'defend'
+                : isVictory
+                  ? 'victory'
+                  : moveWeight > 0.25
+                    ? 'move'
+                    : 'idle';
+      faceRig.update(
+        morvanFaceExpr,
+        elapsedSec,
+        dt,
+        isUltimate ? 1.0 : isNova || isStorm ? 0.9 : 0.72
+      );
+
+      const orbCurl =
+        isNova || isStorm || isUltimate
+          ? 0.14 + Math.sin(elapsedSec * 7.5) * 0.1
+          : isDefend
+            ? 0.55
+            : 0.26 + Math.sin(elapsedSec * 2.8) * 0.08;
+      leftHandRig.setPose(orbCurl, isNova || isUltimate ? 1.32 : 1.15);
+      rightHandRig.setPose(
+        isShowcaseAttack || player.swingAnimTimer > 0 || isUltimate ? 0.98 : 0.85,
+        1.0
+      );
 
       const flashActive = heroFlashCountdown > 0;
       const flashHex = heroFlashCountdown > 0.04 ? 0xffffff : 0xef4444;

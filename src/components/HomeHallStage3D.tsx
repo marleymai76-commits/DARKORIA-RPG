@@ -368,8 +368,23 @@ function createShadowWolfGuardian3D(castShadows: boolean): ShadowWolfHandle {
   abdomen.castShadow = castShadows;
   bodyPivot.add(abdomen);
 
-  // Glowing chest magma crack crest
-  const crackGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.24, 0.06));
+  // Sculpted glowing chest magma fissure crest (beveled tapered shard, zero BoxGeometry)
+  const crackShape = new THREE.Shape();
+  crackShape.moveTo(0, 0.13);
+  crackShape.lineTo(0.022, 0.02);
+  crackShape.lineTo(0.012, -0.13);
+  crackShape.lineTo(-0.016, -0.02);
+  crackShape.closePath();
+  const crackGeo = trackGeo(
+    new THREE.ExtrudeGeometry(crackShape, {
+      depth: 0.038,
+      bevelEnabled: true,
+      bevelSize: 0.006,
+      bevelThickness: 0.006,
+      bevelSegments: 2,
+    })
+  );
+  crackGeo.center();
   for (let i = -1; i <= 1; i++) {
     const cr = new THREE.Mesh(crackGeo, fissureMat);
     cr.position.set(i * 0.085, 0.04, 0.51);
@@ -379,7 +394,7 @@ function createShadowWolfGuardian3D(castShadows: boolean): ShadowWolfHandle {
   }
 
   // Swept obsidian mane & back fur spines along shoulders
-  const spineGeo = trackGeo(new THREE.ConeGeometry(0.065, 0.28, 6));
+  const spineGeo = trackGeo(new THREE.ConeGeometry(0.065, 0.28, 8));
   for (let i = 0; i < 6; i++) {
     const sp = new THREE.Mesh(spineGeo, darkFurMat);
     const t = i / 5;
@@ -406,52 +421,92 @@ function createShadowWolfGuardian3D(castShadows: boolean): ShadowWolfHandle {
   headPivot.position.set(0, 0.22, 0.44);
   bodyPivot.add(headPivot);
 
-  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.21, 0.28, 10));
+  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.21, 0.28, 14));
   neckGeo.rotateX(Math.PI * 0.28);
   const neck = new THREE.Mesh(neckGeo, peltMat);
   neck.position.set(0, 0.03, 0.07);
   neck.castShadow = castShadows;
   headPivot.add(neck);
 
-  const craniumGeo = trackGeo(new THREE.SphereGeometry(0.165, 14, 12));
+  const craniumGeo = trackGeo(new THREE.SphereGeometry(0.165, 18, 14));
   craniumGeo.scale(0.92, 0.88, 1.18);
   const cranium = new THREE.Mesh(craniumGeo, peltMat);
   cranium.position.set(0, 0.12, 0.22);
   cranium.castShadow = castShadows;
   headPivot.add(cranium);
 
-  // Tapered wolf snout
-  const snoutGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.1, 0.24, 8));
+  // Tapered sculpted wolf snout + brow ridges
+  const snoutGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.1, 0.24, 14));
   snoutGeo.rotateX(Math.PI / 2);
   const snout = new THREE.Mesh(snoutGeo, darkFurMat);
-  snout.position.set(0, 0.09, 0.39);
+  snout.scale.set(1.06, 0.86, 1.0);
+  snout.position.set(0, 0.095, 0.39);
   snout.castShadow = castShadows;
   headPivot.add(snout);
 
-  const noseGeo = trackGeo(new THREE.SphereGeometry(0.042, 8, 8));
+  const noseGeo = trackGeo(new THREE.SphereGeometry(0.042, 12, 10));
+  noseGeo.scale(1.1, 0.82, 1.0);
   const nose = new THREE.Mesh(noseGeo, clawMat);
-  nose.position.set(0, 0.1, 0.51);
+  nose.position.set(0, 0.105, 0.51);
   headPivot.add(nose);
 
-  // Lower jaw (slightly snarling)
+  // Sculpted lower canine mandible + fangs + tongue (zero BoxGeometry)
   const jawPivot = new THREE.Group();
-  jawPivot.position.set(0, 0.04, 0.24);
+  jawPivot.position.set(0, 0.045, 0.24);
   headPivot.add(jawPivot);
-  const jawGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.045, 0.22));
-  const jaw = new THREE.Mesh(jawGeo, darkFurMat);
-  jaw.position.set(0, -0.01, 0.12);
+  const mandibleGeo = trackGeo(new THREE.CylinderGeometry(0.038, 0.074, 0.22, 12));
+  mandibleGeo.rotateX(Math.PI / 2);
+  const jaw = new THREE.Mesh(mandibleGeo, darkFurMat);
+  jaw.scale.set(1.05, 0.62, 1.0);
+  jaw.position.set(0, -0.008, 0.125);
   jawPivot.add(jaw);
 
+  const fangMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe7dfd5,
+      roughness: 0.32,
+      metalness: 0.08,
+    })
+  );
+  const tongueMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x9f2b3b,
+      roughness: 0.45,
+    })
+  );
+  const fangGeo = trackGeo(new THREE.ConeGeometry(0.013, 0.046, 8));
+  for (const side of [-1, 1] as const) {
+    const upperFang = new THREE.Mesh(fangGeo, fangMat);
+    upperFang.rotation.x = Math.PI;
+    upperFang.position.set(side * 0.038, 0.052, 0.445);
+    headPivot.add(upperFang);
+
+    const lowerFang = new THREE.Mesh(fangGeo, fangMat);
+    lowerFang.scale.setScalar(0.84);
+    lowerFang.position.set(side * 0.032, 0.018, 0.205);
+    jawPivot.add(lowerFang);
+  }
+  const tongueGeo = trackGeo(new THREE.SphereGeometry(0.034, 10, 8));
+  tongueGeo.scale(0.85, 0.3, 2.2);
+  const tongue = new THREE.Mesh(tongueGeo, tongueMat);
+  tongue.position.set(0, 0.008, 0.12);
+  jawPivot.add(tongue);
+
   // Glowing crimson eyes + angry brow ridges
-  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.025, 8, 8));
+  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.025, 12, 10));
+  const browGeo = trackGeo(new THREE.CapsuleGeometry(0.014, 0.06, 4, 8));
   for (const side of [-1, 1]) {
     const eye = new THREE.Mesh(eyeGeo, eyeMat);
     eye.position.set(side * 0.072, 0.155, 0.355);
     headPivot.add(eye);
+    const brow = new THREE.Mesh(browGeo, darkFurMat);
+    brow.position.set(side * 0.072, 0.184, 0.352);
+    brow.rotation.set(0.2, 0, side * -0.45);
+    headPivot.add(brow);
   }
 
   // Pointed wolf ears
-  const earGeo = trackGeo(new THREE.ConeGeometry(0.052, 0.19, 6));
+  const earGeo = trackGeo(new THREE.ConeGeometry(0.052, 0.19, 8));
   const earL = new THREE.Mesh(earGeo, darkFurMat);
   earL.position.set(-0.095, 0.28, 0.17);
   earL.rotation.z = 0.24;
@@ -463,35 +518,57 @@ function createShadowWolfGuardian3D(castShadows: boolean): ShadowWolfHandle {
   earR.rotation.x = 0.12;
   headPivot.add(earR);
 
-  // Forelegs & Hindlegs planted firmly on y = 0
-  const upperLegGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.052, 0.34, 8));
-  const lowerLegGeo = trackGeo(new THREE.CylinderGeometry(0.05, 0.04, 0.32, 8));
-  const pawGeo = trackGeo(new THREE.SphereGeometry(0.068, 8, 8));
-  pawGeo.scale(0.95, 0.56, 1.38);
+  // Anatomical muscular forelegs & hindlegs (shoulder/haunch musculature, elbow/hock joints, tapered pasterns & clawed paws)
+  const shoulderMuscleGeo = trackGeo(new THREE.SphereGeometry(0.115, 14, 10));
+  shoulderMuscleGeo.scale(0.86, 1.32, 1.08);
+  const haunchMuscleGeo = trackGeo(new THREE.SphereGeometry(0.135, 14, 10));
+  haunchMuscleGeo.scale(0.88, 1.4, 1.24);
+  const upperLegGeo = trackGeo(new THREE.CylinderGeometry(0.088, 0.056, 0.34, 14));
+  const lowerLegGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.036, 0.31, 14));
+  const jointCapGeo = trackGeo(new THREE.SphereGeometry(0.056, 12, 10));
+  const pawGeo = trackGeo(new THREE.SphereGeometry(0.068, 12, 10));
+  pawGeo.scale(0.95, 0.56, 1.42);
 
   const legSpecs = [
-    { x: -0.18, z: 0.34, front: true },
-    { x: 0.18, z: 0.34, front: true },
-    { x: -0.16, z: -0.34, front: false },
-    { x: 0.16, z: -0.34, front: false },
+    { x: -0.18, z: 0.35, front: true },
+    { x: 0.18, z: 0.35, front: true },
+    { x: -0.17, z: -0.35, front: false },
+    { x: 0.17, z: -0.35, front: false },
   ];
   for (const ls of legSpecs) {
     const legRoot = new THREE.Group();
     legRoot.position.set(ls.x, 0.56, ls.z);
+
+    // Muscular sculpted shoulder / hindquarter cap seamlessly bridging torso into upper leg
+    const shoulderCap = new THREE.Mesh(ls.front ? shoulderMuscleGeo : haunchMuscleGeo, peltMat);
+    shoulderCap.position.set(ls.x > 0 ? -0.015 : 0.015, -0.04, ls.front ? 0.01 : -0.02);
+    shoulderCap.rotation.x = ls.front ? 0.28 : -0.35;
+    shoulderCap.castShadow = castShadows;
+    legRoot.add(shoulderCap);
+
+    // Upper limb angled along canine shoulder/femur bone line
     const upper = new THREE.Mesh(upperLegGeo, peltMat);
-    upper.position.y = -0.16;
-    upper.rotation.x = ls.front ? 0.14 : -0.24;
+    upper.position.set(0, -0.17, ls.front ? -0.03 : 0.04);
+    upper.rotation.x = ls.front ? 0.28 : -0.44;
     upper.castShadow = castShadows;
     legRoot.add(upper);
 
+    // Pronounced canine elbow (back) / hock (rearward knee) joint
+    const jointZ = ls.front ? -0.075 : -0.07;
+    const jointY = ls.front ? -0.3 : -0.29;
+    const kneeCap = new THREE.Mesh(jointCapGeo, darkFurMat);
+    kneeCap.position.set(0, jointY, jointZ);
+    legRoot.add(kneeCap);
+
+    // Tapered forearm / hock-to-pastern lower leg
     const lower = new THREE.Mesh(lowerLegGeo, darkFurMat);
-    lower.position.set(0, -0.4, ls.front ? 0.04 : -0.04);
-    lower.rotation.x = ls.front ? -0.1 : 0.16;
+    lower.position.set(0, -0.41, ls.front ? -0.01 : -0.015);
+    lower.rotation.x = ls.front ? -0.24 : 0.34;
     lower.castShadow = castShadows;
     legRoot.add(lower);
 
     const paw = new THREE.Mesh(pawGeo, darkFurMat);
-    paw.position.set(0, -0.525, ls.front ? 0.08 : 0.02);
+    paw.position.set(0, -0.53, ls.front ? 0.065 : 0.045);
     paw.receiveShadow = true;
     paw.castShadow = castShadows;
     legRoot.add(paw);
@@ -612,12 +689,47 @@ function buildArsenalRackWall(
     arsenal.add(shelf);
   }
 
-  // Sculpted 3D Greatswords & Blades horizontally displayed on top two shelves
-  const bladeGeo = trackGeo(new THREE.BoxGeometry(1.52, 0.095, 0.026));
-  const hiltGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.36, 8));
+  // Sculpted beveled 3D Greatswords & Blades horizontally displayed on top two shelves
+  const swordBladeShape = new THREE.Shape();
+  swordBladeShape.moveTo(-0.74, -0.052);
+  swordBladeShape.lineTo(0.56, -0.044);
+  swordBladeShape.lineTo(0.8, 0);
+  swordBladeShape.lineTo(0.56, 0.044);
+  swordBladeShape.lineTo(-0.74, 0.052);
+  swordBladeShape.closePath();
+  const bladeGeo = trackGeo(
+    new THREE.ExtrudeGeometry(swordBladeShape, {
+      depth: 0.018,
+      bevelEnabled: true,
+      bevelSize: 0.008,
+      bevelThickness: 0.006,
+      bevelSegments: 2,
+    })
+  );
+  bladeGeo.center();
+
+  const hiltGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.36, 12));
   hiltGeo.rotateZ(Math.PI / 2);
-  const guardGeo = trackGeo(new THREE.BoxGeometry(0.048, 0.28, 0.06));
-  const pommelGeo = trackGeo(new THREE.SphereGeometry(0.042, 8, 8));
+
+  const guardShape = new THREE.Shape();
+  guardShape.moveTo(-0.022, -0.16);
+  guardShape.quadraticCurveTo(0.035, -0.05, 0.028, 0);
+  guardShape.quadraticCurveTo(0.035, 0.05, -0.022, 0.16);
+  guardShape.lineTo(-0.045, 0.12);
+  guardShape.lineTo(-0.032, 0);
+  guardShape.lineTo(-0.045, -0.12);
+  guardShape.closePath();
+  const guardGeo = trackGeo(
+    new THREE.ExtrudeGeometry(guardShape, {
+      depth: 0.048,
+      bevelEnabled: true,
+      bevelSize: 0.006,
+      bevelThickness: 0.006,
+      bevelSegments: 2,
+    })
+  );
+  guardGeo.center();
+  const pommelGeo = trackGeo(new THREE.OctahedronGeometry(0.046, 1));
 
   const rackSlots = [
     { x: -0.45, y: 2.98, scale: 1.02 },
@@ -938,7 +1050,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     const modelFactory = new ModelFactory3D(
       texturePack,
       !isSoftwareGl && initSettings.shadowsEnabled && initSettings.performanceMode !== 'mobile_eco',
-      isMobile || isSoftwareGl || initSettings.performanceMode === 'mobile_eco'
+      false
     );
 
     const hallGeos: THREE.BufferGeometry[] = [];
@@ -1221,9 +1333,30 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     );
     const brazierPedGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.26, 1.05, 8));
     const emberPileGeo = trackGeo(new THREE.SphereGeometry(0.24, 10, 8));
-    const flameConeGeo = trackGeo(new THREE.ConeGeometry(0.22, 0.65, 8));
+    const flamePlumeGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.0, 0.0),
+          new THREE.Vector2(0.16, 0.08),
+          new THREE.Vector2(0.13, 0.24),
+          new THREE.Vector2(0.07, 0.42),
+          new THREE.Vector2(0.015, 0.56),
+          new THREE.Vector2(0.0, 0.62),
+        ],
+        10
+      )
+    );
+    const flameCoreMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
 
-    const brazierFlames: THREE.Mesh[] = [];
+    const brazierFlames: THREE.Group[] = [];
     for (const bx of [-3.15, 2.95]) {
       const bz = bx < 0 ? -0.4 : -1.2;
       const bGroup = new THREE.Group();
@@ -1243,10 +1376,23 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       coals.position.y = 1.24;
       bGroup.add(coals);
 
-      const flame = new THREE.Mesh(flameConeGeo, flameMat);
-      flame.position.y = 1.56;
-      bGroup.add(flame);
-      brazierFlames.push(flame);
+      // Multi-tongue sculpted fire cluster (bright core + twisting outer flame tongues)
+      const flameCluster = new THREE.Group();
+      flameCluster.position.y = 1.22;
+      const coreMesh = new THREE.Mesh(flamePlumeGeo, flameCoreMat);
+      coreMesh.scale.set(0.75, 0.85, 0.75);
+      flameCluster.add(coreMesh);
+      const tongueAngles = [0, 2.09, 4.18];
+      for (let t = 0; t < tongueAngles.length; t++) {
+        const ang = tongueAngles[t];
+        const tongue = new THREE.Mesh(flamePlumeGeo, flameMat);
+        tongue.position.set(Math.cos(ang) * 0.08, 0.02, Math.sin(ang) * 0.08);
+        tongue.rotation.set(Math.sin(ang) * 0.16, ang, Math.cos(ang) * 0.18);
+        tongue.scale.set(0.78, 0.86 + (t % 2) * 0.18, 0.78);
+        flameCluster.add(tongue);
+      }
+      bGroup.add(flameCluster);
+      brazierFlames.push(flameCluster);
 
       scene.add(bGroup);
     }
@@ -1516,7 +1662,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         for (let i = 0; i < brazierFlames.length; i++) {
           const fl = brazierFlames[i];
           const fWave = 1 + Math.sin(elapsedSec * (9 + i * 2.1)) * 0.14;
-          fl.scale.set(0.95, fWave, 0.95);
+          fl.scale.set(0.96, fWave, 0.96);
+          fl.rotation.y = elapsedSec * 1.6 + i * 1.2;
           fl.rotation.z = Math.sin(elapsedSec * 5.2 + i) * 0.08;
         }
 
@@ -1730,12 +1877,21 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.eggMesh = eggMesh;
     }
 
+    const swapProxy = createHallPlayerProxy();
+    heroRig.update(swapProxy, 0.016, 0.016);
+    heroRig.auraRing.visible = false;
+
     if (!rt.isSoftwareGl) {
       try {
         rt.renderer.compile(rt.scene, rt.camera);
       } catch {
         // ignore compile warning
       }
+    }
+    try {
+      rt.renderer.render(rt.scene, rt.camera);
+    } catch {
+      // ignore if context temporarily unavailable
     }
   }, [heroId, activeDragonId, activeDragonLevel, previewEggId]);
 

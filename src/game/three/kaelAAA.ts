@@ -5,8 +5,9 @@ import { CompanionDragonEntity, PlayerEntity } from '../engine';
 import { computeBloomEmissiveIntensity } from './materials';
 import {
   attachHeroEquipmentVisuals,
+  buildArticulatedHandRig,
   buildDetailedHumanEyesAndEars,
-  buildSculptedHandGroup,
+  createAnatomicalJointBridgeGeo,
   createAnatomicalLimbGeo,
   createAnatomicalPelvisGeo,
   createAnatomicalTorsoGeo,
@@ -14,6 +15,9 @@ import {
   createHairStrandMaps,
   createSculptedHumanHeadGeo,
   createTaperedHairLockGeo,
+  FaceRigHandle,
+  FacialExpressionState,
+  HandRigHandle,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
 import type { MountPoseState } from './models3d';
@@ -61,6 +65,8 @@ export interface KaelAAAHeroHandle {
   cape: THREE.Group;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
+  faceRig?: FaceRigHandle;
+  hands?: { left?: HandRigHandle; right?: HandRigHandle };
   hitFlashMeshes: THREE.MeshStandardMaterial[];
   specialSpinTimer: number;
   lastSpecialCooldown: number;
@@ -734,13 +740,13 @@ function createSculptedBootGeo(): THREE.ExtrudeGeometry {
 function createKnightBeardGeo(): THREE.LatheGeometry {
   const geo = new THREE.LatheGeometry(
     [
-      new THREE.Vector2(0.0, -0.095),
-      new THREE.Vector2(0.036, -0.072),
-      new THREE.Vector2(0.068, -0.025),
-      new THREE.Vector2(0.078, 0.028),
-      new THREE.Vector2(0.074, 0.062),
+      new THREE.Vector2(0.0, -0.078),
+      new THREE.Vector2(0.036, -0.06),
+      new THREE.Vector2(0.066, -0.022),
+      new THREE.Vector2(0.074, 0.008),
+      new THREE.Vector2(0.068, 0.018),
     ],
-    14,
+    18,
     -Math.PI * 0.56,
     Math.PI * 1.12
   );
@@ -1143,14 +1149,14 @@ export function buildKaelAAAHeroRig(
   );
 
   // --- Shared Sculpted Anatomical Geometries (Sleek 1:8.0 Knight Proportions, Zero Boxes) ---
-  const segS = isMobileEco ? 12 : 16;
-  const segR = isMobileEco ? 10 : 14;
-  const segT = isMobileEco ? 16 : 24;
-  const segL = isMobileEco ? 14 : 20;
+  const segS = isMobileEco ? 14 : 18;
+  const segR = isMobileEco ? 14 : 20;
+  const segT = isMobileEco ? 20 : 28;
+  const segL = isMobileEco ? 18 : 24;
 
   const sphereGeo = trackGeo(new THREE.SphereGeometry(0.5, segS, segR));
   const cylGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, segR));
-  const coneGeo = trackGeo(new THREE.ConeGeometry(0.5, 1, isMobileEco ? 8 : 12));
+  const coneGeo = trackGeo(new THREE.ConeGeometry(0.5, 1, isMobileEco ? 10 : 14));
   const octaGeo = trackGeo(new THREE.OctahedronGeometry(0.5, 0));
   const torusGeo = trackGeo(new THREE.TorusGeometry(0.5, 0.042, isMobileEco ? 7 : 10, segT));
 
@@ -1478,13 +1484,8 @@ export function buildKaelAAAHeroRig(
 
   addMesh(torsoPivot, cuirassGeo, blackSteelMat, 1.0, 1.0, 0.76, 0, -0.03, 0);
 
-  // Sculpted pectoral plates + back plates + golden chest trim lines
+  // Sculpted back plates & golden collar trim (chest contours come cleanly from sculpted cuirassGeo)
   for (const side of [-1, 1] as const) {
-    const pec = addMesh(torsoPivot, pecPlateGeo, blackSteelMat, 1.0, 1.0, 1.0, side * 0.092, 0.4, 0.152);
-    pec.rotation.set(-0.14, side * 0.24, side * 0.08);
-    const pecRim = addMesh(torsoPivot, pecPlateGeo, goldTrimMat, 1.05, 1.04, 0.42, side * 0.092, 0.4, 0.144);
-    pecRim.rotation.set(-0.14, side * 0.24, side * 0.08);
-
     const backPlate = addMesh(torsoPivot, pecPlateGeo, blackSteelMat, 0.92, 0.96, 0.9, side * 0.082, 0.4, -0.135);
     backPlate.rotation.set(0.12, -side * 0.22, -side * 0.08);
     const collarRim = addMesh(torsoPivot, strapPlateGeo, goldTrimMat, 0.9, 0.5, 1.2, side * 0.092, 0.54, 0.142);
@@ -1524,14 +1525,14 @@ export function buildKaelAAAHeroRig(
     addMesh(torsoPivot, sphereGeo, goldTrimMat, 0.022, 0.022, 0.018, 0, 0.08 + i * 0.074, 0.138 + i * 0.01);
   }
 
-  // Diagonal Leather Chest Baldric Strap + Golden Clasp Brooch (right collar) + Center Gold Buckle
+  // Diagonal Leather Chest Baldric Strap + Golden Clasp Brooch (right collar) + Circular Gold Ring Clasp
   addMesh(torsoPivot, baldricGeo, leatherMat, 1.0, 1.0, 0.72, 0, 0, 0);
   const rightCollarBrooch = addMesh(torsoPivot, torusGeo, goldTrimMat, 0.078, 0.078, 0.18, -0.138, 0.548, 0.145);
   rightCollarBrooch.rotation.set(-0.22, -0.32, 0);
   addMesh(torsoPivot, sphereGeo, goldTrimMat, 0.052, 0.052, 0.028, -0.138, 0.548, 0.148);
-  const chestStrapBuckle = addMesh(torsoPivot, buckleGeo, goldTrimMat, 0.85, 0.85, 0.9, -0.022, 0.365, 0.182);
-  chestStrapBuckle.rotation.set(-0.08, -0.06, 0.42);
-  addMesh(chestStrapBuckle, sphereGeo, leatherMat, 0.034, 0.034, 0.024, 0, 0, 0.01);
+  const chestStrapRing = addMesh(torsoPivot, torusGeo, goldTrimMat, 0.088, 0.088, 0.16, -0.02, 0.36, 0.178);
+  chestStrapRing.rotation.set(-0.1, -0.06, 0);
+  addMesh(chestStrapRing, sphereGeo, leatherMat, 0.028, 0.028, 0.02, 0, 0, 0.008);
 
   // Left-Chest Heraldic Dragon Shield Badge (exact placement from illustration)
   const chestBadge = new THREE.Group();
@@ -1641,14 +1642,25 @@ export function buildKaelAAAHeroRig(
     })
   );
   addMesh(head, kaelSkullGeo, skinMat, 1, 1, 1, 0, 0.04, 0.008);
-  addMesh(head, beardGeo, beardHairMat, 1.04, 0.96, 1.12, 0, -0.016, 0.022);
+  addMesh(head, beardGeo, beardHairMat, 0.98, 0.92, 1.0, 0, -0.029, 0.012);
 
-  // Contoured moustache + anatomical eyes, eyelids, brows & sculpted human ears
+  // Tapered sculpted moustache arched cleanly above upper lip + full articulated FaceRig (lips, mouth, teeth, tongue, jaw, eyes, lids, brows, ears)
+  const stacheGeo = trackGeo(
+    createTaperedHairLockGeo(
+      [
+        new THREE.Vector3(0.004, 0.019, 0.105),
+        new THREE.Vector3(0.021, 0.015, 0.102),
+        new THREE.Vector3(0.036, 0.001, 0.092),
+      ],
+      0.0068,
+      0.0048,
+      6
+    )
+  );
   for (const side of [-1, 1] as const) {
-    const stache = addMesh(head, sphereGeo, beardHairMat, 0.036, 0.014, 0.015, side * 0.021, -0.003, 0.106);
-    stache.rotation.z = side * -0.22;
+    addMesh(head, stacheGeo, beardHairMat, side, 1, 1, 0, 0, 0);
   }
-  buildDetailedHumanEyesAndEars(head, {
+  const faceRig = buildDetailedHumanEyesAndEars(head, {
     eyeOffsetX: 0.036,
     eyeOffsetY: 0.052,
     eyeOffsetZ: 0.104,
@@ -1659,6 +1671,12 @@ export function buildKaelAAAHeroRig(
     trackGeo,
     trackMat,
     eyebrowArchTilt: -0.24,
+    skinPreset: 'warrior',
+    headCenterY: 0.04,
+    headCenterZ: 0.008,
+    headWidth: 0.098,
+    headHeight: 0.122,
+    headDepth: 0.106,
   });
   const cheekScarGeo = trackGeo(new THREE.CapsuleGeometry(0.0032, 0.034, 3, 5));
   const cheekScar = addMesh(head, cheekScarGeo, scarMat, 1, 1, 0.7, 0.05, 0.04, 0.096);
@@ -1682,10 +1700,10 @@ export function buildKaelAAAHeroRig(
       1.0,
       1.0,
       i * 0.021,
-      0.136 - absI * 0.008,
-      0.064 - absI * 0.012
+      0.122 - absI * 0.008,
+      0.072 - absI * 0.012
     );
-    lock.rotation.set(0.12, i * 0.13, i * 0.07);
+    lock.rotation.set(0.08, i * 0.13, i * 0.07);
   }
 
   // Layered swept nape & temple hair locks
@@ -1706,10 +1724,10 @@ export function buildKaelAAAHeroRig(
   }
 
   // Signature swept forelocks & sculpted sideburns blending smoothly into dark beard
-  const forelock = addMesh(head, hairForelockGeo, beardHairMat, 1.0, 1.0, 1.0, -0.024, 0.124, 0.074);
-  forelock.rotation.set(0.5, 0.2, -0.22);
-  const forelockR = addMesh(head, hairForelockGeo, beardHairMat, -0.85, 0.9, 0.9, 0.028, 0.12, 0.072);
-  forelockR.rotation.set(0.55, -0.18, 0.24);
+  const forelock = addMesh(head, hairForelockGeo, beardHairMat, 1.0, 1.0, 1.0, -0.022, 0.108, 0.082);
+  forelock.rotation.set(0.45, 0.2, -0.22);
+  const forelockR = addMesh(head, hairForelockGeo, beardHairMat, -0.85, 0.9, 0.9, 0.026, 0.106, 0.08);
+  forelockR.rotation.set(0.5, -0.18, 0.24);
   for (const side of [-1, 1] as const) {
     const sideburn = addMesh(head, hairForelockGeo, beardHairMat, side * 0.85, 1.05, 0.85, side * 0.084, 0.066, 0.036);
     sideburn.rotation.set(1.22, side * 0.18, side * -0.12);
@@ -1741,8 +1759,11 @@ export function buildKaelAAAHeroRig(
   cape.add(capeSeg1);
   torsoPivot.add(cape);
 
-  // --- 7. LONGER PROPORTIONAL ARTICULATED ARMS (SHOULDER -> ELBOW/FOREARM -> VAMBRACE -> GAUNTLET) ---
-  const buildArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
+  // --- 7. LONGER PROPORTIONAL ARTICULATED ARMS (SHOULDER -> ELBOW/FOREARM -> VAMBRACE -> 5-FINGER GAUNTLET) ---
+  const elbowBridgeGeo = trackGeo(createAnatomicalJointBridgeGeo(0.052, isMobileEco));
+  const buildArm = (
+    side: -1 | 1
+  ): { arm: THREE.Group; forearm: THREE.Group; handRig: HandRigHandle } => {
     const arm = new THREE.Group();
     arm.position.set(side * (shoulderX + 0.008), 0.505, 0);
 
@@ -1756,15 +1777,16 @@ export function buildKaelAAAHeroRig(
     forearm.position.set(0, -0.34, 0);
     arm.add(forearm);
 
-    // Sculpted elbow couter & contoured steel vambrace with golden trim accent
-    addMesh(forearm, sphereGeo, blackSteelMat, 0.106, 0.106, 0.106, side * 0.02, 0.0, -0.02);
+    // Anatomical elbow joint bridge + couter plate & contoured steel vambrace with golden trim accent
+    addMesh(forearm, elbowBridgeGeo, obsidianUnderMat, 1.0, 1.0, 1.0, 0, 0.0, 0);
+    addMesh(forearm, pecPlateGeo, blackSteelMat, 0.36, 0.42, 0.42, side * 0.022, 0.004, -0.048);
     addMesh(forearm, vambraceGeo, blackSteelMat, 1.0, 1.02, 1.0, 0, -0.32, 0);
-    addMesh(forearm, sphereGeo, goldTrimMat, 0.032, 0.052, 0.018, 0, -0.17, 0.062);
+    addMesh(forearm, pecPlateGeo, goldTrimMat, 0.2, 0.32, 0.26, 0, -0.17, 0.056);
     const wristRim = addMesh(forearm, torusGeo, goldTrimMat, 0.116, 0.116, 0.18, 0, -0.29, 0);
     wristRim.rotation.x = Math.PI / 2;
 
-    // Proportional articulated armored gauntlet hand (wrist aligned naturally at hip level)
-    const gauntletHand = buildSculptedHandGroup({
+    // Proportional articulated 5-finger armored gauntlet hand (wrist aligned naturally at hip level)
+    const handRig = buildArticulatedHandRig({
       palmMat: blackSteelMat,
       fingerMat: blackSteelMat,
       knuckleMat: goldTrimMat,
@@ -1773,11 +1795,17 @@ export function buildKaelAAAHeroRig(
       gripCurl: side === 1 ? 0.88 : 0.45,
       trackGeo,
     });
-    gauntletHand.position.set(0, -0.34, 0.018);
-    gauntletHand.rotation.x = 0.28;
-    forearm.add(gauntletHand);
+    handRig.group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        child.castShadow = castShadows;
+        child.receiveShadow = true;
+      }
+    });
+    handRig.group.position.set(0, -0.34, 0.018);
+    handRig.group.rotation.x = 0.28;
+    forearm.add(handRig.group);
 
-    return { arm, forearm };
+    return { arm, forearm, handRig };
   };
   const leftArmRig = buildArm(-1);
   const rightArmRig = buildArm(1);
@@ -1785,6 +1813,8 @@ export function buildKaelAAAHeroRig(
   const rightArm = rightArmRig.arm;
   const leftForearm = leftArmRig.forearm;
   const rightForearm = rightArmRig.forearm;
+  const leftHandRig = leftArmRig.handRig;
+  const rightHandRig = rightArmRig.handRig;
   torsoPivot.add(leftArm, rightArm);
 
   // --- 8. ESPADA RÚNICA — LÂMINA DA VIGÍLIA (Broad Steel Greatsword with Gold Guard & Cyan Runic Fuller) ---
@@ -1905,6 +1935,8 @@ export function buildKaelAAAHeroRig(
     cape,
     shieldDome,
     auraRing,
+    faceRig,
+    hands: { left: leftHandRig, right: rightHandRig },
     hitFlashMeshes,
     specialSpinTimer: 0,
     lastSpecialCooldown: 0,
@@ -2355,6 +2387,32 @@ export function buildKaelAAAHeroRig(
 
       auraRing.rotation.z = elapsedSec * 0.65;
 
+      // Facial expressions (blink, brow furrow, jaw roar/battle cry) & 5-finger articulation
+      const faceExpr: FacialExpressionState =
+        heroFlashCountdown > 0 || showcaseAction === 'damage'
+          ? 'damage'
+          : player.swingAnimTimer > 0 ||
+              isShowcaseAttack ||
+              rig.specialSpinTimer > 0 ||
+              isShowcaseSpecial
+            ? 'attack'
+            : defendShieldActive
+              ? 'defend'
+              : showcaseAction === 'victory'
+                ? 'victory'
+                : moveWeight > 0.25
+                  ? 'move'
+                  : 'idle';
+      faceRig.update(faceExpr, elapsedSec, dt, 1.0);
+      rightHandRig.setPose(
+        faceExpr === 'attack' ? 0.98 : 0.88,
+        faceExpr === 'attack' ? 0.02 : 0.05
+      );
+      leftHandRig.setPose(
+        defendShieldActive ? 0.85 : faceExpr === 'victory' ? 0.25 : 0.48 + breath * 0.06,
+        faceExpr === 'victory' ? 0.14 : 0.07
+      );
+
       // Crisp 80ms Emissive Hit Flash
       const flashActive = heroFlashCountdown > 0;
       const flashHex = heroFlashCountdown > 0.04 ? 0xffffff : 0xef4444;
@@ -2712,18 +2770,44 @@ export function buildCompanionDragonAAARig(
   snout.position.set(0, -s * 0.02, s * 0.4);
   headGroup.add(snout);
 
-  // Articulated Lower Jaw with Glowing Fiery Maw Energy
+  // Articulated Lower Jaw with Sculpted Mandible, Fangs & Glowing Fiery Tongue
   const lowerJaw = new THREE.Group();
   lowerJaw.position.set(0, -s * 0.12, s * 0.12);
-  const jawBone = new THREE.Mesh(skullGeo, bellyPlateMat);
-  jawBone.scale.set(s * 0.54, s * 0.26, s * 0.74);
+  const compMandibleGeo = trackGeo(new THREE.SphereGeometry(s * 0.22, 14, 10));
+  const jmPos = compMandibleGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < jmPos.count; i++) {
+    const vx = jmPos.getX(i);
+    const vy = jmPos.getY(i);
+    const vz = jmPos.getZ(i);
+    const nz = vz / (s * 0.22);
+    const newX = vx * (nz > 0 ? 0.92 * (1 - nz * 0.42) : 1.04);
+    const newY = vy * 0.42;
+    const newZ = vz * 1.65;
+    jmPos.setXYZ(i, newX, newY, newZ);
+  }
+  compMandibleGeo.computeVertexNormals();
+  const jawBone = new THREE.Mesh(compMandibleGeo, bellyPlateMat);
   jawBone.position.set(0, -s * 0.02, s * 0.26);
   lowerJaw.add(jawBone);
-  // Fiery mouth energy core
+
+  // Fiery mouth tongue & maw energy core
   const mouthFireCore = new THREE.Mesh(sphereGeo, glowEyeMat);
-  mouthFireCore.scale.set(s * 0.22, s * 0.12, s * 0.28);
-  mouthFireCore.position.set(0, s * 0.04, s * 0.24);
+  mouthFireCore.scale.set(s * 0.16, s * 0.07, s * 0.34);
+  mouthFireCore.position.set(0, s * 0.02, s * 0.26);
   lowerJaw.add(mouthFireCore);
+
+  const compFangGeo = trackGeo(new THREE.ConeGeometry(s * 0.028, s * 0.11, 7));
+  for (const side of [-1, 1] as const) {
+    const uf = new THREE.Mesh(compFangGeo, boneHornMat);
+    uf.position.set(side * s * 0.11, -s * 0.1, s * 0.52);
+    uf.rotation.x = Math.PI;
+    headGroup.add(uf);
+
+    const lf = new THREE.Mesh(compFangGeo, boneHornMat);
+    lf.scale.setScalar(0.8);
+    lf.position.set(side * s * 0.09, s * 0.03, s * 0.4);
+    lowerJaw.add(lf);
+  }
   headGroup.add(lowerJaw);
 
   // Glowing Eyes + Swept Pointed Horns (scale & crown complexity grow per Evolution Stage)

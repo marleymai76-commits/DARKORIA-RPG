@@ -20,9 +20,6 @@ import {
 import { MAP_LOOKUP } from '../data/maps';
 import {
   evaluateSeason2Unlock,
-  getSeason2CharactersForTerritory,
-  getSeason2MonstersForTerritory,
-  getSeason2SideStagesForTerritory,
   SEASON2_CONTENT_SUMMARY,
   SEASON2_LOCK_MESSAGE,
 } from '../data/season2Progression';
@@ -312,66 +309,6 @@ export function WorldMapScreen({
                     </span>
                   </div>
                 </div>
-
-                {(() => {
-                  const tNum = selectedS2Tile.territoryNumber ?? 6;
-                  const tMonsters = getSeason2MonstersForTerritory(tNum);
-                  const tChars = getSeason2CharactersForTerritory(tNum);
-                  const tStages = getSeason2SideStagesForTerritory(tNum);
-                  return (
-                    <div className="rounded-xl bg-[#0B0E1A] border border-sky-500/20 p-3.5 space-y-2.5 text-xs">
-                      {tMonsters.length > 0 && (
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-1">
-                            Monstros Exclusivos da Região ({tMonsters.length})
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {tMonsters.map((m) => (
-                              <span
-                                key={m.id}
-                                className="px-2 py-0.5 rounded bg-sky-950/50 border border-sky-500/30 text-[10px] text-sky-100"
-                              >
-                                {m.name} · Nv.{m.levelRange[0]}–{m.levelRange[1]}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {tChars.length > 0 && (
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300 mb-1">
-                            Personagens da História Paralela ({tChars.length})
-                          </div>
-                          <div className="space-y-1">
-                            {tChars.map((ch) => (
-                              <div key={ch.id} className="text-[11px] text-slate-200">
-                                <span className="font-semibold text-amber-200">{ch.name}</span> — {ch.title}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {tStages.length > 0 && (
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 mb-1">
-                            Fases Secundárias ({tStages.length} neste território · {SEASON2_CONTENT_SUMMARY.sideStagesCount} no total)
-                          </div>
-                          <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
-                            {tStages.map((st) => (
-                              <div
-                                key={st.id}
-                                className="rounded bg-black/30 border border-white/5 px-2 py-1 text-[10px] text-slate-300 flex items-center justify-between gap-2"
-                              >
-                                <span className="truncate">{st.title}</span>
-                                <span className="text-amber-300 font-mono-num shrink-0">Nv.{st.recommendedLevel}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
 
                 {!s2Access.unlocked && (
                   <div className="rounded-xl border border-amber-500/45 bg-[#1B1220] p-3.5 space-y-2 text-xs">

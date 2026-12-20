@@ -1012,35 +1012,87 @@ export function buildDistinctDragonAAARig(
   jawPivot.position.set(0, -0.055, 0.06);
   headPivot.add(jawPivot);
 
-  const jawGeo = trackGeo(new THREE.ConeGeometry(0.115, 0.44, isMobileEco ? 8 : 12));
-  jawGeo.rotateX(Math.PI * 0.5);
-  const lowerJaw = makeMesh(jawGeo, bellyMat, 0, -0.015, 0.2);
-  lowerJaw.scale.set(0.86, 0.46, 1.0);
+  const createSculptedDragonMandibleGeo = (): THREE.BufferGeometry => {
+    const geo = new THREE.SphereGeometry(0.145, isMobileEco ? 14 : 18, isMobileEco ? 10 : 12);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const nx = v.x / 0.145;
+      const ny = v.y / 0.145;
+      const nz = v.z / 0.145;
+      v.x *= 0.72;
+      v.y *= 0.44;
+      v.z *= 1.62;
+      if (nz > 0) {
+        v.x *= 1 - nz * 0.48;
+        v.y *= 1 - nz * 0.32;
+        if (ny < -0.15 && Math.abs(nx) < 0.45) {
+          v.y -= 0.012;
+        }
+      } else {
+        v.x *= 1.12;
+      }
+      if (ny > 0.15 && Math.abs(nx) < 0.52 && nz > -0.2) {
+        v.y -= 0.016 * (1 - Math.abs(nx) / 0.52);
+      }
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const jawGeo = trackGeo(createSculptedDragonMandibleGeo());
+  const lowerJaw = makeMesh(jawGeo, bellyMat, 0, -0.018, 0.18);
   jawPivot.add(lowerJaw);
 
-  // Curved Dragon Fangs (Upper & Lower)
-  const fangGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.058, 6));
+  // Sculpted Dragon Tongue inside Mandible
+  const tongueGeo = trackGeo(new THREE.SphereGeometry(0.052, 10, 8));
+  tongueGeo.scale(0.86, 0.36, 2.65);
+  const dragonTongueMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x9f2836,
+      emissive: glowCol,
+      emissiveIntensity: 0.32,
+      roughness: 0.34,
+      metalness: 0.08,
+    })
+  );
+  const dragonTongue = makeMesh(tongueGeo, dragonTongueMat, 0, 0.008, 0.2);
+  dragonTongue.rotation.x = 0.08;
+  jawPivot.add(dragonTongue);
+
+  // Curved Dragon Fangs (Upper & Lower Dental Arch)
+  const fangGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.058, 8));
   const ivoryFangMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xf1eee9, roughness: 0.24, metalness: 0.12 })
   );
   for (const side of [-1, 1] as const) {
-    const uf1 = makeMesh(fangGeo, ivoryFangMat, side * 0.056, -0.045, 0.34);
+    const uf1 = makeMesh(fangGeo, ivoryFangMat, side * 0.052, -0.045, 0.35);
     uf1.rotation.x = Math.PI;
     headPivot.add(uf1);
 
-    const uf2 = makeMesh(fangGeo, ivoryFangMat, side * 0.068, -0.045, 0.24);
-    uf2.scale.setScalar(0.8);
+    const uf2 = makeMesh(fangGeo, ivoryFangMat, side * 0.068, -0.045, 0.25);
+    uf2.scale.setScalar(0.82);
     uf2.rotation.x = Math.PI;
     headPivot.add(uf2);
 
-    const lf = makeMesh(fangGeo, ivoryFangMat, side * 0.046, 0.015, 0.3);
-    lf.scale.setScalar(0.75);
-    jawPivot.add(lf);
+    const uf3 = makeMesh(fangGeo, ivoryFangMat, side * 0.076, -0.042, 0.16);
+    uf3.scale.setScalar(0.68);
+    uf3.rotation.x = Math.PI;
+    headPivot.add(uf3);
+
+    const lf1 = makeMesh(fangGeo, ivoryFangMat, side * 0.044, 0.014, 0.31);
+    lf1.scale.setScalar(0.76);
+    jawPivot.add(lf1);
+
+    const lf2 = makeMesh(fangGeo, ivoryFangMat, side * 0.062, 0.012, 0.21);
+    lf2.scale.setScalar(0.62);
+    jawPivot.add(lf2);
   }
 
   // Fiery Inner Throat Glow Mesh (pulses during breath/attack)
   const throatGlow = makeMesh(
-    trackGeo(new THREE.SphereGeometry(0.065, 8, 6)),
+    trackGeo(new THREE.SphereGeometry(0.065, 10, 8)),
     eyeGlowMat,
     0,
     -0.018,
@@ -1595,21 +1647,53 @@ export function buildDistinctDragonAAARig(
   cantle.rotation.x = 0.38;
   saddleGroup.add(cantle);
 
-  // Lateral Saddle Skirt Flaps & Golden Stirrups
-  const saddleFlapGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.22, 0.26));
-  const stirrupRingGeo = trackGeo(new THREE.TorusGeometry(0.055, 0.012, 6, 12));
+  // Contoured Beveled Leather Saddle Skirts & Golden Stirrups
+  const flapShape = new THREE.Shape();
+  flapShape.moveTo(-0.13, 0.1);
+  flapShape.quadraticCurveTo(0, 0.12, 0.13, 0.1);
+  flapShape.quadraticCurveTo(0.14, -0.05, 0.09, -0.12);
+  flapShape.quadraticCurveTo(0, -0.14, -0.09, -0.12);
+  flapShape.quadraticCurveTo(-0.14, -0.05, -0.13, 0.1);
+  flapShape.closePath();
+  const saddleFlapGeo = trackGeo(
+    new THREE.ExtrudeGeometry(flapShape, {
+      depth: 0.022,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      bevelSize: 0.008,
+      bevelThickness: 0.008,
+    })
+  );
+  saddleFlapGeo.center();
+  saddleFlapGeo.rotateY(Math.PI * 0.5);
+
+  const trimRailGeo = trackGeo(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.01, -0.13),
+        new THREE.Vector3(0.01, 0.022, 0),
+        new THREE.Vector3(0, 0.01, 0.13),
+      ]),
+      10,
+      0.014,
+      8,
+      false
+    )
+  );
+  const stirrupRingGeo = trackGeo(new THREE.TorusGeometry(0.055, 0.012, 8, 14));
   for (const side of [-1, 1] as const) {
     const flap = makeMesh(saddleFlapGeo, saddleBaseMat, side * 0.21, -0.08, 0.02);
     flap.rotation.z = side * 0.26;
     saddleGroup.add(flap);
 
     const trimRail = makeMesh(
-      trackGeo(new THREE.BoxGeometry(0.018, 0.03, 0.28)),
+      trimRailGeo,
       saddleTrimMat,
       side * 0.22,
       -0.02,
       0.02
     );
+    trimRail.scale.x = side;
     trimRail.rotation.z = side * 0.26;
     saddleGroup.add(trimRail);
 

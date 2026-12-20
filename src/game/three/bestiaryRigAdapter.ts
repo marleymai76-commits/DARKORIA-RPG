@@ -38,15 +38,23 @@ export function applyBestiaryVisualProfile(
   root.scale.set(sx, sy, sz);
 
   let meshIdx = 0;
+  const clonedVariantMats: THREE.Material[] = Array.isArray(root.userData.clonedVariantMats)
+    ? (root.userData.clonedVariantMats as THREE.Material[])
+    : [];
+
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
+    if (mesh.userData?.preserveDetailMaterial) {
+      return;
+    }
+
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const clonedMats = mats.map((m) => {
-      if (m instanceof THREE.MeshStandardMaterial) {
+      if (m instanceof THREE.MeshStandardMaterial && !m.userData?.preserveDetailMaterial) {
         const mat = m.clone();
         const isAccent = meshIdx % 3 === 1;
         mat.color.copy(isAccent ? secondary : primary);
@@ -56,6 +64,7 @@ export function applyBestiaryVisualProfile(
           mat.emissive.copy(emissive);
           mat.emissiveIntensity = def.isRegionalBoss ? 0.52 : def.tier === 'lendario' ? 0.36 : 0.2;
         }
+        clonedVariantMats.push(mat);
         return mat;
       }
       return m;
@@ -63,6 +72,8 @@ export function applyBestiaryVisualProfile(
     mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
     meshIdx += 1;
   });
+
+  root.userData.clonedVariantMats = clonedVariantMats;
 
   if (def.flyingHeight && def.flyingHeight > 0) {
     root.userData.bestiaryFlyingHeight = def.flyingHeight;

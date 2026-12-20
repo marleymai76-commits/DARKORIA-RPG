@@ -175,6 +175,7 @@ export class DarkoriaScene3D {
   private readonly backRimLight: THREE.DirectionalLight;
   private readonly heroLight: THREE.PointLight;
   private readonly heroRimLight: THREE.PointLight;
+  private readonly heroFaceFillLight: THREE.PointLight;
   private readonly heroFootRingGroup: THREE.Group;
   private readonly heroFootRingMat: THREE.MeshBasicMaterial;
   private readonly combatLightPool: Array<{
@@ -383,6 +384,12 @@ export class DarkoriaScene3D {
     this.heroRimLight.castShadow = false;
     this.heroRimLight.position.set(-2.2, 2.9, -2.4);
     this.scene.add(this.heroRimLight);
+
+    // Subtle frontal facial fill so 3D eyes, nose & sculpted lips remain crisp under isometric angles
+    this.heroFaceFillLight = new THREE.PointLight(0xfff1dc, 0.65, 6.5, 1.6);
+    this.heroFaceFillLight.castShadow = false;
+    this.heroFaceFillLight.position.set(0.55, 1.85, 1.85);
+    this.scene.add(this.heroFaceFillLight);
 
     // Discreet circular ground indicator ring under the hero's feet
     this.heroFootRingGroup = new THREE.Group();
@@ -1137,11 +1144,12 @@ export class DarkoriaScene3D {
     this.keyLight.target.position.set(this.camTargetX, 0, this.camTargetZ);
     this.keyLight.target.updateMatrixWorld();
 
-    // Organic enchanted hero aura flicker + soft rim backlight + foot indicator ring
+    // Organic enchanted hero aura flicker + soft rim backlight + facial fill + foot indicator ring
     const elapsedSafe = safeFinite(engine.elapsedSec, 0);
     this.heroLight.position.set(px, 2.35 + altWorld, pz);
     this.heroLight.intensity = 2.45 + Math.sin(elapsedSafe * 7.2) * 0.25;
     this.heroRimLight.position.set(px - 2.2, 2.9 + altWorld, pz - 2.4);
+    this.heroFaceFillLight.position.set(px + 0.55, 1.85 + altWorld, pz + 1.85);
     this.heroFootRingGroup.position.set(px, 0, pz);
     this.heroFootRingMat.opacity = 0.3 + Math.sin(elapsedSafe * 3.0) * 0.07;
   }
@@ -1694,6 +1702,11 @@ export class DarkoriaScene3D {
     this.enemyRigs.forEach((entry) => {
       if (entry.rig.root.visible) {
         entry.rig.lod?.update(this.camera);
+        const distSq = this.camera.position.distanceToSquared(entry.rig.root.position);
+        const showOrbitDetail = distSq < 26 * 26;
+        if (entry.rig.orbitGroup) entry.rig.orbitGroup.visible = showOrbitDetail;
+        if (entry.rig.secondaryOrbit) entry.rig.secondaryOrbit.visible = showOrbitDetail;
+        if (entry.rig.jawPivot) entry.rig.jawPivot.visible = distSq < 22 * 22;
       }
     });
 
@@ -2752,6 +2765,7 @@ export class DarkoriaScene3D {
     this.backRimLight.dispose();
     this.heroLight.dispose();
     this.heroRimLight.dispose();
+    this.heroFaceFillLight.dispose();
     for (const slot of this.combatLightPool) {
       slot.light.dispose();
     }

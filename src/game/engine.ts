@@ -96,11 +96,6 @@ import {
   sampleSeason2TerrainHeightMeters,
 } from '../data/season2World';
 import { ANDROID_MONSTER_PERF_BUDGET } from '../data/bestiaryExpansion';
-import {
-  getSeason2CharactersForTerritory,
-  getSeason2MonstersForTerritory,
-  resolveSeason2MonsterRuntimeSpec,
-} from '../data/season2Progression';
 
 export type OpenWorldCombatPhase = 'exploration' | 'battle';
 
@@ -112,12 +107,6 @@ export interface LiveMonsterGroup {
     count: number;
     level: number;
     isElite?: boolean;
-    season2MonsterId?: string;
-    displayName?: string;
-    tintHex?: string;
-    hpMult?: number;
-    dmgMult?: number;
-    scaleMult?: number;
   }>;
   totalLevel: number;
   x: number;
@@ -1170,35 +1159,6 @@ export class DarkoriaEngine {
       y: Math.round(npc.yPct * ws),
     }));
 
-    // Integrate Season 2 named parallel characters directly into their territories
-    if (tile.continentId === 'despertar_dos_ceus' && tile.territoryNumber) {
-      const s2Chars = getSeason2CharactersForTerritory(tile.territoryNumber);
-      s2Chars.forEach((ch, idx) => {
-        if (this.liveTileNpcs.some((entry) => entry.npc.id === ch.id)) return;
-        const accentColor =
-          ch.faction === 'antagonista'
-            ? '#F43F5E'
-            : ch.faction === 'neutro'
-              ? '#10B981'
-              : '#38BDF8';
-        this.liveTileNpcs.push({
-          npc: {
-            id: ch.id,
-            name: ch.name,
-            title: ch.title,
-            role: 'guia',
-            xPct: Math.min(0.82, 0.34 + idx * 0.12),
-            yPct: Math.min(0.76, 0.56 + (idx % 2) * 0.08),
-            accentColor,
-            greeting: ch.bio,
-            actionLabel: ch.faction === 'antagonista' ? 'Avaliar Ameaça' : 'Ouvir Relato Paralelo',
-          },
-          x: Math.round(Math.min(0.82, 0.34 + idx * 0.12) * ws),
-          y: Math.round(Math.min(0.76, 0.56 + (idx % 2) * 0.08) * ws),
-        });
-      });
-    }
-
     const bp = getSeason2BlueprintById(tile.id);
     this.liveSecrets = (bp?.secrets ?? []).map((sec) => ({
       id: sec.id,
@@ -1267,73 +1227,29 @@ export class DarkoriaEngine {
     };
     const prefix = biomePrefixes[tile.biome] ?? 'Bando Sombrio';
 
-    const s2TerritoryMonsters =
-      tile.continentId === 'despertar_dos_ceus' && tile.territoryNumber
-        ? getSeason2MonstersForTerritory(tile.territoryNumber)
-        : [];
-
     this.liveMonsterGroups = [];
     for (let i = 0; i < targetCount; i++) {
+      const primary = basePool[i % Math.max(1, basePool.length)];
+      const secondary = basePool[(i + 1) % Math.max(1, basePool.length)];
       const members: LiveMonsterGroup['members'] = [];
-      let groupName = `${prefix} #${i + 1}`;
-      let groupColor = i % 2 === 1 || tile.levelRange[0] >= 11 ? '#EF4444' : '#F59E0B';
-
-      if (s2TerritoryMonsters.length > 0) {
-        const s2Primary = s2TerritoryMonsters[i % s2TerritoryMonsters.length];
-        const specPrimary = resolveSeason2MonsterRuntimeSpec(s2Primary);
-        groupName = s2Primary.name;
-        groupColor = specPrimary.tintHex;
+      if (primary) {
         members.push({
-          monsterType: specPrimary.monsterType,
-          count: s2Primary.threatTier === 'lendario' ? 1 : s2Primary.threatTier === 'elite' ? 2 : 3,
-          level: s2Primary.levelRange[0],
-          isElite: specPrimary.isElite,
-          season2MonsterId: s2Primary.id,
-          displayName: s2Primary.name,
-          tintHex: specPrimary.tintHex,
-          hpMult: specPrimary.hpMult,
-          dmgMult: specPrimary.dmgMult,
-          scaleMult: specPrimary.scaleMult,
+          monsterType: primary.monsterType,
+          count: Math.max(2, Math.min(6, primary.count || 4)),
+          level: primary.level || tile.levelRange[0],
+          isElite: primary.isElite,
         });
-        if (s2TerritoryMonsters.length > 1) {
-          const s2Secondary = s2TerritoryMonsters[(i + 1) % s2TerritoryMonsters.length];
-          const specSecondary = resolveSeason2MonsterRuntimeSpec(s2Secondary);
-          members.push({
-            monsterType: specSecondary.monsterType,
-            count: 2,
-            level: s2Secondary.levelRange[0],
-            isElite: specSecondary.isElite,
-            season2MonsterId: s2Secondary.id,
-            displayName: s2Secondary.name,
-            tintHex: specSecondary.tintHex,
-            hpMult: specSecondary.hpMult,
-            dmgMult: specSecondary.dmgMult,
-            scaleMult: specSecondary.scaleMult,
-          });
-        }
       } else {
-        const primary = basePool[i % Math.max(1, basePool.length)];
-        const secondary = basePool[(i + 1) % Math.max(1, basePool.length)];
-        if (primary) {
-          members.push({
-            monsterType: primary.monsterType,
-            count: Math.max(2, Math.min(6, primary.count || 4)),
-            level: primary.level || tile.levelRange[0],
-            isElite: primary.isElite,
-          });
-        } else {
-          members.push({ monsterType: 'shadow_wolf', count: 4, level: tile.levelRange[0] });
-        }
-        if (secondary && secondary.id !== primary?.id) {
-          members.push({
-            monsterType: secondary.monsterType,
-            count: 2,
-            level: secondary.level || tile.levelRange[1],
-            isElite: i === targetCount - 1,
-          });
-        }
+        members.push({ monsterType: 'shadow_wolf', count: 4, level: tile.levelRange[0] });
       }
-
+      if (secondary && secondary.id !== primary?.id) {
+        members.push({
+          monsterType: secondary.monsterType,
+          count: 2,
+          level: secondary.level || tile.levelRange[1],
+          isElite: i === targetCount - 1,
+        });
+      }
       const totalLevel = members.reduce((sum, m) => sum + m.level * m.count, 0);
       const [ax, ay] = groupAnchors[i % groupAnchors.length];
       const homeX = Math.round(ax * ws);
@@ -1341,7 +1257,7 @@ export class DarkoriaEngine {
       const aggressive = i % 2 === 1 || tile.levelRange[0] >= 11;
       this.liveMonsterGroups.push({
         id: `${tile.id}_grp_${i + 1}`,
-        name: groupName,
+        name: `${prefix} #${i + 1}`,
         members,
         totalLevel,
         x: homeX,
@@ -1356,7 +1272,7 @@ export class DarkoriaEngine {
         touchRadius: 68,
         state: 'patrolling',
         respawnTimerSec: 0,
-        color: groupColor,
+        color: aggressive ? '#EF4444' : '#F59E0B',
       });
     }
 
@@ -1484,23 +1400,6 @@ export class DarkoriaEngine {
         const sx = ringX + Math.cos(angle) * 180;
         const sy = ringY + Math.sin(angle) * 180;
         const spawned = this.spawnMonster(Boolean(member.isElite), member.monsterType, sx, sy);
-        if (member.season2MonsterId) {
-          spawned.name = member.displayName ?? spawned.name;
-          if (member.tintHex) {
-            spawned.primaryColor = member.tintHex;
-            spawned.glowColor = member.tintHex;
-          }
-          if (member.hpMult && member.hpMult > 0) {
-            spawned.maxHp = Math.round(spawned.maxHp * member.hpMult);
-            spawned.hp = spawned.maxHp;
-          }
-          if (member.dmgMult && member.dmgMult > 0) {
-            spawned.damage = Math.round(spawned.damage * member.dmgMult);
-          }
-          if (member.scaleMult && member.scaleMult > 0) {
-            spawned.radius = Math.round(spawned.radius * member.scaleMult);
-          }
-        }
         enemyIds.add(spawned.id);
         idx++;
       }

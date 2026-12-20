@@ -31,6 +31,29 @@ export function invalidateServerSession(playerId?: string): void {
   inFlightRequests.clear();
 }
 
+const AUTH_READY_TIMEOUT_MS = 1500;
+
+async function waitForAuthReady(): Promise<void> {
+  const readyFn = (auth as { authStateReady?: () => Promise<void> }).authStateReady;
+  if (typeof readyFn !== 'function') {
+    return;
+  }
+  await Promise.race([
+    readyFn.call(auth).catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, AUTH_READY_TIMEOUT_MS)),
+  ]);
+}
+
+export function isRetryableSessionAuthError(status: number, errorCode?: unknown): boolean {
+  if (status === 401) return true;
+  if (status !== 403) return false;
+  return (
+    errorCode === 'firebase_auth_required' ||
+    errorCode === 'forbidden_account_access' ||
+    errorCode === 'account_ownership_mismatch'
+  );
+}
+
 export async function ensureServerSession(
   playerId: string,
   forceRefresh = false
@@ -39,6 +62,8 @@ export async function ensureServerSession(
   if (!normalizedId) {
     return null;
   }
+
+  await waitForAuthReady();
 
   const currentUser = auth.currentUser;
   const currentUid = currentUser?.uid ?? null;
@@ -53,7 +78,7 @@ export async function ensureServerSession(
   }
 
   const existingInFlight = inFlightRequests.get(normalizedId);
-  if (existingInFlight) {
+  if (existingInFlight && !forceRefresh) {
     return existingInFlight;
   }
 
@@ -62,7 +87,7 @@ export async function ensureServerSession(
       let firebaseIdToken: string | undefined;
       if (currentUser) {
         try {
-          firebaseIdToken = await currentUser.getIdToken();
+          firebaseIdToken = await currentUser.getIdToken(forceRefresh);
         } catch {
           firebaseIdToken = undefined;
         }

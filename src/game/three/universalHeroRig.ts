@@ -5,7 +5,22 @@ import type { HeroShowcaseAction } from './kaelAAA';
 import { safeDamp, safeFinite } from './graphicsIntegrity';
 import { computeBloomEmissiveIntensity } from './materials';
 import type { HeroRig3D, MountPoseState } from './models3d';
-import { attachHeroEquipmentVisuals, type HeroVisualLoadout } from './realisticAnatomy3d';
+import {
+  attachHeroEquipmentVisuals,
+  buildArticulatedHandRig,
+  buildDetailedHumanEyesAndEars,
+  createAnatomicalJointBridgeGeo,
+  createAnatomicalLimbGeo,
+  createAnatomicalPelvisGeo,
+  createAnatomicalTorsoGeo,
+  createAnatomySkinMaps,
+  createSculptedHumanHeadGeo,
+  type FaceRigHandle,
+  type FacialExpressionState,
+  type HandRigHandle,
+  type HeroVisualLoadout,
+  type SkinTonePreset,
+} from './realisticAnatomy3d';
 
 export interface CanonicalHumanoidSkeleton {
   root: THREE.Group;
@@ -15,9 +30,12 @@ export interface CanonicalHumanoidSkeleton {
   head: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee?: THREE.Group;
+  rightKnee?: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftForearm: THREE.Group;
+  rightForearm?: THREE.Group;
   weaponPivot: THREE.Group;
   leftWeaponPivot: THREE.Group;
   weaponAnchors: THREE.Object3D[];
@@ -25,6 +43,9 @@ export interface CanonicalHumanoidSkeleton {
   orbMesh?: THREE.Object3D;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
+  faceRig?: FaceRigHandle;
+  leftHandRig?: HandRigHandle;
+  rightHandRig?: HandRigHandle;
 }
 
 export interface HeroAppearanceController {
@@ -81,7 +102,9 @@ interface HeroPaletteDef {
   cloth: number;
   trim: number;
   glow: number;
-  skin: number;
+  skinPreset: SkinTonePreset;
+  iris: number;
+  hair: number;
 }
 
 const UNIVERSAL_HERO_PALETTES: Record<HeroId, HeroPaletteDef> = {
@@ -91,7 +114,9 @@ const UNIVERSAL_HERO_PALETTES: Record<HeroId, HeroPaletteDef> = {
     cloth: 0x991b1b,
     trim: 0xf59e0b,
     glow: 0xfbbf24,
-    skin: 0xd9b399,
+    skinPreset: 'warrior',
+    iris: 0x3b82f6,
+    hair: 0x1e191c,
   },
   lunara: {
     armor: 0x1d3f63,
@@ -99,7 +124,9 @@ const UNIVERSAL_HERO_PALETTES: Record<HeroId, HeroPaletteDef> = {
     cloth: 0x411c66,
     trim: 0x38bdf8,
     glow: 0x38bdf8,
-    skin: 0xe6c8b0,
+    skinPreset: 'elven',
+    iris: 0x38bdf8,
+    hair: 0x1a1732,
   },
   morvan: {
     armor: 0x1f1636,
@@ -107,7 +134,9 @@ const UNIVERSAL_HERO_PALETTES: Record<HeroId, HeroPaletteDef> = {
     cloth: 0x581c87,
     trim: 0xc084fc,
     glow: 0xa855f7,
-    skin: 0xcabbd0,
+    skinPreset: 'gaunt',
+    iris: 0xc084fc,
+    hair: 0x140d1c,
   },
   ryker: {
     armor: 0x231b29,
@@ -115,7 +144,9 @@ const UNIVERSAL_HERO_PALETTES: Record<HeroId, HeroPaletteDef> = {
     cloth: 0x881337,
     trim: 0xef4444,
     glow: 0xf43f5e,
-    skin: 0xd4b5a2,
+    skinPreset: 'assassin',
+    iris: 0xf43f5e,
+    hair: 0x16121a,
   },
   theron: {
     armor: 0xe4dfd3,
@@ -123,7 +154,9 @@ const UNIVERSAL_HERO_PALETTES: Record<HeroId, HeroPaletteDef> = {
     cloth: 0x7c2d12,
     trim: 0xf59e0b,
     glow: 0xfde047,
-    skin: 0xe0ba9d,
+    skinPreset: 'paladin',
+    iris: 0xf59e0b,
+    hair: 0x3b2314,
   },
 };
 
@@ -178,13 +211,20 @@ export class HeroAnimator {
       head,
       leftLeg,
       rightLeg,
+      leftKnee,
+      rightKnee,
       leftArm,
       rightArm,
+      leftForearm,
+      rightForearm,
       weaponPivot,
       cape,
       orbMesh,
       shieldDome,
       auraRing,
+      faceRig,
+      leftHandRig,
+      rightHandRig,
     } = this.skeleton;
 
     const targetYaw = Math.PI / 2 - safeFinite(player.facingAngle, 0);
@@ -238,6 +278,7 @@ export class HeroAnimator {
       const contactShadowObj = root.getObjectByName('heroContactShadow');
       if (contactShadowObj) contactShadowObj.visible = false;
       shieldDome.visible = false;
+      faceRig?.update('damage', safeElapsed, safeDt, 0.7);
       return;
     }
     this.state.deathProgress = 0;
@@ -282,30 +323,34 @@ export class HeroAnimator {
 
     const phase = isMovingShowcase ? safeElapsed * 7.2 : safeFinite(player.walkPhase, 0);
     const breath = Math.sin(safeElapsed * 2.7);
-    const stride = Math.sin(phase) * 0.78 * this.animSpeedRatio;
+    const stride = Math.sin(phase) * 0.72 * this.animSpeedRatio;
 
     let targetLeftLegX = stride;
     let targetRightLegX = -stride;
+    let targetLeftKneeX = Math.max(0.06, -stride * 0.85) * moveWeight + 0.06 * idleWeight;
+    let targetRightKneeX = Math.max(0.06, stride * 0.85) * moveWeight + 0.06 * idleWeight;
     let targetLeftLegZ = 0;
     let targetRightLegZ = 0;
-    let targetLeftArmX = -stride * 0.62 + breath * 0.055 * idleWeight;
-    let targetLeftArmZ = -0.06 * idleWeight;
-    let targetRightArmX = stride * 0.62 - breath * 0.055 * idleWeight;
+    let targetLeftArmX = -stride * 0.55 + breath * 0.045 * idleWeight;
+    let targetLeftArmZ = -0.08 * idleWeight;
+    let targetLeftForearmX = -0.28 - Math.max(0, -stride) * 0.35;
+    let targetRightArmX = stride * 0.55 - breath * 0.045 * idleWeight;
     let targetRightArmY = 0;
-    let targetRightArmZ = 0.06 * idleWeight;
+    let targetRightArmZ = 0.08 * idleWeight;
+    let targetRightForearmX = -0.32 - Math.max(0, stride) * 0.35;
     let targetWeaponRotX = 0;
     let targetWeaponRotY = 0;
     let targetTorsoPitch =
-      0.16 * this.animSpeedRatio + breath * 0.024 * idleWeight + this.heroRecoilPitch;
+      0.14 * this.animSpeedRatio + breath * 0.022 * idleWeight + this.heroRecoilPitch;
     let targetTorsoTwist = Math.sin(phase) * 0.14 * this.animSpeedRatio;
-    let targetTorsoRoll = Math.cos(phase) * 0.055 * this.animSpeedRatio;
+    let targetTorsoRoll = Math.cos(phase) * 0.05 * this.animSpeedRatio;
     let targetBodyY =
-      Math.abs(Math.sin(phase)) * 0.135 * this.animSpeedRatio +
-      (0.025 + breath * 0.036) * idleWeight;
+      Math.abs(Math.sin(phase)) * 0.11 * this.animSpeedRatio +
+      (0.02 + breath * 0.03) * idleWeight;
 
-    const hitSquash = this.heroFlashCountdown > 0 ? 0.07 : 0;
-    const breathScaleY = 1 + breath * 0.02 * idleWeight - hitSquash;
-    const breathScaleXZ = 1 - breath * 0.01 * idleWeight + hitSquash * 0.85;
+    const hitSquash = this.heroFlashCountdown > 0 ? 0.06 : 0;
+    const breathScaleY = 1 + breath * 0.018 * idleWeight - hitSquash;
+    const breathScaleXZ = 1 - breath * 0.009 * idleWeight + hitSquash * 0.8;
     bodyPivot.scale.set(breathScaleXZ, breathScaleY, breathScaleXZ);
 
     const effectiveSwingTimer =
@@ -315,7 +360,11 @@ export class HeroAnimator {
           ? ((1 - ((safeElapsed * 2.2) % 1)) * 0.22)
           : 0;
 
+    let expression: FacialExpressionState = moveWeight > 0.2 ? 'move' : 'idle';
+    if (this.heroFlashCountdown > 0 || showcaseDamage) expression = 'damage';
+
     if (effectiveSwingTimer > 0) {
+      expression = 'attack';
       const p = Math.max(0, Math.min(1, 1 - effectiveSwingTimer / 0.22));
       const slashEase =
         p < 0.22 ? (p / 0.22) * 0.14 : 0.14 + Math.pow(Math.max(0, (p - 0.22) / 0.78), 0.55) * 0.86;
@@ -325,16 +374,20 @@ export class HeroAnimator {
         targetRightArmX = -1.18 - Math.sin(p * Math.PI) * 0.28;
         targetRightArmY = sweep;
         targetRightArmZ = 0.28 * dir;
+        targetRightForearmX = -0.22;
         targetWeaponRotX = 0.35 * Math.sin(p * Math.PI);
         targetWeaponRotY = 0.42 * dir * (slashEase - 0.5);
         targetLeftArmX = -0.65;
+        targetLeftForearmX = -0.4;
         targetTorsoTwist = (-0.42 + slashEase * 0.88) * dir;
         targetTorsoPitch += 0.14 * Math.sin(p * Math.PI);
       } else if (this.heroId === 'lunara') {
         const draw = Math.sin(p * Math.PI);
         targetLeftArmX = -1.48;
+        targetLeftForearmX = -0.18;
         targetRightArmX = -1.32 + draw * 0.68;
         targetRightArmY = -0.35 * draw;
+        targetRightForearmX = -0.82;
         targetTorsoTwist = 0.44 - draw * 0.14;
         targetTorsoPitch += 0.06;
       } else if (this.heroId === 'morvan') {
@@ -354,20 +407,27 @@ export class HeroAnimator {
         targetTorsoPitch += 0.16;
       }
     } else if (this.state.showcaseAction === 'defend') {
+      expression = 'defend';
       targetLeftArmX = -1.25;
       targetLeftArmZ = 0.38;
+      targetLeftForearmX = -0.5;
       targetRightArmX = -0.78;
+      targetRightForearmX = -0.45;
       targetTorsoPitch = 0.12;
       targetTorsoTwist = 0.36;
     } else if (this.state.showcaseAction === 'victory') {
+      expression = 'victory';
       targetRightArmX = -2.35;
       targetRightArmZ = 0.35;
+      targetRightForearmX = -0.26;
       targetLeftArmX = -1.65;
       targetLeftArmZ = -0.35;
-      targetBodyY += Math.abs(Math.sin(safeElapsed * 4.2)) * 0.14;
+      targetLeftForearmX = -0.34;
+      targetBodyY += Math.abs(Math.sin(safeElapsed * 4.2)) * 0.12;
     }
 
     if (this.state.specialSpinTimer > 0) {
+      expression = 'attack';
       const st = 1 - this.state.specialSpinTimer / 0.52;
       targetBodyY += Math.sin(st * Math.PI) * 0.44;
       if (this.heroId === 'kael') {
@@ -388,6 +448,8 @@ export class HeroAnimator {
       const mb = mountBlend;
       targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, -0.58, mb);
       targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, -0.58, mb);
+      targetLeftKneeX = THREE.MathUtils.lerp(targetLeftKneeX, 1.05, mb);
+      targetRightKneeX = THREE.MathUtils.lerp(targetRightKneeX, 1.05, mb);
       targetLeftLegZ = THREE.MathUtils.lerp(targetLeftLegZ, -0.54, mb);
       targetRightLegZ = THREE.MathUtils.lerp(targetRightLegZ, 0.54, mb);
       if (effectiveSwingTimer <= 0 && this.state.specialSpinTimer <= 0) {
@@ -408,11 +470,18 @@ export class HeroAnimator {
     rightLeg.rotation.x = safeDamp(rightLeg.rotation.x, targetRightLegX, 18, safeDt, 0);
     leftLeg.rotation.z = safeDamp(leftLeg.rotation.z, targetLeftLegZ, 16, safeDt, 0);
     rightLeg.rotation.z = safeDamp(rightLeg.rotation.z, targetRightLegZ, 16, safeDt, 0);
+    if (leftKnee) leftKnee.rotation.x = safeDamp(leftKnee.rotation.x, targetLeftKneeX, 18, safeDt, 0);
+    if (rightKnee) rightKnee.rotation.x = safeDamp(rightKnee.rotation.x, targetRightKneeX, 18, safeDt, 0);
+
     leftArm.rotation.x = safeDamp(leftArm.rotation.x, targetLeftArmX, jointLambda, safeDt, 0);
     leftArm.rotation.z = safeDamp(leftArm.rotation.z, targetLeftArmZ, 16, safeDt, 0);
+    leftForearm.rotation.x = safeDamp(leftForearm.rotation.x, targetLeftForearmX, jointLambda, safeDt, 0);
     rightArm.rotation.x = safeDamp(rightArm.rotation.x, targetRightArmX, jointLambda, safeDt, 0);
     rightArm.rotation.y = safeDamp(rightArm.rotation.y, targetRightArmY, jointLambda, safeDt, 0);
     rightArm.rotation.z = safeDamp(rightArm.rotation.z, targetRightArmZ, jointLambda, safeDt, 0);
+    if (rightForearm) {
+      rightForearm.rotation.x = safeDamp(rightForearm.rotation.x, targetRightForearmX, jointLambda, safeDt, 0);
+    }
     weaponPivot.rotation.x = safeDamp(weaponPivot.rotation.x, targetWeaponRotX, 24, safeDt, 0);
     weaponPivot.rotation.y = safeDamp(weaponPivot.rotation.y, targetWeaponRotY, 24, safeDt, 0);
 
@@ -427,6 +496,12 @@ export class HeroAnimator {
     const targetHeadX = -bodyPivot.rotation.x * 0.35 + breath * 0.03 * idleWeight;
     head.rotation.y = safeDamp(head.rotation.y, targetHeadY, 14, safeDt, 0);
     head.rotation.x = safeDamp(head.rotation.x, targetHeadX, 14, safeDt, 0);
+
+    faceRig?.update(expression, safeElapsed, safeDt);
+    const rightGrip = effectiveSwingTimer > 0 ? 0.96 : 0.84;
+    const leftGrip = this.heroId === 'morvan' ? (effectiveSwingTimer > 0 ? 0.25 : 0.42) : 0.78;
+    rightHandRig?.setPose(rightGrip, 1.0);
+    leftHandRig?.setPose(leftGrip, this.heroId === 'morvan' ? 1.3 : 1.0);
 
     const capeFlightBoost = this.mountPose?.active
       ? this.mountPose.isBoosting
@@ -529,6 +604,7 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
 
   const pal = UNIVERSAL_HERO_PALETTES[heroId];
   const isHeavyArmor = heroId === 'kael' || heroId === 'theron';
+  const skinMaps = createAnatomySkinMaps(pal.skinPreset, 4, false);
 
   const armorMat = stdMat(
     pal.armor,
@@ -542,7 +618,18 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   const clothMat = stdMat(pal.cloth, 0.88, 0.04);
   const trimMat = stdMat(pal.trim, 0.22, 0.92, 0x000000, 0, true);
   const darkLeatherMat = stdMat(0x1b1622, 0.8, 0.14);
-  const skinMat = stdMat(pal.skin, 0.72, 0.04);
+  const skinMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: skinMaps.colorMap,
+      bumpMap: skinMaps.bumpMap,
+      bumpScale: 0.012,
+      roughnessMap: skinMaps.roughnessMap,
+      roughness: 0.55,
+      metalness: 0.02,
+    })
+  );
+  hitFlashMeshes.push(skinMat);
+
   const heroGlowCol = new THREE.Color(pal.glow).lerp(new THREE.Color(0xffffff), 0.12);
   const glowMat = stdMat(
     pal.glow,
@@ -560,7 +647,6 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   contactShadow.scale.set(0.95, 1, 0.95);
   root.add(contactShadow);
 
-  // Hero glowing ground seal ring
   const auraGeo = trackGeo(new THREE.RingGeometry(0.7, 0.84, 32));
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = trackMat(
@@ -578,178 +664,200 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   root.add(auraRing);
 
   const pelvisGroup = new THREE.Group();
-  pelvisGroup.position.set(0, 0.68, 0);
+  pelvisGroup.position.set(0, 0.72, 0);
   bodyPivot.add(pelvisGroup);
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.68, 0);
+  torsoPivot.position.set(0, 0.72, 0);
   bodyPivot.add(torsoPivot);
 
+  const isFemale = heroId === 'lunara';
+  const torsoGeo = trackGeo(
+    createAnatomicalTorsoGeo({
+      height: 0.62,
+      waistRadius: isFemale ? 0.13 : 0.155,
+      chestRadius: isHeavyArmor ? 0.235 : 0.205,
+      isFemale,
+      muscularity: isHeavyArmor ? 1.18 : 0.98,
+    })
+  );
+  const pelvisGeo = trackGeo(
+    createAnatomicalPelvisGeo({
+      width: isFemale ? 0.15 : 0.165,
+      height: 0.175,
+      isFemale,
+    })
+  );
+  pelvisGroup.add(makeMesh(pelvisGeo, armorDarkMat, 1, 1, 1, 0, -0.02, 0));
+
+  const torsoMat = heroId === 'morvan' ? clothMat : armorMat;
+  torsoPivot.add(makeMesh(torsoGeo, torsoMat, 1, 1, 1, 0, 0, 0));
+
+  // Anatomical neck column
+  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.056, 0.072, 0.14, 14));
+  torsoPivot.add(makeMesh(neckGeo, skinMat, 1, 1, 1, 0, 0.63, 0.008));
+
+  // Sculpted 2-Segment Articulated Legs
+  const thighGeo = trackGeo(
+    createAnatomicalLimbGeo('thigh', { length: 0.38, radiusTop: 0.088, radiusMid: 0.078, radiusBot: 0.06 })
+  );
+  const shinGeo = trackGeo(
+    createAnatomicalLimbGeo('shin', { length: 0.38, radiusTop: 0.068, radiusMid: 0.072, radiusBot: 0.048 })
+  );
+  const kneeJointGeo = trackGeo(createAnatomicalJointBridgeGeo(0.056));
+  const bootGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.068, 0.02),
+        new THREE.Vector2(0.062, 0.07),
+        new THREE.Vector2(0.048, 0.11),
+      ],
+      14
+    )
+  );
   const makeLeg = (xSign: number) => {
-    const leg = new THREE.Group();
-    leg.position.set(xSign * 0.19, 0.68, 0);
-    leg.add(makeMesh(sharedGeos.limbGeo, darkLeatherMat, 1.05, 1.08, 1.08, 0, -0.26, 0));
-    leg.add(makeMesh(sharedGeos.gauntletGeo, armorMat, 0.95, 1.05, 1.05, 0, -0.56, 0));
-    leg.add(makeMesh(sharedGeos.sphereGeo, trimMat, 0.2, 0.2, 0.2, 0, -0.27, 0.1));
-    leg.add(makeMesh(sharedGeos.sphereGeo, armorDarkMat, 0.24, 0.18, 0.38, 0, -0.6, 0.07));
-    return leg;
+    const hip = new THREE.Group();
+    hip.position.set(xSign * 0.145, 0.7, 0);
+    hip.add(makeMesh(thighGeo, darkLeatherMat, 1, 1, 1, 0, -0.19, 0));
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.37, 0);
+    knee.add(makeMesh(kneeJointGeo, armorMat, 1.04, 1.04, 1.08, 0, 0, 0.01));
+    knee.add(makeMesh(shinGeo, armorMat, 1, 1, 1, 0, -0.19, 0));
+    const boot = makeMesh(bootGeo, armorDarkMat, 1.0, 1.0, 1.85, 0, -0.39, 0.045);
+    knee.add(boot);
+    hip.add(knee);
+    return { hip, knee };
   };
-  const leftLeg = makeLeg(-1);
-  const rightLeg = makeLeg(1);
+  const leftLegRig = makeLeg(-1);
+  const rightLegRig = makeLeg(1);
+  const leftLeg = leftLegRig.hip;
+  const rightLeg = rightLegRig.hip;
   bodyPivot.add(leftLeg, rightLeg);
 
-  const chestScaleX = heroId === 'theron' ? 1.18 : heroId === 'kael' ? 1.08 : 0.94;
-  const chestScaleZ = heroId === 'theron' ? 0.92 : 0.78;
-  const cuirass = makeMesh(
-    sharedGeos.cuirassGeo,
-    heroId === 'morvan' ? clothMat : armorMat,
-    chestScaleX,
-    0.98,
-    chestScaleZ,
-    0,
-    -0.02,
-    0
-  );
-  torsoPivot.add(cuirass);
-
-  const skirtHeight = heroId === 'morvan' ? 0.92 : 0.44;
-  const skirtY = heroId === 'morvan' ? -0.62 : -0.28;
-  const skirt = makeMesh(
-    sharedGeos.skirtGeo,
-    heroId === 'kael' || heroId === 'theron' ? clothMat : armorDarkMat,
-    chestScaleX * 0.95,
-    skirtHeight,
-    chestScaleZ * 0.96,
-    0,
-    skirtY,
-    0
-  );
-  pelvisGroup.add(skirt);
-
-  const beltRing = makeMesh(
-    sharedGeos.torusGeo,
-    trimMat,
-    chestScaleX * 0.62,
-    chestScaleZ * 0.56,
-    0.42,
-    0,
-    0.02,
-    0
-  );
+  const beltRing = makeMesh(sharedGeos.torusGeo, trimMat, 0.36, 0.28, 0.36, 0, 0.03, 0);
   beltRing.rotation.x = Math.PI / 2;
   pelvisGroup.add(beltRing);
-  torsoPivot.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.16, 0.22, 0.12, 0, 0.44, 0.29 * chestScaleZ));
-  torsoPivot.add(makeMesh(sharedGeos.torusGeo, trimMat, 0.22, 0.22, 0.22, 0, 0.44, 0.28 * chestScaleZ));
+  torsoPivot.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.12, 0.16, 0.08, 0, 0.42, 0.18));
 
-  const pScale = heroId === 'theron' ? 0.66 : heroId === 'kael' ? 0.6 : 0.48;
-  const shoulderX = chestScaleX * 0.42 + 0.08;
-  for (const side of [-1, 1]) {
+  const shoulderX = isHeavyArmor ? 0.25 : 0.22;
+  for (const side of [-1, 1] as const) {
     const pGroup = new THREE.Group();
-    pGroup.position.set(side * shoulderX, 0.6, 0);
-    pGroup.rotation.z = -side * 0.34;
-    pGroup.add(
-      makeMesh(sharedGeos.pauldronGeo, heroId === 'theron' ? trimMat : armorMat, pScale, pScale, pScale * 1.1)
-    );
-    const rim = makeMesh(sharedGeos.torusGeo, trimMat, pScale * 0.92, pScale * 0.92, pScale * 0.45, 0, 0.02, 0);
-    rim.rotation.x = Math.PI / 2;
-    pGroup.add(rim);
-    if (heroId === 'ryker' || heroId === 'morvan') {
-      const spk = makeMesh(sharedGeos.coneGeo, trimMat, 0.12, 0.36, 0.12, side * 0.14, 0.26, 0);
-      spk.rotation.z = -side * 0.5;
-      pGroup.add(spk);
-    }
+    pGroup.position.set(side * shoulderX, 0.56, 0);
+    pGroup.rotation.z = -side * 0.3;
+    pGroup.add(makeMesh(sharedGeos.pauldronGeo, armorMat, 0.52, 0.52, 0.56));
     torsoPivot.add(pGroup);
   }
 
   const cape = new THREE.Group();
-  cape.position.set(0, 0.7, -0.24 * chestScaleZ);
-  const capeMesh = makeMesh(sharedGeos.capeGeo, clothMat, chestScaleX * 0.98, 1.0, 1.0, 0, 0, -0.02);
+  cape.position.set(0, 0.58, -0.16);
+  const capeMesh = makeMesh(sharedGeos.capeGeo, clothMat, 0.92, 1.0, 1.0, 0, 0, -0.02);
   capeMesh.rotation.x = 0.16;
   cape.add(capeMesh);
-  cape.add(makeMesh(sharedGeos.sphereGeo, trimMat, 0.14, 0.14, 0.14, -0.24, -0.02, 0.04));
-  cape.add(makeMesh(sharedGeos.sphereGeo, trimMat, 0.14, 0.14, 0.14, 0.24, -0.02, 0.04));
   torsoPivot.add(cape);
 
+  // Full Anatomical Sculpted Head + 3D Lips + Jaw + Blinking Eyes + Brows + Ears
   const head = new THREE.Group();
-  head.position.set(0, 1.62, 0.02);
-  head.add(makeMesh(sharedGeos.sphereGeo, skinMat, 0.4, 0.44, 0.41, 0, 0, 0));
+  head.position.set(0, 0.72, 0.015);
+  const skullGeo = trackGeo(
+    createSculptedHumanHeadGeo({
+      width: 0.102,
+      height: 0.128,
+      depth: 0.11,
+      jawWidth: isFemale ? 0.78 : 0.94,
+      cheekHollow: isFemale ? 0.24 : 0.34,
+      browProminence: isFemale ? 0.88 : 1.12,
+      noseProminence: 1.04,
+      isMobileEco: false,
+    })
+  );
+  head.add(makeMesh(skullGeo, skinMat, 1, 1, 1, 0, 0.055, 0.008));
 
-  if (heroId === 'kael') {
-    head.add(makeMesh(sharedGeos.helmDomeGeo, armorMat, 1.02, 1.04, 1.06, 0, 0.04, -0.01));
-    const visorChin = makeMesh(sharedGeos.helmDomeGeo, armorDarkMat, 0.94, 0.62, 0.98, 0, -0.03, 0.05);
-    visorChin.rotation.x = Math.PI * 0.92;
-    head.add(visorChin);
-    const browTrim = makeMesh(sharedGeos.torusGeo, trimMat, 0.44, 0.42, 0.26, 0, 0.06, 0.02);
-    browTrim.rotation.x = Math.PI / 2 - 0.14;
-    head.add(browTrim);
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.085, 0.036, 0.06, -0.075, 0.035, 0.235));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.085, 0.036, 0.06, 0.075, 0.035, 0.235));
-    const crest = makeMesh(sharedGeos.curvedDaggerGeo, trimMat, 1.15, 0.72, 0.72, 0, 0.28, -0.22);
-    crest.rotation.set(-0.6, Math.PI / 2, 0);
-    head.add(crest);
-  } else if (heroId === 'lunara') {
-    head.add(makeMesh(sharedGeos.hoodGeo, clothMat, 0.92, 0.96, 1.04, 0, 0.06, -0.04));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.07, 0.038, 0.06, -0.068, 0.03, 0.21));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.07, 0.038, 0.06, 0.068, 0.03, 0.21));
-    const quiverGrp = new THREE.Group();
-    quiverGrp.position.set(-0.22, 0.44, -0.28);
-    quiverGrp.rotation.z = -0.36;
-    quiverGrp.add(makeMesh(sharedGeos.cylGeo, darkLeatherMat, 0.18, 0.64, 0.18, 0, 0, 0));
-    for (let a = -1; a <= 1; a++) {
-      quiverGrp.add(makeMesh(sharedGeos.cylGeo, trimMat, 0.035, 0.3, 0.035, a * 0.045, 0.38, a * 0.03));
-    }
-    torsoPivot.add(quiverGrp);
-  } else if (heroId === 'morvan') {
-    head.add(makeMesh(sharedGeos.hoodGeo, clothMat, 1.0, 1.12, 1.08, 0, 0.08, -0.03));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.075, 0.042, 0.06, -0.07, 0.02, 0.21));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.075, 0.042, 0.06, 0.07, 0.02, 0.21));
-    const hL = makeMesh(sharedGeos.curvedHornGeo, trimMat, -0.58, 0.58, 0.58, -0.14, 0.16, 0.06);
-    const hR = makeMesh(sharedGeos.curvedHornGeo, trimMat, 0.58, 0.58, 0.58, 0.14, 0.16, 0.06);
-    head.add(hL, hR);
-  } else if (heroId === 'ryker') {
-    head.add(makeMesh(sharedGeos.helmDomeGeo, armorMat, 0.96, 0.98, 1.0, 0, 0.04, -0.02));
-    const scarf = makeMesh(sharedGeos.torusGeo, clothMat, 0.56, 0.56, 0.9, 0, -0.14, 0.02);
-    scarf.rotation.x = Math.PI / 2;
-    head.add(scarf);
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.075, 0.038, 0.06, -0.072, 0.04, 0.22));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.075, 0.038, 0.06, 0.072, 0.04, 0.22));
+  const faceRig = buildDetailedHumanEyesAndEars(head, {
+    eyeOffsetX: 0.036,
+    eyeOffsetY: 0.07,
+    eyeOffsetZ: 0.108,
+    eyeScale: 1.0,
+    irisColor: pal.iris,
+    browColor: pal.hair,
+    headCenterY: 0.055,
+    headCenterZ: 0.008,
+    headWidth: 0.102,
+    headHeight: 0.128,
+    headDepth: 0.11,
+    skinMat,
+    trackGeo,
+    trackMat,
+    includeEyelashes: isFemale,
+    elvenEars: isFemale,
+    skinPreset: pal.skinPreset,
+  });
+
+  if (heroId === 'lunara' || heroId === 'morvan') {
+    head.add(makeMesh(sharedGeos.hoodGeo, clothMat, 0.96, 1.0, 1.04, 0, 0.02, -0.02));
   } else {
-    head.add(makeMesh(sharedGeos.helmDomeGeo, armorMat, 1.04, 1.06, 1.04, 0, 0.04, 0));
-    const crown = makeMesh(sharedGeos.torusGeo, trimMat, 0.56, 0.56, 0.56, 0, 0.22, 0);
-    crown.rotation.x = Math.PI / 2;
-    head.add(crown);
-    for (const s of [-1, 1]) {
-      const wing = makeMesh(sharedGeos.curvedDaggerGeo, trimMat, s * 0.55, 0.55, 0.55, s * 0.26, 0.14, -0.04);
-      wing.rotation.set(-0.5, 0, -s * 0.7);
-      head.add(wing);
-    }
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.085, 0.042, 0.06, -0.075, 0.05, 0.235));
-    head.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.085, 0.042, 0.06, 0.075, 0.05, 0.235));
+    const hairMat = stdMat(pal.hair, 0.78, 0.06);
+    const hairCapGeo = trackGeo(
+      new THREE.SphereGeometry(0.108, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)
+    );
+    const hairCap = makeMesh(hairCapGeo, hairMat, 0.98, 1.04, 1.08, 0, 0.075, -0.008);
+    hairCap.rotation.x = -0.32;
+    head.add(hairCap);
   }
-  bodyPivot.add(head);
+  torsoPivot.add(head);
 
-  const makeArm = (xSign: number) => {
+  // Articulated 2-Segment Arms & 5-Finger Hands
+  const upperArmGeo = trackGeo(
+    createAnatomicalLimbGeo('upper_arm', { length: 0.28, radiusTop: 0.062, radiusMid: 0.054, radiusBot: 0.044 })
+  );
+  const forearmGeo = trackGeo(
+    createAnatomicalLimbGeo('forearm', { length: 0.28, radiusTop: 0.052, radiusMid: 0.046, radiusBot: 0.034 })
+  );
+  const elbowJointGeo = trackGeo(createAnatomicalJointBridgeGeo(0.042));
+
+  const buildArm = (xSign: -1 | 1) => {
     const arm = new THREE.Group();
-    arm.position.set(xSign * (shoulderX + 0.04), 1.24, 0);
-    arm.add(makeMesh(sharedGeos.limbGeo, armorDarkMat, 0.92, 0.94, 0.92, 0, -0.22, 0));
-    arm.add(makeMesh(sharedGeos.gauntletGeo, armorMat, 0.84, 0.88, 0.84, 0, -0.48, 0));
-    return arm;
-  };
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
-  bodyPivot.add(leftArm, rightArm);
+    arm.position.set(xSign * (shoulderX + 0.02), 0.52, 0);
+    arm.add(makeMesh(upperArmGeo, armorDarkMat, 1, 1, 1, 0, -0.14, 0));
 
-  const leftForearm = new THREE.Group();
-  leftForearm.position.set(0, -0.24, 0);
-  leftArm.add(leftForearm);
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -0.27, 0);
+    forearm.add(makeMesh(elbowJointGeo, armorMat, 1, 1, 1, 0, 0, 0));
+    forearm.add(makeMesh(forearmGeo, armorMat, 1, 1, 1, 0, -0.14, 0));
+
+    const handRig = buildArticulatedHandRig({
+      palmMat: armorMat,
+      fingerMat: skinMat,
+      knuckleMat: trimMat,
+      scale: 0.96,
+      side: xSign,
+      gripCurl: 0.72,
+      trackGeo,
+    });
+    handRig.group.position.set(0, -0.285, 0.014);
+    handRig.group.rotation.x = 0.28;
+    forearm.add(handRig.group);
+
+    arm.add(forearm);
+    torsoPivot.add(arm);
+    return { arm, forearm, handRig };
+  };
+
+  const leftArmRig = buildArm(-1);
+  const rightArmRig = buildArm(1);
+  const leftArm = leftArmRig.arm;
+  const rightArm = rightArmRig.arm;
+  const leftForearm = leftArmRig.forearm;
+  const rightForearm = rightArmRig.forearm;
 
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.46, 0.12);
-  rightArm.add(weaponPivot);
+  weaponPivot.position.set(0, -0.28, 0.08);
+  rightForearm.add(weaponPivot);
 
   const leftWeaponPivot = new THREE.Group();
-  leftWeaponPivot.position.set(0, -0.46, 0.12);
-  leftArm.add(leftWeaponPivot);
+  leftWeaponPivot.position.set(0, -0.28, 0.08);
+  leftForearm.add(leftWeaponPivot);
 
   const weaponAnchors: THREE.Object3D[] = [weaponPivot];
   let orbMesh: THREE.Object3D | undefined;
@@ -757,25 +865,11 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   if (heroId === 'kael') {
     const grip = makeMesh(sharedGeos.cylGeo, darkLeatherMat, 0.075, 0.34, 0.075, 0, 0, 0.08);
     grip.rotation.x = Math.PI / 2;
-    const pommel = makeMesh(sharedGeos.octaGeo, trimMat, 0.14, 0.14, 0.14, 0, 0, -0.1);
-    const guard = makeMesh(sharedGeos.cylGeo, trimMat, 0.09, 0.54, 0.09, 0, 0, 0.26);
-    guard.rotation.z = Math.PI / 2;
-    const guardTipL = makeMesh(sharedGeos.octaGeo, trimMat, 0.1, 0.09, 0.11, -0.27, 0, 0.27);
-    const guardTipR = makeMesh(sharedGeos.octaGeo, trimMat, 0.1, 0.09, 0.11, 0.27, 0, 0.27);
-    const guardGem = makeMesh(sharedGeos.octaGeo, glowMat, 0.12, 0.12, 0.12, 0, 0, 0.28);
     const blade = makeMesh(sharedGeos.greatswordBladeGeo, armorMat, 1.15, 1.0, 1.08, 0, 0, 1.02);
-    const runeFuller = makeMesh(sharedGeos.greatswordBladeGeo, glowMat, 0.38, 1.12, 0.88, 0, 0, 0.96);
-    weaponPivot.add(grip, pommel, guard, guardTipL, guardTipR, guardGem, blade, runeFuller);
+    weaponPivot.add(grip, blade);
   } else if (heroId === 'lunara') {
     const bowGroup = new THREE.Group();
-    bowGroup.position.set(0, 0.02, 0.08);
-    bowGroup.add(makeMesh(sharedGeos.bowGeo, trimMat, 1.0, 1.0, 1.0, 0, 0, 0));
-    bowGroup.add(makeMesh(sharedGeos.cylGeo, glowMat, 0.02, 1.38, 0.02, 0, 0, -0.06));
-    const arrow = makeMesh(sharedGeos.cylGeo, glowMat, 0.036, 0.96, 0.036, 0, 0, 0.34);
-    arrow.rotation.x = Math.PI / 2;
-    const arrowTip = makeMesh(sharedGeos.coneGeo, glowMat, 0.09, 0.2, 0.09, 0, 0, 0.84);
-    arrowTip.rotation.x = Math.PI / 2;
-    bowGroup.add(arrow, arrowTip);
+    bowGroup.add(makeMesh(sharedGeos.bowGeo, trimMat, 1, 1, 1, 0, 0, 0));
     leftWeaponPivot.add(bowGroup);
     weaponAnchors.push(leftWeaponPivot);
   } else if (heroId === 'morvan') {
@@ -783,81 +877,37 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     shaft.rotation.x = 0.22;
     const orbGroup = new THREE.Group();
     orbGroup.position.set(0, 1.44, 0.5);
-    orbGroup.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.36, 0.42, 0.36, 0, 0, 0));
-    const ringA = makeMesh(sharedGeos.torusGeo, trimMat, 0.44, 0.44, 0.44, 0, 0, 0);
-    const ringB = makeMesh(sharedGeos.torusGeo, trimMat, 0.34, 0.34, 0.34, 0, 0, 0);
-    ringB.rotation.x = Math.PI / 2;
-    orbGroup.add(ringA, ringB);
+    orbGroup.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.34, 0.4, 0.34, 0, 0, 0));
     orbMesh = orbGroup;
     weaponPivot.add(shaft, orbGroup);
   } else if (heroId === 'ryker') {
-    const makeDagger = (mirror: number) => {
-      const g = new THREE.Group();
-      const grip = makeMesh(sharedGeos.cylGeo, darkLeatherMat, 0.06, 0.24, 0.06, 0, 0, 0.06);
-      grip.rotation.x = Math.PI / 2;
-      g.add(grip);
-      g.add(makeMesh(sharedGeos.octaGeo, trimMat, 0.22, 0.065, 0.08, 0, 0, 0.16));
-      g.add(makeMesh(sharedGeos.curvedDaggerGeo, glowMat, mirror * 1.1, 1.1, 1.12, 0, 0, 0.16));
-      return g;
-    };
-    weaponPivot.add(makeDagger(1));
-    leftWeaponPivot.add(makeDagger(-1));
+    weaponPivot.add(makeMesh(sharedGeos.curvedDaggerGeo, glowMat, 1.1, 1.1, 1.12, 0, 0, 0.16));
+    leftWeaponPivot.add(makeMesh(sharedGeos.curvedDaggerGeo, glowMat, -1.1, 1.1, 1.12, 0, 0, 0.16));
     weaponAnchors.push(leftWeaponPivot);
   } else {
     const shaft = makeMesh(sharedGeos.cylGeo, darkLeatherMat, 0.085, 1.38, 0.085, 0, 0, 0.52);
     shaft.rotation.x = Math.PI / 2;
     const headMesh = makeMesh(sharedGeos.hammerHeadGeo, trimMat, 1.0, 1.0, 1.0, 0, 0, 1.18);
-    const core = makeMesh(sharedGeos.octaGeo, glowMat, 0.24, 0.24, 0.48, 0, 0, 1.18);
-    weaponPivot.add(shaft, headMesh, core);
-
-    const shieldGrp = new THREE.Group();
-    shieldGrp.position.set(-0.18, 0.12, 0.12);
-    shieldGrp.rotation.y = -0.38;
-    shieldGrp.add(makeMesh(sharedGeos.shieldGeo, armorMat, 1.02, 1.04, 1.0));
-    shieldGrp.add(makeMesh(sharedGeos.shieldGeo, trimMat, 1.08, 1.08, 0.5, 0, 0, -0.02));
-    shieldGrp.add(makeMesh(sharedGeos.octaGeo, glowMat, 0.18, 0.34, 0.12, 0, 0.02, 0.08));
-    leftWeaponPivot.add(shieldGrp);
+    weaponPivot.add(shaft, headMesh);
   }
 
   const shieldDome = new THREE.Group();
   shieldDome.position.y = 0.98;
   shieldDome.visible = false;
-  const domeGeo = trackGeo(new THREE.IcosahedronGeometry(1.22, 1));
-  const domeInnerGeo = trackGeo(new THREE.SphereGeometry(1.15, 14, 10));
+  const domeGeo = trackGeo(new THREE.SphereGeometry(1.18, 20, 14));
   const domeColor = heroId === 'theron' ? 0xfde047 : 0x38bdf8;
-  const domeWireMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: domeColor,
-      transparent: true,
-      opacity: 0.34,
-      wireframe: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
   const domeShellMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: domeColor,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.12,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
   );
-  shieldDome.add(new THREE.Mesh(domeGeo, domeWireMat), new THREE.Mesh(domeInnerGeo, domeShellMat));
+  shieldDome.add(new THREE.Mesh(domeGeo, domeShellMat));
   root.add(shieldDome);
-
-  const helmStyleMap: Record<
-    HeroId,
-    'warrior_crown' | 'paladin_crown' | 'ranger_circlet' | 'sorcerer_horns' | 'assassin_crest'
-  > = {
-    kael: 'warrior_crown',
-    theron: 'paladin_crown',
-    lunara: 'ranger_circlet',
-    morvan: 'sorcerer_horns',
-    ryker: 'assassin_crest',
-  };
 
   const applyDynamicLoadout = attachHeroEquipmentVisuals({
     head,
@@ -870,9 +920,6 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     bootTrimMats: [armorDarkMat],
     baseTrimHex: pal.trim,
     baseWeaponGlowHex: pal.glow,
-    helmStyle: helmStyleMap[heroId],
-    helmScale: 1.0,
-    helmOffsetY: 0.04,
     hasNativeShield: heroId === 'theron',
     trackGeo,
     trackMat,
@@ -887,9 +934,12 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     head,
     leftLeg,
     rightLeg,
+    leftKnee: leftLegRig.knee,
+    rightKnee: rightLegRig.knee,
     leftArm,
     rightArm,
     leftForearm,
+    rightForearm,
     weaponPivot,
     leftWeaponPivot,
     weaponAnchors,
@@ -897,6 +947,9 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     orbMesh,
     shieldDome,
     auraRing,
+    faceRig,
+    leftHandRig: leftArmRig.handRig,
+    rightHandRig: rightArmRig.handRig,
   };
 
   const appearance: HeroAppearanceController = {
@@ -940,6 +993,8 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     shieldDome,
     auraRing,
     hitFlashMeshes,
+    faceRig,
+    hands: { left: leftArmRig.handRig, right: rightArmRig.handRig },
     specialSpinTimer: 0,
     lastSpecialCooldown: 0,
     deathProgress: 0,
@@ -953,6 +1008,7 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
       rig.deathProgress = animator.state.deathProgress;
     },
     dispose: () => {
+      skinMaps.dispose();
       localGeos.forEach((g) => g.dispose());
       localMats.forEach((m) => m.dispose());
     },

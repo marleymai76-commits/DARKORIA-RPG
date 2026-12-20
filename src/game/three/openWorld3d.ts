@@ -9,10 +9,13 @@ import {
 } from './materials';
 import {
   AnatomySkinMaps,
+  buildArticulatedHandRig,
   buildDetailedHumanEyesAndEars,
-  buildSculptedHandGroup,
+  createAnatomicalJointBridgeGeo,
+  createAnatomicalLimbGeo,
   createAnatomySkinMaps,
   createSculptedHumanHeadGeo,
+  FaceRigHandle,
 } from './realisticAnatomy3d';
 
 interface ChestNode3D {
@@ -131,9 +134,11 @@ export class OpenWorldObjects3D {
 
   private readonly npcGroup = new THREE.Group();
   private readonly npcBodyPivot = new THREE.Group();
+  private readonly npcFaceRig: FaceRigHandle;
   private readonly npcLanternOrb: THREE.Mesh;
   private readonly npcQuestMarker: THREE.Mesh;
   private readonly npcRing: THREE.Mesh;
+  private lastSyncSec = 0;
 
   private readonly portalGroup = new THREE.Group();
   private readonly portalVortexRing: THREE.Mesh;
@@ -504,7 +509,7 @@ export class OpenWorldObjects3D {
           new THREE.Vector2(0.32, 0.76),
           new THREE.Vector2(0.24, 0.94),
         ],
-        16
+        18
       )
     );
     const robeSkirt = new THREE.Mesh(robeSkirtGeo, cloakMat);
@@ -521,7 +526,7 @@ export class OpenWorldObjects3D {
           new THREE.Vector2(0.29, 0.62),
           new THREE.Vector2(0.14, 0.7),
         ],
-        14
+        18
       )
     );
     const torso = new THREE.Mesh(torsoGeo, leatherMat);
@@ -538,7 +543,7 @@ export class OpenWorldObjects3D {
           new THREE.Vector2(0.22, 0.24),
           new THREE.Vector2(0.14, 0.28),
         ],
-        14
+        18
       )
     );
     const mantle = new THREE.Mesh(mantleGeo, cloakMat);
@@ -595,7 +600,7 @@ export class OpenWorldObjects3D {
     );
     npcHead.add(headMesh);
 
-    buildDetailedHumanEyesAndEars(npcHead, {
+    this.npcFaceRig = buildDetailedHumanEyesAndEars(npcHead, {
       eyeOffsetX: 0.048,
       eyeOffsetY: 0.025,
       eyeOffsetZ: 0.125,
@@ -604,31 +609,36 @@ export class OpenWorldObjects3D {
       irisEmissive: npcColorHex,
       irisEmissiveIntensity: 0.9,
       browColor: 0x2b2226,
+      headCenterY: 0,
+      headCenterZ: 0,
+      headWidth: 0.135,
+      headHeight: 0.165,
+      headDepth: 0.145,
       skinMat: npcSkinMat,
       trackGeo: regGeo,
       trackMat: regMat,
     });
 
-    // Sculpted beard & open-front hooded cowl framing the face
+    // Sculpted beard seated strictly below lower lip + open-front hooded cowl framing the face
     const beardGeo = regGeo(
       new THREE.LatheGeometry(
         [
-          new THREE.Vector2(0.02, -0.16),
-          new THREE.Vector2(0.08, -0.08),
-          new THREE.Vector2(0.11, 0),
-          new THREE.Vector2(0.08, 0.05),
+          new THREE.Vector2(0.02, -0.15),
+          new THREE.Vector2(0.078, -0.075),
+          new THREE.Vector2(0.104, -0.015),
+          new THREE.Vector2(0.076, 0.022),
         ],
-        10,
-        -Math.PI * 0.45,
-        Math.PI * 0.9
+        16,
+        -Math.PI * 0.44,
+        Math.PI * 0.88
       )
     );
     const beard = new THREE.Mesh(beardGeo, hairBeardMat);
-    beard.position.set(0, -0.075, 0.045);
+    beard.position.set(0, -0.102, 0.048);
     npcHead.add(beard);
 
     const hoodCowlGeo = regGeo(
-      new THREE.SphereGeometry(0.195, 16, 12, Math.PI * 0.18, Math.PI * 1.64, 0, Math.PI * 0.74)
+      new THREE.SphereGeometry(0.195, 18, 14, Math.PI * 0.18, Math.PI * 1.64, 0, Math.PI * 0.74)
     );
     const hoodCowl = new THREE.Mesh(hoodCowlGeo, cloakMat);
     hoodCowl.rotation.y = Math.PI * 0.5;
@@ -636,15 +646,43 @@ export class OpenWorldObjects3D {
     npcHead.add(hoodCowl);
     this.npcBodyPivot.add(npcHead);
 
-    // Sculpted Arms & Anatomical Hands (holding lantern staff in right hand)
-    const armGeo = regGeo(new THREE.CapsuleGeometry(0.068, 0.34, 5, 8));
+    // Sculpted Two-Segment Arms, Elbow Joint Bridges & Articulated 5-Finger Hands
+    const npcUpperArmGeo = regGeo(
+      createAnatomicalLimbGeo('upper_arm', {
+        length: 0.27,
+        radiusTop: 0.068,
+        radiusMid: 0.06,
+        radiusBot: 0.05,
+        muscleTone: 0.88,
+        isMobileEco: false,
+      })
+    );
+    const npcForearmGeo = regGeo(
+      createAnatomicalLimbGeo('forearm', {
+        length: 0.26,
+        radiusTop: 0.056,
+        radiusMid: 0.05,
+        radiusBot: 0.038,
+        muscleTone: 0.85,
+        isMobileEco: false,
+      })
+    );
+    const npcElbowGeo = regGeo(createAnatomicalJointBridgeGeo(0.048, false));
+
     const leftArm = new THREE.Group();
     leftArm.position.set(-0.34, 1.56, 0);
     leftArm.rotation.z = 0.14;
-    const lUpper = new THREE.Mesh(armGeo, cloakMat);
-    lUpper.position.y = -0.22;
+    const lUpper = new THREE.Mesh(npcUpperArmGeo, cloakMat);
+    lUpper.position.y = -0.13;
     leftArm.add(lUpper);
-    const lHand = buildSculptedHandGroup({
+    const lForearm = new THREE.Group();
+    lForearm.position.set(0, -0.26, 0);
+    lForearm.rotation.x = -0.22;
+    lForearm.add(new THREE.Mesh(npcElbowGeo, cloakMat));
+    const lLower = new THREE.Mesh(npcForearmGeo, cloakMat);
+    lLower.position.y = -0.13;
+    lForearm.add(lLower);
+    const lHandRig = buildArticulatedHandRig({
       palmMat: npcSkinMat,
       fingerMat: npcSkinMat,
       knuckleMat: leatherMat,
@@ -653,17 +691,25 @@ export class OpenWorldObjects3D {
       gripCurl: 0.4,
       trackGeo: regGeo,
     });
-    lHand.position.set(0, -0.48, 0.02);
-    leftArm.add(lHand);
+    lHandRig.group.position.set(0, -0.27, 0.015);
+    lForearm.add(lHandRig.group);
+    leftArm.add(lForearm);
     this.npcBodyPivot.add(leftArm);
 
     const rightArm = new THREE.Group();
     rightArm.position.set(0.36, 1.56, 0.05);
-    rightArm.rotation.set(-0.35, 0, -0.14);
-    const rUpper = new THREE.Mesh(armGeo, cloakMat);
-    rUpper.position.y = -0.22;
+    rightArm.rotation.set(-0.3, 0, -0.14);
+    const rUpper = new THREE.Mesh(npcUpperArmGeo, cloakMat);
+    rUpper.position.y = -0.13;
     rightArm.add(rUpper);
-    const rHand = buildSculptedHandGroup({
+    const rForearm = new THREE.Group();
+    rForearm.position.set(0, -0.26, 0);
+    rForearm.rotation.x = -0.35;
+    rForearm.add(new THREE.Mesh(npcElbowGeo, cloakMat));
+    const rLower = new THREE.Mesh(npcForearmGeo, cloakMat);
+    rLower.position.y = -0.13;
+    rForearm.add(rLower);
+    const rHandRig = buildArticulatedHandRig({
       palmMat: npcSkinMat,
       fingerMat: npcSkinMat,
       knuckleMat: leatherMat,
@@ -672,8 +718,9 @@ export class OpenWorldObjects3D {
       gripCurl: 0.85,
       trackGeo: regGeo,
     });
-    rHand.position.set(0, -0.46, 0.04);
-    rightArm.add(rHand);
+    rHandRig.group.position.set(0, -0.27, 0.02);
+    rForearm.add(rHandRig.group);
+    rightArm.add(rForearm);
     this.npcBodyPivot.add(rightArm);
 
     // Gnarled Arcane Lantern Staff (curved wooden crook + bronze lantern cage + glowing crystal)
@@ -1077,11 +1124,31 @@ export class OpenWorldObjects3D {
 
       const allyGrp = new THREE.Group();
       const allyCloak = new THREE.Mesh(allyCloakGeo, cloakMat);
+      const allyHeadPivot = new THREE.Group();
+      allyHeadPivot.position.set(0, 1.54, 0.02);
       const allyHead = new THREE.Mesh(allyHeadGeo, npcSkinMat);
-      allyHead.position.set(0, 1.54, 0.02);
+      allyHeadPivot.add(allyHead);
+      buildDetailedHumanEyesAndEars(allyHeadPivot, {
+        eyeOffsetX: 0.044,
+        eyeOffsetY: 0.022,
+        eyeOffsetZ: 0.118,
+        eyeScale: 1.18,
+        irisColor: 0x38bdf8,
+        irisEmissive: 0x0284c7,
+        irisEmissiveIntensity: 0.72,
+        browColor: 0x2b2226,
+        headCenterY: 0,
+        headCenterZ: 0,
+        headWidth: 0.125,
+        headHeight: 0.155,
+        headDepth: 0.135,
+        skinMat: npcSkinMat,
+        trackGeo: regGeo,
+        trackMat: regMat,
+      });
       const allyAura = new THREE.Mesh(allyShieldGeo, mat);
       allyAura.position.y = 0.85;
-      allyGrp.add(allyCloak, allyHead, allyAura);
+      allyGrp.add(allyCloak, allyHeadPivot, allyAura);
       animPivot.add(allyGrp);
 
       const sealGrp = new THREE.Group();
@@ -1225,6 +1292,12 @@ export class OpenWorldObjects3D {
       }
     }
 
+    const syncDt =
+      this.lastSyncSec > 0
+        ? THREE.MathUtils.clamp(elapsedSec - this.lastSyncSec, 0.008, 0.05)
+        : 0.016;
+    this.lastSyncSec = elapsedSec;
+
     // 2. Sync Regional 3D NPC
     if (engine.worldNpc) {
       this.npcGroup.visible = true;
@@ -1232,6 +1305,7 @@ export class OpenWorldObjects3D {
       const dz = toWorldZ(engine.player.y) - this.npcGroup.position.z;
       this.npcBodyPivot.rotation.y = Math.atan2(dx, dz);
       this.npcBodyPivot.position.y = Math.sin(elapsedSec * 2.2) * 0.035;
+      this.npcFaceRig.update('idle', elapsedSec, syncDt, 0.72);
       this.npcLanternOrb.position.y = 2.18 + Math.sin(elapsedSec * 3.8) * 0.05;
       this.npcLanternOrb.rotation.y = elapsedSec * 1.8;
       this.npcRing.rotation.z = elapsedSec * 0.5;

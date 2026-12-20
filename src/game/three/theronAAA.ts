@@ -4,10 +4,11 @@ import { computeBloomEmissiveIntensity } from './materials';
 import type { HeroShowcaseAction } from './kaelAAA';
 import {
   attachHeroEquipmentVisuals,
+  buildArticulatedHandRig,
   buildDetailedHumanEyesAndEars,
   buildLegendaryPaladinSword,
   buildMedievalCrestedShield,
-  buildSculptedHandGroup,
+  createAnatomicalJointBridgeGeo,
   createAnatomicalLimbGeo,
   createAnatomicalPelvisGeo,
   createAnatomicalTorsoGeo,
@@ -15,6 +16,9 @@ import {
   createHairStrandMaps,
   createSculptedHumanHeadGeo,
   createTaperedHairLockGeo,
+  FaceRigHandle,
+  FacialExpressionState,
+  HandRigHandle,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
 import type { MountPoseState } from './models3d';
@@ -43,6 +47,8 @@ export interface TheronAAAHeroHandle {
   cape: THREE.Group;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
+  faceRig?: FaceRigHandle;
+  hands?: { left?: HandRigHandle; right?: HandRigHandle };
   hitFlashMeshes: THREE.MeshStandardMaterial[];
   specialSpinTimer: number;
   lastSpecialCooldown: number;
@@ -548,25 +554,19 @@ function createTheronSabatonGeo(): THREE.ExtrudeGeometry {
   return geo;
 }
 
-function createPaladinBeardGeo(): THREE.ExtrudeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-0.088, 0.052);
-  s.quadraticCurveTo(-0.098, -0.04, -0.056, -0.115);
-  s.quadraticCurveTo(0, -0.155, 0.056, -0.115);
-  s.quadraticCurveTo(0.098, -0.04, 0.088, 0.052);
-  s.quadraticCurveTo(0.042, 0.018, 0, 0.026);
-  s.quadraticCurveTo(-0.042, 0.018, -0.088, 0.052);
-  s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 0.044,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    bevelSize: 0.012,
-    bevelThickness: 0.014,
-    curveSegments: 10,
-  });
-  geo.center();
-  return geo;
+function createPaladinBeardGeo(): THREE.LatheGeometry {
+  return new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, -0.104),
+      new THREE.Vector2(0.042, -0.078),
+      new THREE.Vector2(0.078, -0.03),
+      new THREE.Vector2(0.088, 0.014),
+      new THREE.Vector2(0.082, 0.03),
+    ],
+    18,
+    -Math.PI * 0.56,
+    Math.PI * 1.12
+  );
 }
 
 export function buildTheronAAAHeroRig(
@@ -587,10 +587,10 @@ export function buildTheronAAAHeroRig(
     return m;
   };
 
-  const segS = isMobileEco ? 12 : 16;
-  const segR = isMobileEco ? 9 : 12;
-  const segT = isMobileEco ? 14 : 22;
-  const segL = isMobileEco ? 14 : 18;
+  const segS = isMobileEco ? 14 : 18;
+  const segR = isMobileEco ? 14 : 20;
+  const segT = isMobileEco ? 20 : 28;
+  const segL = isMobileEco ? 18 : 24;
 
   // --- PBR Paladin Black & Gold Lion Armor Materials (Collectible Statue Finish) ---
   const ivoryPlateMat = trackMat(
@@ -1080,7 +1080,7 @@ export function buildTheronAAAHeroRig(
   // Sculpted realistic bearded paladin face, recessed eyes, brows & ears
   const faceMesh = makeMesh(sculptedHeadGeo, skinMat, 0, 0.085, 0.01);
   head.add(faceMesh);
-  buildDetailedHumanEyesAndEars(head, {
+  const faceRig = buildDetailedHumanEyesAndEars(head, {
     eyeOffsetX: 0.041,
     eyeOffsetY: 0.1,
     eyeOffsetZ: 0.129,
@@ -1089,18 +1089,24 @@ export function buildTheronAAAHeroRig(
     irisEmissive: 0xd97706,
     irisEmissiveIntensity: 0.68,
     browColor: 0x3b2314,
+    headCenterY: 0.085,
+    headCenterZ: 0.01,
+    headWidth: 0.122,
+    headHeight: 0.152,
+    headDepth: 0.134,
+    skinPreset: 'paladin',
     skinMat,
     trackGeo,
     trackMat,
     eyebrowArchTilt: -0.2,
   });
 
-  // Contoured paladin beard & tapered mustache seated flush around jaw
-  const beardMesh = makeMesh(beardGeo, beardHairMat, 0, 0.012, 0.092);
-  beardMesh.rotation.x = -0.08;
+  // Contoured paladin beard & tapered mustache hugging jawline cleanly without obscuring upper/lower lips
+  const beardMesh = makeMesh(beardGeo, beardHairMat, 0, 0.008, 0.02);
+  beardMesh.scale.set(1.06, 0.96, 1.18);
   head.add(beardMesh);
   for (const s of [-1, 1] as const) {
-    const stache = makeMesh(stacheLockGeo, beardHairMat, s * 0.006, 0.048, 0.134);
+    const stache = makeMesh(stacheLockGeo, beardHairMat, s * 0.012, 0.06, 0.136);
     stache.scale.x = s;
     head.add(stache);
   }
@@ -1147,17 +1153,17 @@ export function buildTheronAAAHeroRig(
     head.add(cg);
   }
 
-  // Royal Golden Crown Band, Lion Forehead Medallion & Compact Crown Points
+  // Royal Golden Crown Band, Lion Forehead Medallion & Compact Crown Points lifted cleanly above brow
   const crownGeo = trackGeo(new THREE.TorusGeometry(0.16, 0.02, isMobileEco ? 6 : 8, segT));
   crownGeo.rotateX(Math.PI / 2);
-  head.add(makeMesh(crownGeo, royalGoldMat, 0, 0.19, 0.0));
-  const browLion = makeMesh(lionCrestGeo, royalGoldMat, 0, 0.195, 0.155);
+  head.add(makeMesh(crownGeo, royalGoldMat, 0, 0.21, 0.0));
+  const browLion = makeMesh(lionCrestGeo, royalGoldMat, 0, 0.215, 0.155);
   browLion.scale.setScalar(0.46);
   head.add(browLion);
 
   const crestSpikeGeo = trackGeo(createSculptedTheronPlateGeo(0.022, 0.009, 0.068, 0.015));
   for (let i = -1; i <= 1; i++) {
-    const sp = makeMesh(crestSpikeGeo, royalGoldMat, i * 0.072, 0.228, 0.09 - Math.abs(i) * 0.03);
+    const sp = makeMesh(crestSpikeGeo, royalGoldMat, i * 0.072, 0.246, 0.09 - Math.abs(i) * 0.03);
     sp.rotation.z = -i * 0.18;
     head.add(sp);
   }
@@ -1203,6 +1209,7 @@ export function buildTheronAAAHeroRig(
     )
   );
   // Right Arm (Legendary Carved Gold & Forged Steel Paladin Sword)
+  const elbowBridgeGeo = trackGeo(createAnatomicalJointBridgeGeo(0.058, isMobileEco));
   const rightArm = new THREE.Group();
   rightArm.position.set(0.325, 0.52, 0.02);
   torsoPivot.add(rightArm);
@@ -1211,9 +1218,10 @@ export function buildTheronAAAHeroRig(
   const rightForearm = new THREE.Group();
   rightForearm.position.set(0, -0.3, 0);
   rightArm.add(rightForearm);
+  rightForearm.add(makeMesh(elbowBridgeGeo, darkSteelMat, 0, 0, -0.01));
   rightForearm.add(makeMesh(forearmGeo, ivoryPlateMat, 0, -0.14, 0));
   rightForearm.add(makeMesh(gauntletCuffGeo, royalGoldMat, 0, -0.18, 0));
-  const rFist = buildSculptedHandGroup({
+  const rightHandRig = buildArticulatedHandRig({
     palmMat: ivoryPlateMat,
     fingerMat: darkSteelMat,
     knuckleMat: royalGoldMat,
@@ -1222,9 +1230,9 @@ export function buildTheronAAAHeroRig(
     gripCurl: 0.9,
     trackGeo,
   });
-  rFist.position.set(0, -0.33, 0.01);
-  rFist.rotation.x = 0.35;
-  rightForearm.add(rFist);
+  rightHandRig.group.position.set(0, -0.33, 0.01);
+  rightHandRig.group.rotation.x = 0.35;
+  rightForearm.add(rightHandRig.group);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0, -0.34, 0.06);
@@ -1253,9 +1261,10 @@ export function buildTheronAAAHeroRig(
   const leftForearm = new THREE.Group();
   leftForearm.position.set(0, -0.3, 0);
   leftArm.add(leftForearm);
+  leftForearm.add(makeMesh(elbowBridgeGeo, darkSteelMat, 0, 0, -0.01));
   leftForearm.add(makeMesh(forearmGeo, ivoryPlateMat, 0, -0.14, 0));
   leftForearm.add(makeMesh(gauntletCuffGeo, royalGoldMat, 0, -0.18, 0));
-  const lFist = buildSculptedHandGroup({
+  const leftHandRig = buildArticulatedHandRig({
     palmMat: ivoryPlateMat,
     fingerMat: darkSteelMat,
     knuckleMat: royalGoldMat,
@@ -1264,9 +1273,9 @@ export function buildTheronAAAHeroRig(
     gripCurl: 0.9,
     trackGeo,
   });
-  lFist.position.set(0, -0.33, 0.01);
-  lFist.rotation.x = 0.35;
-  leftForearm.add(lFist);
+  leftHandRig.group.position.set(0, -0.33, 0.01);
+  leftHandRig.group.rotation.x = 0.35;
+  leftForearm.add(leftHandRig.group);
 
   const shieldGroup = buildMedievalCrestedShield(
     ivoryPlateMat,
@@ -1423,6 +1432,8 @@ export function buildTheronAAAHeroRig(
     cape,
     shieldDome,
     auraRing,
+    faceRig,
+    hands: { left: leftHandRig, right: rightHandRig },
     hitFlashMeshes,
     specialSpinTimer: 0,
     lastSpecialCooldown: 0,
@@ -1843,6 +1854,26 @@ export function buildTheronAAAHeroRig(
         const sPulse = 1 + Math.sin(elapsedSec * 5.2) * 0.035;
         shieldDome.scale.setScalar(sPulse);
       }
+
+      const theronFaceExpr: FacialExpressionState =
+        isDamageFlash || player.hitFlashTimer > 0
+          ? 'damage'
+          : mode === 'skill' || mode === 'ultimate'
+            ? 'cast'
+            : mode === 'attack'
+              ? 'attack'
+              : mode === 'defend'
+                ? 'defend'
+                : mode === 'victory'
+                  ? 'victory'
+                  : mode === 'walk' || mode === 'run' || mode === 'move'
+                    ? 'move'
+                    : 'idle';
+      faceRig.update(theronFaceExpr, elapsedSec, dt, mode === 'ultimate' ? 1.0 : 0.78);
+
+      const swordGrip = mode === 'attack' || mode === 'skill' || mode === 'ultimate' ? 1.05 : 0.9;
+      rightHandRig.setPose(swordGrip, 1.0);
+      leftHandRig.setPose(mode === 'defend' ? 1.02 : 0.88, 1.0);
 
       // Hit Flash Feedback
       if (player.hitFlashTimer > 0 || isDamageFlash) {

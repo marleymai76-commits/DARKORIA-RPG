@@ -4,8 +4,9 @@ import { HeroShowcaseAction } from './kaelAAA';
 import { computeBloomEmissiveIntensity } from './materials';
 import {
   attachHeroEquipmentVisuals,
+  buildArticulatedHandRig,
   buildDetailedHumanEyesAndEars,
-  buildSculptedHandGroup,
+  createAnatomicalJointBridgeGeo,
   createAnatomicalLimbGeo,
   createAnatomicalPelvisGeo,
   createAnatomicalTorsoGeo,
@@ -13,6 +14,9 @@ import {
   createHairStrandMaps,
   createSculptedHumanHeadGeo,
   createTaperedHairLockGeo,
+  FaceRigHandle,
+  FacialExpressionState,
+  HandRigHandle,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
 import type { MountPoseState } from './models3d';
@@ -40,6 +44,8 @@ export interface LunaraAAAHeroHandle {
   cape: THREE.Group;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
+  faceRig?: FaceRigHandle;
+  hands?: { left?: HandRigHandle; right?: HandRigHandle };
   hitFlashMeshes: THREE.MeshStandardMaterial[];
   specialSpinTimer: number;
   lastSpecialCooldown: number;
@@ -962,8 +968,6 @@ export function buildLunaraAAAHeroRig(
   addMesh(torsoPivot, octaGeo, silverTrimMat, 0.045, 0.045, 0.04, 0.06, 0.32, 0.155);
 
   for (const side of [-1, 1] as const) {
-    const chestPlate = addMesh(torsoPivot, chestPlateGeo, blueArmorMat, 1, 1, 1, side * 0.082, 0.34, 0.135);
-    chestPlate.rotation.set(-0.15, side * 0.2, side * 0.08);
     addMesh(torsoPivot, lunaraClavFiligreeGeo, silverTrimMat, side, 1, 1, 0, 0, 0);
   }
 
@@ -1063,14 +1067,14 @@ export function buildLunaraAAAHeroRig(
     })
   );
   addMesh(head, sculptedHeadGeo, skinMat, 1, 1, 1, 0, 0.052, 0.01);
-  buildDetailedHumanEyesAndEars(head, {
+  const faceRig = buildDetailedHumanEyesAndEars(head, {
     eyeOffsetX: 0.036,
     eyeOffsetY: 0.064,
     eyeOffsetZ: 0.104,
     eyeScale: 0.96,
-    irisColor: 0x38bdf8,
-    irisEmissive: 0x38bdf8,
-    irisEmissiveIntensity: 0.85,
+    irisColor: 0x0284c7,
+    irisEmissive: 0x0369a1,
+    irisEmissiveIntensity: 0.35,
     browColor: 0x1a1732,
     skinMat,
     trackGeo,
@@ -1078,6 +1082,12 @@ export function buildLunaraAAAHeroRig(
     eyebrowArchTilt: -0.1,
     includeEyelashes: true,
     elvenEars: true,
+    skinPreset: 'elven',
+    headCenterY: 0.052,
+    headCenterZ: 0.01,
+    headWidth: 0.1,
+    headHeight: 0.122,
+    headDepth: 0.106,
   });
   const scalp = addMesh(head, hairCrownShellGeo, hairMat, 0.98, 1.04, 1.06, 0, 0.068, -0.01);
   scalp.rotation.x = -0.32;
@@ -1158,8 +1168,11 @@ export function buildLunaraAAAHeroRig(
   cape.add(capeSeg1);
   torsoPivot.add(cape);
 
-  // --- 7. ARTICULATED ARCHER ARMS (0.26m + 0.27m), BRACERS & SCULPTED GLOVES ---
-  const buildArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
+  // --- 7. ARTICULATED ARCHER ARMS (0.26m + 0.27m), BRACERS & SCULPTED 5-FINGER GLOVES ---
+  const elbowBridgeGeo = trackGeo(createAnatomicalJointBridgeGeo(0.042, isMobileEco));
+  const buildArm = (
+    side: -1 | 1
+  ): { arm: THREE.Group; forearm: THREE.Group; handRig: HandRigHandle } => {
     const arm = new THREE.Group();
     arm.position.set(side * (shoulderX + 0.02), 0.455, 0);
 
@@ -1169,7 +1182,7 @@ export function buildLunaraAAAHeroRig(
     forearm.position.set(0, -0.26, 0);
     arm.add(forearm);
 
-    addMesh(forearm, sphereGeo, silverTrimMat, 0.095, 0.095, 0.095, side * 0.015, 0, -0.02);
+    addMesh(forearm, elbowBridgeGeo, navyLeatherMat, 1.0, 1.0, 1.0, 0, 0, 0);
     addMesh(forearm, forearmCapGeo, navyLeatherMat, 0.94, 1.0, 0.94, 0, -0.13, 0);
     addMesh(forearm, bracerGeo, blueArmorMat, 1.0, 1.0, 1.0, 0, -0.24, 0);
     const cuff = addMesh(forearm, torusGeo, silverTrimMat, 0.13, 0.13, 0.18, 0, -0.21, 0);
@@ -1178,7 +1191,7 @@ export function buildLunaraAAAHeroRig(
       const wg = addMesh(forearm, wristGuardGeo, silverTrimMat, 1, 1, 1, 0.056, -0.12, 0.025);
       wg.rotation.y = Math.PI * 0.5;
     }
-    const glove = buildSculptedHandGroup({
+    const handRig = buildArticulatedHandRig({
       palmMat: navyLeatherMat,
       fingerMat: skinMat,
       knuckleMat: silverTrimMat,
@@ -1187,11 +1200,17 @@ export function buildLunaraAAAHeroRig(
       gripCurl: side === -1 ? 0.85 : 0.65,
       trackGeo,
     });
-    glove.position.set(0, -0.26, 0.015);
-    glove.rotation.x = 0.28;
-    forearm.add(glove);
+    handRig.group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        child.castShadow = castShadows;
+        child.receiveShadow = true;
+      }
+    });
+    handRig.group.position.set(0, -0.26, 0.015);
+    handRig.group.rotation.x = 0.28;
+    forearm.add(handRig.group);
 
-    return { arm, forearm };
+    return { arm, forearm, handRig };
   };
   const leftArmRig = buildArm(-1);
   const rightArmRig = buildArm(1);
@@ -1199,6 +1218,8 @@ export function buildLunaraAAAHeroRig(
   const rightArm = rightArmRig.arm;
   const leftForearm = leftArmRig.forearm;
   const rightForearm = rightArmRig.forearm;
+  const leftHandRig = leftArmRig.handRig;
+  const rightHandRig = rightArmRig.handRig;
   torsoPivot.add(leftArm, rightArm);
 
   // Keep weaponPivot on rightForearm for HeroRig3D interface compatibility
@@ -1427,6 +1448,8 @@ export function buildLunaraAAAHeroRig(
     cape,
     shieldDome,
     auraRing,
+    faceRig,
+    hands: { left: leftHandRig, right: rightHandRig },
     hitFlashMeshes,
     specialSpinTimer: 0,
     lastSpecialCooldown: 0,
@@ -1876,6 +1899,26 @@ export function buildLunaraAAAHeroRig(
         shieldDome.scale.setScalar(1 + Math.sin(elapsedSec * 8) * 0.03);
       }
       auraRing.rotation.z = elapsedSec * 0.65;
+
+      // Facial expressions & dynamic bow/arrow finger articulation
+      const faceExpr: FacialExpressionState =
+        heroFlashCountdown > 0 || showcaseAction === 'damage'
+          ? 'damage'
+          : player.swingAnimTimer > 0 || isShowcaseAttack || showcaseAction === 'skill' || rig.specialSpinTimer > 0
+            ? 'attack'
+            : defendShieldActive
+              ? 'defend'
+              : showcaseAction === 'victory'
+                ? 'victory'
+                : moveWeight > 0.25
+                  ? 'move'
+                  : 'idle';
+      faceRig.update(faceExpr, elapsedSec, dt, 0.92);
+      leftHandRig.setPose(bowPull > 0.1 ? 0.92 : 0.82, 0.04);
+      rightHandRig.setPose(
+        bowPull > 0.15 ? 0.86 : faceExpr === 'victory' ? 0.25 : 0.48 + breath * 0.05,
+        faceExpr === 'victory' ? 0.16 : 0.08
+      );
 
       const flashActive = heroFlashCountdown > 0;
       const flashHex = heroFlashCountdown > 0.04 ? 0xffffff : 0xef4444;

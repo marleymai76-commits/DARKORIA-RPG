@@ -19,6 +19,7 @@ export interface CreatureGeometryBank {
   pauldronGeo: THREE.BufferGeometry;
   limbUpperGeo: THREE.BufferGeometry;
   limbForearmGeo: THREE.BufferGeometry;
+  jointBridgeGeo: THREE.BufferGeometry;
   clawedHandGeo: THREE.BufferGeometry;
   tatteredRobeGeo: THREE.BufferGeometry;
   hoodedCowlGeo: THREE.BufferGeometry;
@@ -169,33 +170,101 @@ function buildSculptedTorso(
 }
 
 function buildClawedHandGeo(): THREE.BufferGeometry {
-  const handShape = new THREE.Shape();
-  handShape.moveTo(-0.06, 0);
-  handShape.lineTo(0.06, 0);
-  handShape.lineTo(0.085, -0.09);
-  handShape.lineTo(0.068, -0.17);
-  handShape.lineTo(0.04, -0.11);
-  handShape.lineTo(0.022, -0.19);
-  handShape.lineTo(0.005, -0.11);
-  handShape.lineTo(-0.018, -0.19);
-  handShape.lineTo(-0.036, -0.11);
-  handShape.lineTo(-0.068, -0.16);
-  handShape.lineTo(-0.082, -0.08);
-  handShape.closePath();
-  const geo = new THREE.ExtrudeGeometry(handShape, {
-    depth: 0.042,
-    bevelEnabled: true,
-    bevelSegments: 1,
-    steps: 1,
-    bevelSize: 0.012,
-    bevelThickness: 0.012,
-  });
-  geo.center();
+  // Sculpted 3D palm + arched 5-talon paw/hand in one watertight mesh
+  const geo = new THREE.SphereGeometry(0.072, 18, 14);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const nx = v.x / 0.072;
+    const ny = v.y / 0.072;
+    const nz = v.z / 0.072;
+
+    // Flatten dorsal-palmar depth slightly and widen across knuckles
+    v.x *= 1.16;
+    v.z *= 0.62;
+    v.y *= 1.18;
+
+    // Metacarpal taper near wrist (+Y)
+    if (ny > 0.25) {
+      const wristT = (ny - 0.25) / 0.75;
+      v.x *= 1 - wristT * 0.34;
+    }
+
+    // 4 primary forward/downward curved claw digits along -Y
+    if (ny < -0.15) {
+      const fingerT = Math.min(1, (-ny - 0.15) / 0.85);
+      // 4 finger lobes across nx in [-0.85, 0.85]
+      const fingerWave = Math.pow(Math.max(0, Math.cos((nx * 3.8) * Math.PI * 0.5)), 2.2);
+      const digitExtension = fingerT * (0.048 + fingerWave * 0.068);
+      v.y -= digitExtension;
+      // Natural predatory curl toward palm (+Z)
+      v.z += Math.pow(fingerT, 1.55) * (0.022 + fingerWave * 0.036);
+      // Taper digit tips into claws
+      if (fingerT > 0.55 && fingerWave < 0.25) {
+        v.y += (fingerT - 0.55) * 0.032;
+      }
+    }
+
+    // Lateral opposable thumb/dewclaw lobe on inner side
+    if (nx < -0.45 && ny > -0.35 && ny < 0.25) {
+      const thumbMask = Math.min(1, (-nx - 0.45) / 0.55) * (1 - Math.abs(ny + 0.05) / 0.35);
+      if (thumbMask > 0) {
+        v.x -= thumbMask * 0.042;
+        v.y -= thumbMask * 0.032;
+        v.z += thumbMask * 0.028;
+      }
+    }
+
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildSculptedJawGeo(segsW: number, segsH: number): THREE.BufferGeometry {
+  // Sculpted U-shaped mandible (anterior chin + lateral rami + dental alveolar ridge)
+  const geo = new THREE.SphereGeometry(0.125, segsW, segsH);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const nx = v.x / 0.125;
+    const ny = v.y / 0.125;
+    const nz = v.z / 0.125;
+
+    v.x *= 0.94;
+    v.y *= 0.72;
+    v.z *= 1.18;
+
+    // Taper anterior chin slightly while accentuating mandibular symphysis
+    if (nz > 0.1) {
+      v.x *= 1 - nz * 0.28;
+      if (ny < -0.15 && Math.abs(nx) < 0.45) {
+        v.z += 0.022;
+        v.y -= 0.014;
+      }
+    } else {
+      // Flared mandibular angles at rear
+      v.x *= 1.06;
+    }
+
+    // Concave oral basin inside superior face
+    if (ny > 0.15 && Math.abs(nx) < 0.52 && nz > -0.25 && nz < 0.65) {
+      const basinMask = (1 - Math.abs(nx) / 0.52) * Math.min(1, (ny - 0.15) / 0.65);
+      v.y -= basinMask * 0.036;
+    }
+
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
   return geo;
 }
 
 function buildDragonSkullGeo(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.28, 12, 10);
+  const geo = new THREE.SphereGeometry(0.28, 18, 14);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
 
@@ -239,7 +308,7 @@ function buildDragonSkullGeo(): THREE.BufferGeometry {
 }
 
 function buildWolfHeadGeo(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.22, 11, 9);
+  const geo = new THREE.SphereGeometry(0.22, 16, 12);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
 
@@ -478,32 +547,15 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
     return g;
   };
 
-  const seg = isMobileEco ? 9 : 13;
+  const seg = isMobileEco ? 14 : 20;
 
   // 1. Skulls & Heads
   const humanoidCraniumGeo = track(buildSculptedCranium(0.035, 0.035, seg, seg - 2));
   const beastCraniumGeo = track(buildSculptedCranium(0.085, 0.055, seg, seg - 2));
+  const jawGeo = track(buildSculptedJawGeo(seg, Math.max(10, seg - 4)));
 
-  const jawShape = new THREE.Shape();
-  jawShape.moveTo(-0.11, 0.04);
-  jawShape.lineTo(0.11, 0.04);
-  jawShape.lineTo(0.09, -0.09);
-  jawShape.quadraticCurveTo(0, -0.14, -0.09, -0.09);
-  jawShape.closePath();
-  const jawGeo = track(
-    new THREE.ExtrudeGeometry(jawShape, {
-      depth: 0.14,
-      bevelEnabled: true,
-      bevelSegments: 2,
-      steps: 1,
-      bevelSize: 0.018,
-      bevelThickness: 0.018,
-    })
-  );
-  jawGeo.center();
-
-  const fangGeo = track(new THREE.ConeGeometry(0.024, 0.13, 6));
-  const eyeOrbGeo = track(new THREE.SphereGeometry(0.036, 8, 6));
+  const fangGeo = track(new THREE.ConeGeometry(0.024, 0.13, 8));
+  const eyeOrbGeo = track(new THREE.SphereGeometry(0.036, 12, 10));
 
   const hornCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
@@ -585,13 +637,15 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
         new THREE.Vector2(0.12, 0.32),
         new THREE.Vector2(0.0, 0.35),
       ],
-      10
+      16
     )
   );
 
   // Sculpted anatomical upper & lower creature limbs (muscle bellies & joint taper)
-  const limbUpperGeo = track(buildSculptedCreatureLimbGeo('upper', Math.max(8, seg)));
-  const limbForearmGeo = track(buildSculptedCreatureLimbGeo('forearm', Math.max(8, seg)));
+  const limbUpperGeo = track(buildSculptedCreatureLimbGeo('upper', Math.max(12, seg)));
+  const limbForearmGeo = track(buildSculptedCreatureLimbGeo('forearm', Math.max(12, seg)));
+  const jointBridgeGeo = track(new THREE.SphereGeometry(0.068, 12, 10));
+  jointBridgeGeo.scale(1.04, 1.0, 0.96);
   const clawedHandGeo = track(buildClawedHandGeo());
 
   const tatteredRobeGeo = track(
@@ -616,7 +670,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
         new THREE.Vector2(0.14, 0.32),
         new THREE.Vector2(0.02, 0.42),
       ],
-      10
+      16
     )
   );
 
@@ -653,7 +707,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
         new THREE.Vector2(0.13, 1.24),
         new THREE.Vector2(0.0, 1.28),
       ],
-      11
+      16
     )
   );
   wolfTorsoGeo.scale(0.84, 1.0, 1.05);
@@ -663,17 +717,17 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
   const wolfHeadGeo = track(buildWolfHeadGeo());
   const wolfJawGeo = track(jawGeo.clone());
   wolfJawGeo.scale(0.68, 0.55, 1.45);
-  const wolfLegGeo = track(buildSculptedCreatureLimbGeo('wolf_leg', Math.max(8, seg)));
+  const wolfLegGeo = track(buildSculptedCreatureLimbGeo('wolf_leg', Math.max(12, seg)));
   const wolfTailCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0, 0.04, -0.22),
     new THREE.Vector3(0, 0.16, -0.44),
     new THREE.Vector3(0, 0.28, -0.6),
   ]);
-  const wolfTailGeo = track(new THREE.TubeGeometry(wolfTailCurve, 10, 0.078, 7, false));
+  const wolfTailGeo = track(new THREE.TubeGeometry(wolfTailCurve, 12, 0.078, 9, false));
 
   // 4. Giant Spider Anatomy
-  const spiderThoraxGeo = track(new THREE.SphereGeometry(0.26, 10, 8));
+  const spiderThoraxGeo = track(new THREE.SphereGeometry(0.26, 16, 12));
   spiderThoraxGeo.scale(1.12, 0.68, 1.18);
 
   const spiderAbdomenGeo = track(
@@ -687,7 +741,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
         new THREE.Vector2(0.16, 1.02),
         new THREE.Vector2(0.0, 1.12),
       ],
-      12
+      18
     )
   );
   spiderAbdomenGeo.rotateX(-Math.PI / 2);
@@ -697,7 +751,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
     new THREE.Vector3(0.04, -0.05, 0.14),
     new THREE.Vector3(-0.02, -0.14, 0.22),
   ]);
-  const spiderCheliceraGeo = track(new THREE.TubeGeometry(cheliceraCurve, 8, 0.032, 6, false));
+  const spiderCheliceraGeo = track(new THREE.TubeGeometry(cheliceraCurve, 10, 0.032, 8, false));
   const spiderLegUpperGeo = track(buildTaperedSpiderLegGeo(true));
   const spiderLegLowerGeo = track(buildTaperedSpiderLegGeo(false));
 
@@ -714,7 +768,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
     new THREE.Vector3(0, 0.44, 0.2),
     new THREE.Vector3(0, 0.58, 0.34),
   ]);
-  const dragonNeckGeo = track(new THREE.TubeGeometry(neckCurve, 10, 0.145, 8, false));
+  const dragonNeckGeo = track(new THREE.TubeGeometry(neckCurve, 14, 0.145, 12, false));
 
   const dragonTailCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
@@ -722,7 +776,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
     new THREE.Vector3(0, 0.04, -0.95),
     new THREE.Vector3(0, 0.18, -1.45),
   ]);
-  const dragonTailGeo = track(new THREE.TubeGeometry(dragonTailCurve, 12, 0.095, 7, false));
+  const dragonTailGeo = track(new THREE.TubeGeometry(dragonTailCurve, 16, 0.095, 10, false));
 
   const spineShape = new THREE.Shape();
   spineShape.moveTo(-0.04, 0);
@@ -984,6 +1038,7 @@ export function createCreatureGeometryBank(isMobileEco = false): CreatureGeometr
     pauldronGeo,
     limbUpperGeo,
     limbForearmGeo,
+    jointBridgeGeo,
     clawedHandGeo,
     tatteredRobeGeo,
     hoodedCowlGeo,

@@ -4,11 +4,19 @@ import { computeBloomEmissiveIntensity } from './materials';
 import type { HeroShowcaseAction } from './kaelAAA';
 import {
   attachHeroEquipmentVisuals,
-  buildSculptedHandGroup,
+  buildArticulatedHandRig,
+  buildDetailedHumanEyesAndEars,
+  createAnatomicalJointBridgeGeo,
   createAnatomicalLimbGeo,
   createAnatomicalPelvisGeo,
   createAnatomicalTorsoGeo,
+  createAnatomySkinMaps,
+  createHairStrandMaps,
   createSculptedHumanHeadGeo,
+  createTaperedHairLockGeo,
+  FaceRigHandle,
+  FacialExpressionState,
+  HandRigHandle,
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
 import type { MountPoseState } from './models3d';
@@ -40,6 +48,8 @@ export interface RykerAAAHeroHandle {
   cape: THREE.Group;
   shieldDome: THREE.Group;
   auraRing: THREE.Mesh;
+  faceRig?: FaceRigHandle;
+  hands?: { left?: HandRigHandle; right?: HandRigHandle };
   hitFlashMeshes: THREE.MeshStandardMaterial[];
   specialSpinTimer: number;
   lastSpecialCooldown: number;
@@ -526,27 +536,6 @@ function createSculptedRykerPlateGeo(
   return geo;
 }
 
-// Helper: Sculpted Curved Cheek Guard for Assassin Mask
-function createSculptedCheekGuardGeo(): THREE.ExtrudeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-0.042, 0.046);
-  s.quadraticCurveTo(0.015, 0.052, 0.042, 0.018);
-  s.lineTo(0.028, -0.048);
-  s.quadraticCurveTo(-0.01, -0.036, -0.04, -0.005);
-  s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 0.022,
-    bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.005,
-    bevelSegments: 2,
-    curveSegments: 6,
-  });
-  geo.center();
-  geo.rotateY(Math.PI * 0.5);
-  return geo;
-}
-
 // Helper: Razor-Curved Luminous Visor Eye Slit
 function createVisorSlitGeo(): THREE.ExtrudeGeometry {
   const s = new THREE.Shape();
@@ -714,10 +703,10 @@ export function buildRykerAAAHeroRig(
     return m;
   };
 
-  const segS = isMobileEco ? 10 : 14;
-  const segR = isMobileEco ? 8 : 10;
-  const segT = isMobileEco ? 14 : 20;
-  const segL = isMobileEco ? 12 : 16;
+  const segS = isMobileEco ? 14 : 18;
+  const segR = isMobileEco ? 14 : 20;
+  const segT = isMobileEco ? 20 : 28;
+  const segL = isMobileEco ? 16 : 24;
 
   // --- PBR Materials (Collectible Miniature Finish) ---
   const darkArmorMat = trackMat(
@@ -848,11 +837,41 @@ export function buildRykerAAAHeroRig(
     })
   );
 
-  const hoodVoidMat = trackMat(
+  const skinMaps = createAnatomySkinMaps('assassin', isMobileEco ? 2 : 4, isMobileEco);
+  const skinMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x09070f,
-      roughness: 0.95,
-      metalness: 0.05,
+      color: 0xffffff,
+      map: skinMaps.colorMap,
+      bumpMap: skinMaps.bumpMap,
+      bumpScale: 0.015,
+      roughnessMap: skinMaps.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 1,
+    })
+  );
+
+  const scarMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x8b4a4a,
+      roughness: 0.72,
+      metalness: 0.02,
+      transparent: true,
+      opacity: 1,
+    })
+  );
+
+  const hairMaps = createHairStrandMaps(0x13111c, isMobileEco);
+  const hairMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hairMaps.colorMap,
+      bumpMap: hairMaps.bumpMap,
+      bumpScale: 0.016,
+      roughnessMap: hairMaps.roughnessMap,
+      roughness: 0.65,
+      metalness: 0.1,
       transparent: true,
       opacity: 1,
     })
@@ -934,7 +953,9 @@ export function buildRykerAAAHeroRig(
     crimsonClothMat,
     tatteredCloakMat,
     bandageMat,
-    hoodVoidMat,
+    skinMat,
+    scarMat,
+    hairMat,
   ];
   const hitFlashMeshes: THREE.MeshStandardMaterial[] = [
     darkArmorMat,
@@ -1191,7 +1212,7 @@ export function buildRykerAAAHeroRig(
       segR
     )
   );
-  torsoPivot.add(makeMesh(neckBridgeGeo, hoodVoidMat, 0, 0.56, 0.01));
+  torsoPivot.add(makeMesh(neckBridgeGeo, skinMat, 0, 0.56, 0.01));
 
   // Two multi-segment fluttering scarf tails sweeping from neck/left shoulder
   const scarfTailSegGeoA = trackGeo(createTatteredStripGeo(0.14, 0.46, 0.02));
@@ -1249,64 +1270,132 @@ export function buildRykerAAAHeroRig(
     cloakStrips.push({ upper, lower, phase: sp.phase, baseSpread: sp.spread });
   }
 
-  // --- Pointed Hooded Assassin Helm + Narrow Luminous Crimson Visor ---
+  // --- Hooded Assassin Head with Complete Sculpted Face, Expressive Eyes, Nose, 3D Lips, Chin & Temple Guards ---
   const head = new THREE.Group();
   head.position.set(0, 0.65, 0.02);
   torsoPivot.add(head);
 
-  // Sculpted anatomical inner human cranium under hood & stealth mask
-  const innerHeadGeo = trackGeo(
+  const sculptedHeadGeo = trackGeo(
     createSculptedHumanHeadGeo({
-      width: 0.118,
-      height: 0.145,
-      depth: 0.125,
-      jawWidth: 0.86,
-      cheekHollow: 0.55,
-      browProminence: 1.2,
-      noseProminence: 1.02,
+      width: 0.102,
+      height: 0.126,
+      depth: 0.11,
+      jawWidth: 0.82,
+      cheekHollow: 0.62,
+      browProminence: 1.24,
+      noseProminence: 1.05,
       isMobileEco,
     })
   );
-  head.add(makeMesh(innerHeadGeo, hoodVoidMat, 0, 0.095, 0.0));
+  head.add(makeMesh(sculptedHeadGeo, skinMat, 0, 0.088, 0.016));
 
-  // Stealth Contoured Lower Faceplate Mask
-  const maskGeo = trackGeo(
-    new THREE.LatheGeometry(
+  const faceRig = buildDetailedHumanEyesAndEars(head, {
+    eyeOffsetX: 0.038,
+    eyeOffsetY: 0.098,
+    eyeOffsetZ: 0.114,
+    eyeScale: 1.0,
+    irisColor: 0xef4444,
+    irisEmissive: 0xdc2626,
+    irisEmissiveIntensity: 0.82,
+    browColor: 0x16121f,
+    headCenterY: 0.088,
+    headCenterZ: 0.016,
+    headWidth: 0.102,
+    headHeight: 0.126,
+    headDepth: 0.11,
+    skinPreset: 'assassin',
+    skinMat,
+    trackGeo,
+    trackMat,
+    eyebrowArchTilt: -0.26,
+  });
+  faceRig.lipMat.transparent = true;
+  fadeableBodyMats.push(faceRig.lipMat);
+
+  // Subtle cheekbone scar & dark temple hair strands framing the face cleanly
+  const scarGeo = trackGeo(
+    createTaperedHairLockGeo(
       [
-        new THREE.Vector2(0.0, -0.07),
-        new THREE.Vector2(0.086, -0.05),
-        new THREE.Vector2(0.118, 0.015),
-        new THREE.Vector2(0.122, 0.065),
-        new THREE.Vector2(0.0, 0.075),
+        new THREE.Vector3(-0.044, 0.094, 0.112),
+        new THREE.Vector3(-0.049, 0.074, 0.114),
+        new THREE.Vector3(-0.052, 0.058, 0.108),
       ],
-      10
+      0.004,
+      0.0022,
+      6
     )
   );
-  const mask = makeMesh(maskGeo, darkArmorMat, 0, 0.05, 0.035);
-  mask.scale.set(1.0, 1.0, 0.92);
-  head.add(mask);
+  head.add(makeMesh(scarGeo, scarMat, 0, 0, 0));
 
-  // Armored Cheek Guards on Mask (sculpted curved steel cheek plates)
-  const cheekGeo = trackGeo(createSculptedCheekGuardGeo());
-  const cheekL = makeMesh(cheekGeo, darkArmorMat, -0.105, 0.055, 0.055);
-  cheekL.rotation.y = 0.45;
-  head.add(cheekL);
-  const cheekR = makeMesh(cheekGeo, darkArmorMat, 0.105, 0.055, 0.055);
-  cheekR.rotation.y = -0.45;
-  head.add(cheekR);
+  const templeLockGeo = trackGeo(
+    createTaperedHairLockGeo(
+      [
+        new THREE.Vector3(0, 0.155, 0.04),
+        new THREE.Vector3(0.056, 0.105, 0.082),
+        new THREE.Vector3(0.068, 0.042, 0.066),
+        new THREE.Vector3(0.052, -0.015, 0.042),
+      ],
+      0.022,
+      0.012,
+      isMobileEco ? 8 : 12
+    )
+  );
+  for (const s of [-1, 1] as const) {
+    const lock = makeMesh(templeLockGeo, hairMat, 0, 0, 0);
+    lock.scale.x = s;
+    head.add(lock);
+  }
 
-  // Narrow Razor-Sharp Luminous Crimson Visor Eyes
-  const visorSlitGeo = trackGeo(createVisorSlitGeo());
-  const visorL = makeMesh(visorSlitGeo, visorGlowMat, -0.048, 0.115, 0.132);
-  visorL.rotation.set(0, 0.24, -0.2);
-  head.add(visorL);
-  const visorR = makeMesh(visorSlitGeo, visorGlowMat, 0.048, 0.115, 0.132);
-  visorR.rotation.set(0, -0.24, 0.2);
-  head.add(visorR);
+  // Contoured lower crimson neck-gaiter collar strictly BELOW chin & jawline (face & 3D mouth remain 100% visible)
+  const collarGaiterGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.096, -0.065),
+        new THREE.Vector2(0.086, -0.042),
+        new THREE.Vector2(0.09, -0.022),
+        new THREE.Vector2(0.082, -0.014),
+      ],
+      segR
+    )
+  );
+  head.add(makeMesh(collarGaiterGeo, crimsonClothMat, 0, 0.004, 0.012));
 
-  // Seamless Vertex-Sculpted Draped Assassin Hood (organic folds, brow beak, swept rear tail)
+  // Dark sculpted cranial hair & layered swept bangs framing forehead cleanly above eyebrows
+  const browHairCapGeo = trackGeo(
+    new THREE.SphereGeometry(0.106, isMobileEco ? 12 : 16, isMobileEco ? 10 : 12, 0, Math.PI * 2, 0, Math.PI * 0.54)
+  );
+  const browHairCap = makeMesh(browHairCapGeo, hairMat, 0, 0.114, 0.012);
+  browHairCap.scale.set(1.03, 1.12, 1.12);
+  browHairCap.rotation.x = -0.22;
+  head.add(browHairCap);
+
+  const bangSpecs: Array<[number, number, number]> = [
+    [-0.044, -0.018, 0.112],
+    [-0.014, 0.012, 0.115],
+    [0.016, 0.038, 0.112],
+    [0.042, 0.062, 0.098],
+  ];
+  for (let i = 0; i < bangSpecs.length; i++) {
+    const [bxStart, bxTip, bzTip] = bangSpecs[i];
+    const bangGeo = trackGeo(
+      createTaperedHairLockGeo(
+        [
+          new THREE.Vector3(bxStart * 0.6, 0.194, 0.056),
+          new THREE.Vector3(bxStart, 0.168, 0.108),
+          new THREE.Vector3(bxTip, 0.144 - (i % 2) * 0.005, bzTip),
+        ],
+        0.017,
+        0.007,
+        isMobileEco ? 6 : 10
+      )
+    );
+    head.add(makeMesh(bangGeo, hairMat, 0, 0, 0));
+  }
+
+  // Seamless Vertex-Sculpted Draped Assassin Hood enveloping crown naturally
   const hoodGeo = trackGeo(createSculptedAssassinHoodGeo(isMobileEco));
-  const hoodMesh = makeMesh(hoodGeo, darkArmorMat, 0, -0.01, -0.005);
+  const hoodMesh = makeMesh(hoodGeo, darkArmorMat, 0, 0.006, 0.034);
+  hoodMesh.scale.set(1.04, 1.06, 1.08);
   head.add(hoodMesh);
 
   // --- Arms, Bandaged Forearms, Gauntlets & Twin Crimson Daggers ---
@@ -1423,6 +1512,7 @@ export function buildRykerAAAHeroRig(
   };
 
   // Right Arm (Forward Grip Dagger)
+  const elbowBridgeGeo = trackGeo(createAnatomicalJointBridgeGeo(0.046, isMobileEco));
   const rightArm = new THREE.Group();
   rightArm.position.set(0.28, 0.47, 0.02);
   torsoPivot.add(rightArm);
@@ -1431,22 +1521,23 @@ export function buildRykerAAAHeroRig(
   const rightForearm = new THREE.Group();
   rightForearm.position.set(0, -0.28, 0);
   rightArm.add(rightForearm);
+  rightForearm.add(makeMesh(elbowBridgeGeo, obsidianLeatherMat, 0, 0, -0.01));
   rightForearm.add(makeMesh(forearmGeo, bandageMat, 0, -0.14, 0));
   rightForearm.add(makeMesh(bracerGeo, darkArmorMat, 0, -0.17, 0));
   const rBracerTrim = makeMesh(bracerRidgeGeo, crimsonMetalMat, 0.068, -0.17, 0);
   rBracerTrim.rotation.y = Math.PI * 0.5;
   rightForearm.add(rBracerTrim);
-  const rHand = buildSculptedHandGroup({
+  const rightHandRig = buildArticulatedHandRig({
     palmMat: darkArmorMat,
-    fingerMat: darkArmorMat,
+    fingerMat: skinMat,
     knuckleMat: crimsonMetalMat,
     scale: 0.96,
     side: 1,
     gripCurl: 0.9,
     trackGeo,
   });
-  rHand.position.set(0, -0.3, 0);
-  rightForearm.add(rHand);
+  rightHandRig.group.position.set(0, -0.3, 0);
+  rightForearm.add(rightHandRig.group);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0, -0.32, 0.03);
@@ -1465,22 +1556,23 @@ export function buildRykerAAAHeroRig(
   const leftForearm = new THREE.Group();
   leftForearm.position.set(0, -0.28, 0);
   leftArm.add(leftForearm);
+  leftForearm.add(makeMesh(elbowBridgeGeo, obsidianLeatherMat, 0, 0, -0.01));
   leftForearm.add(makeMesh(forearmGeo, bandageMat, 0, -0.14, 0));
   leftForearm.add(makeMesh(bracerGeo, darkArmorMat, 0, -0.17, 0));
   const lBracerTrim = makeMesh(bracerRidgeGeo, crimsonMetalMat, -0.068, -0.17, 0);
   lBracerTrim.rotation.y = -Math.PI * 0.5;
   leftForearm.add(lBracerTrim);
-  const lHand = buildSculptedHandGroup({
+  const leftHandRig = buildArticulatedHandRig({
     palmMat: darkArmorMat,
-    fingerMat: darkArmorMat,
+    fingerMat: skinMat,
     knuckleMat: crimsonMetalMat,
     scale: 0.96,
     side: -1,
     gripCurl: 0.9,
     trackGeo,
   });
-  lHand.position.set(0, -0.3, 0);
-  leftForearm.add(lHand);
+  leftHandRig.group.position.set(0, -0.3, 0);
+  leftForearm.add(leftHandRig.group);
 
   const leftWeaponPivot = new THREE.Group();
   leftWeaponPivot.position.set(0, -0.32, 0.02);
@@ -1899,6 +1991,8 @@ export function buildRykerAAAHeroRig(
     cape,
     shieldDome,
     auraRing,
+    faceRig,
+    hands: { left: leftHandRig, right: rightHandRig },
     hitFlashMeshes,
     specialSpinTimer: 0,
     lastSpecialCooldown: 0,
@@ -2015,16 +2109,16 @@ export function buildRykerAAAHeroRig(
       let lHipZ = -0.04;
       let rHipZ = 0.04;
 
-      let rArmX = -0.46;
-      let rArmZ = 0.52;
-      let rArmY = -0.36;
-      let rForeX = -0.78;
+      let rArmX = -0.28;
+      let rArmZ = 0.66;
+      let rArmY = -0.18;
+      let rForeX = -0.46;
       let rDaggerSpin = 0;
 
-      let lArmX = -0.34;
-      let lArmZ = -0.52;
-      let lArmY = 0.36;
-      let lForeX = -0.82;
+      let lArmX = -0.22;
+      let lArmZ = -0.66;
+      let lArmY = 0.18;
+      let lForeX = -0.48;
       let lDaggerSpin = 0;
 
       let bodyOpacity = 1.0;
@@ -2042,12 +2136,12 @@ export function buildRykerAAAHeroRig(
       const breath = Math.sin(elapsedSec * 3.8);
 
       if (mode === 'idle') {
-        // Low stealth assassin guard: rapid poised breathing, twin daggers prominently framed
+        // Low stealth assassin guard: rapid poised breathing, twin daggers framed outward keeping face unobstructed
         pelvisY = 0.83 + breath * 0.014;
         torsoPitch = 0.2 + breath * 0.025;
-        torsoYaw = -0.18 + Math.sin(elapsedSec * 1.4) * 0.05;
-        rArmX = -0.66 + breath * 0.04;
-        lArmX = -0.46 - breath * 0.04;
+        torsoYaw = -0.14 + Math.sin(elapsedSec * 1.4) * 0.05;
+        rArmX = -0.32 + breath * 0.04;
+        lArmX = -0.24 - breath * 0.04;
         familiarOffsetY = 0.64 + Math.sin(elapsedSec * 3.1) * 0.022;
       } else if (mode === 'walk') {
         // Stealth prowling stride: agile low knees, hushed forward posture
@@ -2550,6 +2644,26 @@ export function buildRykerAAAHeroRig(
       leftTrailMesh.visible = leftTrailMat.opacity > 0.02;
       familiarFlameAura.visible = familiarFlameMat.opacity > 0.02;
 
+      const rykerFaceExpr: FacialExpressionState =
+        isDamageFlash || player.hitFlashTimer > 0
+          ? 'damage'
+          : mode === 'ultimate' || mode === 'blade_dance'
+            ? 'cast'
+            : mode === 'attack' || mode === 'skill'
+              ? 'attack'
+              : mode === 'defend'
+                ? 'defend'
+                : mode === 'victory'
+                  ? 'victory'
+                  : mode === 'walk' || mode === 'run' || mode === 'move'
+                    ? 'move'
+                    : 'idle';
+      faceRig.update(rykerFaceExpr, elapsedSec, safeDt, mode === 'ultimate' ? 1.0 : 0.78);
+
+      const daggerGrip = mode === 'attack' || mode === 'skill' || mode === 'ultimate' ? 1.02 : 0.88;
+      rightHandRig.setPose(daggerGrip, 1.0);
+      leftHandRig.setPose(daggerGrip, 1.0);
+
       // Combat Shield Dome & Hit Flash
       shieldDome.visible = defendShieldActive || player.shieldTimer > 0 || player.invulnerableTimer > 0;
       if (shieldDome.visible) {
@@ -2564,6 +2678,8 @@ export function buildRykerAAAHeroRig(
       }
     },
     dispose: () => {
+      skinMaps.dispose();
+      hairMaps.dispose();
       localGeos.forEach((g) => g.dispose());
       localMats.forEach((m) => m.dispose());
       localGeos.length = 0;

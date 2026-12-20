@@ -47,7 +47,7 @@ import {
 } from '../data/progression';
 import { evaluateSeason2Unlock, SEASON2_LOCK_MESSAGE } from '../data/season2Progression';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
-import { audioEngine, getBgmTrackForScreen } from '../services/audio';
+import { audioEngine } from '../services/audio';
 import { CloudSyncStatus, getCloudSyncStatus, subscribeCloudSyncStatus } from '../services/firebase';
 import { getCombinedHeroCombatStats } from '../services/storage';
 import {
@@ -731,7 +731,7 @@ export function MainMenu({
                           audioEngine.unlockAudio();
                           const next = !profile.settings.bgmEnabled;
                           onUpdateSettings({ bgmEnabled: next });
-                          if (next) audioEngine.setBgmTrack(getBgmTrackForScreen('menu'));
+                          if (next) audioEngine.setBgmTrack('menu');
                         }}
                         className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${
                           profile.settings.bgmEnabled
@@ -967,7 +967,7 @@ export function MainMenu({
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="font-display text-[11px] font-extrabold tracking-wide text-amber-100 truncate">
-                  MAPAS E ARENAS
+                  RANQUEADO
                 </span>
                 <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               </div>

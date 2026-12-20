@@ -34,7 +34,7 @@ import {
   GraphicsIntegrityMonitor,
 } from '../game/three/graphicsIntegrity';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
-import { audioEngine, getBgmTrackForBiome, getBgmTrackForMap } from '../services/audio';
+import { audioEngine, getBgmTrackForMap } from '../services/audio';
 import { auth, recordWorldBossVictory } from '../services/firebase';
 import {
   multiplayerService,
@@ -691,31 +691,27 @@ export function GameplayScreen({
     }
   }, [isTransitionOverlayActive]);
 
-  // Dynamic Gameplay BGM (Biome/Map theme -> Common combat -> Boss -> Legendary Boss Phase III -> back to Region)
+  // Dynamic Gameplay BGM (Biome theme -> Boss Battle -> Boss Enraged Phase III)
   const bossPhase = hud.bossActive?.phase ?? 0;
   const worldBossPhase =
     activeMultiplayerMatch?.mode === 'world_boss' ? (rtSnap.worldBoss?.phase ?? 1) : 0;
   const hasBossActive = Boolean(hud.bossActive) || activeMultiplayerMatch?.mode === 'world_boss';
-  const isLegendaryBoss =
-    bossPhase >= 3 ||
-    worldBossPhase >= 3 ||
-    (Boolean(hud.bossActive) && activeMultiplayerMatch?.mode === 'world_boss');
-  const isCombatActive = Boolean(hud.miniBossActive) || Boolean(hud.openWorld?.portal?.engaged);
-  const regionBgmTrack = openWorldTile
-    ? getBgmTrackForBiome(openWorldTile.biome)
-    : getBgmTrackForMap(profile.selectedMapId);
 
   useEffect(() => {
-    if (isLegendaryBoss) {
-      audioEngine.setBgmTrack('boss_legendary');
+    if (bossPhase === 3 || worldBossPhase === 3) {
+      audioEngine.setBgmTrack('boss_enraged');
     } else if (hasBossActive) {
       audioEngine.setBgmTrack('boss');
-    } else if (isCombatActive) {
-      audioEngine.setBgmTrack('combat');
     } else {
-      audioEngine.setRegionTrack(regionBgmTrack);
+      audioEngine.setBgmTrack(getBgmTrackForMap(profile.selectedMapId));
     }
-  }, [regionBgmTrack, hasBossActive, isLegendaryBoss, isCombatActive]);
+  }, [profile.selectedMapId, hasBossActive, bossPhase, worldBossPhase]);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.setBgmTrack('menu');
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeMultiplayerMatch) return;
