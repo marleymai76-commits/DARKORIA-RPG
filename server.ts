@@ -4684,7 +4684,7 @@ async function startServer() {
   if (!isProd) {
     let viteMiddleware: express.RequestHandler | null = null;
     let viteInitError: unknown = null;
-    const disableHmr = process.env.DISABLE_HMR === 'true';
+    const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.NG_ALLOWED_HOSTS);
 
     viteReadyPromise = import('vite')
       .then(({ createServer: createViteServer }) =>
@@ -4696,9 +4696,8 @@ async function startServer() {
                 ws: false,
               }
             : {
-                middlewareMode: { server: httpServer },
-                hmr: true,
-                ws: { server: httpServer },
+                middlewareMode: true,
+                hmr: { server: httpServer },
               },
           appType: 'spa',
         })
@@ -4742,10 +4741,32 @@ async function startServer() {
     });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html') || filePath.endsWith('.webmanifest')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      const reqPath = req.path || '/';
+      if (
+        reqPath.startsWith('/api/') ||
+        reqPath.startsWith('/assets/') ||
+        reqPath.startsWith('/models/') ||
+        /\.[a-z0-9]{1,8}$/i.test(reqPath)
+      ) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build not found');

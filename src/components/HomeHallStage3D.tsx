@@ -889,23 +889,45 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     canvas.style.height = '100%';
     mount.replaceChildren(canvas);
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0x0b0c14, 1);
+    let pmremGenerator: THREE.PMREMGenerator | null = null;
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    let scene: THREE.Scene;
+    try {
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.setClearColor(0x0b0c14, 1);
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b0c14);
-    // Cool slate-blue depth fog contrasting against warm crimson core
-    scene.fog = new THREE.FogExp2(0x111524, 0.046);
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b0c14);
+      // Cool slate-blue depth fog contrasting against warm crimson core
+      scene.fog = new THREE.FogExp2(0x111524, 0.046);
 
-    // PMREM studio environment so armor steel, gold, and arsenal blades gleam realistically
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    scene.environment = envTarget.texture;
+      // PMREM studio environment so armor steel, gold, and arsenal blades gleam realistically
+      try {
+        pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+        roomEnv.dispose();
+        scene.environment = envTarget.texture;
+      } catch {
+        // Fallback cleanly to directional lights if PMREM shader fails on restricted GPU drivers
+        envTarget?.dispose();
+        pmremGenerator?.dispose();
+        envTarget = null;
+        pmremGenerator = null;
+      }
+    } catch {
+      try {
+        renderer.dispose();
+      } catch {
+        // ignore
+      }
+      mount.replaceChildren();
+      setWebglFailed(true);
+      return;
+    }
 
     const initialW = Math.max(240, viewport.clientWidth || 360);
     const initialH = Math.max(320, viewport.clientHeight || 640);
@@ -1691,7 +1713,13 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
           smokePosAttr.needsUpdate = true;
         }
 
-        renderer!.render(scene, camera);
+        try {
+          renderer!.render(scene, camera);
+        } catch {
+          disposed = true;
+          setWebglFailed(true);
+          return;
+        }
       }
 
       if (isSoftwareGl) {
@@ -1702,7 +1730,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     };
 
     if (isSoftwareGl) {
-      tick();
+      frameId = window.setTimeout(tick, 0);
     } else {
       frameId = window.requestAnimationFrame(tick);
     }
@@ -1739,8 +1767,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       brazierLightL.dispose();
       brazierLightR.dispose();
       portalLight.dispose();
-      envTarget.dispose();
-      pmremGenerator.dispose();
+      envTarget?.dispose();
+      pmremGenerator?.dispose();
       renderer?.renderLists?.dispose?.();
       renderer?.dispose();
       if (renderer && !contextLost) {
@@ -1798,100 +1826,104 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     }
     rt.companionProxy = null;
 
-    void rt.modelFactory.preloadSceneGlbModels(heroId);
-    const heroRig = rt.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
-    // Front-and-center commanding hero stance right over the glowing crimson rune circle
-    heroRig.root.position.set(0, 0.0, 0.28);
-    heroRig.root.scale.setScalar(1.15);
-    heroRig.auraRing.visible = false;
-    rt.actorTurntable.add(heroRig.root);
-    rt.activeHeroRig = heroRig;
-
-    if (activeDragonId) {
-      const stageInfo = getDragonEvolutionStage(activeDragonLevel);
-      const dragonRig = rt.modelFactory.createCompanionDragonRig(
-        activeDragonId,
-        stageInfo.stage
-      );
-      const anchor = new THREE.Group();
-      const stageMult =
-        stageInfo.stage === 'filhote'
-          ? 0.62
-          : stageInfo.stage === 'jovem'
-            ? 0.72
-            : stageInfo.stage === 'adulto'
-              ? 0.84
-              : stageInfo.stage === 'ancestral'
-                ? 0.92
-                : 0.98;
-      // Left-rear grounded imposing dragon silhouette framing the hero
-      anchor.position.set(-1.58, 0.0, -1.28);
-      anchor.rotation.y = 0.42;
-      anchor.scale.setScalar(stageMult);
-      dragonRig.root.position.set(0, 0, 0);
-      dragonRig.setShowcaseAction?.('idle');
-
-      const companionProxy = createHallCompanionProxy(activeDragonId, activeDragonLevel);
-      dragonRig.update(companionProxy, 0.016, 0.016);
-      anchor.add(dragonRig.root);
-      rt.actorTurntable.add(anchor);
-      rt.activeDragonRig = dragonRig;
-      rt.activeDragonAnchor = anchor;
-      rt.companionProxy = companionProxy;
-    } else if (previewEggId) {
-      const eggDef = DRAGON_EGG_MAP[previewEggId] ?? DRAGON_EGG_MAP.ignar;
-      const tex = createEggScaleTextures(eggDef.primaryColor, eggDef.glowColor);
-      rt.eggTextures = tex;
-
-      const altarGroup = new THREE.Group();
-      altarGroup.position.set(-1.42, 0, -0.96);
-
-      const pedGeo = new THREE.CylinderGeometry(0.34, 0.46, 0.56, 8);
-      const pedMat = new THREE.MeshStandardMaterial({
-        color: 0x1e202c,
-        roughness: 0.7,
-        metalness: 0.3,
-      });
-      const ped = new THREE.Mesh(pedGeo, pedMat);
-      ped.position.y = 0.28;
-      ped.castShadow = !rt.isSoftwareGl;
-      ped.receiveShadow = true;
-      altarGroup.add(ped);
-
-      const eggGeo = createEggLatheGeo();
-      const eggMat = new THREE.MeshStandardMaterial({
-        map: tex.colorMap,
-        emissiveMap: tex.emissiveMap,
-        emissive: new THREE.Color(eggDef.glowColor),
-        emissiveIntensity: 1.45,
-        roughness: 0.32,
-        metalness: 0.28,
-      });
-      const eggMesh = new THREE.Mesh(eggGeo, eggMat);
-      eggMesh.position.y = 0.56;
-      eggMesh.castShadow = !rt.isSoftwareGl;
-      altarGroup.add(eggMesh);
-
-      rt.actorTurntable.add(altarGroup);
-      rt.eggGroup = altarGroup;
-      rt.eggMesh = eggMesh;
-    }
-
-    const swapProxy = createHallPlayerProxy();
-    heroRig.update(swapProxy, 0.016, 0.016);
-    heroRig.auraRing.visible = false;
-
-    if (!rt.isSoftwareGl) {
-      try {
-        rt.renderer.compile(rt.scene, rt.camera);
-      } catch {
-        // ignore compile warning
-      }
-    }
     try {
-      rt.renderer.render(rt.scene, rt.camera);
+      void rt.modelFactory.preloadSceneGlbModels(heroId);
+      const heroRig = rt.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
+      // Front-and-center commanding hero stance right over the glowing crimson rune circle
+      heroRig.root.position.set(0, 0.0, 0.28);
+      heroRig.root.scale.setScalar(1.15);
+      heroRig.auraRing.visible = false;
+      rt.actorTurntable.add(heroRig.root);
+      rt.activeHeroRig = heroRig;
+
+      if (activeDragonId) {
+        const stageInfo = getDragonEvolutionStage(activeDragonLevel);
+        const dragonRig = rt.modelFactory.createCompanionDragonRig(
+          activeDragonId,
+          stageInfo.stage
+        );
+        const anchor = new THREE.Group();
+        const stageMult =
+          stageInfo.stage === 'filhote'
+            ? 0.62
+            : stageInfo.stage === 'jovem'
+              ? 0.72
+              : stageInfo.stage === 'adulto'
+                ? 0.84
+                : stageInfo.stage === 'ancestral'
+                  ? 0.92
+                  : 0.98;
+        // Left-rear grounded imposing dragon silhouette framing the hero
+        anchor.position.set(-1.58, 0.0, -1.28);
+        anchor.rotation.y = 0.42;
+        anchor.scale.setScalar(stageMult);
+        dragonRig.root.position.set(0, 0, 0);
+        dragonRig.setShowcaseAction?.('idle');
+
+        const companionProxy = createHallCompanionProxy(activeDragonId, activeDragonLevel);
+        dragonRig.update(companionProxy, 0.016, 0.016);
+        anchor.add(dragonRig.root);
+        rt.actorTurntable.add(anchor);
+        rt.activeDragonRig = dragonRig;
+        rt.activeDragonAnchor = anchor;
+        rt.companionProxy = companionProxy;
+      } else if (previewEggId) {
+        const eggDef = DRAGON_EGG_MAP[previewEggId] ?? DRAGON_EGG_MAP.ignar;
+        const tex = createEggScaleTextures(eggDef.primaryColor, eggDef.glowColor);
+        rt.eggTextures = tex;
+
+        const altarGroup = new THREE.Group();
+        altarGroup.position.set(-1.42, 0, -0.96);
+
+        const pedGeo = new THREE.CylinderGeometry(0.34, 0.46, 0.56, 8);
+        const pedMat = new THREE.MeshStandardMaterial({
+          color: 0x1e202c,
+          roughness: 0.7,
+          metalness: 0.3,
+        });
+        const ped = new THREE.Mesh(pedGeo, pedMat);
+        ped.position.y = 0.28;
+        ped.castShadow = !rt.isSoftwareGl;
+        ped.receiveShadow = true;
+        altarGroup.add(ped);
+
+        const eggGeo = createEggLatheGeo();
+        const eggMat = new THREE.MeshStandardMaterial({
+          map: tex.colorMap,
+          emissiveMap: tex.emissiveMap,
+          emissive: new THREE.Color(eggDef.glowColor),
+          emissiveIntensity: 1.45,
+          roughness: 0.32,
+          metalness: 0.28,
+        });
+        const eggMesh = new THREE.Mesh(eggGeo, eggMat);
+        eggMesh.position.y = 0.56;
+        eggMesh.castShadow = !rt.isSoftwareGl;
+        altarGroup.add(eggMesh);
+
+        rt.actorTurntable.add(altarGroup);
+        rt.eggGroup = altarGroup;
+        rt.eggMesh = eggMesh;
+      }
+
+      const swapProxy = createHallPlayerProxy();
+      heroRig.update(swapProxy, 0.016, 0.016);
+      heroRig.auraRing.visible = false;
+
+      if (!rt.isSoftwareGl) {
+        try {
+          rt.renderer.compile(rt.scene, rt.camera);
+        } catch {
+          // ignore compile warning
+        }
+      }
+      try {
+        rt.renderer.render(rt.scene, rt.camera);
+      } catch {
+        // ignore if context temporarily unavailable
+      }
     } catch {
-      // ignore if context temporarily unavailable
+      setWebglFailed(true);
     }
   }, [heroId, activeDragonId, activeDragonLevel, previewEggId]);
 

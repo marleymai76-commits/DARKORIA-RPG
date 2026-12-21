@@ -75,7 +75,7 @@ export const CAMPAIGN_LORE = {
 };
 
 export const SANCTUARY_DRAGON_BANNER_URL =
-  './assets/images/sanctuary_fire_dragon_banner_1795603069160.jpg';
+  '/assets/images/sanctuary_fire_dragon_banner_1795603069160.jpg';
 
 export const DRAGON_EGGS: DragonEggDefinition[] = [
   {
@@ -90,8 +90,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Câmara da Forja Profunda',
     guardianName: 'Guardião Magmático',
     exclusiveBossId: 'pyrox',
-    imageUrl: './assets/images/egg_ignar_1795287865111.jpg',
-    dragonImageUrl: './assets/images/dragon_ignar_portrait_1795603070292.jpg',
+    imageUrl: '/assets/images/egg_ignar_1795287865111.jpg',
+    dragonImageUrl: '/assets/images/dragon_ignar_portrait_1795603070292.jpg',
     primaryColor: '#EF4444',
     secondaryColor: '#F97316',
     glowColor: '#FB923C',
@@ -163,8 +163,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Cripta do Gelo Eterno',
     guardianName: 'Guardião da Geada',
     exclusiveBossId: 'kryon',
-    imageUrl: './assets/images/egg_glacius_1795287864112.jpg',
-    dragonImageUrl: './assets/images/dragon_glacius_portrait_1795603071075.jpg',
+    imageUrl: '/assets/images/egg_glacius_1795287864112.jpg',
+    dragonImageUrl: '/assets/images/dragon_glacius_portrait_1795603071075.jpg',
     primaryColor: '#38BDF8',
     secondaryColor: '#E0F2FE',
     glowColor: '#7DD3FC',
@@ -236,8 +236,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Abismo das Raízes Negras',
     guardianName: 'Guardião do Véu',
     exclusiveBossId: 'umbrax',
-    imageUrl: './assets/images/egg_noxar_1795287855743.jpg',
-    dragonImageUrl: './assets/images/dragon_noxar_portrait_1795603071299.jpg',
+    imageUrl: '/assets/images/egg_noxar_1795287855743.jpg',
+    dragonImageUrl: '/assets/images/dragon_noxar_portrait_1795603071299.jpg',
     primaryColor: '#9333EA',
     secondaryColor: '#1E1B4B',
     glowColor: '#C084FC',
@@ -309,8 +309,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Santuário da Árvore-Mãe',
     guardianName: 'Guardião Espinheiro',
     exclusiveBossId: 'thornax',
-    imageUrl: './assets/images/egg_sylvara_1795287858396.jpg',
-    dragonImageUrl: './assets/images/dragon_sylvara_portrait_1795603070911.jpg',
+    imageUrl: '/assets/images/egg_sylvara_1795287858396.jpg',
+    dragonImageUrl: '/assets/images/dragon_sylvara_portrait_1795603070911.jpg',
     primaryColor: '#10B981',
     secondaryColor: '#34D399',
     glowColor: '#4ADE80',
@@ -382,8 +382,8 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
     secretDungeonName: 'Câmara do Sol Selado',
     guardianName: 'Guardião Áureo',
     exclusiveBossId: 'solaris',
-    imageUrl: './assets/images/egg_aetherion_1795287857566.jpg',
-    dragonImageUrl: './assets/images/dragon_aetherion_portrait_1795603071622.jpg',
+    imageUrl: '/assets/images/egg_aetherion_1795287857566.jpg',
+    dragonImageUrl: '/assets/images/dragon_aetherion_portrait_1795603071622.jpg',
     primaryColor: '#F59E0B',
     secondaryColor: '#FEF3C7',
     glowColor: '#FDE68A',

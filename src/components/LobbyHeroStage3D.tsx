@@ -328,11 +328,17 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     const fog = new THREE.FogExp2(initPal.fogHex, 0.052);
     scene.fog = fog;
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    scene.environment = envTarget.texture;
+    let pmremGenerator: THREE.PMREMGenerator | null = null;
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    try {
+      pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+      roomEnv.dispose();
+      scene.environment = envTarget.texture;
+    } catch {
+      // Fallback cleanly to studio directional lights if PMREM shader fails on restricted GPU drivers
+    }
 
     const initialW = Math.max(200, viewport.clientWidth || 320);
     const initialH = Math.max(220, viewport.clientHeight || 280);
@@ -754,7 +760,13 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
         }
         emberPosAttr.needsUpdate = true;
 
-        renderer!.render(scene, camera);
+        try {
+          renderer!.render(scene, camera);
+        } catch {
+          disposed = true;
+          setWebglFailed(true);
+          return;
+        }
       }
 
       if (isSoftwareGl) {
@@ -765,7 +777,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     };
 
     if (isSoftwareGl) {
-      tick();
+      frameId = window.setTimeout(tick, 0);
     } else {
       frameId = window.requestAnimationFrame(tick);
     }
@@ -799,8 +811,8 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
       warmSideFill.dispose();
       runeSideKicker.dispose();
       accentPointLight.dispose();
-      envTarget.dispose();
-      pmremGenerator.dispose();
+      envTarget?.dispose();
+      pmremGenerator?.dispose();
       renderer?.renderLists?.dispose?.();
       renderer?.dispose();
       if (renderer && !contextLost) {
@@ -854,74 +866,82 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     }
     runtime.emberColorAttr.needsUpdate = true;
 
-    void runtime.modelFactory.preloadSceneGlbModels(heroId);
-    const heroRig = runtime.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
-    heroRig.root.position.set(0, 0, 0);
-    heroRig.setShowcaseAction?.(stageStateRef.current.action);
-    heroRig.auraRing.visible = false;
-    heroRig.root.traverse((obj) => {
-      if (obj.name === 'heroContactShadow' || obj.userData?.isGroundShadow === true) {
-        obj.visible = false;
-      }
-    });
-    runtime.turntableGroup.add(heroRig.root);
-    runtime.activeHeroRig = heroRig;
-    heroRigRef.current = heroRig;
-
-    if (activeDragonId) {
-      const stage = getDragonEvolutionStage(activeDragonLevel).stage;
-      const dragonRig = runtime.modelFactory.createCompanionDragonRig(activeDragonId, stage);
-      const stageTierScale =
-        stage === 'filhote'
-          ? 0.68
-          : stage === 'jovem'
-            ? 0.82
-            : stage === 'adulto'
-              ? 0.96
-              : stage === 'ancestral'
-                ? 1.08
-                : 1.2;
-      const targetStageVisualScale =
-        stage === 'filhote'
-          ? 0.48
-          : stage === 'jovem'
-            ? 0.51
-            : stage === 'adulto'
-              ? 0.54
-              : stage === 'ancestral'
-                ? 0.57
-                : 0.6;
-      const dragonAnchorGroup = new THREE.Group();
-      dragonAnchorGroup.position.set(0.74, 1.15, 0.16);
-      dragonAnchorGroup.scale.setScalar(targetStageVisualScale / stageTierScale);
-      dragonRig.root.position.set(0, 0, 0);
-      dragonRig.root.traverse((obj) => {
-        if (
-          obj.name === 'dragonGroundShadow' ||
-          obj.name === 'dragonGroundAura' ||
-          obj.userData?.isGroundShadow === true
-        ) {
+    try {
+      void runtime.modelFactory.preloadSceneGlbModels(heroId);
+      const heroRig = runtime.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
+      heroRig.root.position.set(0, 0, 0);
+      heroRig.setShowcaseAction?.(stageStateRef.current.action);
+      heroRig.auraRing.visible = false;
+      heroRig.root.traverse((obj) => {
+        if (obj.name === 'heroContactShadow' || obj.userData?.isGroundShadow === true) {
           obj.visible = false;
         }
       });
-      const companionProxy = createLobbyCompanionProxy(activeDragonId, activeDragonLevel);
-      dragonRig.update(companionProxy, 0.016, 0.016);
-      dragonAnchorGroup.add(dragonRig.root);
-      runtime.turntableGroup.add(dragonAnchorGroup);
-      runtime.activeDragonRig = dragonRig;
-      runtime.activeDragonAnchor = dragonAnchorGroup;
-      runtime.companionProxy = companionProxy;
-      dragonRigRef.current = dragonRig;
-    }
+      runtime.turntableGroup.add(heroRig.root);
+      runtime.activeHeroRig = heroRig;
+      heroRigRef.current = heroRig;
 
-    if (!runtime.isSoftwareGl) {
-      try {
-        runtime.renderer.compile(runtime.scene, runtime.camera);
-      } catch {
-        // Skip precompile if context was temporarily unavailable
+      if (activeDragonId) {
+        const stage = getDragonEvolutionStage(activeDragonLevel).stage;
+        const dragonRig = runtime.modelFactory.createCompanionDragonRig(activeDragonId, stage);
+        const stageTierScale =
+          stage === 'filhote'
+            ? 0.68
+            : stage === 'jovem'
+              ? 0.82
+              : stage === 'adulto'
+                ? 0.96
+                : stage === 'ancestral'
+                  ? 1.08
+                  : 1.2;
+        const targetStageVisualScale =
+          stage === 'filhote'
+            ? 0.48
+            : stage === 'jovem'
+              ? 0.51
+              : stage === 'adulto'
+                ? 0.54
+                : stage === 'ancestral'
+                  ? 0.57
+                  : 0.6;
+        const dragonAnchorGroup = new THREE.Group();
+        dragonAnchorGroup.position.set(0.74, 1.15, 0.16);
+        dragonAnchorGroup.scale.setScalar(targetStageVisualScale / stageTierScale);
+        dragonRig.root.position.set(0, 0, 0);
+        dragonRig.root.traverse((obj) => {
+          if (
+            obj.name === 'dragonGroundShadow' ||
+            obj.name === 'dragonGroundAura' ||
+            obj.userData?.isGroundShadow === true
+          ) {
+            obj.visible = false;
+          }
+        });
+        const companionProxy = createLobbyCompanionProxy(activeDragonId, activeDragonLevel);
+        dragonRig.update(companionProxy, 0.016, 0.016);
+        dragonAnchorGroup.add(dragonRig.root);
+        runtime.turntableGroup.add(dragonAnchorGroup);
+        runtime.activeDragonRig = dragonRig;
+        runtime.activeDragonAnchor = dragonAnchorGroup;
+        runtime.companionProxy = companionProxy;
+        dragonRigRef.current = dragonRig;
       }
+
+      if (!runtime.isSoftwareGl) {
+        try {
+          runtime.renderer.compile(runtime.scene, runtime.camera);
+        } catch {
+          // Skip precompile if context was temporarily unavailable
+        }
+      }
+      try {
+        runtime.renderNow();
+      } catch {
+        // Ignore single-frame render error if context was temporarily unavailable
+      }
+    } catch {
+      setWebglFailed(true);
     }
-    runtime.renderNow();
   }, [heroId, activeDragonId, activeDragonLevel, palette]);
 
   useEffect(() => {

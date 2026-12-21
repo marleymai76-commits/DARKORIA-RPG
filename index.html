@@ -12,8 +12,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="DARKORIA" />
     <link rel="canonical" href="https://darkoria-rpg.netlify.app/" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="./assets/images/darkoria_official_home_bg_1795430454058.jpg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/images/darkoria_official_home_bg_1795430454058.jpg" />
     <title>DARKORIA — RPG de Ação 3D Multiplayer</title>
     <meta
       name="description"
@@ -48,9 +48,168 @@
       href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html,
+      body,
+      #root {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background-color: #09080e;
+        color: #f3efea;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      }
+      .darkoria-boot-shell {
+        min-height: 100dvh;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 35%, rgba(124, 58, 237, 0.16), #09080e 72%);
+        box-sizing: border-box;
+      }
+      .darkoria-boot-card {
+        max-width: 380px;
+        width: 100%;
+        border: 1px solid rgba(245, 158, 11, 0.28);
+        border-radius: 16px;
+        background: rgba(18, 14, 30, 0.94);
+        padding: 24px;
+        text-align: center;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      }
+      .darkoria-boot-title {
+        margin: 0 0 8px;
+        font-family: 'Cinzel', Georgia, serif;
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: #fde68a;
+      }
+      .darkoria-boot-msg {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #cbd5e1;
+      }
+      .darkoria-boot-btn {
+        margin-top: 16px;
+        width: 100%;
+        min-height: 44px;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(90deg, #f59e0b, #fbbf24);
+        color: #09080e;
+        font-weight: 700;
+        font-size: 14px;
+        cursor: pointer;
+      }
+    </style>
   </head>
   <body class="bg-[#09080E] text-[#F3EFEA] antialiased selection:bg-purple-700 selection:text-white overflow-x-hidden">
-    <div id="root"></div>
-    <script type="module" src="./src/main.tsx"></script>
+    <div id="root">
+      <div class="darkoria-boot-shell" id="darkoria-boot-shell">
+        <div class="darkoria-boot-card">
+          <p class="darkoria-boot-title">DARKORIA</p>
+          <p class="darkoria-boot-msg" id="darkoria-boot-msg">Carregando reino...</p>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            for (var i = 0; i < regs.length; i++) {
+              regs[i].unregister().catch(function () {});
+            }
+          }).catch(function () {});
+        }
+
+        function showBootRecovery(reason) {
+          if (window.__DARKORIA_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.textContent = '';
+
+          var shell = document.createElement('div');
+          shell.className = 'darkoria-boot-shell';
+          var card = document.createElement('div');
+          card.className = 'darkoria-boot-card';
+          var title = document.createElement('p');
+          title.className = 'darkoria-boot-title';
+          title.textContent = 'DARKORIA';
+          var msg = document.createElement('p');
+          msg.className = 'darkoria-boot-msg';
+          msg.textContent =
+            reason ||
+            'Não foi possível iniciar o jogo nesta tentativa. Toque abaixo para limpar o cache local e recarregar.';
+
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'darkoria-boot-btn';
+          btn.textContent = 'Limpar cache e recarregar';
+          btn.onclick = function () {
+            btn.disabled = true;
+            btn.textContent = 'Recarregando...';
+            var done = function () {
+              try {
+                var url = new URL(window.location.href);
+                url.searchParams.set('_cb', String(Date.now()));
+                window.location.replace(url.toString());
+              } catch (_) {
+                window.location.reload();
+              }
+            };
+            var tasks = [];
+            if ('caches' in window && typeof window.caches.keys === 'function') {
+              tasks.push(
+                window.caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+                }).catch(function () {})
+              );
+            }
+            if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                }).catch(function () {})
+              );
+            }
+            Promise.all(tasks).finally(done);
+          };
+
+          card.appendChild(title);
+          card.appendChild(msg);
+          card.appendChild(btn);
+          shell.appendChild(card);
+          root.appendChild(shell);
+        }
+
+        window.addEventListener('error', function (ev) {
+          if (window.__DARKORIA_MOUNTED__) return;
+          var target = ev && ev.target;
+          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            showBootRecovery('Falha ao carregar arquivos do jogo. Limpe o cache e tente novamente.');
+            return;
+          }
+          if (ev && ev.message) {
+            showBootRecovery('Erro ao inicializar DARKORIA: ' + String(ev.message).slice(0, 140));
+          }
+        }, true);
+
+        window.addEventListener('unhandledrejection', function () {
+          if (window.__DARKORIA_MOUNTED__) return;
+          showBootRecovery('Falha na inicialização dos módulos do jogo. Toque abaixo para recarregar.');
+        });
+
+        window.setTimeout(function () {
+          if (!window.__DARKORIA_MOUNTED__) {
+            showBootRecovery('O carregamento demorou mais que o esperado. Toque abaixo para recarregar.');
+          }
+        }, 18000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
