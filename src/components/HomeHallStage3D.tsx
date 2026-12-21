@@ -2013,11 +2013,11 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0b0c14]">
           {!fallbackImgFailed ? (
             <img
-              src={hero.portraitUrl}
-              alt={`${hero.name} — ${hero.role}`}
+              src="/assets/aistudio/IMG-20261221-WA0000_1__215691fe.jpg"
+              alt={`Catedral de Darkoria — ${hero.name}`}
               referrerPolicy="no-referrer"
               onError={() => setFallbackImgFailed(true)}
-              className="w-full h-full object-cover object-center opacity-45"
+              className="w-full h-full object-cover object-center opacity-70"
             />
           ) : (
             <HeroAvatar heroId={heroId} size="lg" />

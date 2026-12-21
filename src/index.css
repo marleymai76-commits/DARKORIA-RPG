@@ -735,5 +735,163 @@
   }
 }
 
+/* Reference-Matched Darkoria Home HUD (9:16 Gothic Gold-Beveled System) */
+.darkoria-ref-logo {
+  background: linear-gradient(
+    180deg,
+    #fff8db 0%,
+    #f9d678 28%,
+    #d98d26 56%,
+    #8f4c12 78%,
+    #f4be55 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(48, 22, 6, 0.95))
+    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.95))
+    drop-shadow(0 0 24px rgba(234, 88, 12, 0.45));
+}
+
+.darkoria-ref-plaque {
+  background: linear-gradient(180deg, rgba(24, 30, 44, 0.94) 0%, rgba(11, 14, 23, 0.96) 100%);
+  border: 1px solid rgba(214, 174, 92, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 234, 176, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
+    0 6px 18px rgba(0, 0, 0, 0.72);
+  clip-path: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+}
+
+.darkoria-ref-bevel-btn {
+  background: linear-gradient(180deg, rgba(27, 34, 50, 0.94) 0%, rgba(12, 15, 24, 0.97) 100%);
+  border: 1px solid rgba(210, 172, 96, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 175, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.85),
+    0 8px 20px rgba(0, 0, 0, 0.74);
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), filter 0.16s ease, border-color 0.16s ease;
+}
+
+.darkoria-ref-bevel-btn:hover {
+  filter: brightness(1.12);
+  border-color: rgba(245, 204, 114, 0.78);
+}
+
+.darkoria-ref-bevel-btn:active {
+  transform: scale(0.96);
+}
+
+.darkoria-ref-rim-gold {
+  border-color: rgba(234, 184, 78, 0.65);
+  box-shadow:
+    inset 0 0 12px rgba(234, 179, 8, 0.16),
+    inset 0 1px 0 rgba(254, 240, 138, 0.28),
+    0 8px 20px rgba(0, 0, 0, 0.76);
+}
+
+.darkoria-ref-rim-cyan {
+  border-color: rgba(96, 195, 250, 0.65);
+  box-shadow:
+    inset 0 0 12px rgba(56, 189, 248, 0.16),
+    inset 0 1px 0 rgba(186, 230, 253, 0.26),
+    0 8px 20px rgba(0, 0, 0, 0.76);
+}
+
+.darkoria-ref-rim-violet {
+  border-color: rgba(192, 132, 252, 0.68);
+  box-shadow:
+    inset 0 0 14px rgba(168, 85, 247, 0.22),
+    inset 0 1px 0 rgba(233, 213, 255, 0.26),
+    0 8px 20px rgba(0, 0, 0, 0.76);
+}
+
+.darkoria-ref-rim-emerald {
+  border-color: rgba(52, 211, 153, 0.62);
+  box-shadow:
+    inset 0 0 12px rgba(16, 185, 129, 0.16),
+    inset 0 1px 0 rgba(167, 243, 208, 0.24),
+    0 8px 20px rgba(0, 0, 0, 0.76);
+}
+
+.darkoria-ref-rim-rose {
+  border-color: rgba(244, 114, 182, 0.6);
+  box-shadow:
+    inset 0 0 12px rgba(244, 63, 94, 0.15),
+    inset 0 1px 0 rgba(254, 205, 211, 0.24),
+    0 8px 20px rgba(0, 0, 0, 0.76);
+}
+
+.darkoria-ref-rim-orange {
+  border-color: rgba(251, 146, 60, 0.68);
+  box-shadow:
+    inset 0 0 14px rgba(234, 88, 12, 0.2),
+    inset 0 1px 0 rgba(254, 215, 170, 0.26),
+    0 8px 20px rgba(0, 0, 0, 0.76);
+}
+
+.darkoria-ref-banner-blue {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 40, 74, 0.96) 0%,
+    rgba(28, 63, 110, 0.94) 55%,
+    rgba(16, 36, 66, 0.96) 100%
+  );
+  border: 1.5px solid rgba(110, 172, 232, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(206, 232, 255, 0.36),
+    inset 0 -2px 10px rgba(6, 16, 36, 0.85),
+    0 8px 22px rgba(0, 0, 0, 0.78);
+}
+
+.darkoria-ref-banner-forest {
+  background: linear-gradient(
+    90deg,
+    rgba(38, 18, 24, 0.96) 0%,
+    rgba(28, 38, 26, 0.94) 65%,
+    rgba(20, 26, 20, 0.97) 100%
+  );
+  border: 1.5px solid rgba(212, 162, 82, 0.66);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 230, 168, 0.28),
+    inset 0 -2px 10px rgba(0, 0, 0, 0.85),
+    0 8px 22px rgba(0, 0, 0, 0.78);
+}
+
+.darkoria-ref-cta-gold {
+  background: linear-gradient(180deg, #fae08c 0%, #e5a933 38%, #bd7814 78%, #8f530a 100%);
+  border: 2px solid #fff0ba;
+  box-shadow:
+    0 0 0 1px rgba(108, 62, 12, 0.95),
+    0 0 24px rgba(245, 158, 11, 0.48),
+    0 10px 26px rgba(0, 0, 0, 0.82),
+    inset 0 2px 0 rgba(255, 250, 224, 0.84),
+    inset 0 -3px 6px rgba(102, 52, 6, 0.72);
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), filter 0.16s ease, box-shadow 0.2s ease;
+}
+
+.darkoria-ref-cta-gold:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 0 0 1px rgba(120, 70, 14, 0.95),
+    0 0 34px rgba(251, 191, 36, 0.7),
+    0 12px 30px rgba(0, 0, 0, 0.85),
+    inset 0 2px 0 rgba(255, 252, 235, 0.94),
+    inset 0 -3px 6px rgba(102, 52, 6, 0.65);
+}
+
+.darkoria-ref-cta-gold:active {
+  transform: scale(0.96);
+}
+
 
 

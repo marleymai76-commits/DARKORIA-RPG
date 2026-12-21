@@ -341,6 +341,7 @@ export function MainMenu({
     label: string;
     icon: typeof ShoppingBag;
     accent: string;
+    rimClass: string;
     badge?: number;
     onClick: () => void;
   }> = [
@@ -349,6 +350,7 @@ export function MainMenu({
       label: 'Loja',
       icon: ShoppingBag,
       accent: 'text-amber-300',
+      rimClass: 'darkoria-ref-rim-gold',
       onClick: () => handleMenuAction('shop'),
     },
     {
@@ -356,6 +358,7 @@ export function MainMenu({
       label: 'Menu Premium',
       icon: Gem,
       accent: 'text-sky-300',
+      rimClass: 'darkoria-ref-rim-cyan',
       onClick: () => {
         audioEngine.playUiClick();
         if (onOpenDiamondMarket) {
@@ -370,6 +373,7 @@ export function MainMenu({
       label: 'Passe DARK',
       icon: Crown,
       accent: 'text-purple-300',
+      rimClass: 'darkoria-ref-rim-violet',
       badge: bpClaimable,
       onClick: () => handleMenuAction('battle_pass'),
     },
@@ -378,6 +382,7 @@ export function MainMenu({
       label: 'Missões',
       icon: ScrollText,
       accent: 'text-emerald-300',
+      rimClass: 'darkoria-ref-rim-emerald',
       badge: claimableMissionsCount,
       onClick: () => handleMenuAction('missions'),
     },
@@ -386,12 +391,13 @@ export function MainMenu({
       label: 'Eventos',
       icon: CalendarDays,
       accent: 'text-rose-300',
+      rimClass: 'darkoria-ref-rim-rose',
       badge: activeSeasonalEvents.length,
       onClick: handleOpenEventsAction,
     },
   ];
 
-  const bottomDockItems: Array<{
+  const primaryBottomItems: Array<{
     id: string;
     label: string;
     icon: typeof Backpack;
@@ -400,14 +406,14 @@ export function MainMenu({
   }> = [
     {
       id: 'vault',
-      label: 'Cofre',
+      label: 'COFRE',
       icon: Backpack,
       accent: 'text-sky-300',
       onClick: () => handleMenuAction('inventory'),
     },
     {
       id: 'weapons',
-      label: 'Armas',
+      label: 'ARMAS',
       icon: Sword,
       accent: 'text-rose-300',
       onClick: () => {
@@ -421,14 +427,23 @@ export function MainMenu({
     },
     {
       id: 'preset',
-      label: 'Predefinição',
+      label: 'PREDEFINIÇÃO',
       icon: Shield,
       accent: 'text-amber-300',
       onClick: () => handleMenuAction('characters'),
     },
+  ];
+
+  const extraBottomItems: Array<{
+    id: string;
+    label: string;
+    icon: typeof Backpack;
+    accent: string;
+    onClick: () => void;
+  }> = [
     {
       id: 'lab',
-      label: 'Lab',
+      label: 'LAB',
       icon: FlaskConical,
       accent: 'text-emerald-300',
       onClick: () => handleMenuAction('treasures'),
@@ -437,7 +452,7 @@ export function MainMenu({
       ? [
           {
             id: 'download',
-            label: 'Download',
+            label: 'BACKUP',
             icon: Download,
             accent: 'text-sky-200',
             onClick: () => {
@@ -449,7 +464,7 @@ export function MainMenu({
       : [
           {
             id: 'codice',
-            label: 'Códice',
+            label: 'CÓDICE',
             icon: BookOpen,
             accent: 'text-amber-200',
             onClick: () => handleMenuAction('journal'),
@@ -457,7 +472,7 @@ export function MainMenu({
         ]),
     {
       id: 'map',
-      label: 'Mapa',
+      label: 'MAPA',
       icon: Globe,
       accent: 'text-indigo-300',
       onClick: () => handleMenuAction('world_map'),
@@ -478,56 +493,42 @@ export function MainMenu({
         settings={profile.settings}
       />
 
-      {/* TOP REGION: Left = Perfil / Nível / Ouro / Cristais | Right = DARKORIA Logo + Ícones */}
+      {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}
       <header
-        className="relative z-30 w-full bg-gradient-to-b from-[#090A12]/90 via-[#0B0D18]/58 to-transparent"
+        className="relative z-30 w-full bg-gradient-to-b from-[#07080F]/92 via-[#090B14]/56 to-transparent"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
           paddingLeft: 'env(safe-area-inset-left, 0px)',
           paddingRight: 'env(safe-area-inset-right, 0px)',
         }}
       >
-        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 pt-1.5 sm:pt-2 pb-1 flex items-center justify-between gap-2 sm:gap-3">
-          {/* Top-Left: Profile Medallion + Currencies */}
+        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 pt-2 pb-1 flex items-center justify-between gap-2">
+          {/* Top-Left: Circular Gold-Rimmed Medallion + Level Badge + Beveled Currencies */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => handleMenuAction('profile')}
-              className="darkoria-btn-press group flex items-center gap-2 text-left min-h-[40px] min-w-0 cursor-pointer rounded-xl bg-[#0D101B]/85 border border-amber-500/35 hover:border-amber-400/75 pr-2.5 pl-1 py-1"
+              className="darkoria-btn-press group relative shrink-0 cursor-pointer rounded-full p-[2px] bg-gradient-to-b from-[#f9df8a] via-[#c88d2c] to-[#5e370a] shadow-[0_6px_18px_rgba(0,0,0,0.8)]"
               aria-label={`Perfil de ${profile.playerName}, nível ${profile.accountLevel}`}
+              title={`${profile.playerName} · Nível ${profile.accountLevel}`}
             >
-              <div className="relative shrink-0">
-                <HeroAvatar
-                  heroId={profile.selectedHeroId}
-                  size="sm"
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg border border-amber-400/75"
-                />
-                <span className="absolute -bottom-1 -right-1 px-1 py-0.5 rounded bg-[#140B14] border border-amber-400/80 font-mono-num text-[9px] font-bold text-amber-200 leading-none">
-                  {profile.accountLevel}
-                </span>
-              </div>
-              <div className="min-w-0 hidden xs:block sm:block">
-                <div className="font-semibold text-[11px] sm:text-xs text-amber-50 truncate max-w-[78px] sm:max-w-[120px] leading-tight">
-                  {profile.playerName}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1">
-                  <div className="w-14 sm:w-20 h-1 rounded-full bg-black/80 border border-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-red-600 via-amber-400 to-yellow-200"
-                      style={{ width: `${Math.max(4, xpPct)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
+              <HeroAvatar
+                heroId={profile.selectedHeroId}
+                size="sm"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#0b0d14]"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 min-w-[20px] h-[18px] px-1 rounded bg-[#141722] border border-[#e3b353] font-mono-num text-[10px] font-bold text-amber-100 flex items-center justify-center leading-none shadow-md">
+                {profile.accountLevel}
+              </span>
             </button>
 
             {/* Ouro */}
             <div
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#0D101B]/88 border border-amber-500/35 text-[11px] sm:text-xs shrink-0"
+              className="darkoria-ref-plaque flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm shrink-0"
               title="Ouro"
             >
-              <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="font-mono-num font-bold text-amber-100">
+              <Coins className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-mono-num font-bold text-amber-50">
                 {profile.coins.toLocaleString('pt-BR')}
               </span>
             </div>
@@ -543,22 +544,22 @@ export function MainMenu({
                   handleMenuAction('shop');
                 }
               }}
-              className="darkoria-btn-press flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#0F1424]/90 hover:bg-[#19223B] border border-sky-400/50 text-[11px] sm:text-xs cursor-pointer shrink-0 transition-colors"
+              className="darkoria-ref-plaque darkoria-ref-rim-cyan darkoria-btn-press flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm cursor-pointer shrink-0"
               title="Cristais · Mercado dos Diamantes"
             >
-              <Gem className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <Gem className="w-4 h-4 text-sky-400 shrink-0" />
               <span data-hud-diamonds="" className="font-mono-num font-bold text-sky-100">
                 {profile.crystals.toLocaleString('pt-BR')}
               </span>
             </button>
           </div>
 
-          {/* Top-Right: Utility Icon Controls + Iconic Metallic DARKORIA Logo */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Top-Right: Reference Square Beveled Icon Buttons (Crown, Bell, Speaker, Settings) */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={cycleQualityPreset}
-              className="hidden lg:inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0D101B]/88 hover:bg-[#192033] border border-slate-500/35 text-[11px] font-semibold text-amber-200 cursor-pointer whitespace-nowrap"
+              className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1 rounded-md darkoria-ref-bevel-btn text-[11px] font-semibold text-amber-200 cursor-pointer whitespace-nowrap"
               title="Alternar qualidade gráfica Android (Baixa / Média / Alta)"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -572,21 +573,21 @@ export function MainMenu({
                   audioEngine.playUiClick();
                   onOpenLogin();
                 }}
-                className="darkoria-btn-press min-h-[36px] px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="darkoria-ref-bevel-btn darkoria-ref-rim-gold min-h-[40px] px-2.5 rounded-md text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 title="Vincular conta Google ou E-mail"
                 aria-label="Vincular conta"
               >
-                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <LogIn className="w-4 h-4 shrink-0" />
                 <span className="hidden md:inline">Conta</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => handleMenuAction('profile')}
-                className={`hidden xl:flex items-center gap-1 min-h-[34px] px-2 py-1 rounded-lg border border-white/10 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                className={`hidden xl:flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-md darkoria-ref-bevel-btn text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
                   firebaseUser.emailVerified && cloudStatus === 'synced'
-                    ? 'text-emerald-300 bg-emerald-950/35'
-                    : 'text-amber-300 bg-amber-950/35'
+                    ? 'text-emerald-300'
+                    : 'text-amber-300'
                 }`}
                 title="Status da conta na nuvem"
               >
@@ -595,20 +596,23 @@ export function MainMenu({
               </button>
             )}
 
-            {isAdmin && onOpenAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
+            {/* Crown Button (Admin when authorized, otherwise Passe DARK / VIP) */}
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                if (isAdmin && onOpenAdmin) {
                   onOpenAdmin();
-                }}
-                className="darkoria-btn-press min-w-[36px] min-h-[36px] rounded-lg bg-amber-500/20 border border-amber-400/65 text-amber-200 flex items-center justify-center cursor-pointer"
-                title="Painel Administrativo"
-                aria-label="Abrir Painel Administrativo"
-              >
-                <Crown className="w-4 h-4 text-amber-300" />
-              </button>
-            )}
+                } else {
+                  handleMenuAction('battle_pass');
+                }
+              }}
+              className="darkoria-ref-bevel-btn darkoria-ref-rim-gold min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md bg-gradient-to-b from-[#4a3714] to-[#261c0a] text-amber-200 flex items-center justify-center cursor-pointer"
+              title={isAdmin && onOpenAdmin ? 'Painel Administrativo' : 'Passe DARK'}
+              aria-label={isAdmin && onOpenAdmin ? 'Abrir Painel Administrativo' : 'Passe DARK'}
+            >
+              <Crown className="w-[18px] h-[18px] text-amber-300 fill-amber-300/20" />
+            </button>
 
             {/* Notificações */}
             <div className="relative" ref={notifPanelRef}>
@@ -619,17 +623,17 @@ export function MainMenu({
                   setAudioPanelOpen(false);
                   setNotificationsOpen((v) => !v);
                 }}
-                className={`darkoria-btn-press relative min-w-[36px] min-h-[36px] rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                className={`darkoria-ref-bevel-btn relative min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
                   notificationsOpen
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                    : 'bg-[#0D101B]/88 border-amber-500/30 text-amber-200 hover:border-amber-400/70'
+                    ? 'darkoria-ref-rim-gold text-amber-100'
+                    : 'text-amber-100'
                 }`}
                 aria-label="Notificações"
                 aria-expanded={notificationsOpen}
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-[18px] h-[18px]" />
                 {notifications.length > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 border border-[#ffe4e6]/70 text-white font-mono-num text-[10px] font-extrabold flex items-center justify-center shadow">
                     {notifications.length}
                   </span>
                 )}
@@ -689,18 +693,18 @@ export function MainMenu({
                   setNotificationsOpen(false);
                   setAudioPanelOpen((v) => !v);
                 }}
-                className={`darkoria-btn-press min-w-[36px] min-h-[36px] rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                className={`darkoria-ref-bevel-btn min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
                   audioPanelOpen
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                    : 'bg-[#0D101B]/88 border-amber-500/30 text-amber-200 hover:border-amber-400/70'
+                    ? 'darkoria-ref-rim-gold text-amber-100'
+                    : 'text-amber-100'
                 }`}
                 aria-label="Áudio"
                 aria-expanded={audioPanelOpen}
               >
                 {isAudioMuted ? (
-                  <VolumeX className="w-4 h-4 text-slate-400" />
+                  <VolumeX className="w-[18px] h-[18px] text-slate-400" />
                 ) : (
-                  <Volume2 className="w-4 h-4 text-amber-300" />
+                  <Volume2 className="w-[18px] h-[18px] text-amber-200" />
                 )}
               </button>
 
@@ -794,35 +798,28 @@ export function MainMenu({
             <button
               type="button"
               onClick={() => handleMenuAction('settings')}
-              className="darkoria-btn-press min-w-[36px] min-h-[36px] rounded-lg bg-[#0D101B]/88 hover:bg-[#1B2236] border border-amber-500/30 hover:border-amber-400/75 text-amber-200 flex items-center justify-center cursor-pointer transition-colors"
+              className="darkoria-ref-bevel-btn min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md text-amber-100 flex items-center justify-center cursor-pointer"
               title="Configurações e Qualidade Gráfica"
               aria-label="Configurações"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-[18px] h-[18px]" />
             </button>
-
-            <span className="hidden sm:inline-block h-6 w-px bg-amber-500/25 mx-0.5" aria-hidden="true" />
-
-            {/* Reference-style top-right metallic DARKORIA wordmark */}
-            <span className="hidden sm:inline-block font-display darkoria-metallic-title text-lg lg:text-2xl font-extrabold tracking-[0.18em] whitespace-nowrap select-none">
-              DARKORIA
-            </span>
           </div>
         </div>
       </header>
 
-      {/* MIDDLE STAGE: Open 60%+ Center for Hero 3D + Left Dragon + Right Wolf & Arsenal Wall */}
+      {/* MIDDLE STAGE: Centered Fiery Gold DARKORIA Logo + Slim Side Beveled Icon Rails */}
       <div
-        className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto px-2 sm:px-5 py-1.5 flex items-stretch justify-between pointer-events-none"
+        className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto px-2.5 sm:px-5 py-1 flex items-stretch justify-between pointer-events-none"
         style={{
-          paddingLeft: 'max(8px, env(safe-area-inset-left, 0px))',
-          paddingRight: 'max(8px, env(safe-area-inset-right, 0px))',
+          paddingLeft: 'max(10px, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(10px, env(safe-area-inset-right, 0px))',
         }}
       >
-        {/* LEFT VERTICAL RAIL: Loja, Menu Premium, Passe DARK, Missões, Eventos */}
+        {/* LEFT VERTICAL RAIL: Exact 5 Beveled Square Icon Buttons from Reference */}
         <aside
           aria-label="Menu lateral esquerdo"
-          className="pointer-events-auto flex flex-col justify-center gap-1.5 sm:gap-2 shrink-0"
+          className="pointer-events-auto flex flex-col justify-center gap-2 sm:gap-2.5 shrink-0 pt-6"
         >
           {leftNavItems.map((item) => {
             const Icon = item.icon;
@@ -831,16 +828,16 @@ export function MainMenu({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className="darkoria-btn-press group relative min-h-[42px] sm:min-h-[44px] w-[44px] sm:w-[138px] px-2 sm:px-3 py-1.5 rounded-lg bg-[#0B0E18]/88 hover:bg-[#171E30]/95 border border-amber-500/25 hover:border-amber-400/75 flex items-center justify-center sm:justify-start gap-2.5 cursor-pointer transition-colors shadow-[0_6px_18px_rgba(0,0,0,0.68)]"
+                className={`darkoria-ref-bevel-btn ${item.rimClass} group relative min-h-[46px] min-w-[46px] lg:w-[148px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2.5 cursor-pointer`}
                 title={item.label}
                 aria-label={item.label}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${item.accent}`} />
-                <span className="hidden sm:inline font-display text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
+                <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
+                <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
-                  <span className="sm:ml-auto absolute -top-1 -right-1 sm:static min-w-[17px] h-[17px] px-1 rounded-full bg-amber-400 text-[#0B0710] font-mono-num text-[9px] font-extrabold flex items-center justify-center">
+                  <span className="lg:ml-auto absolute -top-1.5 -right-1.5 lg:static min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 border border-[#451a03]/60 text-[#0B0710] font-mono-num text-[10px] font-extrabold flex items-center justify-center shadow">
                     {item.badge}
                   </span>
                 ) : null}
@@ -849,133 +846,105 @@ export function MainMenu({
           })}
         </aside>
 
-        {/* CENTER BREATHING SPACE — Interactive 3D Stage (drag to rotate 360°, tap to react) */}
-        <div className="flex-1 flex flex-col items-center justify-start pointer-events-none">
-          <span className="sm:hidden mt-0.5 font-display darkoria-metallic-title text-lg font-extrabold tracking-[0.22em] select-none opacity-95">
-            DARKORIA
-          </span>
+        {/* CENTER BREATHING SPACE — Centered Ornate DARKORIA Title Over Live 3D Stage */}
+        <div className="flex-1 flex flex-col items-center justify-start pointer-events-none pt-1 sm:pt-2">
+          <div className="relative inline-flex items-center justify-center">
+            <span
+              className="pointer-events-none absolute -left-3 top-1 w-1.5 h-1.5 rounded-full bg-amber-300/80 shadow-[0_0_8px_#fb923c]"
+              aria-hidden="true"
+            />
+            <h1 className="font-display darkoria-ref-logo text-[28px] sm:text-4xl lg:text-5xl font-extrabold tracking-[0.14em] leading-none select-none">
+              DARKORIA
+            </h1>
+            <span
+              className="pointer-events-none absolute -right-2.5 bottom-1 w-1.5 h-1.5 rounded-full bg-orange-400/85 shadow-[0_0_8px_#f97316]"
+              aria-hidden="true"
+            />
+          </div>
         </div>
 
-        {/* RIGHT COLUMN: Slim Shortcut Rail + Lower Stacked Mode Cards (Arsenal & Wolf stay visible!) */}
+        {/* RIGHT VERTICAL RAIL: Exact 4 Beveled Square Icon Buttons from Reference */}
         <aside
-          aria-label="Atalhos e modos de jogo"
-          className="pointer-events-auto flex flex-col justify-between items-end gap-2 shrink-0 py-1"
+          aria-label="Atalhos laterais direitos"
+          className="pointer-events-auto flex flex-col justify-start items-end gap-2 sm:gap-2.5 shrink-0 pt-2"
         >
-          {/* Upper-Right Compact Utility Icons */}
-          <div className="flex flex-col items-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playUiClick();
-                setSummaryDrawerOpen((v) => !v);
-              }}
-              className={`darkoria-btn-press min-h-[40px] px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer shadow-lg transition-colors ${
-                summaryDrawerOpen
-                  ? 'bg-amber-500/25 border-amber-300 text-amber-100'
-                  : 'bg-[#0B0E18]/88 hover:bg-[#171E30] border-amber-500/35 text-amber-200'
-              }`}
-              title="Resumo do Herói, Dragão e Campanha"
-              aria-expanded={summaryDrawerOpen}
-            >
-              <UserIcon className="w-4 h-4 shrink-0 text-amber-300" />
-              <span className="hidden sm:inline font-display text-[10px] font-bold tracking-wider">
-                {combatPower} POD
-              </span>
-            </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setSummaryDrawerOpen((v) => !v);
+            }}
+            className={`darkoria-ref-bevel-btn darkoria-ref-rim-gold min-h-[46px] min-w-[46px] lg:w-[136px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
+              summaryDrawerOpen ? 'brightness-125' : ''
+            }`}
+            title="Resumo do Herói, Dragão e Campanha"
+            aria-label="Resumo do Herói"
+            aria-expanded={summaryDrawerOpen}
+          >
+            <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
+            <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
+              {combatPower} POD
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => handleMenuAction('multiplayer')}
-              className="darkoria-btn-press min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#0B0E18]/88 hover:bg-[#171E30] border border-purple-400/35 text-purple-200 flex items-center gap-1.5 cursor-pointer shadow-lg"
-              title="Multiplayer e Guildas"
-            >
-              <Users className="w-4 h-4 shrink-0 text-purple-300" />
-              <span className="hidden sm:inline font-display text-[10px] font-bold tracking-wider">
-                Multi
-              </span>
-            </button>
+          <button
+            type="button"
+            onClick={() => handleMenuAction('multiplayer')}
+            className="darkoria-ref-bevel-btn darkoria-ref-rim-violet min-h-[46px] min-w-[46px] lg:w-[136px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
+            title="Multiplayer e Guildas"
+            aria-label="Multiplayer e Guildas"
+          >
+            <Users className="w-5 h-5 shrink-0 text-purple-300" />
+            <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
+              Grupo
+            </span>
+          </button>
 
-            {onStartOpenWorld && (() => {
-              const s2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onStartOpenWorld('despertar_dos_ceus');
-                  }}
-                  className={`darkoria-btn-press min-h-[40px] px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer shadow-lg ${
-                    s2Access.unlocked
-                      ? 'bg-[#161018]/90 hover:bg-[#241724] border-amber-400/45 text-amber-200'
-                      : 'bg-[#14101C]/90 hover:bg-[#1E162B] border-zinc-600/70 text-zinc-300'
-                  }`}
-                  title={
-                    s2Access.unlocked
-                      ? 'Temporada 2: O Despertar dos Céus'
-                      : `${SEASON2_LOCK_MESSAGE} (${s2Access.completedStageCount}/${s2Access.totalRequiredStages})`
-                  }
-                >
-                  {s2Access.unlocked ? (
-                    <Compass className="w-4 h-4 shrink-0 text-amber-400" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300/80" />
-                  )}
-                  <span className="hidden sm:inline font-display text-[10px] font-bold tracking-wider">
-                    {s2Access.unlocked
-                      ? `T2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
-                      : `T2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
-                  </span>
-                </button>
-              );
-            })()}
-
-            <button
-              type="button"
-              onClick={() => handleMenuAction('dragons')}
-              className="darkoria-btn-press min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#170F12]/90 hover:bg-[#28181D] border border-orange-500/40 text-orange-200 flex items-center gap-1.5 cursor-pointer shadow-lg"
-              title="Santuário dos Dragões"
-            >
-              <Flame className="w-4 h-4 shrink-0 text-orange-400" />
-              <span className="hidden sm:inline font-mono-num text-[10px] font-bold">
-                {dragonsHatchedCount}/5
-              </span>
-            </button>
-          </div>
-
-          {/* Lower-Right Reference-Style Mode Cards stacked cleanly above BATALHA */}
-          <div className="hidden sm:flex flex-col gap-1.5 w-[188px] lg:w-[214px]">
-            <button
-              type="button"
-              onClick={() => handleMenuAction('campaign')}
-              className="darkoria-btn-press w-full text-left px-3 py-2 rounded-lg bg-gradient-to-r from-[#13294B]/95 to-[#1E3A6D]/92 hover:brightness-110 border border-sky-400/60 shadow-[0_8px_20px_rgba(0,0,0,0.65)] cursor-pointer"
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-[11px] font-extrabold tracking-wide text-sky-100 truncate">
-                  {isLegendComplete ? 'DESAFIO FINAL' : 'MUNDO ABERTO'}
+          {onStartOpenWorld && (() => {
+            const s2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onStartOpenWorld('despertar_dos_ceus');
+                }}
+                className={`darkoria-ref-bevel-btn min-h-[46px] min-w-[46px] lg:w-[136px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
+                  s2Access.unlocked ? 'darkoria-ref-rim-gold text-amber-200' : 'text-amber-100/90'
+                }`}
+                title={
+                  s2Access.unlocked
+                    ? 'Temporada 2: O Despertar dos Céus'
+                    : `${SEASON2_LOCK_MESSAGE} (${s2Access.completedStageCount}/${s2Access.totalRequiredStages})`
+                }
+                aria-label="Temporada 2"
+              >
+                {s2Access.unlocked ? (
+                  <Compass className="w-5 h-5 shrink-0 text-amber-300" />
+                ) : (
+                  <Lock className="w-5 h-5 shrink-0 text-amber-200" />
+                )}
+                <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider whitespace-nowrap">
+                  {s2Access.unlocked
+                    ? `T2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
+                    : `T2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
                 </span>
-                <MapIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-              </div>
-              <div className="text-[10px] text-sky-200/85 truncate mt-0.5">
-                {isLegendComplete ? 'Azrak · Campanha 100%' : `Campanha · ${campaignPct}%`}
-              </div>
-            </button>
+              </button>
+            );
+          })()}
 
-            <button
-              type="button"
-              onClick={() => handleMenuAction('maps')}
-              className="darkoria-btn-press w-full text-left px-3 py-2 rounded-lg bg-gradient-to-r from-[#231118]/95 to-[#3D151E]/92 hover:brightness-110 border border-amber-400/55 shadow-[0_8px_20px_rgba(0,0,0,0.65)] cursor-pointer"
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-[11px] font-extrabold tracking-wide text-amber-100 truncate">
-                  RANQUEADO
-                </span>
-                <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              </div>
-              <div className="text-[10px] text-amber-200/85 truncate mt-0.5">
-                {map.name}
-              </div>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleMenuAction('dragons')}
+            className="darkoria-ref-bevel-btn darkoria-ref-rim-orange min-h-[46px] min-w-[46px] lg:w-[136px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
+            title="Santuário dos Dragões"
+            aria-label="Santuário dos Dragões"
+          >
+            <Flame className="w-5 h-5 shrink-0 text-orange-400" />
+            <span className="hidden lg:inline font-mono-num text-[11px] font-bold text-orange-100 whitespace-nowrap">
+              {dragonsHatchedCount}/5
+            </span>
+          </button>
         </aside>
       </div>
 
@@ -1070,6 +1039,39 @@ export function MainMenu({
             <ChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
 
+          <div className="flex items-center justify-between text-[10px] text-slate-300 px-0.5">
+            <span>Campanha</span>
+            <span className="font-mono-num font-bold text-amber-200">{campaignPct}%</span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-black/75 border border-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-red-600 via-amber-400 to-yellow-200"
+              style={{ width: `${Math.max(3, xpPct)}%` }}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+            {extraBottomItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSummaryDrawerOpen(false);
+                    item.onClick();
+                  }}
+                  className="darkoria-ref-bevel-btn min-h-[38px] px-2 py-1 rounded-md flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                >
+                  <Icon className={`w-3.5 h-3.5 ${item.accent}`} />
+                  <span className="font-display text-[9px] font-bold tracking-wide text-slate-200">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           {onOpenGoogleDrive && (
             <button
               type="button"
@@ -1087,55 +1089,83 @@ export function MainMenu({
         </div>
       )}
 
-      {/* BOTTOM REGION: Cofre, Armas, Predefinição, Lab, Download, Mapa + DOMINANT BATALHA CTA */}
+      {/* BOTTOM REGION: Exact Reference Dual Mode Banners + COFRE/ARMAS/PREDEFINIÇÃO + Gold BATALHA CTA */}
       <footer
-        className="relative z-30 w-full bg-gradient-to-t from-[#080910]/95 via-[#090B14]/82 to-transparent border-t border-amber-500/20"
+        className="relative z-30 w-full bg-gradient-to-t from-[#06070C]/96 via-[#080A12]/80 to-transparent"
         style={{
-          paddingBottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
+          paddingBottom: 'max(10px, env(safe-area-inset-bottom, 0px))',
           paddingLeft: 'env(safe-area-inset-left, 0px)',
           paddingRight: 'env(safe-area-inset-right, 0px)',
         }}
       >
-        <div className="max-w-[1440px] mx-auto px-2 sm:px-5 pt-1.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-1.5 sm:gap-3">
-          {/* Portrait Compact Mode Switcher Row (only visible on vertical narrow phones) */}
-          <div className="flex sm:hidden items-center gap-1.5">
+        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 pt-1.5 flex flex-col gap-2">
+          {/* Row 1: Dual Beveled Mode Banners (DESAFIO FINAL + Region Name) */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => handleMenuAction('campaign')}
-              className="darkoria-btn-press flex-1 min-h-[38px] px-2.5 rounded-lg bg-[#14294A]/92 border border-sky-400/55 text-[10px] font-display font-bold text-sky-100 flex items-center justify-center gap-1.5 truncate cursor-pointer"
+              className="darkoria-btn-press darkoria-ref-banner-blue min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 rounded-md flex items-center justify-between gap-2 cursor-pointer"
             >
-              <MapIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-              <span className="truncate">
-                {isLegendComplete ? 'DESAFIO FINAL' : 'MUNDO ABERTO'}
+              <span className="flex items-center gap-2 min-w-0">
+                <MapIcon className="w-4 h-4 sm:w-5 sm:h-5 text-sky-300 shrink-0" />
+                <span className="font-display text-[11px] sm:text-sm font-extrabold tracking-[0.08em] text-sky-50 truncate">
+                  {isLegendComplete ? 'DESAFIO FINAL' : 'MUNDO ABERTO'}
+                </span>
               </span>
+              <BookOpen className="hidden xs:block w-4 h-4 text-purple-200/90 shrink-0" />
             </button>
+
             <button
               type="button"
               onClick={() => handleMenuAction('maps')}
-              className="darkoria-btn-press flex-1 min-h-[38px] px-2.5 rounded-lg bg-[#2B1319]/92 border border-amber-400/50 text-[10px] font-display font-bold text-amber-100 flex items-center justify-center gap-1.5 truncate cursor-pointer"
+              className="darkoria-btn-press darkoria-ref-banner-forest min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 rounded-md flex items-center justify-center sm:justify-between gap-2 cursor-pointer"
             >
-              <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="truncate">{map.name}</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <Swords className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
+                <span className="font-display text-[11px] sm:text-sm font-extrabold tracking-[0.06em] text-amber-50 truncate uppercase">
+                  {map.name}
+                </span>
+              </span>
+              <span className="hidden md:inline text-[10px] font-semibold tracking-wider text-amber-200/80 whitespace-nowrap">
+                {campaignPct}%
+              </span>
             </button>
           </div>
 
-          {/* Bottom Dock + Primary BATALHA CTA */}
-          <div className="flex items-center justify-between gap-2 w-full">
+          {/* Row 2: COFRE / ARMAS / PREDEFINIÇÃO (+ Desktop Extras) + Dominant Gold BATALHA CTA */}
+          <div className="flex items-stretch justify-between gap-1.5 sm:gap-2 w-full">
             <nav
               aria-label="Menu inferior de equipamentos e oficina"
-              className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 flex-1 min-w-0"
+              className="flex items-stretch gap-1.5 sm:gap-2 flex-1 min-w-0"
             >
-              {bottomDockItems.map((item) => {
+              {primaryBottomItems.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={item.onClick}
-                    className="darkoria-btn-press group min-h-[46px] min-w-[56px] sm:min-w-[82px] px-2 sm:px-3 py-1 rounded-lg bg-[#0B0E18]/92 hover:bg-[#171E30] border border-amber-500/25 hover:border-amber-400/75 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer transition-colors shrink-0"
+                    className="darkoria-ref-bevel-btn flex-1 md:flex-none min-h-[50px] sm:min-h-[54px] md:min-w-[104px] px-1.5 sm:px-3 py-1.5 rounded-md flex flex-col items-center justify-center gap-1 cursor-pointer"
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${item.accent}`} />
-                    <span className="font-display text-[9px] sm:text-[10px] font-bold tracking-wide text-slate-200 group-hover:text-amber-100 whitespace-nowrap">
+                    <Icon className={`w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 ${item.accent}`} />
+                    <span className="font-display text-[9px] sm:text-[10px] font-bold tracking-[0.05em] text-amber-50 whitespace-nowrap truncate max-w-full">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {extraBottomItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    className="hidden md:flex darkoria-ref-bevel-btn min-h-[54px] min-w-[92px] px-3 py-1.5 rounded-md flex-col items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Icon className={`w-[18px] h-[18px] shrink-0 ${item.accent}`} />
+                    <span className="font-display text-[10px] font-bold tracking-[0.05em] text-slate-100 whitespace-nowrap">
                       {item.label}
                     </span>
                   </button>
@@ -1143,17 +1173,17 @@ export function MainMenu({
               })}
             </nav>
 
-            {/* DOMINANT GOLDEN & CRIMSON BATALHA CTA */}
+            {/* DOMINANT ORNATE GOLDEN BATALHA CTA */}
             <button
               type="button"
               onClick={handleStartPlay}
-              className="darkoria-cta-play animate-darkoria-gold-pulse relative overflow-hidden min-h-[48px] sm:min-h-[52px] min-w-[122px] sm:min-w-[214px] px-4 sm:px-7 py-2 rounded-xl border-2 border-amber-200/95 bg-gradient-to-r from-[#8C1D18] via-[#D97706] to-[#F59E0B] text-[#0A060C] font-display font-extrabold text-sm sm:text-lg tracking-[0.14em] sm:tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_10px_30px_rgba(217,119,6,0.48)]"
+              className="darkoria-ref-cta-gold relative overflow-hidden min-h-[50px] sm:min-h-[54px] min-w-[126px] sm:min-w-[210px] md:min-w-[236px] px-4 sm:px-8 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-sm sm:text-xl tracking-[0.14em] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span
-                className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/45 to-transparent"
+                className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
                 aria-hidden="true"
               />
-              <Swords className="relative z-10 w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <Swords className="relative z-10 w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.4]" />
               <span className="relative z-10">BATALHA</span>
             </button>
           </div>
