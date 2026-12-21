@@ -5,6 +5,7 @@ import {
   type PlayProductId,
   type PlayStoreLocalizedProduct,
 } from '../data/playBillingCatalog';
+import { apiUrl } from '../config/apiConfig';
 import { auth } from './firebase';
 
 export type PlayBillingPurchaseStatus =
@@ -146,7 +147,7 @@ export async function fetchOfficialPlayCatalog(): Promise<{
   let serverConfigured = false;
 
   try {
-    const res = await fetch('/api/play-billing/catalog');
+    const res = await fetch(apiUrl('/api/play-billing/catalog'));
     if (res.ok) {
       const data = (await res.json()) as {
         ok?: boolean;
@@ -273,7 +274,7 @@ export async function purchaseOfficialPlayProduct(
   }
 
   try {
-    const res = await fetch('/api/play-billing/verify', {
+    const res = await fetch(apiUrl('/api/play-billing/verify'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -338,7 +339,7 @@ export async function restoreOfficialPlayPurchases(): Promise<{
     try {
       const nativePurchases = await bridge.restorePurchases();
       for (const np of nativePurchases) {
-        await fetch('/api/play-billing/verify', {
+        await fetch(apiUrl('/api/play-billing/verify'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -353,7 +354,7 @@ export async function restoreOfficialPlayPurchases(): Promise<{
   }
 
   try {
-    const res = await fetch('/api/play-billing/restore', {
+    const res = await fetch(apiUrl('/api/play-billing/restore'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${idToken}` },
     });
@@ -394,7 +395,7 @@ export async function fetchOfficialPlayHistory(): Promise<PlayBillingTransaction
   const idToken = await getIdToken();
   if (!idToken) return [];
   try {
-    const res = await fetch('/api/play-billing/history', {
+    const res = await fetch(apiUrl('/api/play-billing/history'), {
       headers: { Authorization: `Bearer ${idToken}` },
     });
     if (!res.ok) return [];

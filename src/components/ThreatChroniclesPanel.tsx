@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { apiUrl } from '../config/apiConfig';
 import {
   AlertTriangle,
   Clock,
@@ -148,7 +149,7 @@ export function ThreatChroniclesPanel({
     const loadHistory = async () => {
       try {
         const [res, firestoreState] = await Promise.all([
-          fetch('/api/seasonal-events/history').catch(() => null),
+          fetch(apiUrl('/api/seasonal-events/history')).catch(() => null),
           fetchSeasonalEventsFromFirestore().catch(() => null),
         ]);
         const serverData =

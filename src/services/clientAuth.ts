@@ -1,3 +1,4 @@
+import { apiUrl } from '../config/apiConfig';
 import { auth } from './firebase';
 
 export interface ServerAuthSession {
@@ -93,7 +94,7 @@ export async function ensureServerSession(
         }
       }
 
-      const res = await fetch('/api/auth/session', {
+      const res = await fetch(apiUrl('/api/auth/session'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

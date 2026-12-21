@@ -236,7 +236,7 @@ export function registerSeasonalEventsRoutes(
       return null;
     }
     const email = (decoded.email || '').toLowerCase();
-    const isPrimary = email === PRIMARY_ADMIN_EMAIL && decoded.emailVerified !== false;
+    const isPrimary = email === PRIMARY_ADMIN_EMAIL && decoded.emailVerified === true;
     const isExplicitAdmin = Boolean(decoded.admin) || isPrimary || (await checkFirestoreAdminDoc(decoded.uid, token));
     if (!isExplicitAdmin) {
       res.status(403).json({ error: 'Acesso restrito a administradores autorizados.' });

@@ -473,6 +473,37 @@
         "updatedByUid",
         "updatedAt"
       ]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Store order record linked to a Firebase Auth UID; state transitions are restricted to verified server/admin authority.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string" },
+        "currency": { "type": "string" },
+        "amount": { "type": "number" },
+        "provider": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "paid", "delivered"] },
+        "rewardsGranted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId",
+        "uid",
+        "productId",
+        "category",
+        "currency",
+        "amount",
+        "provider",
+        "status",
+        "rewardsGranted",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -499,6 +530,10 @@
     "/worldBossHistory/{entryId}": {
       "schema": { "$ref": "#/entities/WorldBossHistory" },
       "description": "Immutable World Boss defeat Hall of Fame records."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Purchase order records created pending by owner and transitioned exclusively by trusted admin/backend."
     },
     "/seasonalEvents/{stateId}": {
       "schema": { "$ref": "#/entities/SeasonalEventsGlobalState" },

@@ -483,7 +483,7 @@ export function MainMenu({
 
   return (
     <div className="relative h-dvh w-full overflow-hidden text-slate-100 flex flex-col justify-between">
-      {/* FULL-VIEWPORT 3D GOTHIC HALL (Hero Center + Dragon/Egg Left + Shadow Wolf & Arsenal Right) */}
+      {/* FULL-VIEWPORT 3D GOTHIC HALL (Hero Center + Colossal Dragon Behind + Egg Left + Arsenal Right) */}
       <HomeHallStage3D
         heroId={profile.selectedHeroId}
         activeDragonId={activeDragonId}

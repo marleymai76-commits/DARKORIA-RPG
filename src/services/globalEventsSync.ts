@@ -9,6 +9,7 @@ import {
   type SeasonalEventsServerState,
   tickSeasonalEvents,
 } from '../data/seasonalEventsCatalog.ts';
+import { apiUrl } from '../config/apiConfig';
 import { subscribeSeasonalEventsFromFirestore } from './firebase.ts';
 import { multiplayerService } from './multiplayer.ts';
 
@@ -294,7 +295,7 @@ class GlobalSeasonalEventsSyncStore {
   public async refreshFromServer(): Promise<void> {
     try {
       if (typeof fetch !== 'function') return;
-      const res = await fetch('/api/seasonal-events/active');
+      const res = await fetch(apiUrl('/api/seasonal-events/active'));
       if (!res.ok) return;
       const data = (await res.json()) as {
         serverNowMs?: number;

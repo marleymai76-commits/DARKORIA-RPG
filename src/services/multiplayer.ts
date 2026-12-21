@@ -19,6 +19,7 @@ import {
   RemotePlayer3DState,
   WorldBossLiveState,
 } from '../types/multiplayer';
+import { apiUrl, getWebSocketUrl } from '../config/apiConfig';
 import { ensureServerSession, getAuthHeaders } from './clientAuth';
 
 /**
@@ -175,7 +176,7 @@ class DarkoriaMultiplayerService {
   ): Promise<StartExpeditionSessionResponse | null> {
     try {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/multiplayer/session', {
+      const res = await fetch(apiUrl('/api/multiplayer/session'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ playerId, regionId }),
@@ -207,7 +208,7 @@ class DarkoriaMultiplayerService {
 
     try {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/multiplayer/clue', {
+      const res = await fetch(apiUrl('/api/multiplayer/clue'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -238,7 +239,7 @@ class DarkoriaMultiplayerService {
     }
     try {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/multiplayer/guardian-defeated', {
+      const res = await fetch(apiUrl('/api/multiplayer/guardian-defeated'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -277,7 +278,7 @@ class DarkoriaMultiplayerService {
 
     try {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/multiplayer/validate-egg-discovery', {
+      const res = await fetch(apiUrl('/api/multiplayer/validate-egg-discovery'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -474,9 +475,7 @@ class DarkoriaMultiplayerService {
   private pendingMapRoom: { x: number; y: number; px: number; py: number } | null = null;
 
   private buildWebSocketUrl(): string {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.host || window.location.hostname;
-    return `${protocol}//${host}/ws/multiplayer`;
+    return getWebSocketUrl(this.colyseusEndpoint);
   }
 
   private scheduleReconnect(): void {

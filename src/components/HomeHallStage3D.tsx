@@ -200,428 +200,6 @@ function createGothicArchShape(width: number, height: number, thickness: number)
 }
 
 /**
- * Generates procedural magma-fissure pelt texture for the Shadow Wolf Guardian 3D companion.
- */
-function createWolfFurMagmaTextures(): {
-  colorMap: THREE.CanvasTexture;
-  emissiveMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const cCan = document.createElement('canvas');
-  cCan.width = size;
-  cCan.height = size;
-  const c = cCan.getContext('2d')!;
-  const grad = c.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, '#141722');
-  grad.addColorStop(0.55, '#0d0f17');
-  grad.addColorStop(1, '#1b0a0c');
-  c.fillStyle = grad;
-  c.fillRect(0, 0, size, size);
-
-  const bCan = document.createElement('canvas');
-  bCan.width = size;
-  bCan.height = size;
-  const b = bCan.getContext('2d')!;
-  b.fillStyle = '#707070';
-  b.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 650; i++) {
-    const x = ((i * 73) % 1000) / 1000 * size;
-    const y = ((i * 41) % 1000) / 1000 * size;
-    const len = 8 + (i % 9);
-    const shade = i % 2 === 0 ? 'rgba(60,72,96,0.34)' : 'rgba(6,7,12,0.5)';
-    c.strokeStyle = shade;
-    c.lineWidth = 1.4;
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(x + ((i % 5) - 2) * 1.4, y + len);
-    c.stroke();
-
-    b.strokeStyle = i % 2 === 0 ? 'rgba(185,185,185,0.4)' : 'rgba(40,40,40,0.45)';
-    b.lineWidth = 1.2;
-    b.beginPath();
-    b.moveTo(x, y);
-    b.lineTo(x + ((i % 5) - 2) * 1.4, y + len);
-    b.stroke();
-  }
-
-  const eCan = document.createElement('canvas');
-  eCan.width = size;
-  eCan.height = size;
-  const e = eCan.getContext('2d')!;
-  e.fillStyle = '#000000';
-  e.fillRect(0, 0, size, size);
-  e.strokeStyle = '#ff331a';
-  e.lineWidth = 3.2;
-  e.lineCap = 'round';
-  const veinSeeds = [0.16, 0.34, 0.56, 0.72, 0.86];
-  for (const vs of veinSeeds) {
-    e.beginPath();
-    let vx = vs * size;
-    let vy = 10;
-    e.moveTo(vx, vy);
-    for (let s = 0; s < 6; s++) {
-      vx += Math.sin(s * 2.1 + vs * 12) * 13;
-      vy += size / 7;
-      e.lineTo(vx, vy);
-    }
-    e.stroke();
-  }
-
-  const colorMap = new THREE.CanvasTexture(cCan);
-  colorMap.colorSpace = THREE.SRGBColorSpace;
-  const emissiveMap = new THREE.CanvasTexture(eCan);
-  emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  const bumpMap = new THREE.CanvasTexture(bCan);
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  return { colorMap, emissiveMap, bumpMap };
-}
-
-interface ShadowWolfHandle {
-  group: THREE.Group;
-  update: (elapsedSec: number) => void;
-  triggerAlert: () => void;
-  dispose: () => void;
-}
-
-/**
- * Builds an articulated 3D Shadow Wolf Guardian with magma fissures, sculpted mane spines,
- * muscular stance planted cleanly on y = 0, glowing crimson eyes, and animated head/jaw/tail.
- */
-function createShadowWolfGuardian3D(castShadows: boolean): ShadowWolfHandle {
-  const group = new THREE.Group();
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-  const tex = createWolfFurMagmaTextures();
-
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    geos.push(g);
-    return g;
-  };
-  const trackMat = <T extends THREE.Material>(m: T): T => {
-    mats.push(m);
-    return m;
-  };
-
-  const peltMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x161924,
-      map: tex.colorMap,
-      bumpMap: tex.bumpMap,
-      bumpScale: 0.04,
-      emissive: 0xff2a14,
-      emissiveMap: tex.emissiveMap,
-      emissiveIntensity: 0.95,
-      roughness: 0.72,
-      metalness: 0.22,
-    })
-  );
-  const darkFurMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x0e1018,
-      bumpMap: tex.bumpMap,
-      bumpScale: 0.045,
-      roughness: 0.85,
-      metalness: 0.12,
-    })
-  );
-  const clawMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x241d22,
-      roughness: 0.35,
-      metalness: 0.65,
-    })
-  );
-  const eyeMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff3b1f,
-    })
-  );
-  const fissureMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff451a,
-      transparent: true,
-      opacity: 0.9,
-    })
-  );
-
-  // Body pivot for organic breathing
-  const bodyPivot = new THREE.Group();
-  bodyPivot.position.set(0, 0.56, 0);
-  group.add(bodyPivot);
-
-  // Muscular hunched chest & ribcage
-  const chestGeo = trackGeo(new THREE.SphereGeometry(0.28, 16, 12));
-  chestGeo.scale(0.86, 0.92, 1.32);
-  const chest = new THREE.Mesh(chestGeo, peltMat);
-  chest.position.set(0, 0.08, 0.18);
-  chest.castShadow = castShadows;
-  chest.receiveShadow = true;
-  bodyPivot.add(chest);
-
-  // Narrow wolf waist & haunches
-  const abdomenGeo = trackGeo(new THREE.SphereGeometry(0.22, 14, 10));
-  abdomenGeo.scale(0.76, 0.82, 1.25);
-  const abdomen = new THREE.Mesh(abdomenGeo, peltMat);
-  abdomen.position.set(0, 0.01, -0.22);
-  abdomen.castShadow = castShadows;
-  bodyPivot.add(abdomen);
-
-  // Sculpted glowing chest magma fissure crest (beveled tapered shard, zero BoxGeometry)
-  const crackShape = new THREE.Shape();
-  crackShape.moveTo(0, 0.13);
-  crackShape.lineTo(0.022, 0.02);
-  crackShape.lineTo(0.012, -0.13);
-  crackShape.lineTo(-0.016, -0.02);
-  crackShape.closePath();
-  const crackGeo = trackGeo(
-    new THREE.ExtrudeGeometry(crackShape, {
-      depth: 0.038,
-      bevelEnabled: true,
-      bevelSize: 0.006,
-      bevelThickness: 0.006,
-      bevelSegments: 2,
-    })
-  );
-  crackGeo.center();
-  for (let i = -1; i <= 1; i++) {
-    const cr = new THREE.Mesh(crackGeo, fissureMat);
-    cr.position.set(i * 0.085, 0.04, 0.51);
-    cr.rotation.z = i * 0.34;
-    cr.rotation.x = -0.35;
-    bodyPivot.add(cr);
-  }
-
-  // Swept obsidian mane & back fur spines along shoulders
-  const spineGeo = trackGeo(new THREE.ConeGeometry(0.065, 0.28, 8));
-  for (let i = 0; i < 6; i++) {
-    const sp = new THREE.Mesh(spineGeo, darkFurMat);
-    const t = i / 5;
-    sp.position.set((i % 2 === 0 ? -1 : 1) * 0.04, 0.32 - t * 0.12, 0.34 - t * 0.48);
-    sp.rotation.x = -0.82 - t * 0.18;
-    sp.castShadow = castShadows;
-    bodyPivot.add(sp);
-  }
-
-  // Shoulder ruff spikes for ferocious wide silhouette
-  for (const side of [-1, 1]) {
-    for (let k = 0; k < 3; k++) {
-      const ruff = new THREE.Mesh(spineGeo, darkFurMat);
-      ruff.scale.set(0.9, 1.05 - k * 0.14, 0.9);
-      ruff.position.set(side * (0.21 + k * 0.03), 0.24 - k * 0.08, 0.26 - k * 0.11);
-      ruff.rotation.z = side * -0.58;
-      ruff.rotation.x = -0.65;
-      bodyPivot.add(ruff);
-    }
-  }
-
-  // Articulated Neck & Sculpted Wolf Head
-  const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.22, 0.44);
-  bodyPivot.add(headPivot);
-
-  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.21, 0.28, 14));
-  neckGeo.rotateX(Math.PI * 0.28);
-  const neck = new THREE.Mesh(neckGeo, peltMat);
-  neck.position.set(0, 0.03, 0.07);
-  neck.castShadow = castShadows;
-  headPivot.add(neck);
-
-  const craniumGeo = trackGeo(new THREE.SphereGeometry(0.165, 18, 14));
-  craniumGeo.scale(0.92, 0.88, 1.18);
-  const cranium = new THREE.Mesh(craniumGeo, peltMat);
-  cranium.position.set(0, 0.12, 0.22);
-  cranium.castShadow = castShadows;
-  headPivot.add(cranium);
-
-  // Tapered sculpted wolf snout + brow ridges
-  const snoutGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.1, 0.24, 14));
-  snoutGeo.rotateX(Math.PI / 2);
-  const snout = new THREE.Mesh(snoutGeo, darkFurMat);
-  snout.scale.set(1.06, 0.86, 1.0);
-  snout.position.set(0, 0.095, 0.39);
-  snout.castShadow = castShadows;
-  headPivot.add(snout);
-
-  const noseGeo = trackGeo(new THREE.SphereGeometry(0.042, 12, 10));
-  noseGeo.scale(1.1, 0.82, 1.0);
-  const nose = new THREE.Mesh(noseGeo, clawMat);
-  nose.position.set(0, 0.105, 0.51);
-  headPivot.add(nose);
-
-  // Sculpted lower canine mandible + fangs + tongue (zero BoxGeometry)
-  const jawPivot = new THREE.Group();
-  jawPivot.position.set(0, 0.045, 0.24);
-  headPivot.add(jawPivot);
-  const mandibleGeo = trackGeo(new THREE.CylinderGeometry(0.038, 0.074, 0.22, 12));
-  mandibleGeo.rotateX(Math.PI / 2);
-  const jaw = new THREE.Mesh(mandibleGeo, darkFurMat);
-  jaw.scale.set(1.05, 0.62, 1.0);
-  jaw.position.set(0, -0.008, 0.125);
-  jawPivot.add(jaw);
-
-  const fangMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe7dfd5,
-      roughness: 0.32,
-      metalness: 0.08,
-    })
-  );
-  const tongueMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x9f2b3b,
-      roughness: 0.45,
-    })
-  );
-  const fangGeo = trackGeo(new THREE.ConeGeometry(0.013, 0.046, 8));
-  for (const side of [-1, 1] as const) {
-    const upperFang = new THREE.Mesh(fangGeo, fangMat);
-    upperFang.rotation.x = Math.PI;
-    upperFang.position.set(side * 0.038, 0.052, 0.445);
-    headPivot.add(upperFang);
-
-    const lowerFang = new THREE.Mesh(fangGeo, fangMat);
-    lowerFang.scale.setScalar(0.84);
-    lowerFang.position.set(side * 0.032, 0.018, 0.205);
-    jawPivot.add(lowerFang);
-  }
-  const tongueGeo = trackGeo(new THREE.SphereGeometry(0.034, 10, 8));
-  tongueGeo.scale(0.85, 0.3, 2.2);
-  const tongue = new THREE.Mesh(tongueGeo, tongueMat);
-  tongue.position.set(0, 0.008, 0.12);
-  jawPivot.add(tongue);
-
-  // Glowing crimson eyes + angry brow ridges
-  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.025, 12, 10));
-  const browGeo = trackGeo(new THREE.CapsuleGeometry(0.014, 0.06, 4, 8));
-  for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(side * 0.072, 0.155, 0.355);
-    headPivot.add(eye);
-    const brow = new THREE.Mesh(browGeo, darkFurMat);
-    brow.position.set(side * 0.072, 0.184, 0.352);
-    brow.rotation.set(0.2, 0, side * -0.45);
-    headPivot.add(brow);
-  }
-
-  // Pointed wolf ears
-  const earGeo = trackGeo(new THREE.ConeGeometry(0.052, 0.19, 8));
-  const earL = new THREE.Mesh(earGeo, darkFurMat);
-  earL.position.set(-0.095, 0.28, 0.17);
-  earL.rotation.z = 0.24;
-  earL.rotation.x = 0.12;
-  headPivot.add(earL);
-  const earR = new THREE.Mesh(earGeo, darkFurMat);
-  earR.position.set(0.095, 0.28, 0.17);
-  earR.rotation.z = -0.24;
-  earR.rotation.x = 0.12;
-  headPivot.add(earR);
-
-  // Anatomical muscular forelegs & hindlegs (shoulder/haunch musculature, elbow/hock joints, tapered pasterns & clawed paws)
-  const shoulderMuscleGeo = trackGeo(new THREE.SphereGeometry(0.115, 14, 10));
-  shoulderMuscleGeo.scale(0.86, 1.32, 1.08);
-  const haunchMuscleGeo = trackGeo(new THREE.SphereGeometry(0.135, 14, 10));
-  haunchMuscleGeo.scale(0.88, 1.4, 1.24);
-  const upperLegGeo = trackGeo(new THREE.CylinderGeometry(0.088, 0.056, 0.34, 14));
-  const lowerLegGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.036, 0.31, 14));
-  const jointCapGeo = trackGeo(new THREE.SphereGeometry(0.056, 12, 10));
-  const pawGeo = trackGeo(new THREE.SphereGeometry(0.068, 12, 10));
-  pawGeo.scale(0.95, 0.56, 1.42);
-
-  const legSpecs = [
-    { x: -0.18, z: 0.35, front: true },
-    { x: 0.18, z: 0.35, front: true },
-    { x: -0.17, z: -0.35, front: false },
-    { x: 0.17, z: -0.35, front: false },
-  ];
-  for (const ls of legSpecs) {
-    const legRoot = new THREE.Group();
-    legRoot.position.set(ls.x, 0.56, ls.z);
-
-    // Muscular sculpted shoulder / hindquarter cap seamlessly bridging torso into upper leg
-    const shoulderCap = new THREE.Mesh(ls.front ? shoulderMuscleGeo : haunchMuscleGeo, peltMat);
-    shoulderCap.position.set(ls.x > 0 ? -0.015 : 0.015, -0.04, ls.front ? 0.01 : -0.02);
-    shoulderCap.rotation.x = ls.front ? 0.28 : -0.35;
-    shoulderCap.castShadow = castShadows;
-    legRoot.add(shoulderCap);
-
-    // Upper limb angled along canine shoulder/femur bone line
-    const upper = new THREE.Mesh(upperLegGeo, peltMat);
-    upper.position.set(0, -0.17, ls.front ? -0.03 : 0.04);
-    upper.rotation.x = ls.front ? 0.28 : -0.44;
-    upper.castShadow = castShadows;
-    legRoot.add(upper);
-
-    // Pronounced canine elbow (back) / hock (rearward knee) joint
-    const jointZ = ls.front ? -0.075 : -0.07;
-    const jointY = ls.front ? -0.3 : -0.29;
-    const kneeCap = new THREE.Mesh(jointCapGeo, darkFurMat);
-    kneeCap.position.set(0, jointY, jointZ);
-    legRoot.add(kneeCap);
-
-    // Tapered forearm / hock-to-pastern lower leg
-    const lower = new THREE.Mesh(lowerLegGeo, darkFurMat);
-    lower.position.set(0, -0.41, ls.front ? -0.01 : -0.015);
-    lower.rotation.x = ls.front ? -0.24 : 0.34;
-    lower.castShadow = castShadows;
-    legRoot.add(lower);
-
-    const paw = new THREE.Mesh(pawGeo, darkFurMat);
-    paw.position.set(0, -0.53, ls.front ? 0.065 : 0.045);
-    paw.receiveShadow = true;
-    paw.castShadow = castShadows;
-    legRoot.add(paw);
-
-    group.add(legRoot);
-  }
-
-  // Bushy sweeping shadow tail
-  const tailPivot = new THREE.Group();
-  tailPivot.position.set(0, 0.04, -0.44);
-  bodyPivot.add(tailPivot);
-  const tailGeo = trackGeo(new THREE.ConeGeometry(0.095, 0.58, 8));
-  tailGeo.rotateX(-Math.PI * 0.62);
-  const tail = new THREE.Mesh(tailGeo, darkFurMat);
-  tail.position.set(0, -0.08, -0.24);
-  tail.castShadow = castShadows;
-  tailPivot.add(tail);
-
-  let alertTimer = 0;
-
-  return {
-    group,
-    triggerAlert: () => {
-      alertTimer = 1.4;
-    },
-    update: (elapsedSec: number) => {
-      if (alertTimer > 0) alertTimer = Math.max(0, alertTimer - 0.016);
-      const breath = Math.sin(elapsedSec * 2.25);
-      const alertBoost = alertTimer > 0 ? Math.sin(alertTimer * Math.PI) : 0;
-
-      bodyPivot.position.y = 0.56 + breath * 0.018;
-      bodyPivot.scale.set(1 + breath * 0.014, 1 + breath * 0.018, 1);
-      headPivot.rotation.y = Math.sin(elapsedSec * 0.72) * 0.16 + alertBoost * 0.1;
-      headPivot.rotation.x = -0.04 + Math.sin(elapsedSec * 1.4) * 0.035 - alertBoost * 0.16;
-      jawPivot.rotation.x = 0.08 + Math.max(0, breath) * 0.05 + alertBoost * 0.28;
-      earL.rotation.z = 0.24 + Math.sin(elapsedSec * 3.1) * 0.04;
-      earR.rotation.z = -0.24 - Math.sin(elapsedSec * 3.6 + 1.0) * 0.04;
-      tailPivot.rotation.y = Math.sin(elapsedSec * 1.85) * 0.2;
-      tailPivot.rotation.x = Math.cos(elapsedSec * 1.2) * 0.06;
-      peltMat.emissiveIntensity = 0.78 + Math.sin(elapsedSec * 2.9) * 0.26 + alertBoost * 0.85;
-      fissureMat.opacity = 0.74 + Math.sin(elapsedSec * 2.9) * 0.22;
-    },
-    dispose: () => {
-      tex.colorMap.dispose();
-      tex.emissiveMap.dispose();
-      tex.bumpMap.dispose();
-      geos.forEach((g) => g.dispose());
-      mats.forEach((m) => m.dispose());
-    },
-  };
-}
-
-/**
  * Builds the Right-Side 3D Gothic Weapon & Armor Arsenal Wall inspired by the reference hall.
  */
 function buildArsenalRackWall(
@@ -840,7 +418,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     activeDragonRig: CompanionDragonRig3D | null;
     activeDragonAnchor: THREE.Group | null;
     companionProxy: CompanionDragonEntity | null;
-    wolfHandle: ShadowWolfHandle | null;
+    hiddenDragonOverlays: THREE.Object3D[];
     eggGroup: THREE.Group | null;
     eggMesh: THREE.Mesh | null;
     eggTextures: { colorMap: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } | null;
@@ -941,23 +519,23 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       const isCompactPhoneLandscape = aspect >= 1.55 && h < 540;
 
       if (isNarrowPortrait) {
-        // Vertical phone: pull back cleanly so hero + dragon + wolf fit head-to-toe between header & dock
-        camera.fov = 44;
-        camera.position.set(0.02, 1.24, 6.75);
-        camera.lookAt(0.04, 0.96, -0.2);
+        // Vertical phone: frame centered hero + towering great dragon behind cleanly between header & dock
+        camera.fov = 45;
+        camera.position.set(0.02, 1.32, 7.05);
+        camera.lookAt(0.04, 1.16, -0.3);
       } else if (isSquareTablet) {
-        camera.fov = 40;
-        camera.position.set(0.06, 1.2, 5.55);
-        camera.lookAt(0.08, 0.98, -0.25);
+        camera.fov = 42;
+        camera.position.set(0.04, 1.28, 6.35);
+        camera.lookAt(0.06, 1.08, -0.3);
       } else if (isCompactPhoneLandscape) {
-        // Horizontal phone: heroic low-angle wide shot displaying arsenal wall, dragon, hero & wolf
-        camera.fov = 39;
-        camera.position.set(0.12, 1.12, 4.95);
-        camera.lookAt(0.14, 0.95, -0.35);
+        // Horizontal phone: heroic wide shot displaying arsenal wall, great dragon & hero
+        camera.fov = 43;
+        camera.position.set(0.08, 1.28, 6.05);
+        camera.lookAt(0.1, 1.15, -0.45);
       } else {
-        camera.fov = 37;
-        camera.position.set(0.1, 1.18, 5.1);
-        camera.lookAt(0.12, 0.98, -0.35);
+        camera.fov = 42;
+        camera.position.set(0.08, 1.38, 6.45);
+        camera.lookAt(0.1, 1.26, -0.4);
       }
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
@@ -1034,7 +612,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     coolFillLight.position.set(-4.2, 2.4, 2.6);
     scene.add(coolFillLight);
 
-    // Intense crimson portal silhouette rim behind hero, dragon & wolf
+    // Intense crimson portal silhouette rim behind hero & towering great dragon
     const rimLight = new THREE.DirectionalLight(0xe11d48, 3.1);
     rimLight.position.set(-1.2, 3.6, -5.6);
     scene.add(rimLight);
@@ -1492,17 +1070,9 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     const smokePoints = new THREE.Points(smokeGeo, smokeMat);
     scene.add(smokePoints);
 
-    // --- 6. Central 3-Character Turntable (Hero Center + Dragon/Egg Left-Rear + Shadow Wolf Right) ---
+    // --- 6. Central Turntable (Hero Center + Colossal Dragon Directly Behind + Arsenal Right) ---
     const actorTurntable = new THREE.Group();
     scene.add(actorTurntable);
-
-    const wolfHandle = createShadowWolfGuardian3D(
-      !isSoftwareGl && initSettings.shadowsEnabled && initSettings.performanceMode !== 'mobile_eco'
-    );
-    wolfHandle.group.position.set(1.26, 0.0, -0.32);
-    wolfHandle.group.rotation.y = -0.36;
-    wolfHandle.group.scale.setScalar(1.06);
-    actorTurntable.add(wolfHandle.group);
 
     const runtime: HallRuntime = {
       renderer,
@@ -1523,7 +1093,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       activeDragonRig: null,
       activeDragonAnchor: null,
       companionProxy: null,
-      wolfHandle,
+      hiddenDragonOverlays: [],
       eggGroup: null,
       eggMesh: null,
       eggTextures: null,
@@ -1658,17 +1228,23 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
           runtime.activeHeroRig.auraRing.visible = false;
         }
 
-        // Update crouched guardian dragon on left-rear (or ancestral egg altar)
+        // Update colossal guardian dragon looming behind the hero
         if (runtime.activeDragonRig && runtime.companionProxy && runtime.activeDragonAnchor) {
-          runtime.companionProxy.facingAngle = Math.PI / 2 + 0.34 + Math.sin(elapsedSec * 0.48) * 0.1;
-          runtime.activeDragonRig.update(runtime.companionProxy, elapsedSec, rawDt);
-        } else if (runtime.eggMesh) {
+          runtime.companionProxy.facingAngle =
+            Math.PI / 2 - 0.1 + Math.sin(elapsedSec * 0.42) * 0.08;
+          runtime.activeDragonRig.update(
+            runtime.companionProxy,
+            elapsedSec * 0.56,
+            rawDt * 0.56
+          );
+          for (let i = 0; i < runtime.hiddenDragonOverlays.length; i++) {
+            runtime.hiddenDragonOverlays[i].visible = false;
+          }
+        }
+        if (runtime.eggMesh) {
           runtime.eggMesh.rotation.y = Math.sin(elapsedSec * 0.6) * 0.14;
           runtime.eggMesh.rotation.z = Math.sin(elapsedSec * 2.4) * 0.025;
         }
-
-        // Update Shadow Wolf Guardian on right
-        runtime.wolfHandle?.update(elapsedSec);
 
         // Animate glowing rune circle + bimodal lighting pulse
         const flickerA = Math.sin(elapsedSec * 6.8) * 0.28 + Math.sin(elapsedSec * 14.3) * 0.14;
@@ -1748,7 +1324,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       runtimeRef.current = null;
       runtime.activeHeroRig?.dispose();
       runtime.activeDragonRig?.dispose();
-      runtime.wolfHandle?.dispose();
+      runtime.hiddenDragonOverlays.length = 0;
       if (runtime.eggTextures) {
         runtime.eggTextures.colorMap.dispose();
         runtime.eggTextures.emissiveMap.dispose();
@@ -1790,7 +1366,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     rt.syncSize();
   }, [effectiveQualityKey, settings]);
 
-  // Swap hero + left-rear crouched dragon (or ancestral egg altar before hatching)
+  // Swap hero + colossal guardian dragon centered directly behind the hero (plus optional egg altar)
   useEffect(() => {
     const rt = runtimeRef.current;
     if (!rt) return;
@@ -1808,6 +1384,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.activeDragonRig.dispose();
       rt.activeDragonRig = null;
     }
+    rt.hiddenDragonOverlays = [];
     if (rt.eggGroup) {
       rt.actorTurntable.remove(rt.eggGroup);
       rt.eggGroup.traverse((obj) => {
@@ -1836,44 +1413,78 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.actorTurntable.add(heroRig.root);
       rt.activeHeroRig = heroRig;
 
-      if (activeDragonId) {
-        const stageInfo = getDragonEvolutionStage(activeDragonLevel);
-        const dragonRig = rt.modelFactory.createCompanionDragonRig(
-          activeDragonId,
-          stageInfo.stage
-        );
-        const anchor = new THREE.Group();
-        const stageMult =
-          stageInfo.stage === 'filhote'
-            ? 0.62
-            : stageInfo.stage === 'jovem'
-              ? 0.72
-              : stageInfo.stage === 'adulto'
-                ? 0.84
-                : stageInfo.stage === 'ancestral'
-                  ? 0.92
-                  : 0.98;
-        // Left-rear grounded imposing dragon silhouette framing the hero
-        anchor.position.set(-1.58, 0.0, -1.28);
-        anchor.rotation.y = 0.42;
-        anchor.scale.setScalar(stageMult);
-        dragonRig.root.position.set(0, 0, 0);
-        dragonRig.setShowcaseAction?.('idle');
+      // Colossal Dragon always centered directly behind the hero inside the Gothic sanctuary arch
+      const showcaseDragonId: DragonId = activeDragonId ?? previewEggId ?? 'ignar';
+      const stageInfo = activeDragonId
+        ? getDragonEvolutionStage(activeDragonLevel)
+        : { stage: 'ancestral' as const };
+      const dragonRig = rt.modelFactory.createCompanionDragonRig(
+        showcaseDragonId,
+        stageInfo.stage
+      );
+      const stageTierScale =
+        stageInfo.stage === 'filhote'
+          ? 0.68
+          : stageInfo.stage === 'jovem'
+            ? 0.82
+            : stageInfo.stage === 'adulto'
+              ? 0.96
+              : stageInfo.stage === 'ancestral'
+                ? 1.08
+                : 1.2;
+      const targetVisualScale =
+        stageInfo.stage === 'filhote'
+          ? 1.52
+          : stageInfo.stage === 'jovem'
+            ? 1.62
+            : stageInfo.stage === 'adulto'
+              ? 1.7
+              : stageInfo.stage === 'ancestral'
+                ? 1.76
+                : 1.84;
 
-        const companionProxy = createHallCompanionProxy(activeDragonId, activeDragonLevel);
-        dragonRig.update(companionProxy, 0.016, 0.016);
-        anchor.add(dragonRig.root);
-        rt.actorTurntable.add(anchor);
-        rt.activeDragonRig = dragonRig;
-        rt.activeDragonAnchor = anchor;
-        rt.companionProxy = companionProxy;
-      } else if (previewEggId) {
+      const hiddenOverlays: THREE.Object3D[] = [];
+      dragonRig.root.traverse((obj) => {
+        if (
+          obj.name === 'dragonGroundShadow' ||
+          obj.name === 'dragonGroundAura' ||
+          obj.userData?.isGroundShadow === true
+        ) {
+          obj.visible = false;
+          hiddenOverlays.push(obj);
+        }
+      });
+      rt.hiddenDragonOverlays = hiddenOverlays;
+
+      const anchor = new THREE.Group();
+      anchor.position.set(0.0, -0.1, -2.02);
+      anchor.rotation.set(-0.08, 0.0, 0.0);
+      anchor.scale.setScalar(targetVisualScale / stageTierScale);
+      dragonRig.root.position.set(0, 0, 0);
+      dragonRig.setShowcaseAction?.('idle');
+
+      const companionProxy = createHallCompanionProxy(
+        showcaseDragonId,
+        activeDragonId ? activeDragonLevel : 45
+      );
+      companionProxy.facingAngle = Math.PI / 2 - 0.1;
+      dragonRig.update(companionProxy, 0.016, 0.016);
+      hiddenOverlays.forEach((obj) => {
+        obj.visible = false;
+      });
+      anchor.add(dragonRig.root);
+      rt.actorTurntable.add(anchor);
+      rt.activeDragonRig = dragonRig;
+      rt.activeDragonAnchor = anchor;
+      rt.companionProxy = companionProxy;
+
+      if (!activeDragonId && previewEggId) {
         const eggDef = DRAGON_EGG_MAP[previewEggId] ?? DRAGON_EGG_MAP.ignar;
         const tex = createEggScaleTextures(eggDef.primaryColor, eggDef.glowColor);
         rt.eggTextures = tex;
 
         const altarGroup = new THREE.Group();
-        altarGroup.position.set(-1.42, 0, -0.96);
+        altarGroup.position.set(-1.48, 0, -0.72);
 
         const pedGeo = new THREE.CylinderGeometry(0.34, 0.46, 0.56, 8);
         const pedMat = new THREE.MeshStandardMaterial({
@@ -1980,14 +1591,13 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         runtimeRef.current.activeHeroRig?.setShowcaseAction?.('attack');
         runtimeRef.current.activeDragonRig?.triggerInteract?.();
         runtimeRef.current.activeDragonRig?.triggerFireBreath?.(1.3);
-        runtimeRef.current.wolfHandle?.triggerAlert();
       }
     }
   };
 
-  const activeDragonDef = useMemo(
-    () => (activeDragonId ? DRAGON_EGG_MAP[activeDragonId] ?? null : null),
-    [activeDragonId]
+  const displayDragonDef = useMemo(
+    () => DRAGON_EGG_MAP[activeDragonId ?? previewEggId ?? 'ignar'] ?? null,
+    [activeDragonId, previewEggId]
   );
 
   return (
@@ -2001,8 +1611,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       style={{ touchAction: 'none' }}
       role="region"
       aria-label={`Grande Salão 3D de Darkoria — ${hero.name}${
-        activeDragonDef ? ` e ${activeDragonDef.dragonName}` : ''
-      } com Lobo Guardião das Sombras. Arraste para girar ou toque para interagir.`}
+        displayDragonDef ? ` com ${displayDragonDef.dragonName}` : ' com Grande Dragão Guardião'
+      } atrás do personagem. Arraste para girar ou toque para interagir.`}
     >
       {!webglFailed ? (
         <div

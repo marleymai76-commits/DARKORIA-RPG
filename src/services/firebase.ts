@@ -134,16 +134,7 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection(): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-void testConnection();
+// Removed test/connection probe: firestore.rules denies /test/* by default.
 
 export function computeHunterPowerScore(profile: PlayerProfile): number {
   const stats = getCombinedHeroCombatStats(profile, profile.selectedHeroId);
@@ -673,10 +664,10 @@ export async function syncCloudProfile(
       selectedGameMode: profile.selectedGameMode ?? 'darkoria_hunt',
       currentCoords: profile.currentCoords ?? { x: 0, y: 0 },
       unlockedZaaps: Array.isArray(profile.unlockedZaaps)
-        ? profile.unlockedZaaps.slice(0, 25)
+        ? profile.unlockedZaaps.slice(0, 49)
         : ['0,0'],
       discoveredMaps: Array.isArray(profile.discoveredMaps)
-        ? profile.discoveredMaps.slice(0, 25)
+        ? profile.discoveredMaps.slice(0, 49)
         : ['0,0'],
       unlockedHeroes: profile.unlockedHeroes,
       heroLevels: profile.heroLevels,

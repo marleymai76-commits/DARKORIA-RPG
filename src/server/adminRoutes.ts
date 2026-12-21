@@ -66,14 +66,20 @@ const SAFE_PLAYER_ID_RE = /^[a-zA-Z0-9_\-:.]{2,128}$/;
 // Explicit allowlist for source code backup ZIP (never includes node_modules, .git, dist, .env*, or secret keys)
 const BACKUP_ALLOWLIST: readonly string[] = [
   'src',
+  'public',
   'server.ts',
   'firestore.rules',
+  'firestore.indexes.json',
   'firebase-blueprint.json',
   'firebase-applet-config.json',
   'package.json',
+  'bun.lock',
+  'eslint.config.mjs',
   'index.html',
   'tsconfig.json',
   'vite.config.ts',
+  'netlify.toml',
+  'vercel.json',
   'metadata.json',
   'security_spec.md',
   '.env.example',
@@ -162,8 +168,11 @@ export function createAdminController(deps: AdminRouteDeps) {
       const tmpPath = `${resolved}.${process.pid}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmpPath, resolved);
-    } catch {
-      // Ignore write errors on read-only containers
+    } catch (err) {
+      console.error(
+        '[adminRoutes] Failed to persist admin state file:',
+        err instanceof Error ? err.message : err
+      );
     }
   }
 
@@ -249,7 +258,12 @@ export function createAdminController(deps: AdminRouteDeps) {
     }
 
     const normalizedEmail = decoded.email.trim().toLowerCase();
-    let authorized = normalizedEmail === PRIMARY_ADMIN_EMAIL;
+    const extraAdminEmails = (process.env.DARKORIA_ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    let authorized =
+      normalizedEmail === PRIMARY_ADMIN_EMAIL || extraAdminEmails.includes(normalizedEmail);
     if (!authorized) {
       authorized = await checkFirestoreAdminDoc(decoded.uid, token);
     }

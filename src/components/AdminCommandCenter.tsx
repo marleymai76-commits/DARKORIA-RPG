@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiUrl } from '../config/apiConfig';
 import type { User } from 'firebase/auth';
 import {
   Archive,
@@ -179,7 +180,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     async (action: string, target: string, details: string) => {
       try {
         const authHdr = await getBearerHeader();
-        await fetch('/api/admin/audit', {
+        await fetch(apiUrl('/api/admin/audit'), {
           method: 'POST',
           headers: { ...authHdr, 'Content-Type': 'application/json' },
           body: JSON.stringify({ action, target, details }),
@@ -204,7 +205,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
       }
       try {
         const authHdr = await getBearerHeader();
-        const res = await fetch('/api/admin/me', { headers: authHdr });
+        const res = await fetch(apiUrl('/api/admin/me'), { headers: authHdr });
         if (!active) return;
         if (!res.ok) {
           setAuthState('denied');
@@ -240,7 +241,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     try {
       const authHdr = await getBearerHeader();
       const [liveRes, guildList] = await Promise.all([
-        fetch('/api/admin/live', { headers: authHdr }),
+        fetch(apiUrl('/api/admin/live'), { headers: authHdr }),
         fetchPublicGuilds(40).catch(() => [] as GuildDoc[]),
       ]);
       if (liveRes.ok) {
@@ -265,7 +266,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     setBusy(true);
     try {
       const authHdr = await getBearerHeader();
-      const res = await fetch('/api/admin/logs?limit=200', { headers: authHdr });
+      const res = await fetch(apiUrl('/api/admin/logs?limit=200'), { headers: authHdr });
       if (res.ok) {
         const json = (await res.json()) as { logs: AuditLogItem[] };
         setLogs(json.logs ?? []);
@@ -318,7 +319,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     setBusy(true);
     try {
       const authHdr = await getBearerHeader();
-      const res = await fetch('/api/admin/backup/source', { headers: authHdr });
+      const res = await fetch(apiUrl('/api/admin/backup/source'), { headers: authHdr });
       if (!res.ok) throw new Error('Falha ao gerar backup ZIP.');
       const blob = await res.blob();
       const filename = `darkoria-full-source-${formatDateTag()}.zip`;
@@ -361,7 +362,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
       const authHdr = await getBearerHeader();
       const [firestoreSnap, serverRes] = await Promise.all([
         adminExportFirestoreSnapshot(),
-        fetch('/api/admin/server-snapshot', { headers: authHdr }),
+        fetch(apiUrl('/api/admin/server-snapshot'), { headers: authHdr }),
       ]);
       const serverJson = serverRes.ok ? await serverRes.json() : { error: 'unavailable' };
       const consolidated = {
@@ -417,7 +418,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
       if (targetPlayerId) {
         try {
           const authHdr = await getBearerHeader();
-          await fetch('/api/admin/economy/sync-wallet', {
+          await fetch(apiUrl('/api/admin/economy/sync-wallet'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHdr },
             body: JSON.stringify({ playerId: targetPlayerId, coins, crystals }),
@@ -605,7 +606,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     setBusy(true);
     try {
       const authHdr = await getBearerHeader();
-      const res = await fetch('/api/admin/announce', {
+      const res = await fetch(apiUrl('/api/admin/announce'), {
         method: 'POST',
         headers: { ...authHdr, 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: clean }),
@@ -629,7 +630,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     setBusy(true);
     try {
       const authHdr = await getBearerHeader();
-      const res = await fetch(endpoint, {
+      const res = await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: { ...authHdr, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -648,7 +649,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     setBusy(true);
     try {
       const authHdr = await getBearerHeader();
-      const res = await fetch('/api/admin/moderate/chat-delete', {
+      const res = await fetch(apiUrl('/api/admin/moderate/chat-delete'), {
         method: 'POST',
         headers: { ...authHdr, 'Content-Type': 'application/json' },
         body: JSON.stringify({ messageId }),

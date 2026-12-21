@@ -1,3 +1,4 @@
+import { apiUrl } from '../config/apiConfig';
 import {
   CAMPAIGN_CHAPTER_MAP,
   CAMPAIGN_DIFFICULTY_MAP,
@@ -83,7 +84,7 @@ class CampaignApiService {
     if (!narrative) return null;
     try {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/campaign/hydrate', {
+      const res = await fetch(apiUrl('/api/campaign/hydrate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ playerId, narrative, fiveDragonsAwakened }),
@@ -117,7 +118,7 @@ class CampaignApiService {
     try {
       await this.hydrateServerProgress(playerId, localNarrative, fiveDragonsAwakened);
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/campaign/stage/start', {
+      const res = await fetch(apiUrl('/api/campaign/stage/start'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ playerId, stageId, difficulty, fiveDragonsAwakened }),
@@ -175,7 +176,7 @@ class CampaignApiService {
     if (token && token.stageId === stageId && token.authToken) {
       try {
         const authHeaders = await getAuthHeaders(playerId);
-        const res = await fetch('/api/campaign/stage/complete', {
+        const res = await fetch(apiUrl('/api/campaign/stage/complete'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -273,7 +274,7 @@ class CampaignApiService {
     const localEval = evaluateSeason2Unlock(localNarrative);
     try {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch(`/api/season2/access/${encodeURIComponent(playerId)}`, {
+      const res = await fetch(apiUrl(`/api/season2/access/${encodeURIComponent(playerId)}`), {
         method: 'GET',
         headers: { ...authHeaders },
       });
@@ -336,7 +337,7 @@ class CampaignApiService {
     try {
       await this.hydrateServerProgress(playerId, localNarrative ?? undefined);
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/season2/enter', {
+      const res = await fetch(apiUrl('/api/season2/enter'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ playerId, territoryNumber }),
@@ -406,7 +407,7 @@ class CampaignApiService {
     try {
       await this.hydrateServerProgress(playerId, localNarrative);
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch('/api/campaign/chapter/claim', {
+      const res = await fetch(apiUrl('/api/campaign/chapter/claim'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ playerId, chapterId }),

@@ -11,6 +11,7 @@ import type {
   PremiumTimedOffer,
   RelicSetDefinition,
 } from '../types/game';
+import { apiUrl } from '../config/apiConfig';
 import {
   ensureServerSession,
   getAuthHeaders,
@@ -127,7 +128,7 @@ async function fetchWithPlayerAuth(
 ): Promise<{ status: number; data: Record<string, unknown> }> {
   const exec = async (retry: boolean): Promise<Response> => {
     const authHeaders = await getAuthHeaders(playerId);
-    const res = await fetch(url, {
+    const res = await fetch(apiUrl(url), {
       ...init,
       headers: {
         'Content-Type': 'application/json',
@@ -165,7 +166,7 @@ async function fetchWithAdminAuth(
   if (!token) {
     return { ok: false, status: 401, data: { error: 'admin_auth_required' } };
   }
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     ...init,
     headers: {
       'Content-Type': 'application/json',

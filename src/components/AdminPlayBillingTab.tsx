@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { RefreshCw, Save, ShieldAlert, Undo2 } from 'lucide-react';
+import { apiUrl } from '../config/apiConfig';
 import type { PlayBillingProductConfig } from '../data/playBillingCatalog';
 
 interface AdminPlayBillingTabProps {
@@ -76,11 +77,11 @@ export function AdminPlayBillingTab({ firebaseUser }: AdminPlayBillingTabProps) 
     try {
       const headers = await authHeaders();
       const [ov, tx, by, pr, au] = await Promise.all([
-        fetch('/api/admin/play-billing/overview', { headers }).then((r) => r.json()),
-        fetch('/api/admin/play-billing/transactions', { headers }).then((r) => r.json()),
-        fetch('/api/admin/play-billing/buyers', { headers }).then((r) => r.json()),
-        fetch('/api/admin/play-billing/products', { headers }).then((r) => r.json()),
-        fetch('/api/admin/play-billing/audit', { headers }).then((r) => r.json()),
+        fetch(apiUrl('/api/admin/play-billing/overview'), { headers }).then((r) => r.json()),
+        fetch(apiUrl('/api/admin/play-billing/transactions'), { headers }).then((r) => r.json()),
+        fetch(apiUrl('/api/admin/play-billing/buyers'), { headers }).then((r) => r.json()),
+        fetch(apiUrl('/api/admin/play-billing/products'), { headers }).then((r) => r.json()),
+        fetch(apiUrl('/api/admin/play-billing/audit'), { headers }).then((r) => r.json()),
       ]);
       if (ov?.ok) {
         setConfigured(Boolean(ov.configured));
@@ -106,7 +107,7 @@ export function AdminPlayBillingTab({ firebaseUser }: AdminPlayBillingTabProps) 
     setMessage(null);
     try {
       const headers = await authHeaders();
-      const res = await fetch(`/api/admin/play-billing/products/${encodeURIComponent(product.productId)}`, {
+      const res = await fetch(apiUrl(`/api/admin/play-billing/products/${encodeURIComponent(product.productId)}`), {
         method: 'PUT',
         headers,
         body: JSON.stringify({
@@ -128,7 +129,7 @@ export function AdminPlayBillingTab({ firebaseUser }: AdminPlayBillingTabProps) 
 
   const handleRefund = async (orderId: string) => {
     const headers = await authHeaders();
-    const res = await fetch('/api/admin/play-billing/refund', {
+    const res = await fetch(apiUrl('/api/admin/play-billing/refund'), {
       method: 'POST',
       headers,
       body: JSON.stringify({ orderId, reason: 'Reembolso administrativo via painel' }),

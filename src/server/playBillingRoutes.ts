@@ -57,6 +57,7 @@ export interface PlayBillingAuditEntry {
     | 'VERIFY_CANCELED'
     | 'VERIFY_DUPLICATE'
     | 'VERIFY_ERROR'
+    | 'VERIFY_ACK_FAILED'
     | 'RESTORE'
     | 'REFUND'
     | 'RTDN'
@@ -718,6 +719,54 @@ export function registerPlayBillingRoutes(app: Express, options: PlayBillingRout
       acknowledged = await verifier
         .acknowledgeProductPurchase({ packageName: expectedPackage, productId, purchaseToken })
         .catch(() => false);
+    }
+
+    const ackOk = product.kind === 'consumable' ? consumed : acknowledged;
+    if (!ackOk) {
+      const pendingTx: PlayBillingTransactionRecord = existingByToken ?? {
+        txId: `pbtx_${now}_${crypto.randomBytes(4).toString('hex')}`,
+        orderId,
+        tokenHash,
+        uid: user.uid,
+        email: user.email,
+        packageName: expectedPackage,
+        productId,
+        kind: product.kind,
+        status: 'PENDING',
+        delivered: false,
+        consumed,
+        acknowledged,
+        reward,
+        createdAt: now,
+        updatedAt: now,
+      };
+      pendingTx.status = 'PENDING';
+      pendingTx.delivered = false;
+      pendingTx.consumed = consumed;
+      pendingTx.acknowledged = acknowledged;
+      pendingTx.updatedAt = now;
+      if (!existingByToken) {
+        state.transactions.unshift(pendingTx);
+        if (state.transactions.length > MAX_TRANSACTIONS) {
+          state.transactions.length = MAX_TRANSACTIONS;
+        }
+      }
+      pushAudit({
+        event: 'VERIFY_ACK_FAILED',
+        uid: user.uid,
+        productId,
+        orderId,
+        details: `Falha ao confirmar/consumir token no Google Play (consumed=${consumed}, acknowledged=${acknowledged}). Entrega adiada para nova tentativa.`,
+      });
+      persist();
+      res.status(503).json({
+        ok: false,
+        status: 'PENDING',
+        delivered: false,
+        error: 'play_ack_failed',
+        message: 'Não foi possível confirmar a transação no Google Play agora. Tente novamente em instantes.',
+      });
+      return;
     }
 
     const approvedTx: PlayBillingTransactionRecord = existingByToken ?? {

@@ -1,4 +1,13 @@
 import crypto from 'crypto';
+import { createDefaultPubSubAdapter } from './pubsubAdapter.ts';
+
+export function buildMapRoomKey(x: number, y: number): string {
+  const cx = Math.max(-3, Math.min(3, Math.round(Number(x) || 0)));
+  const cy = Math.max(-3, Math.min(3, Math.round(Number(y) || 0)));
+  return `map_${cx}_${cy}`;
+}
+
+export const MAP_ROOM_PUBSUB_PLACEHOLDER = createDefaultPubSubAdapter;
 import type { Server as HttpServer } from 'http';
 import { WebSocket, WebSocketServer } from 'ws';
 import type {
@@ -315,9 +324,7 @@ export function attachRealtimeMultiplayerServer(
   }> = [];
 
   function makeMapRoomKey(x: number, y: number): string {
-    const cx = Math.max(-2, Math.min(2, Math.round(Number(x) || 0)));
-    const cy = Math.max(-2, Math.min(2, Math.round(Number(y) || 0)));
-    return `map_${cx}_${cy}`;
+    return buildMapRoomKey(x, y);
   }
 
   function serializeMapPlayer(c: ServerClient): Record<string, unknown> {
@@ -577,6 +584,7 @@ export function attachRealtimeMultiplayerServer(
     for (const [clientId, client] of clients) {
       if (!client.isAlive) {
         client.ws.terminate();
+        removeClientFromCurrentMapRoom(client);
         removeClientFromCurrentRoom(client);
         clients.delete(clientId);
         broadcastPresence();
@@ -717,6 +725,12 @@ export function attachRealtimeMultiplayerServer(
       }
 
       if (type === 'map_move' && client.authenticated && client.mapRoomKey) {
+        const moveNow = Date.now();
+        const lastMoveAt = (client as ServerClient & { lastMapMoveAt?: number }).lastMapMoveAt ?? 0;
+        if (moveNow - lastMoveAt < 35) {
+          return;
+        }
+        (client as ServerClient & { lastMapMoveAt?: number }).lastMapMoveAt = moveNow;
         client.mapX = Number.isFinite(Number(msg.x)) ? Math.max(0, Math.min(2400, Number(msg.x))) : client.mapX;
         client.mapY = Number.isFinite(Number(msg.y)) ? Math.max(0, Math.min(2400, Number(msg.y))) : client.mapY;
         client.mapFacing = Number.isFinite(Number(msg.facingAngle)) ? Number(msg.facingAngle) : client.mapFacing;

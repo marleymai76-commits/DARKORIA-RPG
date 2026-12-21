@@ -1,9 +1,13 @@
+import cors from 'cors';
 import crypto from 'crypto';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import fs from 'fs';
+import helmet from 'helmet';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { closeDatabasePool, pingDatabase } from './src/server/db/pool.ts';
 import {
   CAMPAIGN_REGION_TO_EGG,
   CLUES_REQUIRED_FOR_SANCTUM,
@@ -1049,7 +1053,86 @@ async function startServer() {
 
   const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
 
+  // Security headers & CORS allowlist for split hosting (Vercel Hobby / Netlify + standalone Node backend)
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
+
+  const configuredOrigins = new Set<string>(
+    (process.env.CORS_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+  );
+  if (process.env.APP_URL?.trim()) {
+    configuredOrigins.add(process.env.APP_URL.trim().replace(/\/+$/, ''));
+  }
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        // Allow same-origin, server-to-server, curl, and native Android WebView requests without Origin
+        if (!origin) return callback(null, true);
+        const clean = origin.replace(/\/+$/, '');
+        if (configuredOrigins.has(clean)) return callback(null, true);
+        if (
+          process.env.NODE_ENV !== 'production' &&
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean)
+        ) {
+          return callback(null, true);
+        }
+        // Allow preview/production hosts when CORS_ALLOWED_ORIGINS isn't explicitly locked
+        if (
+          configuredOrigins.size === 0 &&
+          /^https:\/\/[a-z0-9-]+\.(vercel\.app|netlify\.app|run\.app)$/i.test(clean)
+        ) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Darkoria-Session', 'X-Idempotency-Key'],
+    })
+  );
+
   app.use(express.json({ limit: '64kb' }));
+
+  const apiRateLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => req.path === '/multiplayer/status' || req.path === '/seasonal-events/active',
+  });
+  const authRateLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 40,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  app.use('/api', apiRateLimiter);
+  app.use('/api/auth/session', authRateLimiter);
+
+  // Health & readiness probe for free-tier Node hosts and uptime monitors (zero secrets / zero PII)
+  app.get('/healthz', async (_req, res) => {
+    const dbStatus = await pingDatabase();
+    res.status(dbStatus.configured && !dbStatus.connected ? 503 : 200).json({
+      ok: !dbStatus.configured || dbStatus.connected,
+      service: 'darkoria-backend',
+      uptimeSec: Math.floor(process.uptime()),
+      nodeVersion: process.version,
+      postgres: dbStatus,
+      multiplayer: realtimeServer.getStats(),
+    });
+  });
+
   app.use('/api', (req, res, next) => {
     if (req.method !== 'GET') {
       res.on('finish', () => {
@@ -2471,10 +2554,16 @@ async function startServer() {
         return;
       }
       const owned = wallet.bag[itemId] ?? 0;
-      if (owned > 0) {
-        wallet.bag[itemId] = Math.max(0, owned - qty);
-        if (wallet.bag[itemId] === 0) delete wallet.bag[itemId];
+      if (owned < qty) {
+        res.status(400).json({
+          ok: false,
+          error: 'insufficient_item_quantity',
+          serverBalances: serializeWalletBalances(wallet),
+        });
+        return;
       }
+      wallet.bag[itemId] = owned - qty;
+      if (wallet.bag[itemId] === 0) delete wallet.bag[itemId];
       unitSellCoins = cat.sellPriceCoins;
     } else {
       const safeLevel = Math.max(1, Math.min(30, Math.floor(Number(level) || 1)));
@@ -2546,9 +2635,15 @@ async function startServer() {
 
     const wallet = getOrCreateEconomyWallet(playerId);
     const entry = wallet.buybackMap.get(buybackId);
-    const cost = entry
-      ? entry.buybackPriceCoins
-      : Math.max(1, Math.min(50000, Math.floor(Number(buybackPriceCoins) || 0)));
+    if (!entry) {
+      res.status(404).json({
+        ok: false,
+        error: 'buyback_entry_not_found',
+        serverBalances: serializeWalletBalances(wallet),
+      });
+      return;
+    }
+    const cost = Math.max(0, Math.round(entry.buybackPriceCoins));
 
     if (wallet.coins < cost) {
       res.status(400).json({ ok: false, error: 'insufficient_funds', serverBalances: serializeWalletBalances(wallet) });
@@ -3333,6 +3428,15 @@ async function startServer() {
       consumed = true;
     } else if (def.incubationEnergyGain || def.dragonXpGain) {
       if (def.incubationEnergyGain && isValidDragonId(activeEggId)) {
+        const eggLedger = accountEggLedger.get(playerId);
+        if (!eggLedger || !eggLedger.has(activeEggId)) {
+          res.status(403).json({
+            ok: false,
+            error: 'egg_not_owned',
+            serverBalances: serializeWalletBalances(wallet),
+          });
+          return;
+        }
         const incLedger = getOrCreateIncubationLedger(playerId);
         const rec = incLedger.get(activeEggId);
         const reqVal = DRAGON_INCUBATION_REQUIRED[activeEggId];
@@ -3501,10 +3605,7 @@ async function startServer() {
         return;
       }
       const typedHeroId = heroId as HeroId;
-      // Seed unlocked hero if unlocked offline before disk ledger existed
-      if (Array.isArray(args.clientUnlockedHeroes) && args.clientUnlockedHeroes.includes(typedHeroId)) {
-        if (!prog.unlockedHeroes.includes(typedHeroId)) prog.unlockedHeroes.push(typedHeroId);
-      }
+      // Never trust clientUnlockedHeroes to bypass locked hero ownership
       if (!prog.unlockedHeroes.includes(typedHeroId)) {
         res.status(403).json({ ok: false, error: 'hero_locked' });
         return;
@@ -4302,7 +4403,10 @@ async function startServer() {
       ])
     );
 
-    const fiveDragonsAwakened = Boolean(req.body?.fiveDragonsAwakened);
+    const serverDragonLedger = accountDragonLedger.get(playerId);
+    const fiveDragonsAwakened = Boolean(
+      serverDragonLedger && VALID_DRAGON_IDS.every((id) => serverDragonLedger.get(id)?.unlocked)
+    );
     const azrakDefeated = current.azrakDefeated || Boolean(mergedCompleted['cap7_s4']);
     const nightmareUnlocked = current.nightmareUnlocked || azrakDefeated || fiveDragonsAwakened;
     const preEval = evaluateSeason2Unlock({
@@ -4342,7 +4446,10 @@ async function startServer() {
         : 'normal';
 
     const state = getOrCreateCampaignLedger(playerId);
-    const allowFinalChallenge = Boolean(fiveDragonsAwakened);
+    const serverDragonLedger = accountDragonLedger.get(playerId);
+    const allowFinalChallenge = Boolean(
+      serverDragonLedger && VALID_DRAGON_IDS.every((id) => serverDragonLedger.get(id)?.unlocked)
+    );
     if (allowFinalChallenge && !state.nightmareUnlocked) {
       state.nightmareUnlocked = true;
     }
@@ -4795,6 +4902,7 @@ async function startServer() {
     } catch {
       // Ignore Vite shutdown errors
     }
+    await closeDatabasePool().catch(() => undefined);
     httpServer.close(() => {
       process.exit(0);
     });

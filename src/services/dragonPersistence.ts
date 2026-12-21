@@ -1,3 +1,4 @@
+import { apiUrl } from '../config/apiConfig';
 import {
   DragonEvolutionStage,
   DragonId,
@@ -97,7 +98,7 @@ class DragonPersistenceService {
   ): Promise<{ ok: boolean; statusCode: number; data: T; networkError: boolean }> {
     const execute = async (retryOnUnauthorized: boolean): Promise<Response> => {
       const authHeaders = await getAuthHeaders(playerId);
-      const res = await fetch(path, {
+      const res = await fetch(apiUrl(path), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify(body),
@@ -133,7 +134,7 @@ class DragonPersistenceService {
     try {
       const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch(
-        `/api/dragons/state/${encodeURIComponent(playerId)}`,
+        apiUrl(`/api/dragons/state/${encodeURIComponent(playerId)}`),
         {
           method: 'GET',
           headers: { Accept: 'application/json', ...authHeaders },
@@ -530,7 +531,7 @@ class DragonPersistenceService {
   }> {
     try {
       const authHeaders = await getAuthHeaders(payload.playerId);
-      const res = await fetch('/api/dragons/validate-skill', {
+      const res = await fetch(apiUrl('/api/dragons/validate-skill'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify(payload),

@@ -1,0 +1,46 @@
+name: Darkoria Supabase PostgreSQL Backup
+
+# Free-tier safety net: Supabase Free has no guaranteed automatic daily backup/PITR.
+# Configure repository secrets before enabling:
+#   - SUPABASE_DB_URL (read-only/backup connection string with SSL)
+#   - BACKUP_PASSPHRASE (strong passphrase to encrypt dump with OpenSSL AES-256)
+
+on:
+  schedule:
+    - cron: '0 4 * * *' # Daily 04:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    if: ${{ env.HAS_DB_URL == 'true' }}
+    env:
+      HAS_DB_URL: ${{ secrets.SUPABASE_DB_URL != '' }}
+    steps:
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create encrypted pg_dump backup and SHA-256 checksum
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          FILE="darkoria-pg-${TS}.dump.enc"
+          pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-acl \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "$FILE"
+          sha256sum "$FILE" > "${FILE}.sha256"
+          echo "BACKUP_FILE=${FILE}" >> "$GITHUB_ENV"
+
+      - name: Upload encrypted backup artifact (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: |
+            ${{ env.BACKUP_FILE }}
+            ${{ env.BACKUP_FILE }}.sha256
+          retention-days: 30

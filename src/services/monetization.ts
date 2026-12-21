@@ -1,3 +1,4 @@
+import { apiUrl } from '../config/apiConfig';
 import { auth } from './firebase';
 import { processProductOrder } from './orders';
 import type { ItemRarity } from '../types/game';
@@ -309,7 +310,7 @@ export async function purchaseStorePackage(
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetch('/api/monetization/verify-purchase', {
+    const res = await fetch(apiUrl('/api/monetization/verify-purchase'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -469,7 +470,7 @@ export async function watchRewardedAd(
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetch('/api/monetization/claim-rewarded-ad', {
+    const res = await fetch(apiUrl('/api/monetization/claim-rewarded-ad'), {
       method: 'POST',
       headers,
       body: JSON.stringify({ placement, rewardToken, todayKey }),

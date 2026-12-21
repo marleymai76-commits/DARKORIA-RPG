@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { apiUrl } from '../config/apiConfig';
 import {
   Calendar,
   Clock,
@@ -102,7 +103,7 @@ export function AdminSeasonalEventsTab({ firebaseUser }: AdminSeasonalEventsTabP
     try {
       const headers = await authHeaders();
       const [serverOutcome, firestoreOutcome, auditOutcome] = await Promise.allSettled([
-        fetch('/api/admin/seasonal-events', { headers }).then(async (r) => ({
+        fetch(apiUrl('/api/admin/seasonal-events'), { headers }).then(async (r) => ({
           ok: r.ok,
           data: await r.json().catch(() => null),
         })),
@@ -265,7 +266,7 @@ export function AdminSeasonalEventsTab({ firebaseUser }: AdminSeasonalEventsTabP
       let serverValidationError: string | null = null;
 
       try {
-        const res = await fetch(path, {
+        const res = await fetch(apiUrl(path), {
           method,
           headers,
           body: body ? JSON.stringify(body) : undefined,

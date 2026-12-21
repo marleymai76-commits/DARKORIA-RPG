@@ -9,6 +9,7 @@ import type {
   ItemRarity,
   MarketCurrency,
 } from '../types/game';
+import { apiUrl } from '../config/apiConfig';
 import {
   ensureServerSession,
   getAuthHeaders,
@@ -62,7 +63,7 @@ async function postEconomy<T extends EconomyApiResult>(
   const playerId = typeof body.playerId === 'string' ? body.playerId : '';
   const executeFetch = async (retryOnUnauthorized: boolean): Promise<Response> => {
     const authHeaders = playerId ? await getAuthHeaders(playerId) : {};
-    const res = await fetch(path, {
+    const res = await fetch(apiUrl(path), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
