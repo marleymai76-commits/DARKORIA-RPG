@@ -1,9 +1,12 @@
 name: Darkoria Supabase PostgreSQL Backup
 
 # Free-tier safety net: Supabase Free has no guaranteed automatic daily backup/PITR.
-# Configure repository secrets before enabling:
-#   - SUPABASE_DB_URL (read-only/backup connection string with SSL)
-#   - BACKUP_PASSPHRASE (strong passphrase to encrypt dump with OpenSSL AES-256)
+# Configure these GitHub Repository Secrets (Settings -> Secrets and variables -> Actions):
+#   - SUPABASE_DB_URL   (Supabase Session Pooler URL, IPv4, port 5432, SSL enabled; prefer a read-only role)
+#   - BACKUP_PASSPHRASE (strong passphrase to encrypt dump with OpenSSL AES-256-CBC + PBKDF2)
+#
+# Optional Repository Variable:
+#   - PG_CLIENT_MAJOR   (e.g. "17"; auto-detected from the server if unset)
 
 on:
   schedule:
@@ -13,28 +16,124 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: darkoria-postgres-backup
+  cancel-in-progress: false
+
 jobs:
   backup:
     runs-on: ubuntu-latest
-    if: ${{ env.HAS_DB_URL == 'true' }}
-    env:
-      HAS_DB_URL: ${{ secrets.SUPABASE_DB_URL != '' }}
+    timeout-minutes: 10
     steps:
-      - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-
-      - name: Create encrypted pg_dump backup and SHA-256 checksum
+      - name: Validate required secrets and connection format
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
+
+          if [ -z "${SUPABASE_DB_URL}" ]; then
+            echo "::error::Missing required GitHub Secret SUPABASE_DB_URL."
+            exit 1
+          fi
+
+          if [ -z "${BACKUP_PASSPHRASE}" ]; then
+            echo "::error::Missing required GitHub Secret BACKUP_PASSPHRASE."
+            exit 1
+          fi
+
+          if [[ ! "${SUPABASE_DB_URL}" =~ ^postgres(ql)?:// ]]; then
+            echo "::error::SUPABASE_DB_URL must start with postgres:// or postgresql://."
+            exit 1
+          fi
+
+          if [[ "${SUPABASE_DB_URL}" =~ @db\.[^/]+\.supabase\.co([:/?]|$) ]]; then
+            echo "::warning::Direct Supabase URL detected (db.<ref>.supabase.co). On Supabase Free this is IPv6-only and may fail on GitHub-hosted runners. Prefer the Session Pooler URL (pooler.supabase.com:5432)."
+          fi
+
+          if [[ "${SUPABASE_DB_URL}" =~ :6543(/|\?|$) ]]; then
+            echo "::warning::Transaction Pooler port 6543 detected. pg_dump requires session mode; prefer the Supabase Session Pooler on port 5432."
+          fi
+
+          if [ "${#BACKUP_PASSPHRASE}" -lt 16 ]; then
+            echo "::warning::BACKUP_PASSPHRASE is shorter than 16 characters; consider using a stronger secret."
+          fi
+
+          echo "Required secrets are present and format checks passed."
+
+      - name: Install PostgreSQL client and match server major version
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PG_CLIENT_MAJOR_OVERRIDE: ${{ vars.PG_CLIENT_MAJOR }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '15'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release postgresql-client
+
+          TARGET_MAJOR="${PG_CLIENT_MAJOR_OVERRIDE:-}"
+          if [ -z "${TARGET_MAJOR}" ]; then
+            SERVER_VER_NUM="$(psql "${SUPABASE_DB_URL}" -Atc "SHOW server_version_num;" 2>/dev/null || true)"
+            if [[ "${SERVER_VER_NUM}" =~ ^[0-9]+$ ]]; then
+              TARGET_MAJOR="$((SERVER_VER_NUM / 10000))"
+              echo "Detected PostgreSQL server major version: ${TARGET_MAJOR}"
+            else
+              echo "::warning::Could not auto-detect server_version_num via psql; proceeding with default client version."
+            fi
+          fi
+
+          INSTALLED_MAJOR="$(pg_dump --version | grep -oE '[0-9]+' | head -n1 || echo 0)"
+          PG_BIN_DIR="$(dirname "$(command -v pg_dump)")"
+
+          if [ -n "${TARGET_MAJOR}" ] && [ "${INSTALLED_MAJOR}" -lt "${TARGET_MAJOR}" ]; then
+            echo "Upgrading PostgreSQL client from v${INSTALLED_MAJOR} to v${TARGET_MAJOR} via PGDG..."
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            CODENAME="$(lsb_release -cs)"
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "postgresql-client-${TARGET_MAJOR}"
+            PG_BIN_DIR="/usr/lib/postgresql/${TARGET_MAJOR}/bin"
+          fi
+
+          echo "PG_BIN_DIR=${PG_BIN_DIR}" >> "${GITHUB_ENV}"
+          echo "Using $("${PG_BIN_DIR}/pg_dump" --version)"
+
+      - name: Create encrypted pg_dump backup and verify integrity
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '15'
+        run: |
+          set -euo pipefail
           TS="$(date -u +%Y%m%dT%H%M%SZ)"
           FILE="darkoria-pg-${TS}.dump.enc"
-          pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-acl \
-            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "$FILE"
-          sha256sum "$FILE" > "${FILE}.sha256"
-          echo "BACKUP_FILE=${FILE}" >> "$GITHUB_ENV"
+
+          # Stream directly through OpenSSL AES-256-CBC (PBKDF2) so plaintext dump never touches disk
+          "${PG_BIN_DIR}/pg_dump" "${SUPABASE_DB_URL}" --format=custom --no-owner --no-acl \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "${FILE}"
+
+          chmod 600 "${FILE}"
+
+          if [ ! -s "${FILE}" ]; then
+            echo "::error::Generated encrypted backup file is empty."
+            exit 1
+          fi
+
+          sha256sum "${FILE}" > "${FILE}.sha256"
+          chmod 600 "${FILE}.sha256"
+          sha256sum -c "${FILE}.sha256"
+
+          # Verify encrypted archive can be decrypted and read by pg_restore (zero plaintext written to disk)
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "${FILE}" \
+            | "${PG_BIN_DIR}/pg_restore" --list > /dev/null
+
+          SIZE_BYTES="$(wc -c < "${FILE}" | tr -d ' ')"
+          echo "Backup verified successfully: ${FILE} (${SIZE_BYTES} bytes)"
+          echo "BACKUP_FILE=${FILE}" >> "${GITHUB_ENV}"
 
       - name: Upload encrypted backup artifact (30-day retention)
         uses: actions/upload-artifact@v4
@@ -44,3 +143,4 @@ jobs:
             ${{ env.BACKUP_FILE }}
             ${{ env.BACKUP_FILE }}.sha256
           retention-days: 30
+          if-no-files-found: error
