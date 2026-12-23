@@ -2167,16 +2167,17 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       prevEnemyLodTier = lodLevel;
       const isNear = lodLevel === 0;
       const isMidOrNear = lodLevel < 2;
-      bodyPivot.visible = isMidOrNear;
-      if (secondaryOrbit) secondaryOrbit.visible = isNear;
+      bodyPivot.visible = isBoss || isMidOrNear;
+      farSilhouette.visible = !isBoss;
+      if (secondaryOrbit) secondaryOrbit.visible = isNear || isBoss;
       for (let i = 0; i < microDetailMeshes.length; i++) {
-        microDetailMeshes[i].visible = isNear;
+        microDetailMeshes[i].visible = isNear || isBoss;
       }
       for (let i = 0; i < shadowCasters.length; i++) {
         shadowCasters[i].castShadow = castShadows && (isNear || (isMidOrNear && isBoss));
       }
     }
-    if (lodLevel >= 2 && curEnemy.hp > 0) {
+    if (!isBoss && lodLevel >= 2 && curEnemy.hp > 0) {
       const safeFacing = Number.isFinite(curEnemy.facingAngle) ? curEnemy.facingAngle : 0;
       root.rotation.y = Math.PI / 2 - safeFacing;
       return;

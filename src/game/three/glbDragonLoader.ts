@@ -307,6 +307,9 @@ export function attachGlbDragonSupport(
 
   return {
     root: baseRig.root,
+    get bodyPivot() {
+      return glbAnchor ?? baseRig.bodyPivot;
+    },
     get saddleAnchor() {
       return glbSaddleSocket ?? baseRig.saddleAnchor;
     },
@@ -325,6 +328,14 @@ export function attachGlbDragonSupport(
       showcaseAction = action;
       baseSetShowcase?.(action);
     },
+    setAlwaysVisible: (enabled: boolean) => {
+      if (!baseRigDisposed) {
+        baseRig.setAlwaysVisible?.(enabled);
+      }
+      if (glbAnchor && enabled) {
+        glbAnchor.visible = true;
+      }
+    },
     applyMountCosmetics: (appearance: DragonMountCosmeticAppearance | null) => {
       baseApplyCosmetics?.(appearance);
     },
@@ -334,6 +345,7 @@ export function attachGlbDragonSupport(
         baseUpdate(companion, elapsedSec, dt);
         return;
       }
+      glbAnchor.visible = true;
       const safeDt = Math.min(0.05, Math.max(0.001, safeFinite(dt, 0.016)));
       if (breathTimer > 0) breathTimer = Math.max(0, breathTimer - safeDt);
       if (interactTimer > 0) interactTimer = Math.max(0, interactTimer - safeDt);

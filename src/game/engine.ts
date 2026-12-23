@@ -2454,6 +2454,97 @@ export class DarkoriaEngine {
     }
   }
 
+  /**
+   * Synchronizes the player's unlocked companion dragon if profile/cloud data finishes
+   * loading after entering the open world (does not re-stack passive hero buffs or erase
+   * an existing live companion during transient auth reloads).
+   */
+  public syncActiveDragon(
+    activeDragon: {
+      dragonId: DragonId;
+      level: number;
+      training?: Partial<DragonTrainingStats>;
+    } | null
+  ): void {
+    if (this.isFinished || !activeDragon) return;
+
+    const training = normalizeDragonTraining(activeDragon.training);
+    const dStats = getDragonEffectiveStats(
+      activeDragon.dragonId,
+      activeDragon.level,
+      training
+    );
+    const skillDefs = DRAGON_SKILLS_MAP[activeDragon.dragonId];
+    const maxCds: [number, number, number] = [
+      Math.max(2.4, +(skillDefs[0].cooldown * dStats.cooldownMultiplier).toFixed(2)),
+      Math.max(3.6, +(skillDefs[1].cooldown * dStats.cooldownMultiplier).toFixed(2)),
+      Math.max(5.5, +(skillDefs[2].cooldown * dStats.cooldownMultiplier).toFixed(2)),
+    ];
+    const mountProfile = DRAGON_MOUNT_PROFILES[activeDragon.dragonId];
+    const mountPerks = getDragonMountTierPerks(activeDragon.level);
+    const areaRules = this.getMountAreaRules();
+    const maxMountStamina = Math.round(mountProfile.maxStamina * mountPerks.staminaMultiplier);
+    const maxMountAltitude = Math.min(
+      areaRules.canFly ? areaRules.maxAllowedAltitude : mountProfile.maxAltitude,
+      Math.round(mountProfile.maxAltitude * mountPerks.maxAltitudeMultiplier)
+    );
+
+    if (this.companion && this.companion.dragonId === activeDragon.dragonId) {
+      this.companion.level = activeDragon.level;
+      this.companion.training = training;
+      this.companion.skillMaxCooldown = maxCds[0];
+      this.companion.skillMaxCooldowns = maxCds;
+      this.companion.mountMaxAltitude = maxMountAltitude;
+      this.companion.mountMaxStamina = maxMountStamina;
+      this.companion.mountStamina = Math.min(
+        maxMountStamina,
+        this.companion.mountStamina ?? maxMountStamina
+      );
+      return;
+    }
+
+    const compStartX = Math.max(60, Math.min(this.worldSize - 60, this.player.x - 72));
+    const compStartY = Math.max(60, Math.min(this.worldSize - 60, this.player.y - 48));
+    this.companion = {
+      dragonId: activeDragon.dragonId,
+      level: activeDragon.level,
+      x: compStartX,
+      y: compStartY,
+      vx: 0,
+      vy: 0,
+      facingAngle: this.player.facingAngle,
+      wingPhase: 0,
+      attackTimer: 0.75,
+      skillTimer: Math.min(2.6, maxCds[0] * 0.4),
+      skillMaxCooldown: maxCds[0],
+      attackAnimTimer: 0,
+      skillAnimTimer: 0,
+      training,
+      skillCooldowns: [
+        Math.min(2.6, maxCds[0] * 0.4),
+        Math.min(4.2, maxCds[1] * 0.45),
+        Math.min(6.0, maxCds[2] * 0.45),
+      ],
+      skillMaxCooldowns: maxCds,
+      mountPhase: 'dismounted',
+      mountMode: 'ground',
+      mountAltitude: 0,
+      mountMaxAltitude: maxMountAltitude,
+      mountVerticalVelocity: 0,
+      mountStamina: maxMountStamina,
+      mountMaxStamina: maxMountStamina,
+      mountBoost: false,
+      mountGlide: false,
+      mountSkillCooldown: 0,
+      mountSkillMaxCooldown: mountProfile.specialSkill.cooldownSec,
+      mountBankAngle: 0,
+      mountPitchAngle: 0,
+      mountTransitionTimer: 0,
+      mountJumpZ: 0,
+      mountJumpVz: 0,
+    };
+  }
+
   private getXpToNextLevel(level: number): number {
     // 2.2x base XP (75 -> 165) with smooth 16% scaling per level so upgrades land every ~35-50s
     return Math.round(165 * Math.pow(1.16, Math.max(0, level - 1)));

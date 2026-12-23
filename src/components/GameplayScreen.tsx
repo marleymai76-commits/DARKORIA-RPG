@@ -209,6 +209,19 @@ export function GameplayScreen({
   useEffect(() => {
     engineRef.current?.setActiveSeasonalEventModifiers(seasonalEventModifiers);
   }, [seasonalEventModifiers]);
+  const syncDragonId = profile.campaign.activeDragonId;
+  const syncDragonState = syncDragonId ? profile.campaign.dragons[syncDragonId] : null;
+  const syncDragonUnlocked = Boolean(syncDragonState?.unlocked);
+  const syncDragonLevel = syncDragonState?.level ?? 1;
+  const syncDragonTraining = syncDragonState?.training;
+  useEffect(() => {
+    if (!syncDragonId || !syncDragonUnlocked) return;
+    engineRef.current?.syncActiveDragon({
+      dragonId: syncDragonId,
+      level: syncDragonLevel,
+      training: syncDragonTraining,
+    });
+  }, [syncDragonId, syncDragonUnlocked, syncDragonLevel, syncDragonTraining]);
   useEffect(() => {
     const unsub = multiplayerService.subscribe(setRtSnapshot);
     return () => unsub();

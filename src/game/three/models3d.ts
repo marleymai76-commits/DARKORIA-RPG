@@ -154,6 +154,7 @@ export interface EnemyRig3D {
 
 export interface CompanionDragonRig3D {
   root: THREE.Group;
+  bodyPivot?: THREE.Group;
   saddleAnchor?: THREE.Group;
   lod?: THREE.LOD;
   triggerFireBreath?: (durationSec?: number) => void;

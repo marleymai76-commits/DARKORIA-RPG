@@ -23,6 +23,7 @@ import type { DragonMountCosmeticAppearance } from './models3d';
 
 export interface DistinctDragonRigHandle {
   root: THREE.Group;
+  bodyPivot?: THREE.Group;
   saddleAnchor: THREE.Group;
   lod?: THREE.LOD;
   triggerFireBreath: (durationSec?: number) => void;
@@ -1916,6 +1917,7 @@ export function buildDistinctDragonAAARig(
 
   const rig: DistinctDragonRigHandle = {
     root,
+    bodyPivot,
     saddleAnchor,
     lod: dragonLod,
     triggerFireBreath: (durationSec = 1.65) => {
@@ -2239,6 +2241,11 @@ export function buildDistinctDragonAAARig(
 
       // Sync 3-tier LOD visibility & shadow casting
       applyDragonLodState();
+      if (alwaysVisible) {
+        bodyPivot.visible = true;
+        farProxyBody.visible = false;
+        farProxyWings.visible = false;
+      }
 
       // Subtle muscular ribcage breathing cycle
       const ribBreath = Math.sin(safeElapsed * 2.4);

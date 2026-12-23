@@ -59,6 +59,10 @@ import {
   buildSeason2Environment3D,
   Season2EnvironmentHandle,
 } from './season2Environment3d';
+import {
+  EntityDiagnostics3D,
+  type EntityDiagnosticsSnapshot,
+} from './entityDiagnostics3d';
 
 export interface DarkoriaScene3DOptions {
   monitor?: GraphicsIntegrityMonitor;
@@ -123,6 +127,7 @@ export class DarkoriaScene3D {
   private readonly weaponAuraMat: THREE.Material[] = [];
   private companionRig: CompanionDragonRig3D | null = null;
   private companionKey: string | null = null;
+  private readonly entityDiag: EntityDiagnostics3D;
   private readonly vfx: VfxManager3D;
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
@@ -270,6 +275,12 @@ export class DarkoriaScene3D {
       userShadowsEnabled: this.userShadowsEnabled,
       isSoftwareGl: this.isSoftwareGl,
       isMobileDevice: this.isMobileDevice,
+    });
+    this.entityDiag = new EntityDiagnostics3D({
+      worldTileId: options?.worldTile?.id ?? null,
+      worldSize: engine.worldSize,
+      isMobileDevice: this.isMobileDevice,
+      isSoftwareGl: this.isSoftwareGl,
     });
     const castShadows =
       !this.isSoftwareGl &&
@@ -497,7 +508,10 @@ export class DarkoriaScene3D {
       engine.companion?.dragonId,
       companionEvoStage
     );
+    const heroLoadStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.heroRig = this.modelFactory.createHeroRig(engine.hero.id, visualLoadout);
+    const heroLoadTimeMs =
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - heroLoadStartMs;
     this.heroRig.setAlwaysFullBody?.(true);
     this.heroRig.root.traverse((node) => {
       const mesh = node as THREE.Mesh;
@@ -505,7 +519,19 @@ export class DarkoriaScene3D {
         mesh.frustumCulled = false;
       }
     });
+    this.heroRig.root.visible = true;
+    this.heroRig.bodyPivot.visible = true;
     this.scene.add(this.heroRig.root);
+    this.entityDiag.recordEntityLoaded({
+      entityKey: 'local_hero',
+      kind: 'hero',
+      modelId: engine.hero.id,
+      source: 'procedural',
+      loadTimeMs: heroLoadTimeMs,
+      root: this.heroRig.root,
+      bodyPivot: this.heroRig.bodyPivot,
+      lod: this.heroRig.lod,
+    });
 
     const isTheronHero = engine.hero.id === 'theron';
     if (engine.weaponEnchantment || isTheronHero) {
@@ -940,6 +966,10 @@ export class DarkoriaScene3D {
     return this.integrityMonitor.getSnapshot();
   }
 
+  public getEntityDiagnostics(): EntityDiagnosticsSnapshot {
+    return this.entityDiag.getSnapshot();
+  }
+
   public getRenderStats(): {
     renderFrameCount: number;
     width: number;
@@ -1189,6 +1219,7 @@ export class DarkoriaScene3D {
         this.companionRig.dispose();
         this.companionRig = null;
         this.companionKey = null;
+        this.entityDiag.removeEntity('local_dragon');
       }
       return;
     }
@@ -1213,11 +1244,24 @@ export class DarkoriaScene3D {
       lendario: 5,
     };
     this.companionTier = tierMap[evoStage] ?? 2;
+    const dragonLoadStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.companionRig = this.modelFactory.createCompanionDragonRig(
       engine.companion.dragonId,
       evoStage
     );
+    const dragonLoadTimeMs =
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - dragonLoadStartMs;
     this.companionRig.setAlwaysVisible?.(true);
+    this.companionRig.root.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.frustumCulled = false;
+      }
+    });
+    this.companionRig.root.visible = true;
+    if (this.companionRig.bodyPivot) {
+      this.companionRig.bodyPivot.visible = true;
+    }
     this.companionRig.applyMountCosmetics?.(this.mountAppearance);
     const companionInitY = safeFinite(
       engine.sampleTerrainHeight(engine.companion.x, engine.companion.y),
@@ -1230,6 +1274,17 @@ export class DarkoriaScene3D {
     );
     this.scene.add(this.companionRig.root);
     this.companionKey = nextKey;
+    this.entityDiag.recordEntityLoaded({
+      entityKey: 'local_dragon',
+      kind: 'dragon',
+      modelId: engine.companion.dragonId,
+      stage: evoStage,
+      source: 'procedural',
+      loadTimeMs: dragonLoadTimeMs,
+      root: this.companionRig.root,
+      bodyPivot: this.companionRig.bodyPivot,
+      lod: this.companionRig.lod,
+    });
   }
 
   public syncAndRender(engine: DarkoriaEngine, rawDt: number): void {
@@ -1342,7 +1397,15 @@ export class DarkoriaScene3D {
 
     if (this.companionRig && engine.companion) {
       this.companionRig.root.position.set(dx, companionTerrainY + altWorld, dz);
-      this.companionRig.update(engine.companion, elapsed, simDt);
+      this.companionRig.root.visible = true;
+      if (this.companionRig.bodyPivot) {
+        this.companionRig.bodyPivot.visible = true;
+      }
+      try {
+        this.companionRig.update(engine.companion, elapsed, simDt);
+      } catch (err) {
+        this.entityDiag.recordAnimationError('local_dragon', err);
+      }
 
       if (!frozen) {
         const dragonDef = DRAGON_EGG_MAP[engine.companion.dragonId];
@@ -1460,8 +1523,13 @@ export class DarkoriaScene3D {
     _tmpRiderMountPose.isBoosting = isMountBoost;
 
     this.heroRig.root.visible = true;
-    this.heroRig.setMountPose?.(_tmpRiderMountPose);
-    this.heroRig.update(engine.player, elapsed, simDt);
+    this.heroRig.bodyPivot.visible = true;
+    try {
+      this.heroRig.setMountPose?.(_tmpRiderMountPose);
+      this.heroRig.update(engine.player, elapsed, simDt);
+    } catch (err) {
+      this.entityDiag.recordAnimationError('local_hero', err);
+    }
 
     if (this.companionRig?.saddleAnchor && this.localMountBlend > 0.005) {
       this.companionRig.root.updateMatrixWorld(true);
@@ -1682,12 +1750,22 @@ export class DarkoriaScene3D {
     this.companionRig?.lod?.update(this.camera);
     if (this.companionRig) {
       this.companionRig.root.visible = true;
+      if (this.companionRig.bodyPivot) {
+        this.companionRig.bodyPivot.visible = true;
+      }
     }
     this.openWorld3D.updateLod(this.camera);
     this.remoteHeroRigs.forEach((remoteEntry) => {
       remoteEntry.rig.lod?.update(this.camera);
+      remoteEntry.rig.root.visible = true;
       remoteEntry.rig.bodyPivot.visible = true;
-      remoteEntry.dragonRig?.lod?.update(this.camera);
+      if (remoteEntry.dragonRig) {
+        remoteEntry.dragonRig.lod?.update(this.camera);
+        remoteEntry.dragonRig.root.visible = true;
+        if (remoteEntry.dragonRig.bodyPivot) {
+          remoteEntry.dragonRig.bodyPivot.visible = true;
+        }
+      }
     });
 
     // 4. Sync, Cull, LOD-Switch & Distance-Throttle 3D Enemies & Bosses
@@ -1739,6 +1817,9 @@ export class DarkoriaScene3D {
 
       entry.rig.root.visible = true;
       entry.rig.lod?.update(this.camera);
+      if (entry.isBoss) {
+        entry.rig.bodyPivot.visible = true;
+      }
 
       // Distance shadow culling for non-boss enemies preserves Android GPU budget
       if (!entry.isBoss && entry.shadowCasters.length > 0) {
@@ -1844,10 +1925,13 @@ export class DarkoriaScene3D {
     }
 
     // Sanitiza transformações de entidades principais, remotas e em morte antes de renderizar (previne NaN no Bloom HDR)
-    sanitizeObject3DTransforms(this.heroRig.root, px, altWorld, pz);
+    sanitizeObject3DTransforms(this.heroRig.root, px, terrainHeightY + altWorld, pz);
     sanitizeObject3DTransforms(this.heroRig.bodyPivot, 0, 0, 0);
     if (this.companionRig) {
-      sanitizeObject3DTransforms(this.companionRig.root, dx, altWorld, dz);
+      sanitizeObject3DTransforms(this.companionRig.root, dx, companionTerrainY + altWorld, dz);
+      if (this.companionRig.bodyPivot) {
+        sanitizeObject3DTransforms(this.companionRig.bodyPivot, 0, 0, 0);
+      }
     }
     this.enemyRigs.forEach((entry) => {
       sanitizeObject3DTransforms(entry.rig.root, px, 0, pz);
@@ -1860,6 +1944,25 @@ export class DarkoriaScene3D {
     });
     for (let i = 0; i < this.dyingRigs.length; i++) {
       sanitizeObject3DTransforms(this.dyingRigs[i].rig.root, px, 0, pz);
+    }
+
+    if (this.renderFrameCount === 1 || this.renderFrameCount % 60 === 0) {
+      this.entityDiag.updateRuntimeState({
+        entityKey: 'local_hero',
+        root: this.heroRig.root,
+        bodyPivot: this.heroRig.bodyPivot,
+        lod: this.heroRig.lod,
+        cameraPos: this.camera.position,
+      });
+      if (this.companionRig) {
+        this.entityDiag.updateRuntimeState({
+          entityKey: 'local_dragon',
+          root: this.companionRig.root,
+          bodyPivot: this.companionRig.bodyPivot,
+          lod: this.companionRig.lod,
+          cameraPos: this.camera.position,
+        });
+      }
     }
 
     // Check GLB asset warnings periodically during combat startup without blocking gameplay
@@ -1988,6 +2091,15 @@ export class DarkoriaScene3D {
 
       if (!entry) {
         const rig = this.modelFactory.createHeroRig(rp.heroId);
+        rig.setAlwaysFullBody?.(true);
+        rig.root.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.frustumCulled = false;
+          }
+        });
+        rig.root.visible = true;
+        rig.bodyPivot.visible = true;
         const wx = toWorldX(rp.x);
         const wz = toWorldZ(rp.y);
         rig.root.position.set(wx, 0, wz);
@@ -2106,6 +2218,16 @@ export class DarkoriaScene3D {
             desiredDragonStage
           );
           dRig.setAlwaysVisible?.(true);
+          dRig.root.traverse((node) => {
+            const mesh = node as THREE.Mesh;
+            if (mesh.isMesh) {
+              mesh.frustumCulled = false;
+            }
+          });
+          dRig.root.visible = true;
+          if (dRig.bodyPivot) {
+            dRig.bodyPivot.visible = true;
+          }
           entry.dragonCurX = entry.curX + 1.5;
           entry.dragonCurZ = entry.curZ - 1.1;
           dRig.root.position.set(entry.dragonCurX, 0, entry.dragonCurZ);
@@ -2160,9 +2282,19 @@ export class DarkoriaScene3D {
         entry.dragonProxy.mountAltitude = isRemoteMounted ? safeFinite(rp.mountAltitude ?? 0, 0) : 0;
 
         entry.dragonRig.root.position.set(entry.dragonCurX, remoteAltWorld, entry.dragonCurZ);
-        entry.dragonRig.update(entry.dragonProxy, elapsed, clampedDt);
+        entry.dragonRig.root.visible = true;
+        if (entry.dragonRig.bodyPivot) {
+          entry.dragonRig.bodyPivot.visible = true;
+        }
+        try {
+          entry.dragonRig.update(entry.dragonProxy, elapsed, clampedDt);
+        } catch (err) {
+          this.entityDiag.recordAnimationError(`remote_dragon:${rp.clientId}`, err);
+        }
       }
 
+      entry.rig.root.visible = true;
+      entry.rig.bodyPivot.visible = true;
       if (isRemoteMounted && entry.dragonRig?.saddleAnchor) {
         _tmpRemoteMountPose.active = true;
         _tmpRemoteMountPose.blend = 1;
@@ -2171,8 +2303,12 @@ export class DarkoriaScene3D {
         _tmpRemoteMountPose.bankRoll = 0;
         _tmpRemoteMountPose.isMoving = isMoving;
         _tmpRemoteMountPose.isBoosting = false;
-        entry.rig.setMountPose?.(_tmpRemoteMountPose);
-        entry.rig.update(p, elapsed, clampedDt);
+        try {
+          entry.rig.setMountPose?.(_tmpRemoteMountPose);
+          entry.rig.update(p, elapsed, clampedDt);
+        } catch (err) {
+          this.entityDiag.recordAnimationError(`remote_hero:${rp.clientId}`, err);
+        }
         entry.dragonRig.root.updateMatrixWorld(true);
         entry.dragonRig.saddleAnchor.getWorldPosition(_tmpSaddleWorldPos);
         entry.rig.root.position.set(
@@ -2181,9 +2317,13 @@ export class DarkoriaScene3D {
           _tmpSaddleWorldPos.z
         );
       } else {
-        entry.rig.setMountPose?.(null);
         entry.rig.root.position.set(entry.curX, 0, entry.curZ);
-        entry.rig.update(p, elapsed, clampedDt);
+        try {
+          entry.rig.setMountPose?.(null);
+          entry.rig.update(p, elapsed, clampedDt);
+        } catch (err) {
+          this.entityDiag.recordAnimationError(`remote_hero:${rp.clientId}`, err);
+        }
       }
     }
 
@@ -2812,6 +2952,7 @@ export class DarkoriaScene3D {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.entityDiag.dispose();
     this.unsubMonitor?.();
     this.enemyRigs.forEach((entry) => this.modelFactory.disposeEnemyRig(entry.rig));
     this.enemyRigs.clear();
