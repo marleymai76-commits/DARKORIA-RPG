@@ -5436,7 +5436,12 @@ export default function App() {
         let resolvedGuildId = activeGuildIdRef.current;
         let resolvedGuildTag = activeGuildTagRef.current;
 
-        const cloud = await loadCloudProfile(user.uid);
+        let cloud: Awaited<ReturnType<typeof loadCloudProfile>> = null;
+        try {
+          cloud = await loadCloudProfile(user.uid);
+        } catch {
+          // Offline / unavailable Firestore fallback: keep local profile active until connection recovers
+        }
         if (cloud?.guildId) {
           resolvedGuildId = cloud.guildId;
           setActiveGuildId(cloud.guildId);

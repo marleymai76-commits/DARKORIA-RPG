@@ -20,9 +20,17 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const applyGraphicsPreset = (preset: 'high' | 'balanced' | 'mobile_eco') => {
+  const applyGraphicsPreset = (preset: 'auto' | 'high' | 'balanced' | 'mobile_eco') => {
     audioEngine.playUiClick();
-    if (preset === 'high') {
+    if (preset === 'auto') {
+      onUpdateSettings({
+        performanceMode: 'auto',
+        targetFps: 60,
+        resolutionScale: 1.0,
+        shadowsEnabled: false,
+        bloomEnabled: true,
+      });
+    } else if (preset === 'high') {
       onUpdateSettings({
         performanceMode: 'high',
         targetFps: 60,
@@ -35,7 +43,7 @@ export function SettingsModal({
         performanceMode: 'balanced',
         targetFps: 60,
         resolutionScale: 1.0,
-        shadowsEnabled: true,
+        shadowsEnabled: false,
         bloomEnabled: true,
       });
     } else {
@@ -179,12 +187,23 @@ export function SettingsModal({
             {/* Quick Quality Presets */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
-                <div className="font-medium text-slate-200">Qualidade Gráfica 3D (Android)</div>
+                <div className="font-medium text-slate-200">Gráficos (Qualidade 3D)</div>
                 <div className="text-xs text-slate-400">
-                  Baixa (entrada), Média (equilibrado) ou Alta (sombras e partículas avançadas) com ajuste automático de FPS
+                  Auto deteta o GPU/RAM Android e reduz escala/VFX automaticamente se o FPS cair abaixo de 45 FPS
                 </div>
               </div>
               <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => applyGraphicsPreset('auto')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    settings.performanceMode === 'auto'
+                      ? 'bg-amber-500 text-[#0B0812]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Auto
+                </button>
                 <button
                   type="button"
                   onClick={() => applyGraphicsPreset('mobile_eco')}
@@ -194,7 +213,7 @@ export function SettingsModal({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Baixa
+                  Baixo
                 </button>
                 <button
                   type="button"
@@ -205,7 +224,7 @@ export function SettingsModal({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Média
+                  Médio
                 </button>
                 <button
                   type="button"
@@ -216,7 +235,7 @@ export function SettingsModal({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Alta
+                  Alto
                 </button>
               </div>
             </div>

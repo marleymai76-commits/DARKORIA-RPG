@@ -702,7 +702,7 @@ export interface GameSettings {
   joystickMode: 'dynamic' | 'fixed';
   showDamageNumbers: boolean;
   screenShake: boolean;
-  performanceMode: 'high' | 'balanced' | 'mobile_eco';
+  performanceMode: 'auto' | 'high' | 'balanced' | 'mobile_eco';
   targetFps: 30 | 60;
   resolutionScale: 0.75 | 1.0 | 1.25;
   bloomEnabled: boolean;

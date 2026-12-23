@@ -267,11 +267,13 @@ export function MainMenu({
 
   const isAudioMuted = !profile.settings.bgmEnabled && !profile.settings.sfxEnabled;
   const qualityLabel =
-    profile.settings.performanceMode === 'mobile_eco'
-      ? 'Baixa'
-      : profile.settings.performanceMode === 'balanced'
-        ? 'Média'
-        : 'Alta';
+    profile.settings.performanceMode === 'auto'
+      ? 'Auto'
+      : profile.settings.performanceMode === 'mobile_eco'
+        ? 'Baixo'
+        : profile.settings.performanceMode === 'balanced'
+          ? 'Médio'
+          : 'Alto';
 
   // Dedicated single-purpose UI handlers (no dynamic screen hijacking)
   const handleOpenProfileScreen = () => {
@@ -455,12 +457,20 @@ export function MainMenu({
   const cycleQualityPreset = () => {
     audioEngine.playUiClick();
     const curr = profile.settings.performanceMode;
-    if (curr === 'mobile_eco') {
+    if (curr === 'auto') {
+      onUpdateSettings({
+        performanceMode: 'mobile_eco',
+        targetFps: 30,
+        resolutionScale: 0.75,
+        shadowsEnabled: false,
+        bloomEnabled: false,
+      });
+    } else if (curr === 'mobile_eco') {
       onUpdateSettings({
         performanceMode: 'balanced',
         targetFps: 60,
         resolutionScale: 1.0,
-        shadowsEnabled: true,
+        shadowsEnabled: false,
         bloomEnabled: true,
       });
     } else if (curr === 'balanced') {
@@ -473,11 +483,11 @@ export function MainMenu({
       });
     } else {
       onUpdateSettings({
-        performanceMode: 'mobile_eco',
-        targetFps: 30,
-        resolutionScale: 0.75,
+        performanceMode: 'auto',
+        targetFps: 60,
+        resolutionScale: 1.0,
         shadowsEnabled: false,
-        bloomEnabled: false,
+        bloomEnabled: true,
       });
     }
   };

@@ -860,6 +860,65 @@ export function applyAnimatedWaterShader(
   };
 }
 
+export function optimizeGroupMaterialsForMobile(
+  root: THREE.Object3D,
+  quality: 'high' | 'balanced' | 'mobile_eco'
+): void {
+  if (quality === 'high') return;
+  const converted = new Map<THREE.Material, THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    const convertOne = (mat: THREE.Material): THREE.Material => {
+      if (!mat || mat.userData?.preservePbrMaterial) return mat;
+      const existing = converted.get(mat);
+      if (existing) return existing;
+      if (
+        !(mat instanceof THREE.MeshStandardMaterial) &&
+        !(mat instanceof THREE.MeshPhysicalMaterial)
+      ) {
+        return mat;
+      }
+      // Keep materials with custom vertex/fragment shader injections untouched
+      if (mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
+        return mat;
+      }
+      const lambert = new THREE.MeshLambertMaterial({
+        color: mat.color,
+        map: mat.map,
+        emissive: mat.emissive,
+        emissiveMap: mat.emissiveMap,
+        emissiveIntensity: mat.emissiveIntensity,
+        aoMap: quality === 'balanced' ? mat.aoMap : null,
+        aoMapIntensity: mat.aoMapIntensity,
+        transparent: mat.transparent,
+        opacity: mat.opacity,
+        alphaTest: mat.alphaTest,
+        side: mat.side,
+        depthWrite: mat.depthWrite,
+        depthTest: mat.depthTest,
+        vertexColors: mat.vertexColors,
+        fog: mat.fog,
+      });
+      lambert.name = mat.name;
+      lambert.userData = { ...mat.userData, convertedFromPbr: true };
+      converted.set(mat, lambert);
+      return lambert;
+    };
+
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map(convertOne);
+    } else if (mesh.material) {
+      mesh.material = convertOne(mesh.material);
+    }
+  });
+  converted.forEach((_replacement, orig) => {
+    orig.dispose();
+  });
+}
+
 export function createProceduralTexturePack(
   mapId: MapId,
   maxAnisotropy: number,
@@ -867,11 +926,16 @@ export function createProceduralTexturePack(
   paletteOverride?: BiomePalette3D | ResolvedScenePalette3D
 ): ProceduralTexturePack {
   const palette = paletteOverride ?? BIOME_PALETTES[mapId];
-  const aniso = Math.min(8, Math.max(1, maxAnisotropy));
+  const aniso =
+    quality === 'mobile_eco'
+      ? 1
+      : quality === 'balanced'
+        ? Math.min(2, Math.max(1, maxAnisotropy))
+        : Math.min(8, Math.max(1, maxAnisotropy));
 
-  // 1. High-Resolution Seamless Multi-Layer Organic Terrain (1024px on High/Balanced, 512px on Eco)
+  // 1. High-Resolution Seamless Multi-Layer Organic Terrain (1024px on High, 512px on Balanced/Eco to prevent 1-3s startup hitches)
   // Uses toroidal wraparound drawing (dx/dy in {-size, 0, size}) for 100% seamless, non-repetitive micro-detail
-  const size = quality === 'mobile_eco' ? 512 : 1024;
+  const size = quality === 'high' ? 1024 : 512;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -1080,7 +1144,7 @@ export function createProceduralTexturePack(
   }
 
   // Layer 5: High-frequency soil grit, gravel, and organic mineral grain
-  const grainCount = Math.round(1600 * scaleFactor);
+  const grainCount = Math.round((quality === 'mobile_eco' ? 720 : 1400) * scaleFactor);
   for (let i = 0; i < grainCount; i++) {
     const px = rand() * size;
     const py = rand() * size;

@@ -4,10 +4,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import type { CompanionDragonEntity, PlayerEntity } from '../game/engine';
-import { AdaptiveMobileScaler } from '../game/three/adaptiveQuality';
+import { AdaptiveMobileScaler, computeResponsiveDpr } from '../game/three/adaptiveQuality';
 import { EXTERNAL_GLB_ENABLED, glbAssetManager } from '../game/three/glbAssetManager';
 import type { HeroShowcaseAction } from '../game/three/kaelAAA';
-import { createProceduralTexturePack } from '../game/three/materials';
+import {
+  createProceduralTexturePack,
+  optimizeGroupMaterialsForMobile,
+} from '../game/three/materials';
 import {
   ensureModelManifestSynced,
   isManifestAssetAvailable,
@@ -19,7 +22,10 @@ import {
   ModelFactory3D,
 } from '../game/three/models3d';
 import type { HeroVisualLoadout } from '../game/three/realisticAnatomy3d';
-import { isSoftwareWebGL } from '../game/three/webglCapability';
+import {
+  isSoftwareWebGL,
+  resolvePerformancePreset,
+} from '../game/three/webglCapability';
 import { DragonId, GameSettings, HeroId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import darkoriaCleanLobbyBg from '../assets/images/darkoria_lobby_clean_bg_1797958429542.jpg';
@@ -724,13 +730,14 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     const isSoftwareGl = isSoftwareWebGL();
     const initSettings = settingsRef.current;
+    const resolvedInitQuality: QualityTier = resolvePerformancePreset(initSettings.performanceMode);
 
     let renderer: THREE.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl && initSettings.performanceMode !== 'mobile_eco',
+        antialias: !isSoftwareGl && !isMobile && resolvedInitQuality === 'high',
         alpha: false,
-        powerPreference: isMobile ? 'default' : 'high-performance',
+        powerPreference: 'high-performance',
       });
     } catch {
       setWebglFailed(true);
@@ -766,19 +773,20 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       // Deep slate-indigo atmospheric depth fog separating foreground hero, dragon, and Gothic arch
       scene.fog = new THREE.FogExp2(0x0b0e1c, 0.056);
 
-      // PMREM studio environment so armor steel, gold, and arsenal blades gleam realistically
-      try {
-        pmremGenerator = new THREE.PMREMGenerator(renderer);
-        const roomEnv = new RoomEnvironment();
-        envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-        roomEnv.dispose();
-        scene.environment = envTarget.texture;
-      } catch {
-        // Fallback cleanly to directional lights if PMREM shader fails on restricted GPU drivers
-        envTarget?.dispose();
-        pmremGenerator?.dispose();
-        envTarget = null;
-        pmremGenerator = null;
+      // PMREM studio environment so armor steel, gold, and arsenal blades gleam realistically (skipped on Low to save fragment shader cost)
+      if (!isSoftwareGl && resolvedInitQuality !== 'mobile_eco') {
+        try {
+          pmremGenerator = new THREE.PMREMGenerator(renderer);
+          const roomEnv = new RoomEnvironment();
+          envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+          roomEnv.dispose();
+          scene.environment = envTarget.texture;
+        } catch {
+          envTarget?.dispose();
+          pmremGenerator?.dispose();
+          envTarget = null;
+          pmremGenerator = null;
+        }
       }
     } catch {
       try {
@@ -844,46 +852,38 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       allowDynamicShadows: boolean
     ) => {
       if (!renderer) return;
-      const maxDpr = isSoftwareGl
-        ? 1
-        : s.performanceMode === 'mobile_eco'
-          ? 1.0
-          : s.performanceMode === 'balanced'
-            ? isMobile
-              ? 1.35
-              : 1.5
-            : isMobile
-              ? 1.75
-              : 2.0;
-      const rawDpr = (window.devicePixelRatio || 1) * (s.resolutionScale || 1) * adaptiveScaleMult;
-      const dpr = clamp(Math.round(rawDpr * 20) / 20, 0.7, maxDpr);
+      const resolvedQ = resolvePerformancePreset(s.performanceMode);
+      const dpr = computeResponsiveDpr({
+        devicePixelRatio: window.devicePixelRatio || 1,
+        userResolutionScale: s.resolutionScale || 1,
+        adaptiveScaleMultiplier: adaptiveScaleMult,
+        isMobileDevice: isMobile,
+        quality: resolvedQ,
+        isSoftwareGl,
+      });
       const w = Math.max(240, viewport.clientWidth || 360);
       const h = Math.max(320, viewport.clientHeight || 640);
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
-      renderer.shadowMap.enabled =
-        !isSoftwareGl && s.shadowsEnabled && s.performanceMode !== 'mobile_eco' && allowDynamicShadows;
+      const enableShadows =
+        !isSoftwareGl &&
+        !isMobile &&
+        s.shadowsEnabled &&
+        resolvedQ === 'high' &&
+        allowDynamicShadows;
+      renderer.shadowMap.enabled = enableShadows;
+      keyLight.castShadow = enableShadows;
     };
-
-    const syncSize = () => {
-      const w = Math.max(240, viewport.clientWidth || 360);
-      const h = Math.max(320, viewport.clientHeight || 640);
-      syncCameraFraming(w, h);
-      const qState = scaler.getState(false);
-      applyRendererQuality(settingsRef.current, qState.scaleMultiplier, qState.allowDynamicShadows);
-    };
-    syncSize();
 
     // --- Bimodal Cinematic Lighting: Balanced Cool Blue & Warm Ember Rim Lights without blown-out frontal fill ---
-    const hemiLight = new THREE.HemisphereLight(0x8fb3e8, 0x220a10, 0.64);
+    const hemiLight = new THREE.HemisphereLight(0x8fb3e8, 0x220a10, 0.68);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xedf4ff, 1.38);
+    const keyLight = new THREE.DirectionalLight(0xedf4ff, 1.42);
     keyLight.position.set(2.8, 5.0, 3.6);
     keyLight.castShadow =
-      !isSoftwareGl && initSettings.shadowsEnabled && initSettings.performanceMode !== 'mobile_eco';
-    const shadowRes =
-      initSettings.performanceMode === 'high' ? (isMobile ? 1024 : 2048) : 1024;
+      !isSoftwareGl && !isMobile && initSettings.shadowsEnabled && resolvedInitQuality === 'high';
+    const shadowRes = resolvedInitQuality === 'high' ? (isMobile ? 1024 : 2048) : 512;
     keyLight.shadow.mapSize.set(shadowRes, shadowRes);
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 22;
@@ -894,6 +894,16 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
+
+    // syncSize placed after keyLight so applyRendererQuality can update keyLight.castShadow safely
+    const syncSize = () => {
+      const w = Math.max(240, viewport.clientWidth || 360);
+      const h = Math.max(320, viewport.clientHeight || 640);
+      syncCameraFraming(w, h);
+      const qState = scaler.getState(false);
+      applyRendererQuality(settingsRef.current, qState.scaleMultiplier, qState.allowDynamicShadows);
+    };
+    syncSize();
 
     // Cool blue side fill giving metallic armor & mist cinematic separation
     const coolFillLight = new THREE.DirectionalLight(0x60a5fa, 1.28);
@@ -908,48 +918,59 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     // Cool arcane-blue portal rim light carving crisp edge highlights on dragon wings & horns
     const portalBlueRimLight = new THREE.DirectionalLight(0x38bdf8, 2.25);
     portalBlueRimLight.position.set(-2.9, 3.3, -4.3);
+    portalBlueRimLight.visible = resolvedInitQuality !== 'mobile_eco';
     scene.add(portalBlueRimLight);
 
     // Warm ember-orange rim light balancing the cool blue edge light
     const goldRimLight = new THREE.DirectionalLight(0xf97316, 2.25);
     goldRimLight.position.set(2.9, 2.8, -3.5);
+    goldRimLight.visible = resolvedInitQuality !== 'mobile_eco';
     scene.add(goldRimLight);
 
-    // Subtle soft portrait fill keeping face, hair & armor details clearly readable on mobile
+    // Extra PointLights disabled on Low / mobile Medium to avoid multi-light Mali/Adreno fragment stalls
+    const allowFullPointLights = !isSoftwareGl && resolvedInitQuality === 'high';
+    const allowAccentPointLight = !isSoftwareGl && resolvedInitQuality !== 'mobile_eco';
+
     const faceFillLight = new THREE.PointLight(0xffe4d0, 0.58, 3.6, 1.7);
     faceFillLight.position.set(0.12, 1.56, 1.54);
+    faceFillLight.visible = allowFullPointLights;
     scene.add(faceFillLight);
 
     // Molten orange-crimson underglow radiating upward from the floor rune circle
     const runeGlowLight = new THREE.PointLight(0xff521b, 4.2, 8.0, 1.5);
     runeGlowLight.position.set(0, 0.34, 0.28);
+    runeGlowLight.visible = allowAccentPointLight;
     scene.add(runeGlowLight);
 
     const brazierLightL = new THREE.PointLight(0xff5b1a, 3.2, 11, 1.5);
     brazierLightL.position.set(-2.95, 1.45, -0.4);
+    brazierLightL.visible = allowFullPointLights;
     scene.add(brazierLightL);
 
     const brazierLightR = new THREE.PointLight(0xff6b24, 3.2, 11, 1.5);
     brazierLightR.position.set(2.95, 1.45, -0.4);
+    brazierLightR.visible = allowFullPointLights;
     scene.add(brazierLightR);
 
     const portalLight = new THREE.PointLight(0xb91c1c, 4.2, 16, 1.35);
     portalLight.position.set(0, 3.4, -4.8);
+    portalLight.visible = allowFullPointLights;
     scene.add(portalLight);
 
     // --- Procedural PBR Textures & Rig Factory ---
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const texQuality: QualityTier =
-      isSoftwareGl || initSettings.performanceMode === 'mobile_eco'
-        ? 'mobile_eco'
-        : initSettings.performanceMode === 'high'
-          ? 'high'
-          : 'balanced';
+    const maxAniso =
+      resolvedInitQuality === 'mobile_eco'
+        ? 1
+        : resolvedInitQuality === 'balanced'
+          ? Math.min(2, renderer.capabilities.getMaxAnisotropy())
+          : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const texQuality: QualityTier = isSoftwareGl ? 'mobile_eco' : resolvedInitQuality;
     const texturePack = createProceduralTexturePack('lost_volcano', maxAniso, texQuality);
     const modelFactory = new ModelFactory3D(
       texturePack,
-      !isSoftwareGl && initSettings.shadowsEnabled && initSettings.performanceMode !== 'mobile_eco',
-      false
+      !isSoftwareGl && !isMobile && initSettings.shadowsEnabled && resolvedInitQuality === 'high',
+      texQuality === 'mobile_eco',
+      texQuality !== 'high'
     );
 
     const hallGeos: THREE.BufferGeometry[] = [];
@@ -1361,12 +1382,12 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     const mistPuffTex = createMistPuffTexture();
 
     const emberCount = isSoftwareGl
-      ? 34
-      : initSettings.performanceMode === 'mobile_eco'
-        ? 44
-        : initSettings.performanceMode === 'high'
-          ? 108
-          : 72;
+      ? 28
+      : resolvedInitQuality === 'mobile_eco'
+        ? 36
+        : resolvedInitQuality === 'high'
+          ? 100
+          : 60;
     const emberPositions = new Float32Array(emberCount * 3);
     const emberColors = new Float32Array(emberCount * 3);
     const emberSpeeds = new Float32Array(emberCount);
@@ -1408,7 +1429,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     scene.add(emberPoints);
 
     // Fine drifting arcane violet & golden dust motes rising across the hall
-    const arcaneDustCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 20 : 42;
+    const arcaneDustCount = isSoftwareGl || resolvedInitQuality === 'mobile_eco' ? 16 : 36;
     const arcaneDustPos = new Float32Array(arcaneDustCount * 3);
     const arcaneDustColors = new Float32Array(arcaneDustCount * 3);
     const arcaneDustSpeeds = new Float32Array(arcaneDustCount);
@@ -1446,7 +1467,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     scene.add(arcaneDustPoints);
 
     // Cool steel-blue creeping mist sprites drifting near the cathedral floor
-    const smokeCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 10 : 20;
+    const smokeCount = isSoftwareGl || resolvedInitQuality === 'mobile_eco' ? 8 : 16;
     const smokePositions = new Float32Array(smokeCount * 3);
     const smokeSpeeds = new Float32Array(smokeCount);
     for (let i = 0; i < smokeCount; i++) {
@@ -1475,7 +1496,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     scene.add(smokePoints);
 
     // Discrete floating magic-circle motes spiraling upward around the floor rune perimeter
-    const circleMoteCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 16 : 28;
+    const circleMoteCount = isSoftwareGl || resolvedInitQuality === 'mobile_eco' ? 14 : 24;
     const circleMotePos = new Float32Array(circleMoteCount * 3);
     const circleMoteAngles = new Float32Array(circleMoteCount);
     const circleMoteRadii = new Float32Array(circleMoteCount);
@@ -1570,6 +1591,10 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     sideMistRight.renderOrder = 3;
     scene.add(sideMistRight);
 
+    if (texQuality !== 'high') {
+      optimizeGroupMaterialsForMobile(sanctuaryGroup, texQuality);
+    }
+
     // --- 6. Central Turntable holding the 3D Hero + Guardian Dragon ---
     const actorTurntable = new THREE.Group();
     scene.add(actorTurntable);
@@ -1598,9 +1623,10 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       scaler,
       applyQualityConfig: (nextSettings) => {
         const qState = scaler.getState(false);
+        const resolvedNext = resolvePerformancePreset(nextSettings.performanceMode);
         applyRendererQuality(nextSettings, qState.scaleMultiplier, qState.allowDynamicShadows);
         emberPoints.visible = true;
-        smokePoints.visible = nextSettings.performanceMode !== 'mobile_eco';
+        smokePoints.visible = resolvedNext !== 'mobile_eco';
       },
       syncSize,
     };
@@ -1645,6 +1671,25 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     };
     const handleContextRestored = () => {
       contextLost = false;
+      glbAssetManager.invalidateGpuResourcesForContextLoss();
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material)
+          ? mesh.material
+          : mesh.material
+            ? [mesh.material]
+            : [];
+        for (let i = 0; i < mats.length; i++) {
+          const mat = mats[i] as THREE.MeshStandardMaterial & Record<string, unknown>;
+          if (!mat) continue;
+          const texKeys = ['map', 'bumpMap', 'normalMap', 'aoMap', 'roughnessMap', 'emissiveMap'];
+          for (let k = 0; k < texKeys.length; k++) {
+            const tex = mat[texKeys[k]] as THREE.Texture | undefined;
+            if (tex && tex.isTexture) tex.needsUpdate = true;
+          }
+          mat.needsUpdate = true;
+        }
+      });
       syncSize();
     };
     canvas.addEventListener('webglcontextlost', handleContextLost);

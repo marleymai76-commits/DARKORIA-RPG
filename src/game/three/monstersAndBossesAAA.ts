@@ -12,94 +12,107 @@ export class MonsterMaterialPool {
   private readonly darkByKey = new Map<string, THREE.MeshStandardMaterial>();
   private readonly eyeByHex = new Map<number, THREE.MeshStandardMaterial>();
   private readonly lodByKey = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly fastTier: boolean;
   private leatherMat: THREE.MeshStandardMaterial | null = null;
   private forgedSteelMat: THREE.MeshStandardMaterial | null = null;
   private rustedIronMat: THREE.MeshStandardMaterial | null = null;
   private goldTrimMat: THREE.MeshStandardMaterial | null = null;
   private boneMat: THREE.MeshStandardMaterial | null = null;
 
+  constructor(isFastMaterialTier = false) {
+    this.fastTier = isFastMaterialTier;
+  }
+
   private track<T extends THREE.Material>(mat: T): T {
     this.mats.push(mat);
     return mat;
   }
 
+  private makeTierMaterial(
+    params: THREE.MeshStandardMaterialParameters
+  ): THREE.MeshStandardMaterial {
+    if (!this.fastTier) {
+      return this.track(new THREE.MeshStandardMaterial(params));
+    }
+    const lambert = new THREE.MeshLambertMaterial({
+      color: params.color,
+      map: params.map,
+      emissive: params.emissive,
+      emissiveIntensity: params.emissiveIntensity,
+      transparent: params.transparent,
+      opacity: params.opacity,
+      side: params.side,
+    });
+    return this.track(lambert as unknown as THREE.MeshStandardMaterial);
+  }
+
   public getLeather(pbr: CreaturePbrPack): THREE.MeshStandardMaterial {
     if (!this.leatherMat) {
-      this.leatherMat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: 0x462c1c,
-          normalMap: pbr.fabricNormal,
-          normalScale: new THREE.Vector2(0.85, 0.85),
-          roughnessMap: pbr.fabricRoughness,
-          roughness: 0.82,
-          metalness: 0.08,
-        })
-      );
+      this.leatherMat = this.makeTierMaterial({
+        color: 0x462c1c,
+        normalMap: pbr.fabricNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: pbr.fabricRoughness,
+        roughness: 0.82,
+        metalness: 0.08,
+      });
     }
     return this.leatherMat;
   }
 
   public getForgedSteel(pbr: CreaturePbrPack): THREE.MeshStandardMaterial {
     if (!this.forgedSteelMat) {
-      this.forgedSteelMat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: 0x5d6574,
-          normalMap: pbr.forgedMetalNormal,
-          normalScale: new THREE.Vector2(0.95, 0.95),
-          roughnessMap: pbr.forgedMetalRoughness,
-          roughness: 0.36,
-          metalness: 0.86,
-        })
-      );
+      this.forgedSteelMat = this.makeTierMaterial({
+        color: 0x5d6574,
+        normalMap: pbr.forgedMetalNormal,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughnessMap: pbr.forgedMetalRoughness,
+        roughness: 0.36,
+        metalness: 0.86,
+      });
     }
     return this.forgedSteelMat;
   }
 
   public getRustedIron(pbr: CreaturePbrPack): THREE.MeshStandardMaterial {
     if (!this.rustedIronMat) {
-      this.rustedIronMat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: 0x6b4632,
-          normalMap: pbr.forgedMetalNormal,
-          normalScale: new THREE.Vector2(1.05, 1.05),
-          roughnessMap: pbr.forgedMetalRoughness,
-          roughness: 0.58,
-          metalness: 0.7,
-        })
-      );
+      this.rustedIronMat = this.makeTierMaterial({
+        color: 0x6b4632,
+        normalMap: pbr.forgedMetalNormal,
+        normalScale: new THREE.Vector2(1.05, 1.05),
+        roughnessMap: pbr.forgedMetalRoughness,
+        roughness: 0.58,
+        metalness: 0.7,
+      });
     }
     return this.rustedIronMat;
   }
 
   public getGoldTrim(pbr: CreaturePbrPack): THREE.MeshStandardMaterial {
     if (!this.goldTrimMat) {
-      this.goldTrimMat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: 0xcfa144,
-          normalMap: pbr.forgedMetalNormal,
-          normalScale: new THREE.Vector2(0.75, 0.75),
-          roughnessMap: pbr.forgedMetalRoughness,
-          roughness: 0.28,
-          metalness: 0.92,
-        })
-      );
+      this.goldTrimMat = this.makeTierMaterial({
+        color: 0xcfa144,
+        normalMap: pbr.forgedMetalNormal,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: pbr.forgedMetalRoughness,
+        roughness: 0.28,
+        metalness: 0.92,
+      });
     }
     return this.goldTrimMat;
   }
 
   public getBone(pbr: CreaturePbrPack): THREE.MeshStandardMaterial {
     if (!this.boneMat) {
-      this.boneMat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: 0xded5be,
-          map: pbr.boneColor,
-          normalMap: pbr.boneNormal,
-          normalScale: new THREE.Vector2(0.9, 0.9),
-          roughnessMap: pbr.boneRoughness,
-          roughness: 0.72,
-          metalness: 0.05,
-        })
-      );
+      this.boneMat = this.makeTierMaterial({
+        color: 0xded5be,
+        map: pbr.boneColor,
+        normalMap: pbr.boneNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        roughnessMap: pbr.boneRoughness,
+        roughness: 0.72,
+        metalness: 0.05,
+      });
     }
     return this.boneMat;
   }
@@ -112,16 +125,14 @@ export class MonsterMaterialPool {
     const key = `${primaryHex}_${useCloth ? 'c' : 'f'}`;
     let mat = this.darkByKey.get(key);
     if (!mat) {
-      mat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: new THREE.Color(primaryHex).multiplyScalar(0.42),
-          normalMap: useCloth ? pbr.fabricNormal : pbr.fleshNormal,
-          normalScale: new THREE.Vector2(0.85, 0.85),
-          roughnessMap: useCloth ? pbr.fabricRoughness : pbr.fleshRoughness,
-          roughness: 0.84,
-          metalness: 0.14,
-        })
-      );
+      mat = this.makeTierMaterial({
+        color: new THREE.Color(primaryHex).multiplyScalar(0.42),
+        normalMap: useCloth ? pbr.fabricNormal : pbr.fleshNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: useCloth ? pbr.fabricRoughness : pbr.fleshRoughness,
+        roughness: 0.84,
+        metalness: 0.14,
+      });
       this.darkByKey.set(key, mat);
     }
     return mat;
@@ -132,15 +143,13 @@ export class MonsterMaterialPool {
     if (!mat) {
       const eyeEmissiveCol = new THREE.Color(eyeHex).lerp(new THREE.Color(0xffffff), 0.14);
       const eyeBloomIntensity = computeBloomEmissiveIntensity(eyeEmissiveCol, 1.65, 2.35, 4.8);
-      mat = this.track(
-        new THREE.MeshStandardMaterial({
-          color: eyeHex,
-          emissive: eyeEmissiveCol,
-          emissiveIntensity: eyeBloomIntensity,
-          roughness: 0.14,
-          metalness: 0.08,
-        })
-      );
+      mat = this.makeTierMaterial({
+        color: eyeHex,
+        emissive: eyeEmissiveCol,
+        emissiveIntensity: eyeBloomIntensity,
+        roughness: 0.14,
+        metalness: 0.08,
+      });
       this.eyeByHex.set(eyeHex, mat);
     }
     return mat;
@@ -188,6 +197,7 @@ export interface EnemyBuildContext {
   shadowMat: THREE.Material;
   castShadows: boolean;
   isMobileEco: boolean;
+  isFastMaterialTier?: boolean;
   materialPool?: MonsterMaterialPool;
 }
 
@@ -206,7 +216,7 @@ function makeMesh(
   m.scale.set(sx, sy, sz);
   m.position.set(px, py, pz);
   m.castShadow = castShadows;
-  m.receiveShadow = true;
+  m.receiveShadow = castShadows;
   return m;
 }
 
@@ -231,7 +241,8 @@ function addRecessedEyes(
 }
 
 export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
-  const { enemy, geos, pbr, shadowPlaneGeo, shadowMat, castShadows, materialPool } = ctx;
+  const { enemy, geos, pbr, shadowPlaneGeo, shadowMat, castShadows, materialPool, isFastMaterialTier } = ctx;
+  const useFastLambert = Boolean(isFastMaterialTier || ctx.isMobileEco);
 
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
@@ -275,8 +286,18 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     baseEmissiveHex = 0x000000,
     baseEmissiveInt = 0
   ): THREE.MeshStandardMaterial => {
-    const mat = new THREE.MeshStandardMaterial(params);
-    if (baseEmissiveHex !== 0) {
+    const mat = useFastLambert
+      ? (new THREE.MeshLambertMaterial({
+          color: params.color,
+          map: params.map,
+          emissive: baseEmissiveHex !== 0 ? baseEmissiveHex : params.emissive,
+          emissiveIntensity: baseEmissiveHex !== 0 ? baseEmissiveInt : (params.emissiveIntensity ?? 1),
+          transparent: params.transparent,
+          opacity: params.opacity,
+          side: params.side,
+        }) as unknown as THREE.MeshStandardMaterial)
+      : new THREE.MeshStandardMaterial(params);
+    if (!useFastLambert && baseEmissiveHex !== 0) {
       mat.emissive.setHex(baseEmissiveHex);
       mat.emissiveIntensity = baseEmissiveInt;
     }

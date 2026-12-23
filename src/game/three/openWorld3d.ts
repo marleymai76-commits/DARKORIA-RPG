@@ -3,6 +3,7 @@ import { DarkoriaEngine } from '../engine';
 import { safeFinite } from './graphicsIntegrity';
 import {
   computeBloomEmissiveIntensity,
+  optimizeGroupMaterialsForMobile,
   ProceduralTexturePack,
   toWorldX,
   toWorldZ,
@@ -155,8 +156,14 @@ export class OpenWorldObjects3D {
   private readonly eggNestAuraMat: THREE.MeshBasicMaterial;
   private readonly eggNestMotes: THREE.Mesh[] = [];
   private readonly eggNestMoteMat: THREE.MeshBasicMaterial;
+  private readonly usePortalPointLight: boolean;
 
-  constructor(engine: DarkoriaEngine, textures: ProceduralTexturePack) {
+  constructor(
+    engine: DarkoriaEngine,
+    textures: ProceduralTexturePack,
+    quality: 'high' | 'balanced' | 'mobile_eco' = 'high'
+  ) {
+    this.usePortalPointLight = quality === 'high';
     const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
       this.geometries.push(g);
       return g;
@@ -287,6 +294,19 @@ export class OpenWorldObjects3D {
 
     const crystalGeo = regGeo(new THREE.OctahedronGeometry(0.24, 1));
     const ringGeo = regGeo(new THREE.PlaneGeometry(2.55, 2.55));
+    const blobShadowGeo = regGeo(new THREE.PlaneGeometry(2.0, 2.0));
+    blobShadowGeo.rotateX(-Math.PI / 2);
+    const blobShadowMat = regMat(
+      new THREE.MeshBasicMaterial({
+        map: textures.contactShadowTexture,
+        transparent: true,
+        opacity: quality === 'high' ? 0.48 : 0.72,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
 
     for (let i = 0; i < engine.chests.length; i++) {
       const chest = engine.chests[i];
@@ -396,6 +416,11 @@ export class OpenWorldObjects3D {
       groundRing.position.y = 0.04;
       root.add(groundRing);
 
+      const chestBlobShadow = new THREE.Mesh(blobShadowGeo, blobShadowMat);
+      chestBlobShadow.scale.set(1.15, 1, 1.05);
+      chestBlobShadow.position.y = 0.035;
+      root.add(chestBlobShadow);
+
       this.group.add(root);
       this.chestNodes.push({
         group: root,
@@ -461,6 +486,11 @@ export class OpenWorldObjects3D {
     this.npcRing.rotation.x = -Math.PI / 2;
     this.npcRing.position.y = 0.04;
     this.npcGroup.add(this.npcRing);
+
+    const npcBlobShadow = new THREE.Mesh(blobShadowGeo, blobShadowMat);
+    npcBlobShadow.scale.set(1.55, 1, 1.55);
+    npcBlobShadow.position.y = 0.035;
+    this.npcGroup.add(npcBlobShadow);
 
     const cloakMat = regMat(
       new THREE.MeshStandardMaterial({
@@ -693,6 +723,7 @@ export class OpenWorldObjects3D {
 
     this.portalWarmLight = new THREE.PointLight(0xff942e, 2.6, 14, 1.7);
     this.portalWarmLight.castShadow = false;
+    this.portalWarmLight.visible = this.usePortalPointLight;
     this.portalWarmLight.position.set(0, 2.9, 1.2);
     this.portalGroup.add(this.portalWarmLight);
 
@@ -1078,8 +1109,17 @@ export class OpenWorldObjects3D {
       this.eggNestMotes.push(mote);
     }
 
+    const eggNestShadow = new THREE.Mesh(blobShadowGeo, blobShadowMat);
+    eggNestShadow.scale.set(1.3, 1, 1.3);
+    eggNestShadow.position.y = 0.035;
+    this.eggNestGroup.add(eggNestShadow);
+
     this.eggNestGroup.visible = false;
     this.group.add(this.eggNestGroup);
+
+    if (quality !== 'high') {
+      optimizeGroupMaterialsForMobile(this.group, quality);
+    }
   }
 
   public sync(engine: DarkoriaEngine, elapsedSec: number): void {
@@ -1143,7 +1183,9 @@ export class OpenWorldObjects3D {
       this.portalBeam.visible = !engine.worldPortal.cleared;
       this.portalDisc.visible = !engine.worldPortal.cleared;
       this.portalBeam.rotation.y = elapsedSec * 0.9;
-      this.portalWarmLight.intensity = 2.4 + Math.sin(elapsedSec * 5.2) * 0.35;
+      if (this.usePortalPointLight) {
+        this.portalWarmLight.intensity = 2.4 + Math.sin(elapsedSec * 5.2) * 0.35;
+      }
     } else {
       this.portalGroup.visible = false;
     }

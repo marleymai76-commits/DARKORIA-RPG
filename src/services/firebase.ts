@@ -19,10 +19,12 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
+  getDocFromCache,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
+  memoryLocalCache,
   onSnapshot,
   orderBy,
   query,
@@ -62,7 +64,26 @@ import { getCanonicalAppUrl, isStandalonePwa, OFFICIAL_APP_HOST } from '../confi
 
 const app = initializeApp(firebaseConfig);
 const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
-export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+
+function createFirestoreInstance() {
+  const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+  if (!isBrowser) {
+    return firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+  }
+  try {
+    const settings = {
+      experimentalForceLongPolling: true,
+      localCache: memoryLocalCache(),
+    };
+    return firestoreDatabaseId
+      ? initializeFirestore(app, settings, firestoreDatabaseId)
+      : initializeFirestore(app, settings);
+  } catch {
+    return firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -132,6 +153,22 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function isFirestoreOfflineError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+      : '';
+  if (code === 'unavailable') return true;
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('failed to get document because the client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('the operation could not be completed') ||
+    msg.includes('network error')
+  );
 }
 
 // Removed test/connection probe: firestore.rules denies /test/* by default.
@@ -531,8 +568,31 @@ export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | n
     return null;
   }
   const path = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
+
+  const readCachedUserRecord = async (): Promise<CloudUserRecord | null> => {
+    try {
+      const cachedSnap = await getDocFromCache(userRef);
+      if (!cachedSnap.exists()) return null;
+      const cachedData = cachedSnap.data() as Record<string, unknown>;
+      const cachedGuildId = typeof cachedData.guildId === 'string' ? cachedData.guildId : '';
+      knownUserDocs.add(uid);
+      knownUserGuildIds.set(uid, cachedGuildId);
+      return {
+        guildId: cachedGuildId,
+        profileData: buildResolvedCloudProfileData(cachedData),
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return readCachedUserRecord();
+  }
+
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
+    const snap = await getDoc(userRef);
     if (!snap.exists()) return null;
     const data = snap.data() as Record<string, unknown>;
     const guildId = typeof data.guildId === 'string' ? data.guildId : '';
@@ -543,6 +603,10 @@ export async function loadCloudProfile(uid: string): Promise<CloudUserRecord | n
       profileData: buildResolvedCloudProfileData(data),
     };
   } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline/unavailable ao carregar perfil na nuvem; mantendo modo local.');
+      return readCachedUserRecord();
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -592,6 +656,11 @@ export function subscribeUserCloudProfile(
       });
     },
     (error) => {
+      if (isFirestoreOfflineError(error)) {
+        console.warn('Firestore offline em subscribeUserCloudProfile; aguardando reconexão.');
+        onError?.(error);
+        return;
+      }
       onError?.(error);
       handleFirestoreError(error, OperationType.GET, path);
     }
@@ -634,6 +703,11 @@ export async function syncCloudProfile(
   ) {
     setCloudSyncStatus('local');
     return;
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setCloudSyncStatus('local');
+    throw new Error('Sem ligação à internet (offline).');
   }
 
   const powerScore = computeHunterPowerScore(profile);
@@ -793,6 +867,10 @@ export async function syncCloudProfile(
     }
   } catch (error) {
     setCloudSyncStatus('local');
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline/unavailable ao sincronizar perfil; save mantido localmente.');
+      throw error instanceof Error ? error : new Error('Firestore offline');
+    }
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
 
@@ -923,6 +1001,10 @@ export async function syncCloudProfile(
       lastSyncedLbFingerprint.set(uid, lbFingerprint);
     }
   } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline/unavailable ao sincronizar ranking; ignorado.');
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
   }
 }
@@ -983,6 +1065,10 @@ export async function fetchGlobalLeaderboard(
   } catch (error) {
     const stale = readLocalTtlCache<LeaderboardEntryDoc[]>(CACHE_KEY_LEADERBOARD, 24 * 60 * 60 * 1000);
     if (stale) return stale.slice(0, maxRows);
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline ao carregar ranking global.');
+      return [];
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -1039,6 +1125,10 @@ export async function fetchPublicGuilds(
   } catch (error) {
     const stale = readLocalTtlCache<GuildDoc[]>(CACHE_KEY_GUILDS, 24 * 60 * 60 * 1000);
     if (stale) return stale.slice(0, maxRows);
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline ao carregar guildas públicas.');
+      return [];
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -1332,6 +1422,10 @@ export async function fetchWorldBossHistory(
   } catch (error) {
     const stale = readLocalTtlCache<WorldBossHistoryDoc[]>(CACHE_KEY_WB_HISTORY, 24 * 60 * 60 * 1000);
     if (stale) return stale.slice(0, maxRows);
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline ao carregar histórico de chefes mundiais.');
+      return [];
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -1555,6 +1649,10 @@ export async function fetchSeasonalEventsFromFirestore(): Promise<SeasonalEvents
     const d = snap.data() as Partial<SeasonalEventsServerState>;
     return normalizeSeasonalEventsState(d);
   } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore offline ao carregar eventos sazonais globais.');
+      return null;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -1584,7 +1682,11 @@ export function subscribeSeasonalEventsFromFirestore(
       onData(normalizeSeasonalEventsState(d));
     },
     (error) => {
-      console.error('Firestore seasonalEvents/global listener error:', error);
+      if (isFirestoreOfflineError(error)) {
+        console.warn('Firestore offline em seasonalEvents/global listener:', error);
+      } else {
+        console.error('Firestore seasonalEvents/global listener error:', error);
+      }
       onError?.(error);
     }
   );

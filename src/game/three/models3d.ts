@@ -175,6 +175,7 @@ export class ModelFactory3D {
   private readonly isMobileEco: boolean;
   private readonly acquiredGlbKeys = new Set<string>();
   private readonly maxAnisotropy: number;
+  private readonly isFastMaterialTier: boolean;
   private kaelPbr: KaelPbrTextures | null = null;
   private lunaraPbr: LunaraPbrTextures | null = null;
   private morvanPbr: MorvanPbrTextures | null = null;
@@ -226,10 +227,16 @@ export class ModelFactory3D {
   private readonly roundWoodShieldGeo: THREE.CylinderGeometry;
   private readonly pointedEarGeo: THREE.ExtrudeGeometry;
 
-  constructor(textures: ProceduralTexturePack, castShadows: boolean, isMobileEco = false) {
+  constructor(
+    textures: ProceduralTexturePack,
+    castShadows: boolean,
+    isMobileEco = false,
+    isFastMaterialTier = isMobileEco
+  ) {
     this.castShadows = castShadows;
     this.metalBrushedBump = textures.metalBrushedBump;
     this.isMobileEco = isMobileEco;
+    this.isFastMaterialTier = isFastMaterialTier;
     this.maxAnisotropy = Math.max(
       1,
       Math.min(4, textures.metalBrushedBump.anisotropy || 4)
@@ -821,7 +828,7 @@ export class ModelFactory3D {
       new THREE.MeshBasicMaterial({
         map: textures.contactShadowTexture,
         transparent: true,
-        opacity: 0.62,
+        opacity: castShadows ? 0.52 : 0.72,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -1096,7 +1103,7 @@ export class ModelFactory3D {
 
   public createEnemyRig(enemy: EnemyEntity): EnemyRig3D {
     if (!this.monsterMaterialPool) {
-      this.monsterMaterialPool = new MonsterMaterialPool();
+      this.monsterMaterialPool = new MonsterMaterialPool(this.isFastMaterialTier);
     }
     const baseRig = buildRealisticEnemyRig({
       enemy,
@@ -1106,6 +1113,7 @@ export class ModelFactory3D {
       shadowMat: this.shadowMat,
       castShadows: this.castShadows,
       isMobileEco: this.isMobileEco,
+      isFastMaterialTier: this.isFastMaterialTier,
       materialPool: this.monsterMaterialPool,
     });
 

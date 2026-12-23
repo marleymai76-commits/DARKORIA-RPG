@@ -487,7 +487,7 @@ export function createDefaultProfile(): PlayerProfile {
       joystickMode: 'dynamic',
       showDamageNumbers: true,
       screenShake: true,
-      performanceMode: 'high',
+      performanceMode: 'auto',
       targetFps: 60,
       resolutionScale: 1.0,
       bloomEnabled: true,
@@ -1031,7 +1031,9 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           ? 'mobile_eco'
           : raw.settings?.performanceMode === 'balanced'
             ? 'balanced'
-            : 'high',
+            : raw.settings?.performanceMode === 'high'
+              ? 'high'
+              : 'auto',
       targetFps: raw.settings?.targetFps === 30 ? 30 : 60,
       resolutionScale:
         raw.settings?.resolutionScale === 0.75
@@ -1046,7 +1048,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
       shadowsEnabled:
         typeof raw.settings?.shadowsEnabled === 'boolean'
           ? raw.settings.shadowsEnabled
-          : raw.settings?.performanceMode !== 'mobile_eco',
+          : raw.settings?.performanceMode === 'high',
       showFpsCounter:
         typeof raw.settings?.showFpsCounter === 'boolean'
           ? raw.settings.showFpsCounter
