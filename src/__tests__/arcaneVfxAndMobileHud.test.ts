@@ -80,10 +80,14 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     // Safe-area left/right anchor for virtual joystick
     expect(joystickSrc).toContain('env(safe-area-inset-left, 0px)');
 
-    // Mount badge lifted above bottom-left joystick in mobile portrait
+    // Mount badge lifted above bottom-left joystick when locked in portrait, while unlocked MONTAR/VOAR stays above right combat arc
     expect(hudPanelsSrc).toContain(
-      '`max(166px, calc(${Math.max(158, portraitBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
+      '`max(166px, calc(${Math.max(158, portraitLockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
     );
+    expect(hudPanelsSrc).toContain(
+      '`max(${portraitUnlockedBottomBase}px, calc(${Math.max(198, portraitUnlockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
+    );
+    expect(gameplayScreenSrc).toContain('isPortrait={!isLandscape}');
 
     // Balanced concentric combat arc around primary FINAL! button
     expect(hudPanelsSrc).toContain('right: isTwoHand ? 144 : 132');

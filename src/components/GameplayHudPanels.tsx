@@ -1756,6 +1756,7 @@ export interface MountControlsClusterProps {
   dragonMount: DragonMountHudState | null;
   isCompactLandscape: boolean;
   isMobilePortrait?: boolean;
+  isPortrait?: boolean;
   hudButtonScale?: number;
   hudOpacity?: number;
   swapped?: boolean;
@@ -1778,6 +1779,7 @@ export const MountControlsCluster = memo(function MountControlsCluster({
   dragonMount,
   isCompactLandscape,
   isMobilePortrait = false,
+  isPortrait = false,
   hudButtonScale = 1,
   hudOpacity = 0.92,
   swapped = false,
@@ -1797,20 +1799,32 @@ export const MountControlsCluster = memo(function MountControlsCluster({
 }: MountControlsClusterProps) {
   if (!dragonMount) return null;
 
-  const scale =
-    (isCompactLandscape ? 0.82 : isMobilePortrait ? 0.92 : 1) *
-    Math.max(0.75, Math.min(1.25, hudButtonScale));
-  const opacity = Math.max(0.55, Math.min(1, hudOpacity));
-  const sideProp = isMobilePortrait ? (swapped ? 'right' : 'left') : (swapped ? 'left' : 'right');
-  const sideBase = isMobilePortrait ? 18 : 216;
-  const sideOffset = sideProp === 'left' ? sideBase + offsetX : sideBase - offsetX;
-  const bottomBase = isCompactLandscape ? 22 : 24;
-  const bottomOffset = bottomBase - offsetY;
-  const portraitBottomOffset = 166 - offsetY;
-
   const isLockedStage = !dragonMount.unlocked;
   const isBlockedArea = dragonMount.unlocked && !dragonMount.canMountHere && !dragonMount.mounted;
   const mountDisabled = isLockedStage || isBlockedArea;
+  const portraitMode = isMobilePortrait || isPortrait;
+  const lockedAboveJoystick = portraitMode && isLockedStage;
+  const unlockedPortraitAboveArc = portraitMode && !isLockedStage;
+
+  const scale =
+    (isCompactLandscape ? 0.82 : isMobilePortrait ? 0.88 : 1) *
+    Math.max(0.75, Math.min(1.25, hudButtonScale));
+  const opacity = Math.max(0.55, Math.min(1, hudOpacity));
+  const sideProp = lockedAboveJoystick
+    ? swapped
+      ? 'right'
+      : 'left'
+    : swapped
+      ? 'left'
+      : 'right';
+  const sideBase = lockedAboveJoystick ? 18 : unlockedPortraitAboveArc ? 14 : 216;
+  const sideOffset = sideProp === 'left' ? sideBase + offsetX : sideBase - offsetX;
+  const bottomBase = isCompactLandscape ? 22 : 24;
+  const bottomOffset = bottomBase - offsetY;
+  const portraitLockedBottomOffset = 166 - offsetY;
+  const portraitUnlockedBottomBase = isMobilePortrait ? 208 : 234;
+  const portraitUnlockedBottomOffset = portraitUnlockedBottomBase - offsetY;
+
   const mountTitle = isLockedStage
     ? `${dragonMount.dragonName}: ${dragonMount.unlockRequirementLabel}`
     : isBlockedArea
@@ -1828,10 +1842,12 @@ export const MountControlsCluster = memo(function MountControlsCluster({
         sideProp === 'left' ? 'items-start origin-bottom-left' : 'items-end origin-bottom-right'
       }`}
       style={{
-        [sideProp]: `max(${isMobilePortrait ? 16 : 12}px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
-        bottom: isMobilePortrait
-          ? `max(166px, calc(${Math.max(158, portraitBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`
-          : `max(20px, calc(${Math.max(16, bottomOffset)}px + env(safe-area-inset-bottom, 0px)))`,
+        [sideProp]: `max(${portraitMode ? 14 : 12}px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
+        bottom: lockedAboveJoystick
+          ? `max(166px, calc(${Math.max(158, portraitLockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`
+          : unlockedPortraitAboveArc
+            ? `max(${portraitUnlockedBottomBase}px, calc(${Math.max(198, portraitUnlockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`
+            : `max(20px, calc(${Math.max(16, bottomOffset)}px + env(safe-area-inset-bottom, 0px)))`,
         opacity: Math.max(0.84, opacity),
         transform: `scale(${scale})`,
       }}

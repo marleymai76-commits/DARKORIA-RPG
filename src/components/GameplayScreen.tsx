@@ -216,12 +216,13 @@ export function GameplayScreen({
   const syncDragonLevel = syncDragonState?.level ?? 1;
   const syncDragonTraining = syncDragonState?.training;
   useEffect(() => {
-    if (!syncDragonId || !syncDragonUnlocked) return;
-    engineRef.current?.syncActiveDragon({
+    if (!syncDragonId || !syncDragonUnlocked || !engineRef.current) return;
+    engineRef.current.syncActiveDragon({
       dragonId: syncDragonId,
       level: syncDragonLevel,
       training: syncDragonTraining,
     });
+    setHud(engineRef.current.getHudSnapshot());
   }, [syncDragonId, syncDragonUnlocked, syncDragonLevel, syncDragonTraining]);
   useEffect(() => {
     const unsub = multiplayerService.subscribe(setRtSnapshot);
@@ -2727,6 +2728,7 @@ export function GameplayScreen({
             dragonMount={hud.dragonMount}
             isCompactLandscape={isCompactLandscape}
             isMobilePortrait={isMobilePortrait}
+            isPortrait={!isLandscape}
             hudButtonScale={profile.settings.hudButtonScale ?? 1}
             hudOpacity={profile.settings.hudOpacity ?? 0.92}
             swapped={Boolean(profile.settings.swapControlSides)}
@@ -2755,7 +2757,7 @@ export function GameplayScreen({
             bottom: isTouch
               ? isCompactLandscape
                 ? 'max(146px, calc(146px + env(safe-area-inset-bottom, 0px)))'
-                : isMobilePortrait && hud.dragonMount
+                : !isLandscape && hud.dragonMount && !hud.dragonMount.unlocked
                   ? 'max(226px, calc(226px + env(safe-area-inset-bottom, 0px)))'
                   : 'max(172px, calc(172px + env(safe-area-inset-bottom, 0px)))'
               : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
