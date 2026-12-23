@@ -118,13 +118,29 @@ interface ImpactFlashItem {
 interface RunicCircleItem {
   active: boolean;
   group: THREE.Group;
+  haloMesh: THREE.Mesh;
   innerMesh: THREE.Mesh;
   outerMesh: THREE.Mesh;
+  haloMat: THREE.MeshBasicMaterial;
   innerMat: THREE.MeshBasicMaterial;
   outerMat: THREE.MeshBasicMaterial;
   life: number;
   maxLife: number;
   targetRadius: number;
+}
+
+interface ArcaneLightningItem {
+  active: boolean;
+  delay: number;
+  group: THREE.Group;
+  outerMesh: THREE.Mesh;
+  coreMesh: THREE.Mesh;
+  outerMat: THREE.MeshBasicMaterial;
+  coreMat: THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+  targetLength: number;
+  flickerPhase: number;
 }
 
 interface WhirlwindItem {
@@ -209,11 +225,98 @@ function createCurvedSlashRibbonGeo(
   return geo;
 }
 
+function createBranchingLightningGeo(
+  seedVariant: number,
+  ribbonHalfWidth: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const pushRibbonSegment = (
+    pts: Array<[number, number, number]>,
+    halfWStart: number,
+    halfWEnd: number
+  ) => {
+    const startVert = positions.length / 3;
+    const count = pts.length;
+    for (let i = 0; i < count; i++) {
+      const t = i / Math.max(1, count - 1);
+      const [px, py, pz] = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(count - 1, i + 1)];
+      const dx = next[0] - prev[0];
+      const dz = next[2] - prev[2];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const hw = THREE.MathUtils.lerp(halfWStart, halfWEnd, t);
+      positions.push(px + nx * hw, py, pz + nz * hw);
+      uvs.push(t, 0);
+      positions.push(px - nx * hw, py, pz - nz * hw);
+      uvs.push(t, 1);
+      if (i < count - 1) {
+        const b = startVert + i * 2;
+        indices.push(b, b + 1, b + 2);
+        indices.push(b + 1, b + 3, b + 2);
+      }
+    }
+  };
+
+  // Deterministic jagged primary bolt along +X (0.18 -> 1.0) so center character stays unobstructed
+  const mainPts: Array<[number, number, number]> = [];
+  const segs = 10;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const x = 0.16 + t * 0.84;
+    const envelope = Math.sin(t * Math.PI);
+    const jitterZ =
+      (Math.sin(t * 19.3 + seedVariant * 2.17) * 0.095 +
+        Math.cos(t * 31.7 + seedVariant * 1.43) * 0.045) *
+      envelope;
+    const liftY = 0.04 + Math.abs(Math.sin(t * 11.4 + seedVariant)) * 0.16 * envelope;
+    mainPts.push([x, liftY, jitterZ]);
+  }
+  pushRibbonSegment(mainPts, ribbonHalfWidth, ribbonHalfWidth * 0.28);
+
+  // Two clean forked sub-branches radiating outward at ~32-46 deg
+  const branchConfigs = [
+    { attachIdx: 3, side: 1, len: 0.38, angle: 0.56 },
+    { attachIdx: 6, side: -1, len: 0.34, angle: -0.62 },
+    { attachIdx: 4, side: -1, len: 0.24, angle: -0.44 },
+  ];
+  for (let b = 0; b < branchConfigs.length; b++) {
+    const cfg = branchConfigs[b];
+    if (b === 2 && seedVariant % 2 === 0) continue;
+    const origin = mainPts[cfg.attachIdx];
+    const bPts: Array<[number, number, number]> = [];
+    const bSegs = 5;
+    for (let j = 0; j <= bSegs; j++) {
+      const bt = j / bSegs;
+      const dist = bt * cfg.len;
+      const ang = cfg.angle + Math.sin(bt * 9.5 + seedVariant + b) * 0.16;
+      const bx = origin[0] + Math.cos(ang) * dist;
+      const bz = origin[2] + Math.sin(ang) * dist;
+      const by = Math.max(0.02, origin[1] * (1 - bt * 0.55));
+      bPts.push([bx, by, bz]);
+    }
+    pushRibbonSegment(bPts, ribbonHalfWidth * 0.72, ribbonHalfWidth * 0.15);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class VfxManager3D {
   public readonly group = new THREE.Group();
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
+  private readonly disposableTextures: THREE.Texture[] = [];
 
   // Pre-allocated Zero-GC Projectile Pool (shared geometries + recycled materials)
   private readonly projectilePool: ProjectilePoolSlot[] = [];
@@ -239,6 +342,7 @@ export class VfxManager3D {
   private readonly scorchPool: ScorchPoolItem[] = [];
   private readonly flashPool: ImpactFlashItem[] = [];
   private readonly runicCirclePool: RunicCircleItem[] = [];
+  private readonly lightningPool: ArcaneLightningItem[] = [];
   private readonly whirlwindPool: WhirlwindItem[] = [];
   private readonly meteorPool: ArcaneMeteorItem[] = [];
   private readonly telegraphPool: Array<{
@@ -655,16 +759,103 @@ export class VfxManager3D {
       this.flashPool.push({ active: false, sprite, mat, life: 0, maxLife: 0.14, maxScale: 1.6 });
     }
 
-    // 8. Pre-allocate Glowing Runic Ground Circles (4 simultaneous — Chuva Arcana, Nova do Abismo, Égide Sagrada)
+    // 8. Pre-allocate Layered Glowing Runic Ground Circles (4 simultaneous — outer rune ring + soft radial halo + inner runes)
+    const outerRuneCanvas = document.createElement('canvas');
+    outerRuneCanvas.width = 512;
+    outerRuneCanvas.height = 512;
+    const orCtx = outerRuneCanvas.getContext('2d');
+    if (orCtx) {
+      orCtx.clearRect(0, 0, 512, 512);
+      orCtx.translate(256, 256);
+
+      // Transparent inner window (r < 146) keeps center character crisp & unobstructed
+      const bandGrad = orCtx.createRadialGradient(0, 0, 146, 0, 0, 252);
+      bandGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      bandGrad.addColorStop(0.32, 'rgba(255,255,255,0.2)');
+      bandGrad.addColorStop(0.68, 'rgba(255,255,255,0.26)');
+      bandGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      orCtx.fillStyle = bandGrad;
+      orCtx.beginPath();
+      orCtx.arc(0, 0, 252, 0, Math.PI * 2);
+      orCtx.fill();
+
+      orCtx.strokeStyle = 'rgba(255,255,255,0.92)';
+      orCtx.lineWidth = 3.2;
+      orCtx.beginPath();
+      orCtx.arc(0, 0, 232, 0, Math.PI * 2);
+      orCtx.stroke();
+
+      orCtx.strokeStyle = 'rgba(255,255,255,0.68)';
+      orCtx.lineWidth = 2;
+      orCtx.beginPath();
+      orCtx.arc(0, 0, 186, 0, Math.PI * 2);
+      orCtx.stroke();
+
+      orCtx.strokeStyle = 'rgba(255,255,255,0.88)';
+      orCtx.lineWidth = 2.2;
+      for (let k = 0; k < 32; k++) {
+        const a = (Math.PI * 2 * k) / 32;
+        orCtx.save();
+        orCtx.rotate(a);
+        orCtx.beginPath();
+        orCtx.moveTo(192, -4);
+        orCtx.lineTo(222, 0);
+        orCtx.lineTo(192, 4);
+        if (k % 2 === 0) {
+          orCtx.moveTo(208, -7);
+          orCtx.lineTo(208, 7);
+        }
+        orCtx.stroke();
+        orCtx.restore();
+      }
+    }
+    const arcaneOuterRuneTexture = new THREE.CanvasTexture(outerRuneCanvas);
+    arcaneOuterRuneTexture.colorSpace = THREE.SRGBColorSpace;
+    this.disposableTextures.push(arcaneOuterRuneTexture);
+
+    const haloCanvas = document.createElement('canvas');
+    haloCanvas.width = 256;
+    haloCanvas.height = 256;
+    const hCtx = haloCanvas.getContext('2d');
+    if (hCtx) {
+      hCtx.clearRect(0, 0, 256, 256);
+      hCtx.translate(128, 128);
+      const hg = hCtx.createRadialGradient(0, 0, 42, 0, 0, 126);
+      hg.addColorStop(0, 'rgba(255,255,255,0)');
+      hg.addColorStop(0.45, 'rgba(255,255,255,0.28)');
+      hg.addColorStop(0.75, 'rgba(255,255,255,0.16)');
+      hg.addColorStop(1, 'rgba(255,255,255,0)');
+      hCtx.fillStyle = hg;
+      hCtx.beginPath();
+      hCtx.arc(0, 0, 126, 0, Math.PI * 2);
+      hCtx.fill();
+    }
+    const arcaneHaloTexture = new THREE.CanvasTexture(haloCanvas);
+    arcaneHaloTexture.colorSpace = THREE.SRGBColorSpace;
+    this.disposableTextures.push(arcaneHaloTexture);
+
     const runePlaneGeo = this.trackGeo(new THREE.PlaneGeometry(2, 2));
     runePlaneGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 4; i++) {
       const grp = new THREE.Group();
       grp.visible = false;
+      const haloMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: arcaneHaloTexture,
+          color: 0x9333ea,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+      );
       const innerMat = this.trackMat(
         new THREE.MeshBasicMaterial({
           map: textures.arcaneRuneCircleTexture,
-          color: 0xa855f7,
+          color: 0xc084fc,
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
@@ -676,8 +867,8 @@ export class VfxManager3D {
       );
       const outerMat = this.trackMat(
         new THREE.MeshBasicMaterial({
-          map: textures.arcaneRuneCircleTexture,
-          color: 0x38bdf8,
+          map: arcaneOuterRuneTexture,
+          color: 0x7c3aed,
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
@@ -687,23 +878,83 @@ export class VfxManager3D {
           polygonOffsetUnits: -3,
         })
       );
+      const haloMesh = new THREE.Mesh(runePlaneGeo, haloMat);
+      haloMesh.position.y = 0.05;
+      haloMesh.scale.setScalar(1.26);
       const innerMesh = new THREE.Mesh(runePlaneGeo, innerMat);
-      innerMesh.position.y = 0.06;
+      innerMesh.position.y = 0.065;
+      innerMesh.scale.setScalar(0.95);
       const outerMesh = new THREE.Mesh(runePlaneGeo, outerMat);
-      outerMesh.position.y = 0.075;
-      outerMesh.scale.setScalar(1.08);
-      grp.add(innerMesh, outerMesh);
+      outerMesh.position.y = 0.08;
+      outerMesh.scale.setScalar(1.13);
+      grp.add(haloMesh, innerMesh, outerMesh);
       this.group.add(grp);
       this.runicCirclePool.push({
         active: false,
         group: grp,
+        haloMesh,
         innerMesh,
         outerMesh,
+        haloMat,
         innerMat,
         outerMat,
         life: 0,
         maxLife: 1.2,
         targetRadius: 4.5,
+      });
+    }
+
+    // 8b. Pre-allocate Zero-GC Branching Purple Lightning Arc Pool (16 simultaneous forked arcs)
+    const lightningVariants = 4;
+    const lightningOuterGeos: THREE.BufferGeometry[] = [];
+    const lightningCoreGeos: THREE.BufferGeometry[] = [];
+    for (let v = 0; v < lightningVariants; v++) {
+      lightningOuterGeos.push(this.trackGeo(createBranchingLightningGeo(v + 1, 0.11)));
+      lightningCoreGeos.push(this.trackGeo(createBranchingLightningGeo(v + 1, 0.036)));
+    }
+    for (let i = 0; i < 16; i++) {
+      const variantIdx = i % lightningVariants;
+      const grp = new THREE.Group();
+      grp.visible = false;
+      const outerMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: textures.slashGradientTexture,
+          color: 0xa855f7,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const coreMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: textures.slashGradientTexture,
+          color: 0xf5d0fe,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const outerMesh = new THREE.Mesh(lightningOuterGeos[variantIdx], outerMat);
+      const coreMesh = new THREE.Mesh(lightningCoreGeos[variantIdx], coreMat);
+      coreMesh.position.y = 0.015;
+      grp.add(outerMesh, coreMesh);
+      this.group.add(grp);
+      this.lightningPool.push({
+        active: false,
+        delay: 0,
+        group: grp,
+        outerMesh,
+        coreMesh,
+        outerMat,
+        coreMat,
+        life: 0,
+        maxLife: 0.34,
+        targetLength: 4.5,
+        flickerPhase: i * 1.7,
       });
     }
 
@@ -1159,35 +1410,35 @@ export class VfxManager3D {
   ): void {
     const p = this.allocParticle();
     p.active = true;
-    p.x = wx + (Math.random() - 0.5) * 0.26;
-    p.y = wy + (Math.random() - 0.5) * 0.16;
-    p.z = wz + (Math.random() - 0.5) * 0.26;
-    p.vx = (Math.random() - 0.5) * 0.65;
-    p.vy = 0.25 + Math.random() * 0.45;
-    p.vz = (Math.random() - 0.5) * 0.65;
-    p.size = 0.42 + tier * 0.08 + Math.random() * 0.22;
-    setHdrBloomColor(p.color, Math.random() > 0.45 ? glowHex : primaryHex, 1.48, 0.15);
-    p.maxLife = 0.34 + tier * 0.03;
+    p.x = wx + (Math.random() - 0.5) * 0.24;
+    p.y = wy + (Math.random() - 0.5) * 0.14;
+    p.z = wz + (Math.random() - 0.5) * 0.24;
+    p.vx = (Math.random() - 0.5) * 0.55;
+    p.vy = 0.22 + Math.random() * 0.38;
+    p.vz = (Math.random() - 0.5) * 0.55;
+    p.size = 0.34 + tier * 0.065 + Math.random() * 0.16;
+    setHdrBloomColor(p.color, Math.random() > 0.35 ? glowHex : primaryHex, 1.42, 0.16);
+    p.maxLife = 0.32 + tier * 0.028;
     p.life = p.maxLife;
-    p.gravity = -0.35;
-    p.swirl = 1.4;
+    p.gravity = -0.3;
+    p.swirl = 1.25;
 
     if (tier >= 2) {
       const s = this.allocSmoke();
       s.active = true;
       s.x = wx;
-      s.y = wy - 0.08;
+      s.y = wy - 0.06;
       s.z = wz;
-      s.vx = (Math.random() - 0.5) * 0.3;
-      s.vy = 0.35 + Math.random() * 0.35;
-      s.vz = (Math.random() - 0.5) * 0.3;
-      s.startSize = 0.34 + tier * 0.05;
-      s.endSize = 0.78 + tier * 0.12;
+      s.vx = (Math.random() - 0.5) * 0.24;
+      s.vy = 0.28 + Math.random() * 0.28;
+      s.vz = (Math.random() - 0.5) * 0.24;
+      s.startSize = 0.24 + tier * 0.035;
+      s.endSize = 0.52 + tier * 0.08;
       s.angle = Math.random() * Math.PI * 2;
-      s.spin = (Math.random() - 0.5) * 1.6;
-      s.color.set(primaryHex).multiplyScalar(0.55);
-      s.maxLife = 0.42;
-      s.life = 0.42;
+      s.spin = (Math.random() - 0.5) * 1.4;
+      s.color.set(primaryHex).multiplyScalar(0.45);
+      s.maxLife = 0.36;
+      s.life = 0.36;
     }
   }
 
@@ -1292,10 +1543,41 @@ export class VfxManager3D {
     slot.group.visible = true;
     slot.group.position.set(wx, 0, wz);
     slot.group.scale.setScalar(radius * 0.3);
-    setHdrBloomColor(slot.innerMat.color, primaryHex, 1.45, 0.12);
-    setHdrBloomColor(slot.outerMat.color, secondaryHex, 1.38, 0.12);
-    slot.innerMat.opacity = 0.92;
-    slot.outerMat.opacity = 0.85;
+    setHdrBloomColor(slot.haloMat.color, primaryHex, 1.15, 0.08);
+    setHdrBloomColor(slot.innerMat.color, primaryHex, 1.48, 0.14);
+    setHdrBloomColor(slot.outerMat.color, secondaryHex, 1.4, 0.12);
+    slot.haloMat.opacity = 0.56;
+    slot.innerMat.opacity = 0.94;
+    slot.outerMat.opacity = 0.88;
+  }
+
+  public spawnArcaneLightning(
+    wx: number,
+    wz: number,
+    yaw: number,
+    length: number,
+    outerHex = '#9333EA',
+    coreHex = '#F5D0FE',
+    duration = 0.36,
+    delay = 0
+  ): void {
+    let slot = this.lightningPool.find((l) => !l.active);
+    if (!slot) {
+      slot = this.lightningPool.reduce((a, b) => (a.life < b.life ? a : b));
+    }
+    slot.active = true;
+    slot.delay = Math.max(0, delay);
+    slot.life = duration;
+    slot.maxLife = duration;
+    slot.targetLength = Math.max(1.2, length);
+    slot.group.position.set(wx, 0.16, wz);
+    slot.group.rotation.set(0, yaw, 0);
+    slot.group.scale.set(slot.targetLength * 0.5, 1, slot.targetLength * 0.5);
+    setHdrBloomColor(slot.outerMat.color, outerHex, 1.45, 0.12);
+    setHdrBloomColor(slot.coreMat.color, coreHex, 1.75, 0.22);
+    slot.outerMat.opacity = 0.92;
+    slot.coreMat.opacity = 0.98;
+    slot.group.visible = delay <= 0;
   }
 
   public spawnWhirlwind(wx: number, wz: number, radius: number, duration = 0.62): void {
@@ -1447,9 +1729,24 @@ export class VfxManager3D {
       const cz = pz + Math.sin(aimAngle) * circleDist;
       const circleRadius = 4.9;
 
-      this.spawnRunicCircle(cx, cz, '#A855F7', '#38BDF8', circleRadius, 1.35);
+      this.spawnRunicCircle(cx, cz, '#A855F7', '#C084FC', circleRadius, 1.35);
       this.spawnLocalRing(cx, cz, '#C084FC', 0.8, circleRadius * 1.05, 0.48);
-      this.spawnBurst3D(px, 1.1, pz, '#38BDF8', 14, 6.4, 1.05, 5.0);
+      this.spawnBurst3D(px, 1.1, pz, '#C084FC', 14, 6.4, 1.05, 5.0);
+
+      // Radiate 5 branching purple lightning arcs outward around the circle perimeter
+      for (let b = 0; b < 5; b++) {
+        const arcYaw = (b / 5) * Math.PI * 2 + Math.random() * 0.45;
+        this.spawnArcaneLightning(
+          cx,
+          cz,
+          arcYaw,
+          circleRadius * 1.12,
+          '#9333EA',
+          '#F5D0FE',
+          0.42,
+          b * 0.055
+        );
+      }
 
       // Rain 11 staggered glowing purple meteors/bolts down into the runic circle
       const meteorCount = 11;
@@ -1464,7 +1761,7 @@ export class VfxManager3D {
           mz,
           delay,
           m % 3 === 0 ? '#C084FC' : '#9333EA',
-          m % 2 === 0 ? '#38BDF8' : '#E879F9'
+          m % 2 === 0 ? '#E879F9' : '#F5D0FE'
         );
       }
 
@@ -1473,13 +1770,28 @@ export class VfxManager3D {
       this.pendingFlashZ = cz;
       this.pendingFlashEnergy = 10.5;
     } else if (heroId === 'morvan') {
-      // 'Apocalipse do Oráculo': Giant Violet Runic Circle + Dual AOE Shockwaves + Void Pillar + Explosive Shadow Orbs
+      // 'Apocalipse do Oráculo': Giant Violet Runic Circle + Branching Lightning Arcs + Dual AOE Shockwaves + Explosive Shadow Orbs
       this.spawnRunicCircle(px, pz, '#9333EA', '#E879F9', 7.4, 1.45);
       this.spawnLocalRing(px, pz, '#C084FC', 0.7, 7.6, 0.52);
       this.spawnLocalRing(px, pz, '#A855F7', 1.2, 5.4, 0.38);
       this.spawnEnergyPillar(px, pz, '#A855F7', 3.1, 0.78);
       this.spawnBurst3D(px, 1.35, pz, '#E879F9', 16, 7.2, 1.15, 5.4);
       this.spawnDeathSmokeAndEnergy(px, pz, '#C084FC', true);
+
+      // 6 radial branching violet lightning arcs surging outward while keeping Morvan clearly readable at center
+      for (let b = 0; b < 6; b++) {
+        const arcYaw = (b / 6) * Math.PI * 2 + Math.random() * 0.32;
+        this.spawnArcaneLightning(
+          px,
+          pz,
+          arcYaw,
+          7.6,
+          b % 2 === 0 ? '#9333EA' : '#A855F7',
+          '#F5D0FE',
+          0.46,
+          b * 0.045
+        );
+      }
 
       // Summon 9 explosive violet shadow orbs slamming down in a spiral around Morvan
       const orbBurstCount = 9;
@@ -1503,13 +1815,25 @@ export class VfxManager3D {
       this.pendingFlashZ = pz;
       this.pendingFlashEnergy = 11.5;
     } else if (heroId === 'ryker') {
-      // 'Passo Sombrio / Execução Silenciosa': Crimson & Deep-Violet Execution Circle + Razor Shockwaves + Shadow Smoke + Spark Burst
-      this.spawnRunicCircle(px, pz, '#EF4444', '#7E22CE', 5.8, 1.2);
+      // 'Passo Sombrio / Execução Silenciosa': Crimson & Deep-Violet Execution Circle + Razor Shockwaves + Lightning Arcs
+      this.spawnRunicCircle(px, pz, '#EF4444', '#A855F7', 5.8, 1.2);
       this.spawnLocalRing(px, pz, '#F43F5E', 0.5, 6.2, 0.36);
       this.spawnLocalRing(px, pz, '#DC2626', 0.9, 4.4, 0.26);
       this.spawnBurst3D(px, 1.15, pz, '#FB7185', 16, 8.0, 0.9, 4.5);
       this.spawnDeathSmokeAndEnergy(px, pz, '#F43F5E', true);
       this.spawnImpactFlash(px, 1.1, pz, '#EF4444', 4.2);
+      for (let b = 0; b < 4; b++) {
+        this.spawnArcaneLightning(
+          px,
+          pz,
+          (b / 4) * Math.PI * 2 + 0.3,
+          5.6,
+          '#9333EA',
+          '#FDA4AF',
+          0.32,
+          b * 0.03
+        );
+      }
       this.pendingFlashColor = 0xef4444;
       this.pendingFlashX = px;
       this.pendingFlashZ = pz;
@@ -2062,7 +2386,7 @@ export class VfxManager3D {
       }
     }
 
-    // 2. Glowing Arcane Runic Ground Circles ('Chuva Arcana', 'Nova do Abismo', 'Égide Sagrada')
+    // 2. Layered Glowing Arcane Runic Ground Circles ('Chuva Arcana', 'Nova do Abismo', 'Égide Sagrada')
     for (let i = 0; i < this.runicCirclePool.length; i++) {
       const c = this.runicCirclePool[i];
       if (!c.active) continue;
@@ -2074,17 +2398,44 @@ export class VfxManager3D {
       }
       const prog = THREE.MathUtils.clamp(1 - c.life / Math.max(0.01, c.maxLife), 0, 1);
       const openEase = Math.min(1, prog / 0.16);
-      const fadeOut = prog > 0.72 ? 1 - (prog - 0.72) / 0.28 : 1;
-      const pulse = 0.85 + Math.sin(prog * Math.PI * 10) * 0.15;
+      const fadeOut = prog > 0.7 ? 1 - (prog - 0.7) / 0.3 : 1;
+      const pulse = 0.86 + Math.sin(prog * Math.PI * 10) * 0.14;
       const curScale = Math.max(
         0.1,
         safeFinite(c.targetRadius * (0.35 + (1 - Math.pow(1 - openEase, 3)) * 0.65), 1)
       );
       c.group.scale.setScalar(curScale);
-      c.innerMesh.rotation.y += dt * 1.45;
-      c.outerMesh.rotation.y -= dt * 0.95;
-      c.innerMat.opacity = 0.88 * fadeOut * pulse;
-      c.outerMat.opacity = 0.76 * fadeOut;
+      c.innerMesh.rotation.y += dt * 1.35;
+      c.outerMesh.rotation.y -= dt * 0.92;
+      c.haloMat.opacity = 0.52 * fadeOut * (0.9 + Math.sin(prog * Math.PI * 6) * 0.1);
+      c.innerMat.opacity = 0.9 * fadeOut * pulse;
+      c.outerMat.opacity = 0.84 * fadeOut;
+    }
+
+    // 2b. Branching Purple Lightning Arcs
+    for (let i = 0; i < this.lightningPool.length; i++) {
+      const l = this.lightningPool[i];
+      if (!l.active) continue;
+      if (l.delay > 0) {
+        l.delay -= dt;
+        if (l.delay <= 0) {
+          l.group.visible = true;
+        }
+        continue;
+      }
+      l.life -= dt;
+      if (l.life <= 0) {
+        l.active = false;
+        l.group.visible = false;
+        continue;
+      }
+      const prog = THREE.MathUtils.clamp(1 - l.life / Math.max(0.01, l.maxLife), 0, 1);
+      const reach = Math.min(1, 0.38 + prog * 2.2);
+      const fade = Math.max(0, 1 - Math.pow(prog, 1.45));
+      const flicker = 0.68 + 0.32 * Math.sin((prog * 48) + l.flickerPhase);
+      l.group.scale.set(l.targetLength * reach, 1, l.targetLength * (0.85 + reach * 0.15));
+      l.outerMat.opacity = 0.88 * fade * flicker;
+      l.coreMat.opacity = 0.98 * fade * flicker;
     }
 
     // 3. Falling Purple Arcane Meteors / Lightning Bolts ('Chuva Arcana')
@@ -2110,6 +2461,16 @@ export class VfxManager3D {
         m.group.visible = false;
         this.spawnImpactFlash(m.targetX, 0.75, m.targetZ, m.secondaryHex, 2.75);
         this.spawnLocalRing(m.targetX, m.targetZ, m.colorHex, 0.25, 2.25, 0.34);
+        this.spawnArcaneLightning(
+          m.targetX,
+          m.targetZ,
+          Math.random() * Math.PI * 2,
+          2.6,
+          m.colorHex,
+          m.secondaryHex,
+          0.28,
+          0
+        );
         this.spawnScorchDecal(m.targetX, m.targetZ, m.colorHex, 1.05, 1.15);
         this.spawnBurst3D(m.targetX, 0.45, m.targetZ, m.colorHex, 9, 6.4, 1.15, 9.2);
         this.spawnBurst3D(m.targetX, 0.55, m.targetZ, m.secondaryHex, 5, 4.8, 0.85, 6.0);
@@ -2330,5 +2691,6 @@ export class VfxManager3D {
     this.currTelegraphs.clear();
     this.disposableGeos.forEach((g) => g.dispose());
     this.disposableMats.forEach((m) => m.dispose());
+    this.disposableTextures.forEach((t) => t.dispose());
   }
 }

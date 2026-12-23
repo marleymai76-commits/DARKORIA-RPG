@@ -330,38 +330,109 @@ export class WorldTransitions3D {
       this.group.add(npcGroup);
     }
 
-    // 4. Circular Runic Battle Perimeter Ring (hidden during exploration, shown in battle)
-    const battleRingColor = new THREE.Color('#a855f7');
+    // 4. Circular Runic Battle Perimeter Ring (layered additive purple rune ring + soft gradient veil, zero flat dark circle)
+    const battleRingColor = new THREE.Color('#c084fc');
+    const brCanvas = document.createElement('canvas');
+    brCanvas.width = 512;
+    brCanvas.height = 512;
+    const brCtx = brCanvas.getContext('2d');
+    if (brCtx) {
+      brCtx.clearRect(0, 0, 512, 512);
+      brCtx.translate(256, 256);
+
+      const haloGrad = brCtx.createRadialGradient(0, 0, 178, 0, 0, 254);
+      haloGrad.addColorStop(0, 'rgba(168,85,247,0)');
+      haloGrad.addColorStop(0.55, 'rgba(192,132,252,0.28)');
+      haloGrad.addColorStop(0.82, 'rgba(216,180,254,0.22)');
+      haloGrad.addColorStop(1, 'rgba(168,85,247,0)');
+      brCtx.fillStyle = haloGrad;
+      brCtx.beginPath();
+      brCtx.arc(0, 0, 254, 0, Math.PI * 2);
+      brCtx.fill();
+
+      brCtx.strokeStyle = 'rgba(245,208,254,0.92)';
+      brCtx.lineWidth = 3.5;
+      brCtx.beginPath();
+      brCtx.arc(0, 0, 232, 0, Math.PI * 2);
+      brCtx.stroke();
+
+      brCtx.strokeStyle = 'rgba(192,132,252,0.72)';
+      brCtx.lineWidth = 2;
+      brCtx.beginPath();
+      brCtx.arc(0, 0, 212, 0, Math.PI * 2);
+      brCtx.stroke();
+
+      brCtx.strokeStyle = 'rgba(233,213,255,0.85)';
+      brCtx.lineWidth = 2;
+      for (let k = 0; k < 32; k++) {
+        const a = (Math.PI * 2 * k) / 32;
+        brCtx.save();
+        brCtx.rotate(a);
+        brCtx.beginPath();
+        brCtx.moveTo(216, -4);
+        brCtx.lineTo(228, 0);
+        brCtx.lineTo(216, 4);
+        brCtx.stroke();
+        brCtx.restore();
+      }
+    }
+    const brTexture = new THREE.CanvasTexture(brCanvas);
+    brTexture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(brTexture);
+
+    const wallCanvas = document.createElement('canvas');
+    wallCanvas.width = 64;
+    wallCanvas.height = 128;
+    const wCtx = wallCanvas.getContext('2d');
+    if (wCtx) {
+      const wg = wCtx.createLinearGradient(0, 128, 0, 0);
+      wg.addColorStop(0, 'rgba(216,180,254,0.55)');
+      wg.addColorStop(0.35, 'rgba(168,85,247,0.22)');
+      wg.addColorStop(1, 'rgba(147,51,234,0)');
+      wCtx.fillStyle = wg;
+      wCtx.fillRect(0, 0, 64, 128);
+    }
+    const wallTexture = new THREE.CanvasTexture(wallCanvas);
+    wallTexture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(wallTexture);
+
     const battleRingMat = this.trackMat(
       new THREE.MeshBasicMaterial({
+        map: brTexture,
         color: battleRingColor,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.85,
         side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
     const battleWallMat = this.trackMat(
       new THREE.MeshBasicMaterial({
+        map: wallTexture,
         color: battleRingColor,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.24,
         side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     this.battleRingFloorMesh = new THREE.Mesh(
-      this.trackGeo(new THREE.RingGeometry(0.95, 1.0, 48)),
+      this.trackGeo(new THREE.PlaneGeometry(2.08, 2.08)),
       battleRingMat
     );
     this.battleRingFloorMesh.rotation.x = -Math.PI / 2;
-    this.battleRingFloorMesh.position.y = 0.18;
+    this.battleRingFloorMesh.position.y = 0.12;
 
     this.battleRingWallMesh = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(1.0, 1.0, 2.8, 48, 1, true)),
+      this.trackGeo(new THREE.CylinderGeometry(1.0, 1.0, 2.6, 48, 1, true)),
       battleWallMat
     );
-    this.battleRingWallMesh.position.y = 1.4;
+    this.battleRingWallMesh.position.y = 1.3;
 
     this.battleRingGroup.add(this.battleRingFloorMesh, this.battleRingWallMesh);
     this.battleRingGroup.visible = false;

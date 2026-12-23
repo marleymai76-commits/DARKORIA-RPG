@@ -33,6 +33,8 @@ export interface EconomyApiResult {
   signature?: string;
   txId?: string;
   error?: string;
+  errorDetail?: string;
+  httpStatus?: number;
   hydratedSeed?: boolean;
   serverBalances?: ServerWalletBalances;
   bag?: Record<string, number>;
@@ -92,12 +94,29 @@ async function postEconomy<T extends EconomyApiResult>(
   try {
     const res = await executeFetch(true);
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (res.status >= 500) {
+    const detail = typeof data.message === 'string' ? data.message : undefined;
+    const hasStructuredServerError = typeof data.error === 'string' && data.error.length > 0;
+    const isUnavailableEndpointResponse =
+      res.status >= 500 ||
+      (!data.ok &&
+        !hasStructuredServerError &&
+        (res.status === 404 || res.status === 405 || res.ok));
+    if (isUnavailableEndpointResponse) {
       return {
         ok: false,
         offline: true,
         persistenceStatus: 'local_offline',
-        error: typeof data.error === 'string' ? data.error : `http_${res.status}`,
+        httpStatus: res.status,
+        error: hasStructuredServerError
+          ? (data.error as string)
+          : res.status >= 500
+            ? `http_${res.status}`
+            : 'endpoint_unavailable',
+        errorDetail:
+          detail ??
+          (res.status >= 500
+            ? `HTTP ${res.status}`
+            : `Endpoint da API indisponível (HTTP ${res.status})`),
       } as T;
     }
     if (!res.ok || !data.ok) {
@@ -105,7 +124,9 @@ async function postEconomy<T extends EconomyApiResult>(
         ok: false,
         offline: false,
         persistenceStatus: 'server_synced',
-        error: typeof data.error === 'string' ? data.error : `http_${res.status}`,
+        httpStatus: res.status,
+        error: hasStructuredServerError ? (data.error as string) : `http_${res.status}`,
+        errorDetail: detail ?? `HTTP ${res.status}`,
         serverBalances: data.serverBalances as ServerWalletBalances | undefined,
         bag: data.bag as Record<string, number> | undefined,
         unlockedRecipes: Array.isArray(data.unlockedRecipes)
@@ -117,14 +138,18 @@ async function postEconomy<T extends EconomyApiResult>(
       ...data,
       ok: true,
       offline: false,
+      httpStatus: res.status,
       persistenceStatus: 'server_synced',
     } as T;
-  } catch {
+  } catch (err) {
+    const errorDetail = err instanceof Error ? err.message : String(err ?? 'network_error');
+    console.error('[EconomyAPI] Network/fetch error:', { path, playerId, error: err });
     return {
       ok: false,
       offline: true,
       persistenceStatus: 'local_offline',
       error: 'offline_fallback',
+      errorDetail,
     } as T;
   }
 }

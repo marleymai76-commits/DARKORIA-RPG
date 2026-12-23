@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
   CheckCircle2,
@@ -204,7 +205,7 @@ export function BattlePassScreen({
       {/* Header */}
       <header className="border-b border-amber-500/30 bg-gradient-to-b from-[#1A1128] to-[#0D0A16] px-4 sm:px-6 py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => {
@@ -216,17 +217,19 @@ export function BattlePassScreen({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-amber-300 font-bold">
-                <Crown className="w-3.5 h-3.5 text-amber-400" />
-                <span>Passe de Batalha Sazonal</span>
-                <span className="text-slate-500">·</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] uppercase tracking-widest text-amber-300 font-bold">
+                <span className="inline-flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>Passe de Batalha Sazonal</span>
+                </span>
+                <span className="text-slate-500 hidden sm:inline">·</span>
                 <span className="inline-flex items-center gap-1 text-sky-300">
-                  <Clock className="w-3 h-3" />
+                  <Clock className="w-3 h-3 shrink-0" />
                   {seasonCountdown}
                 </span>
               </div>
-              <h1 className="font-display text-lg sm:text-2xl font-extrabold text-amber-100 truncate">
+              <h1 className="font-display text-base sm:text-xl md:text-2xl font-extrabold text-amber-100 leading-tight break-words">
                 {BATTLE_PASS_SEASON_TITLE}
               </h1>
             </div>
@@ -300,20 +303,25 @@ export function BattlePassScreen({
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         {feedback && (
           <div
+            role={feedback.ok ? 'status' : 'alert'}
             className={`rounded-xl px-4 py-3 border flex items-center justify-between gap-3 text-xs sm:text-sm ${
               feedback.ok
                 ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-100'
                 : 'bg-red-950/60 border-red-500/40 text-red-100'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{feedback.message}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              {feedback.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 text-red-300" />
+              )}
+              <span className="break-words">{feedback.message}</span>
             </div>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+              className="text-xs font-bold text-slate-300 hover:text-white cursor-pointer shrink-0"
             >
               Fechar
             </button>

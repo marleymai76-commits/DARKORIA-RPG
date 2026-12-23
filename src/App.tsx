@@ -51,7 +51,9 @@ import {
   BATTLE_PASS_PREMIUM_COST_CRYSTALS,
   BATTLE_PASS_SOVEREIGN_TITLE_ID,
   BATTLE_PASS_TIERS,
+  claimPendingBattlePassLocally,
   EndgameDragonChestReward,
+  getBattlePassRewardForLevel,
   getPendingBonusChestsCount,
   normalizeBattlePassState,
   rollEndgameDragonChestReward,
@@ -108,6 +110,7 @@ import {
   MAX_EQUIPMENT_LEVEL,
   RARITY_META,
   resolveDefaultTargetSlot,
+  rollChestEquipment,
 } from './data/equipment';
 import { getMaxEquipmentSlotsFromTier } from './data/premiumEconomy';
 import { getHeroUpgradeCost, HERO_MAP, HERO_MAX_LEVEL } from './data/heroes';
@@ -270,6 +273,7 @@ export default function App() {
   const lastRemoteWalletRef = useRef<{ crystals: number; coins: number } | null>(null);
   const lastFirestoreCrystalsSyncAtRef = useRef<number>(0);
   const lastServerEconomyMutationAtRef = useRef<number>(0);
+  const lastOptimisticBpClaimAtRef = useRef<number>(0);
   const explicitLoginInProgressRef = useRef<boolean>(false);
   const inFlightClaimsRef = useRef<Set<string>>(new Set());
   const notifiedIncubationRef = useRef<Set<string>>(new Set());
@@ -555,6 +559,13 @@ export default function App() {
       Boolean(options?.fromPassiveHydrate) &&
       lastFirestoreCrystalsSyncAtRef.current > lastServerEconomyMutationAtRef.current &&
       lastRemoteWalletRef.current !== null;
+    const preserveOptimisticBpWallet =
+      Boolean(options?.fromPassiveHydrate) &&
+      lastOptimisticBpClaimAtRef.current > lastServerEconomyMutationAtRef.current;
+
+    if (preserveOptimisticBpWallet) {
+      return;
+    }
 
     setProfile((prev) => {
       const prevEco = normalizeEconomyState(prev.economy);
@@ -4433,35 +4444,181 @@ export default function App() {
     }
   };
 
+  const extractTechnicalErrorInfo = (
+    err: unknown
+  ): { code: string; message: string } => {
+    if (err && typeof err === 'object') {
+      const rec = err as { code?: unknown; message?: unknown; name?: unknown };
+      const code =
+        typeof rec.code === 'string' && rec.code
+          ? rec.code
+          : typeof rec.name === 'string' && rec.name
+            ? rec.name
+            : 'unknown_error';
+      const message =
+        typeof rec.message === 'string' && rec.message
+          ? rec.message
+          : String(err);
+      return { code, message };
+    }
+    return {
+      code: 'unknown_error',
+      message: typeof err === 'string' ? err : String(err ?? 'Erro desconhecido'),
+    };
+  };
+
+  const describeBattlePassErrorDetail = (
+    apiRes?: Pick<EconomyApiResult, 'error' | 'errorDetail' | 'httpStatus' | 'offline'> | null,
+    err?: unknown
+  ): string => {
+    if (err) {
+      const { code, message } = extractTechnicalErrorInfo(err);
+      if (
+        code.includes('permission') ||
+        message.includes('Missing or insufficient permissions')
+      ) {
+        return 'permissão Firebase';
+      }
+      if (code.includes('unavailable') || message.toLowerCase().includes('network')) {
+        return 'falha de ligação';
+      }
+      return code !== 'unknown_error' ? code : 'erro inesperado';
+    }
+    if (!apiRes) return 'falha de ligação';
+    if (
+      apiRes.error === 'endpoint_unavailable' ||
+      apiRes.error === 'http_404' ||
+      apiRes.httpStatus === 404
+    ) {
+      return 'servidor de progressão indisponível';
+    }
+    if (apiRes.offline) return 'falha de ligação ao servidor';
+    switch (apiRes.error) {
+      case 'firebase_auth_required':
+      case 'forbidden_account_access':
+      case 'account_ownership_mismatch':
+      case 'invalid_session':
+      case 'session_expired':
+        return 'sessão ou permissão Firebase';
+      case 'invalid_bp_level':
+        return 'recompensa ou nível inválido';
+      case 'no_pending_rewards':
+      case 'no_pending_bonus_chest':
+        return 'progresso ainda não sincronizado no servidor';
+      case 'bp_level_not_reached':
+        return 'nível ainda não sincronizado no servidor';
+      case 'bp_premium_required':
+        return 'Passe Dracônico não validado no servidor';
+      case 'bp_reward_already_claimed':
+        return 'recompensa já resgatada';
+      case 'duplicate_transaction':
+        return 'requisição duplicada';
+      default:
+        return apiRes.httpStatus
+          ? `${apiRes.error ?? 'erro'} (HTTP ${apiRes.httpStatus})`
+          : (apiRes.error ?? 'falha de ligação');
+    }
+  };
+
+  const markPendingBattlePassSync = (playerId: string, reason: string) => {
+    try {
+      window.localStorage.setItem(
+        'darkoria_pending_bp_sync_v1',
+        JSON.stringify({
+          playerId,
+          reason,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Non-fatal in restricted storage/iframe previews
+    }
+  };
+
+  const trySyncBattlePassCloud = async (
+    nextProfile: PlayerProfile,
+    fallbackReason?: string
+  ): Promise<{ synced: boolean; errorCode?: string; errorMessage?: string }> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser || !activeUser.uid || !activeUser.emailVerified) {
+      markPendingBattlePassSync(
+        nextProfile.playerId,
+        fallbackReason ?? 'unauthenticated_or_unverified'
+      );
+      return {
+        synced: false,
+        errorCode: 'auth_required',
+        errorMessage: 'Utilizador não autenticado no Firebase Auth para gravação na nuvem.',
+      };
+    }
+
+    try {
+      await syncCloudProfile(activeUser, nextProfile, {
+        guildId: activeGuildIdRef.current,
+        guildTag: activeGuildTagRef.current,
+        force: true,
+      });
+      try {
+        window.localStorage.removeItem('darkoria_pending_bp_sync_v1');
+      } catch {
+        // Ignore storage errors
+      }
+      return { synced: true };
+    } catch (cloudErr) {
+      const { code, message } = extractTechnicalErrorInfo(cloudErr);
+      console.error('[BattlePass] Falha ao gravar no Firestore:', {
+        code,
+        message,
+        uid: activeUser.uid,
+        playerId: nextProfile.playerId,
+        error: cloudErr,
+      });
+      markPendingBattlePassSync(nextProfile.playerId, `${code}: ${message}`);
+      return { synced: false, errorCode: code, errorMessage: message };
+    }
+  };
+
   const handleClaimBattlePassReward = async (
     level: number,
     track: 'free' | 'premium'
   ): Promise<{ ok: boolean; message: string }> => {
-    const tier = BATTLE_PASS_TIERS.find((t) => t.level === level);
-    if (!tier) return { ok: false, message: 'Nível de Passe inválido.' };
+    const safeLevel = Math.floor(Number(level) || 0);
+    if (safeLevel < 1) {
+      console.error('[BattlePass] Nível inválido ao resgatar recompensa individual:', {
+        code: 'invalid_bp_level',
+        message: `Nível inválido: ${level}`,
+        level,
+        track,
+      });
+      return { ok: false, message: 'Nível de Passe inválido (recompensa inválida).' };
+    }
+    if (safeLevel > BATTLE_PASS_MAX_LEVEL) {
+      return handleClaimBonusBattlePassChest();
+    }
+
+    const reward = getBattlePassRewardForLevel(safeLevel, track);
     const bp = normalizeBattlePassState(profile.battlePass);
-    if (bp.level < level) return { ok: false, message: 'Nível ainda não alcançado.' };
+    if (bp.level < safeLevel) return { ok: false, message: 'Nível ainda não alcançado.' };
     if (track === 'premium' && !bp.isPremium) {
       return { ok: false, message: 'Desbloqueie o Passe Dracônico para resgatar esta trilha.' };
     }
     const claimedArr = track === 'free' ? bp.claimedFreeLevels : bp.claimedPremiumLevels;
-    if (claimedArr.includes(level)) {
+    if (claimedArr.includes(safeLevel)) {
       return { ok: false, message: 'Recompensa já resgatada.' };
     }
 
-    const claimKey = `bp_claim:${level}:${track}`;
+    const claimKey = `bp_claim:${safeLevel}:${track}`;
     if (inFlightClaimsRef.current.has(claimKey)) {
       return { ok: false, message: 'Resgate já em andamento.' };
     }
     inFlightClaimsRef.current.add(claimKey);
     try {
       const eco = normalizeEconomyState(profile.economy);
-      const reward = track === 'free' ? tier.free : tier.premium;
       const apiRes = await economyApiService.claimProgression({
         playerId: profile.playerId,
         action: 'bp_claim_reward',
         payload: {
-          level,
+          level: safeLevel,
           track,
           clientBpLevel: bp.level,
           clientBpBonusLevel: bp.bonusLevel ?? 0,
@@ -4469,24 +4626,164 @@ export default function App() {
           maxEquipmentSlots: eco.maxEquipmentSlots,
         },
       });
+
       if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
-        applyServerEconomySnapshot(apiRes);
+        const detail = describeBattlePassErrorDetail(apiRes);
+        const isRecoverableEndpointFallback =
+          Boolean(apiRes.offline) ||
+          apiRes.error === 'endpoint_unavailable' ||
+          apiRes.error === 'http_404' ||
+          apiRes.httpStatus === 404;
+        const logPayload = {
+          code: apiRes.error ?? 'unknown_error',
+          message: apiRes.errorDetail ?? detail,
+          httpStatus: apiRes.httpStatus ?? null,
+          offline: Boolean(apiRes.offline),
+          level: safeLevel,
+          track,
+          playerId: profile.playerId,
+          uid: auth.currentUser?.uid ?? null,
+        };
+        if (isRecoverableEndpointFallback) {
+          console.warn('[BattlePass] Endpoint indisponível ao resgatar recompensa individual; usando fallback:', logPayload);
+        } else {
+          console.error('[BattlePass] Erro ao resgatar recompensa individual:', logPayload);
+        }
+
+        if (apiRes.error === 'bp_reward_already_claimed') {
+          applyServerEconomySnapshot(apiRes);
+          return { ok: false, message: 'Recompensa já resgatada.' };
+        }
+        if (apiRes.error === 'bp_premium_required' && !bp.isPremium) {
+          return {
+            ok: false,
+            message: 'Desbloqueie o Passe Dracônico para resgatar esta trilha.',
+          };
+        }
+
+        // Safe optimistic local fallback for preview/offline/server-desync
+        const computeFallbackSingle = (base: PlayerProfile): {
+          applied: PlayerProfile | null;
+          alreadyClaimed: boolean;
+        } => {
+          const currBp = normalizeBattlePassState(base.battlePass);
+          if (currBp.level < safeLevel) return { applied: null, alreadyClaimed: false };
+          if (track === 'premium' && !currBp.isPremium) {
+            return { applied: null, alreadyClaimed: false };
+          }
+          const arr = track === 'free' ? currBp.claimedFreeLevels : currBp.claimedPremiumLevels;
+          if (arr.includes(safeLevel)) return { applied: null, alreadyClaimed: true };
+
+          const currEco = normalizeEconomyState(base.economy);
+          let nextCoins = base.coins;
+          let nextCrystals = base.crystals;
+          let nextEssence = base.campaign.elementalEssence;
+          let nextFragments = base.campaign.ancestralFragments ?? 0;
+          let nextUnlockedHeroes = [...base.unlockedHeroes];
+          let nextTitle = base.equippedTitleId;
+          const nextBag = { ...currEco.bag };
+          let nextInventory = base.inventory;
+
+          if (reward.kind === 'coins') nextCoins += reward.amount ?? 0;
+          else if (reward.kind === 'crystals') nextCrystals += reward.amount ?? 0;
+          else if (reward.kind === 'essence') nextEssence += reward.amount ?? 0;
+          else if (reward.kind === 'fragments') nextFragments += reward.amount ?? 0;
+          else if (reward.kind === 'bag_item' && reward.bagItemId) {
+            nextBag[reward.bagItemId] = Math.min(
+              999,
+              (nextBag[reward.bagItemId] ?? 0) + Math.max(1, reward.amount ?? 1)
+            );
+          } else if (reward.kind === 'chest') {
+            if (nextInventory.length < currEco.maxEquipmentSlots) {
+              nextInventory = [
+                rollChestEquipment(reward.chestTier ?? 'hunter'),
+                ...nextInventory,
+              ];
+            } else {
+              nextCoins += 250;
+            }
+          } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
+            const tpl = EQUIPMENT_TEMPLATE_MAP[reward.equipmentTemplateId];
+            if (tpl && nextInventory.length < currEco.maxEquipmentSlots) {
+              nextInventory = [instantiateEquipment(tpl, 1), ...nextInventory];
+            } else {
+              nextCoins += 450;
+            }
+          } else if (reward.kind === 'hero_unlock' && reward.heroId) {
+            if (!nextUnlockedHeroes.includes(reward.heroId)) {
+              nextUnlockedHeroes = [...nextUnlockedHeroes, reward.heroId];
+            } else if ((reward.duplicateCrystals ?? 0) > 0) {
+              nextCrystals += reward.duplicateCrystals ?? 0;
+            }
+            if (reward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
+              nextTitle = BATTLE_PASS_SOVEREIGN_TITLE_ID;
+            }
+          }
+
+          return {
+            alreadyClaimed: false,
+            applied: {
+              ...base,
+              coins: nextCoins,
+              crystals: nextCrystals,
+              unlockedHeroes: nextUnlockedHeroes,
+              equippedTitleId: nextTitle,
+              inventory: nextInventory,
+              campaign: {
+                ...base.campaign,
+                elementalEssence: nextEssence,
+                ancestralFragments: nextFragments,
+              },
+              economy: { ...currEco, bag: nextBag },
+              battlePass: {
+                ...currBp,
+                claimedFreeLevels:
+                  track === 'free'
+                    ? [...currBp.claimedFreeLevels, safeLevel].sort((a, b) => a - b)
+                    : currBp.claimedFreeLevels,
+                claimedPremiumLevels:
+                  track === 'premium'
+                    ? [...currBp.claimedPremiumLevels, safeLevel].sort((a, b) => a - b)
+                    : currBp.claimedPremiumLevels,
+              },
+            },
+          };
+        };
+
+        const syncSnap = computeFallbackSingle(latestProfileRef.current);
+        if (syncSnap.alreadyClaimed) {
+          return { ok: false, message: 'Recompensa já resgatada.' };
+        }
+        if (syncSnap.applied) {
+          const appliedNow = syncSnap.applied;
+          setProfile((prev) => {
+            if (prev === latestProfileRef.current) return appliedNow;
+            return computeFallbackSingle(prev).applied ?? prev;
+          });
+          lastOptimisticBpClaimAtRef.current = Date.now();
+          playerRepository.saveProfile(appliedNow);
+          markPendingBattlePassSync(profile.playerId, detail);
+          const cloudSync = await trySyncBattlePassCloud(appliedNow, detail);
+          return {
+            ok: true,
+            message: cloudSync.synced
+              ? `Recompensa resgatada e sincronizada na nuvem: ${reward.label}!`
+              : `Recompensa resgatada (modo local — ${detail}): ${reward.label}!`,
+          };
+        }
         return {
           ok: false,
-          message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para resgatar recompensas do Passe.'
-            : apiRes.error === 'bp_reward_already_claimed'
-              ? 'Recompensa já resgatada.'
-              : 'Não foi possível validar o resgate no servidor.',
+          message: `Não foi possível resgatar a recompensa (${detail}).`,
         };
       }
 
+      let syncedProfile: PlayerProfile | null = null;
       setProfile((prev) => {
         const currBp = normalizeBattlePassState(prev.battlePass);
-        if (currBp.level < level) return prev;
+        if (currBp.level < safeLevel) return prev;
         if (track === 'premium' && !currBp.isPremium) return prev;
         const arr = track === 'free' ? currBp.claimedFreeLevels : currBp.claimedPremiumLevels;
-        if (arr.includes(level)) return prev;
+        if (arr.includes(safeLevel)) return prev;
 
         let nextProfile = prev;
         if (reward.kind === 'hero_unlock' && reward.heroId) {
@@ -4547,21 +4844,27 @@ export default function App() {
           economy: apiRes.bag
             ? { ...prevEco, bag: { ...apiRes.bag } }
             : prevEco,
-        };
-
-        return {
-          ...nextProfile,
           battlePass: {
             ...currBp,
             claimedFreeLevels:
-              track === 'free' ? [...currBp.claimedFreeLevels, level] : currBp.claimedFreeLevels,
+              track === 'free'
+                ? [...currBp.claimedFreeLevels, safeLevel].sort((a, b) => a - b)
+                : currBp.claimedFreeLevels,
             claimedPremiumLevels:
               track === 'premium'
-                ? [...currBp.claimedPremiumLevels, level]
+                ? [...currBp.claimedPremiumLevels, safeLevel].sort((a, b) => a - b)
                 : currBp.claimedPremiumLevels,
           },
         };
+        syncedProfile = nextProfile;
+        return nextProfile;
       });
+
+      if (syncedProfile) {
+        lastServerEconomyMutationAtRef.current = Date.now();
+        void trySyncBattlePassCloud(syncedProfile);
+      }
+
       return {
         ok: true,
         message:
@@ -4572,6 +4875,20 @@ export default function App() {
                 ? `${reward.label} resgatados! Visite Heróis e Meus Dragões.`
                 : `${reward.label} resgatado! Visite Meus Dragões para incubar o ovo.`
               : `Recompensa resgatada: ${reward.label}!`,
+      };
+    } catch (err) {
+      const detail = describeBattlePassErrorDetail(null, err);
+      const tech = extractTechnicalErrorInfo(err);
+      console.error('[BattlePass] Exceção ao resgatar recompensa individual:', {
+        code: tech.code,
+        message: tech.message,
+        level: safeLevel,
+        track,
+        error: err,
+      });
+      return {
+        ok: false,
+        message: `Não foi possível resgatar a recompensa (${detail}).`,
       };
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
@@ -4607,43 +4924,101 @@ export default function App() {
           clientBpBonusLevel: bp.bonusLevel ?? 0,
         },
       });
-      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
-        applyServerEconomySnapshot(apiRes);
-        return {
-          ok: false,
-          message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para abrir o Baú Dracônico.'
-            : 'Nenhum Baú Dracônico pendente validado no servidor.',
+
+      const usedFallback = !apiRes.ok || apiRes.persistenceStatus !== 'server_synced';
+      let fallbackDetail = '';
+      if (usedFallback) {
+        fallbackDetail = describeBattlePassErrorDetail(apiRes);
+        const isRecoverableEndpointFallback =
+          Boolean(apiRes.offline) ||
+          apiRes.error === 'endpoint_unavailable' ||
+          apiRes.error === 'http_404' ||
+          apiRes.httpStatus === 404;
+        const logPayload = {
+          code: apiRes.error ?? 'unknown_error',
+          message: apiRes.errorDetail ?? fallbackDetail,
+          httpStatus: apiRes.httpStatus ?? null,
+          offline: Boolean(apiRes.offline),
+          nextChestIndex,
+          bpLevel: bp.level,
+          bpBonusLevel: bp.bonusLevel ?? 0,
+          playerId: profile.playerId,
+          uid: auth.currentUser?.uid ?? null,
         };
+        if (isRecoverableEndpointFallback) {
+          console.warn('[BattlePass] Endpoint indisponível ao abrir Baú Dracônico Bónus; usando fallback:', logPayload);
+        } else {
+          console.error('[BattlePass] Erro ao abrir Baú Dracônico Bónus no servidor:', logPayload);
+        }
       }
 
-      const reward = apiRes.chest ?? rollEndgameDragonChestReward(nextChestIndex);
+      const reward =
+        !usedFallback && apiRes.chest
+          ? apiRes.chest
+          : rollEndgameDragonChestReward(nextChestIndex);
 
-      setProfile((prev) => {
-        const currBp = normalizeBattlePassState(prev.battlePass);
-        if (getPendingBonusChestsCount(currBp) <= 0) return prev;
-        const prevEco = normalizeEconomyState(prev.economy);
-        const balances = apiRes.serverBalances;
+      const computeBonusChestProfile = (base: PlayerProfile): PlayerProfile | null => {
+        const currBp = normalizeBattlePassState(base.battlePass);
+        if (getPendingBonusChestsCount(currBp) <= 0) return null;
+        const prevEco = normalizeEconomyState(base.economy);
+        const balances = !usedFallback ? apiRes.serverBalances : undefined;
+        const nextBag =
+          !usedFallback && apiRes.bag
+            ? { ...apiRes.bag }
+            : {
+                ...prevEco.bag,
+                spc_enchant_stone: Math.min(
+                  999,
+                  (prevEco.bag['spc_enchant_stone'] ?? 0) + reward.enchantStones
+                ),
+              };
         return {
-          ...prev,
-          coins: balances ? Math.max(0, balances.coins) : prev.coins + reward.coins,
+          ...base,
+          coins: balances ? Math.max(0, balances.coins) : base.coins + reward.coins,
           campaign: {
-            ...prev.campaign,
+            ...base.campaign,
             elementalEssence: balances
               ? Math.max(0, balances.essences)
-              : prev.campaign.elementalEssence + reward.elementalEssence,
+              : base.campaign.elementalEssence + reward.elementalEssence,
             ancestralFragments: balances
               ? Math.max(0, balances.fragments)
-              : (prev.campaign.ancestralFragments ?? 0) + reward.ancestralFragments,
+              : (base.campaign.ancestralFragments ?? 0) + reward.ancestralFragments,
           },
-          economy: apiRes.bag ? { ...prevEco, bag: { ...apiRes.bag } } : prevEco,
+          economy: { ...prevEco, bag: nextBag },
           battlePass: {
             ...currBp,
             claimedBonusLevels:
-              apiRes.battlePass?.claimedBonusLevels ?? (currBp.claimedBonusLevels ?? 0) + 1,
+              !usedFallback && apiRes.battlePass?.claimedBonusLevels !== undefined
+                ? apiRes.battlePass.claimedBonusLevels
+                : (currBp.claimedBonusLevels ?? 0) + 1,
           },
         };
+      };
+
+      const nextBonusProfile = computeBonusChestProfile(latestProfileRef.current);
+      if (!nextBonusProfile) {
+        return {
+          ok: false,
+          message: 'Nenhum Baú Dracônico pendente disponível.',
+        };
+      }
+
+      setProfile((prev) => {
+        if (prev === latestProfileRef.current) return nextBonusProfile;
+        return computeBonusChestProfile(prev) ?? prev;
       });
+
+      let syncedFallbackToCloud = false;
+      if (usedFallback) {
+        lastOptimisticBpClaimAtRef.current = Date.now();
+        playerRepository.saveProfile(nextBonusProfile);
+        markPendingBattlePassSync(profile.playerId, fallbackDetail);
+        const cloudSync = await trySyncBattlePassCloud(nextBonusProfile, fallbackDetail);
+        syncedFallbackToCloud = cloudSync.synced;
+      } else {
+        lastServerEconomyMutationAtRef.current = Date.now();
+        void trySyncBattlePassCloud(nextBonusProfile);
+      }
 
       const parts = [
         `+${reward.coins} Ouro`,
@@ -4656,7 +5031,23 @@ export default function App() {
       return {
         ok: true,
         reward,
-        message: `Baú Dracônico #${reward.bonusLevelIndex} aberto: ${parts.join(' · ')}!`,
+        message: usedFallback
+          ? syncedFallbackToCloud
+            ? `Baú Dracônico #${reward.bonusLevelIndex} aberto e sincronizado na nuvem: ${parts.join(' · ')}!`
+            : `Baú Dracônico #${reward.bonusLevelIndex} aberto (modo local — ${fallbackDetail}): ${parts.join(' · ')}!`
+          : `Baú Dracônico #${reward.bonusLevelIndex} aberto: ${parts.join(' · ')}!`,
+      };
+    } catch (err) {
+      const detail = describeBattlePassErrorDetail(null, err);
+      const tech = extractTechnicalErrorInfo(err);
+      console.error('[BattlePass] Exceção ao abrir Baú Dracônico Bónus:', {
+        code: tech.code,
+        message: tech.message,
+        error: err,
+      });
+      return {
+        ok: false,
+        message: `Não foi possível abrir o Baú Dracônico (${detail}).`,
       };
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
@@ -4667,16 +5058,16 @@ export default function App() {
     const bp = normalizeBattlePassState(profile.battlePass);
     const freeSet = new Set(bp.claimedFreeLevels);
     const premSet = new Set(bp.claimedPremiumLevels);
-    let claimedCount = 0;
+    let pendingTierCount = 0;
 
     for (const tier of BATTLE_PASS_TIERS) {
       if (tier.level > bp.level) break;
-      if (!freeSet.has(tier.level)) claimedCount += 1;
-      if (bp.isPremium && !premSet.has(tier.level)) claimedCount += 1;
+      if (!freeSet.has(tier.level)) pendingTierCount += 1;
+      if (bp.isPremium && !premSet.has(tier.level)) pendingTierCount += 1;
     }
 
     const pendingBonus = getPendingBonusChestsCount(bp);
-    const totalPending = claimedCount + pendingBonus;
+    const totalPending = pendingTierCount + pendingBonus;
     if (totalPending === 0) {
       return { ok: false, message: 'Nenhuma recompensa pendente para resgatar.' };
     }
@@ -4686,6 +5077,67 @@ export default function App() {
       return { ok: false, message: 'Resgate em lote já em andamento.' };
     }
     inFlightClaimsRef.current.add(claimKey);
+
+    const buildLocalFallbackResult = async (
+      reasonDetail: string
+    ): Promise<{ ok: boolean; message: string }> => {
+      const deps = {
+        rollChest: rollChestEquipment,
+        instantiateTemplate: (templateId: string) => {
+          const tpl = EQUIPMENT_TEMPLATE_MAP[templateId];
+          return tpl ? instantiateEquipment(tpl, 1) : null;
+        },
+        maxEquipmentSlots: normalizeEconomyState(latestProfileRef.current.economy).maxEquipmentSlots,
+      };
+      const localRes = claimPendingBattlePassLocally(latestProfileRef.current, deps);
+
+      if (localRes.claimedCount === 0) {
+        console.error('[BattlePass] Falha no fallback local ao resgatar recompensas (bp_claim_all):', {
+          reasonDetail,
+          playerId: profile.playerId,
+          bpLevel: bp.level,
+          bpBonusLevel: bp.bonusLevel ?? 0,
+        });
+        return {
+          ok: false,
+          message: `Não foi possível resgatar as recompensas (${reasonDetail}).`,
+        };
+      }
+
+      setProfile((prev) => {
+        if (prev === latestProfileRef.current) {
+          return localRes.nextProfile;
+        }
+        const reapplied = claimPendingBattlePassLocally(prev, {
+          ...deps,
+          maxEquipmentSlots: normalizeEconomyState(prev.economy).maxEquipmentSlots,
+        });
+        return reapplied.claimedCount > 0 ? reapplied.nextProfile : prev;
+      });
+
+      lastOptimisticBpClaimAtRef.current = Date.now();
+      playerRepository.saveProfile(localRes.nextProfile);
+      markPendingBattlePassSync(profile.playerId, reasonDetail);
+      const cloudSync = await trySyncBattlePassCloud(localRes.nextProfile, reasonDetail);
+
+      const extras: string[] = [];
+      if (localRes.coinsDelta > 0) extras.push(`+${localRes.coinsDelta} Ouro`);
+      if (localRes.crystalsDelta > 0) extras.push(`+${localRes.crystalsDelta} Cristais`);
+      if (localRes.bonusChests.length > 0) {
+        extras.push(`${localRes.bonusChests.length} Baú(s) Dracônico(s)`);
+      }
+      if (localRes.rolledItems.length > 0) {
+        extras.push(`${localRes.rolledItems.length} equipamento(s)`);
+      }
+      const summarySuffix = extras.length > 0 ? ` (${extras.join(' · ')})` : '';
+      return {
+        ok: true,
+        message: cloudSync.synced
+          ? `${localRes.claimedCount} recompensa(s) resgatada(s) e sincronizada(s) na nuvem${summarySuffix}!`
+          : `${localRes.claimedCount} recompensa(s) resgatada(s) em modo local${summarySuffix} — ${reasonDetail}; sincronização pendente.`,
+      };
+    };
+
     try {
       const eco = normalizeEconomyState(profile.economy);
       const apiRes = await economyApiService.claimProgression({
@@ -4698,74 +5150,107 @@ export default function App() {
           maxEquipmentSlots: eco.maxEquipmentSlots,
         },
       });
+
       if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
-        applyServerEconomySnapshot(apiRes);
-        return {
-          ok: false,
-          message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para resgatar as recompensas do Passe.'
-            : 'Não foi possível resgatar as recompensas no servidor.',
+        const detail = describeBattlePassErrorDetail(apiRes);
+        const isRecoverableEndpointFallback =
+          Boolean(apiRes.offline) ||
+          apiRes.error === 'endpoint_unavailable' ||
+          apiRes.error === 'http_404' ||
+          apiRes.httpStatus === 404;
+        const logPayload = {
+          code: apiRes.error ?? 'unknown_error',
+          message: apiRes.errorDetail ?? detail,
+          httpStatus: apiRes.httpStatus ?? null,
+          offline: Boolean(apiRes.offline),
+          persistenceStatus: apiRes.persistenceStatus,
+          playerId: profile.playerId,
+          uid: auth.currentUser?.uid ?? null,
+          bpLevel: bp.level,
+          bpBonusLevel: bp.bonusLevel ?? 0,
+          totalPending,
         };
+        if (isRecoverableEndpointFallback) {
+          console.warn(
+            '[BattlePass] Endpoint do servidor indisponível (bp_claim_all); aplicando fallback nuvem/local:',
+            logPayload
+          );
+        } else {
+          console.error('[BattlePass] Erro ao resgatar recompensas no servidor (bp_claim_all):', logPayload);
+        }
+        return await buildLocalFallbackResult(detail);
       }
 
       const preRolledChests: EndgameDragonChestReward[] = apiRes.bonusChests ?? [];
+      const serverFreeSet = new Set(apiRes.battlePass?.claimedFreeLevels ?? []);
+      const serverPremSet = new Set(apiRes.battlePass?.claimedPremiumLevels ?? []);
+      const hasGranularServerBp = Boolean(apiRes.battlePass);
 
-      setProfile((prev) => {
-        let curr = prev;
+      const computeServerSyncedProfile = (base: PlayerProfile): {
+        nextProfile: PlayerProfile;
+        deltaChests: EndgameDragonChestReward[];
+        grantedCount: number;
+      } => {
+        let curr = base;
         const currBp = normalizeBattlePassState(curr.battlePass);
         const nextFree = new Set(currBp.claimedFreeLevels);
         const nextPrem = new Set(currBp.claimedPremiumLevels);
 
-        for (const tier of BATTLE_PASS_TIERS) {
-          if (tier.level > currBp.level) break;
-          if (!nextFree.has(tier.level)) {
-            if (tier.free.kind === 'hero_unlock' && tier.free.heroId) {
-              if (!curr.unlockedHeroes.includes(tier.free.heroId)) {
-                curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, tier.free.heroId] };
+        for (let lvl = 1; lvl <= currBp.level && lvl <= BATTLE_PASS_MAX_LEVEL; lvl++) {
+          const freeReward = getBattlePassRewardForLevel(lvl, 'free');
+          const serverConfirmedFree = !hasGranularServerBp || serverFreeSet.has(lvl);
+          if (!nextFree.has(lvl) && serverConfirmedFree) {
+            if (freeReward.kind === 'hero_unlock' && freeReward.heroId) {
+              if (!curr.unlockedHeroes.includes(freeReward.heroId)) {
+                curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, freeReward.heroId] };
               }
             }
-            if (tier.free.kind === 'bag_item' && tier.free.bagItemId && !apiRes.bag) {
+            if (freeReward.kind === 'bag_item' && freeReward.bagItemId && !apiRes.bag) {
               const ecoTmp = normalizeEconomyState(curr.economy);
-              const qty = Math.max(1, tier.free.amount ?? 1);
+              const qty = Math.max(1, freeReward.amount ?? 1);
               curr = {
                 ...curr,
                 economy: {
                   ...ecoTmp,
                   bag: {
                     ...ecoTmp.bag,
-                    [tier.free.bagItemId]: (ecoTmp.bag[tier.free.bagItemId] ?? 0) + qty,
+                    [freeReward.bagItemId]: (ecoTmp.bag[freeReward.bagItemId] ?? 0) + qty,
                   },
                 },
               };
             }
-            nextFree.add(tier.level);
+            nextFree.add(lvl);
           }
-          if (currBp.isPremium && !nextPrem.has(tier.level)) {
-            if (tier.premium.kind === 'hero_unlock' && tier.premium.heroId) {
-              if (!curr.unlockedHeroes.includes(tier.premium.heroId)) {
-                curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, tier.premium.heroId] };
+
+          const premReward = getBattlePassRewardForLevel(lvl, 'premium');
+          const serverConfirmedPrem = !hasGranularServerBp || serverPremSet.has(lvl);
+          if (currBp.isPremium && !nextPrem.has(lvl) && serverConfirmedPrem) {
+            if (premReward.kind === 'hero_unlock' && premReward.heroId) {
+              if (!curr.unlockedHeroes.includes(premReward.heroId)) {
+                curr = { ...curr, unlockedHeroes: [...curr.unlockedHeroes, premReward.heroId] };
               }
-              if (tier.premium.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
+              if (premReward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
                 curr = { ...curr, equippedTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID };
               }
             }
-            if (tier.premium.kind === 'bag_item' && tier.premium.bagItemId && !apiRes.bag) {
+            if (premReward.kind === 'bag_item' && premReward.bagItemId && !apiRes.bag) {
               const ecoTmp = normalizeEconomyState(curr.economy);
-              const qty = Math.max(1, tier.premium.amount ?? 1);
+              const qty = Math.max(1, premReward.amount ?? 1);
               curr = {
                 ...curr,
                 economy: {
                   ...ecoTmp,
                   bag: {
                     ...ecoTmp.bag,
-                    [tier.premium.bagItemId]: (ecoTmp.bag[tier.premium.bagItemId] ?? 0) + qty,
+                    [premReward.bagItemId]: (ecoTmp.bag[premReward.bagItemId] ?? 0) + qty,
                   },
                 },
               };
             }
-            nextPrem.add(tier.level);
+            nextPrem.add(lvl);
           }
         }
+
         if (apiRes.unlockedHeroes && apiRes.unlockedHeroes.length > 0) {
           curr = {
             ...curr,
@@ -4783,7 +5268,7 @@ export default function App() {
         }
         const currEco = normalizeEconomyState(curr.economy);
         const balances = apiRes.serverBalances;
-        return {
+        curr = {
           ...curr,
           coins: balances ? Math.max(0, balances.coins) : curr.coins,
           crystals: balances ? Math.max(0, balances.crystals) : curr.crystals,
@@ -4804,24 +5289,73 @@ export default function App() {
               (currBp.claimedBonusLevels ?? 0) + preRolledChests.length,
           },
         };
+
+        // Reconcile any client-earned levels/bonus chests not yet tracked by server maxJump
+        const remainingLocal = claimPendingBattlePassLocally(curr, {
+          rollChest: rollChestEquipment,
+          instantiateTemplate: (templateId) => {
+            const tpl = EQUIPMENT_TEMPLATE_MAP[templateId];
+            return tpl ? instantiateEquipment(tpl, 1) : null;
+          },
+          maxEquipmentSlots: normalizeEconomyState(curr.economy).maxEquipmentSlots,
+        });
+        if (remainingLocal.claimedCount > 0) {
+          return {
+            nextProfile: remainingLocal.nextProfile,
+            deltaChests: remainingLocal.bonusChests,
+            grantedCount: (apiRes.claimedCount ?? 0) + remainingLocal.claimedCount,
+          };
+        }
+        return {
+          nextProfile: curr,
+          deltaChests: [],
+          grantedCount: apiRes.claimedCount ?? totalPending,
+        };
+      };
+
+      const syncedResult = computeServerSyncedProfile(latestProfileRef.current);
+      setProfile((prev) => {
+        if (prev === latestProfileRef.current) return syncedResult.nextProfile;
+        return computeServerSyncedProfile(prev).nextProfile;
       });
 
-      const finalCount = apiRes.claimedCount ?? totalPending;
-      if (preRolledChests.length > 0) {
-        const totalCoins = preRolledChests.reduce((acc, c) => acc + c.coins, 0);
-        const totalEss = preRolledChests.reduce((acc, c) => acc + c.elementalEssence, 0);
-        const totalStones = preRolledChests.reduce((acc, c) => acc + c.enchantStones, 0);
-        const totalFrags = preRolledChests.reduce((acc, c) => acc + c.ancestralFragments, 0);
+      const finalProfile = syncedResult.nextProfile;
+      const deltaBonusChests = syncedResult.deltaChests;
+      const totalGranted = syncedResult.grantedCount;
+
+      lastServerEconomyMutationAtRef.current = Date.now();
+      playerRepository.saveProfile(finalProfile);
+      void trySyncBattlePassCloud(finalProfile);
+
+      const allChests = [...preRolledChests, ...deltaBonusChests];
+      if (allChests.length > 0) {
+        const totalCoins = allChests.reduce((acc, c) => acc + c.coins, 0);
+        const totalEss = allChests.reduce((acc, c) => acc + c.elementalEssence, 0);
+        const totalStones = allChests.reduce((acc, c) => acc + c.enchantStones, 0);
+        const totalFrags = allChests.reduce((acc, c) => acc + c.ancestralFragments, 0);
         return {
           ok: true,
-          message: `${finalCount} recompensa(s) resgatadas (incl. ${preRolledChests.length} Baú(s) Dracônico(s): +${totalCoins} Ouro, +${totalEss} Essências, +${totalStones} Pedras${totalFrags > 0 ? `, +${totalFrags} Frag.` : ''})!`,
+          message: `${totalGranted} recompensa(s) resgatada(s) (incl. ${allChests.length} Baú(s) Dracônico(s): +${totalCoins} Ouro, +${totalEss} Essências, +${totalStones} Pedras${totalFrags > 0 ? `, +${totalFrags} Frag.` : ''})!`,
         };
       }
 
       return {
         ok: true,
-        message: `${finalCount} recompensa(s) do Passe de Batalha resgatadas!`,
+        message: `${totalGranted} recompensa(s) do Passe de Batalha resgatada(s)!`,
       };
+    } catch (err) {
+      const detail = describeBattlePassErrorDetail(null, err);
+      const tech = extractTechnicalErrorInfo(err);
+      console.error('[BattlePass] Exceção ao resgatar todas as recompensas (bp_claim_all):', {
+        code: tech.code,
+        message: tech.message,
+        playerId: profile.playerId,
+        uid: auth.currentUser?.uid ?? null,
+        bpLevel: bp.level,
+        bpBonusLevel: bp.bonusLevel ?? 0,
+        error: err,
+      });
+      return await buildLocalFallbackResult(detail);
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
     }
@@ -5544,40 +6078,59 @@ export default function App() {
       />
 
       {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Secondary Screens (Menu renders it docked cleanly above footer modes) */}
-      {screen !== 'splash' &&
-        screen !== 'gameplay' &&
-        screen !== 'menu' &&
-        !adminModalOpen &&
-        activeSeasonalEvents.length > 0 && (
-          <div
-            className="pointer-events-none fixed z-[75]"
-            style={{
-              left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
-              bottom: 'max(12px, calc(12px + env(safe-area-inset-bottom, 0px)))',
-            }}
-          >
-            <GlobalActiveEventsIndicator
-              activeEvents={activeSeasonalEvents}
-              serverNowMs={seasonalServerNowMs}
-              variant="lobby"
-              popoverDirection="up"
-              onSelectEvent={setSelectedSeasonalEvent}
-              onOpenChronicles={() => {
-                setSelectedSeasonalEvent(null);
-                setJournalInitialTab('threats');
-                setJournalThreatCoords(null);
-                setScreen('journal');
-              }}
-            />
-          </div>
-        )}
+      {(() => {
+        const hasBlockingModalOpen =
+          settingsOpen ||
+          googleDriveOpen ||
+          adminModalOpen ||
+          loginModalOpen ||
+          diamondMarketOpen ||
+          season2LockModalOpen ||
+          season2UnlockBannerOpen ||
+          Boolean(selectedSeasonalEvent) ||
+          Boolean(mapTransition);
+        const canShowWorldEventOverlay =
+          screen !== 'splash' && screen !== 'result' && !hasBlockingModalOpen;
 
-      {/* One-Time-Per-Occurrence World Alert Banner ("EVENTO MUNDIAL INICIADO!") */}
-      <GlobalWorldEventAlert
-        event={screen !== 'splash' && !adminModalOpen ? pendingSeasonalWorldAlert : null}
-        onViewEvent={(ev) => setSelectedSeasonalEvent(ev)}
-        onDismiss={dismissSeasonalWorldAlert}
-      />
+        return (
+          <>
+            {canShowWorldEventOverlay &&
+              screen !== 'gameplay' &&
+              screen !== 'menu' &&
+              screen !== 'battle_pass' &&
+              activeSeasonalEvents.length > 0 && (
+                <div
+                  className="pointer-events-none fixed z-30"
+                  style={{
+                    left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
+                    bottom: 'max(12px, calc(12px + env(safe-area-inset-bottom, 0px)))',
+                  }}
+                >
+                  <GlobalActiveEventsIndicator
+                    activeEvents={activeSeasonalEvents}
+                    serverNowMs={seasonalServerNowMs}
+                    variant="lobby"
+                    popoverDirection="up"
+                    onSelectEvent={setSelectedSeasonalEvent}
+                    onOpenChronicles={() => {
+                      setSelectedSeasonalEvent(null);
+                      setJournalInitialTab('threats');
+                      setJournalThreatCoords(null);
+                      setScreen('journal');
+                    }}
+                  />
+                </div>
+              )}
+
+            {/* One-Time-Per-Occurrence World Alert Banner ("EVENTO MUNDIAL INICIADO!") */}
+            <GlobalWorldEventAlert
+              event={canShowWorldEventOverlay ? pendingSeasonalWorldAlert : null}
+              onViewEvent={(ev) => setSelectedSeasonalEvent(ev)}
+              onDismiss={dismissSeasonalWorldAlert}
+            />
+          </>
+        );
+      })()}
 
       {/* Global Seasonal Event Details Modal */}
       <SeasonalEventDetailsModal

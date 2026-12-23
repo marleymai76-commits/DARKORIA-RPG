@@ -3,14 +3,12 @@ import type { User } from 'firebase/auth';
 import {
   Backpack,
   Bell,
-  BookOpen,
   CalendarDays,
   ChevronRight,
   Cloud,
   Coins,
   Compass,
   Crown,
-  Download,
   Flame,
   FlaskConical,
   Gem,
@@ -23,6 +21,7 @@ import {
   ScrollText,
   Settings,
   Shield,
+  ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
   Sword,
@@ -40,6 +39,7 @@ import {
 import { DRAGON_EGG_MAP, DRAGON_EGGS, getDragonEvolutionStage } from '../data/dragons';
 import type { ActiveSeasonalEventPayload } from '../data/globalEventLocations';
 import { HERO_MAP } from '../data/heroes';
+import { LOBBY_I18N_PT_PT, type LobbyI18nKey } from '../data/lobbyI18n';
 import { MAP_LOOKUP } from '../data/maps';
 import {
   getClaimableAchievementsCount,
@@ -273,17 +273,122 @@ export function MainMenu({
         ? 'Média'
         : 'Alta';
 
-  const handleMenuAction = (target: ScreenId | 'settings') => {
+  // Dedicated single-purpose UI handlers (no dynamic screen hijacking)
+  const handleOpenProfileScreen = () => {
     audioEngine.playUiClick();
-    if (target === 'settings') {
-      onOpenSettings();
-      return;
+    onNavigate('profile');
+  };
+
+  const handleOpenCrystalMarket = () => {
+    audioEngine.playUiClick();
+    if (onOpenDiamondMarket) {
+      onOpenDiamondMarket('vitrine', 'destaques');
+    } else {
+      onNavigate('shop');
     }
-    if (target === 'campaign' && onStartOpenWorld) {
+  };
+
+  const handleOpenAccountLoginModal = () => {
+    audioEngine.playUiClick();
+    onOpenLogin();
+  };
+
+  const handleOpenAdminPanelModal = () => {
+    audioEngine.playUiClick();
+    onOpenAdmin?.();
+  };
+
+  const handleOpenBattlePassFromHeader = () => {
+    audioEngine.playUiClick();
+    onNavigate('battle_pass');
+  };
+
+  const handleToggleNotificationsPanel = () => {
+    audioEngine.playUiClick();
+    setAudioPanelOpen(false);
+    setNotificationsOpen((v) => !v);
+  };
+
+  const handleToggleAudioPanel = () => {
+    audioEngine.playUiClick();
+    setNotificationsOpen(false);
+    setAudioPanelOpen((v) => !v);
+  };
+
+  const handleOpenSettingsModal = () => {
+    audioEngine.playUiClick();
+    onOpenSettings();
+  };
+
+  const handleOpenShopScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('shop');
+  };
+
+  const handleOpenPremiumMarket = () => {
+    audioEngine.playUiClick();
+    if (onOpenDiamondMarket) {
+      onOpenDiamondMarket('vitrine', 'destaques');
+    } else {
+      onNavigate('shop');
+    }
+  };
+
+  const handleOpenBattlePassScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('battle_pass');
+  };
+
+  const handleOpenMissionsScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('missions');
+  };
+
+  const handleOpenEventsChronicles = () => {
+    audioEngine.playUiClick();
+    if (onOpenEvents) {
+      onOpenEvents();
+    } else {
+      onNavigate('journal');
+    }
+  };
+
+  const handleToggleHeroSummaryDrawer = () => {
+    audioEngine.playUiClick();
+    setSummaryDrawerOpen((v) => !v);
+  };
+
+  const handleOpenMultiplayerScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('multiplayer');
+  };
+
+  const handleOpenSeason2OpenWorld = () => {
+    audioEngine.playUiClick();
+    if (onStartOpenWorld) {
+      onStartOpenWorld('despertar_dos_ceus');
+    } else {
+      onNavigate('world_map');
+    }
+  };
+
+  const handleOpenDragonsSanctuary = () => {
+    audioEngine.playUiClick();
+    onNavigate('dragons');
+  };
+
+  const handleEnterOpenWorld = () => {
+    audioEngine.playEpicStart();
+    if (onStartOpenWorld) {
       onStartOpenWorld();
-      return;
+    } else {
+      onNavigate('world_map');
     }
-    onNavigate(target);
+  };
+
+  const handleOpenMapModeSelector = () => {
+    audioEngine.playUiClick();
+    onNavigate('maps');
   };
 
   const handleStartPlay = () => {
@@ -304,13 +409,47 @@ export function MainMenu({
     onNavigate('campaign');
   };
 
-  const handleOpenEventsAction = () => {
+  const handleOpenInventoryAll = () => {
     audioEngine.playUiClick();
-    if (onOpenEvents) {
-      onOpenEvents();
+    onNavigate('inventory');
+  };
+
+  const handleOpenEquipmentWeapons = () => {
+    audioEngine.playUiClick();
+    if (onOpenWeapons) {
+      onOpenWeapons();
     } else {
-      onNavigate('world_map');
+      onNavigate('inventory');
     }
+  };
+
+  const handleOpenHeroBuilds = () => {
+    audioEngine.playUiClick();
+    onNavigate('characters');
+  };
+
+  const handleOpenTreasuresSanctuary = () => {
+    audioEngine.playUiClick();
+    onNavigate('treasures');
+  };
+
+  const handleOpenJournalCodex = () => {
+    audioEngine.playUiClick();
+    onNavigate('journal');
+  };
+
+  const handleOpenWorldMapScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('world_map');
+  };
+
+  const handleNotificationTarget = (target: ScreenId | 'events') => {
+    audioEngine.playUiClick();
+    if (target === 'events') {
+      handleOpenEventsChronicles();
+      return;
+    }
+    onNavigate(target);
   };
 
   const cycleQualityPreset = () => {
@@ -345,7 +484,10 @@ export function MainMenu({
 
   const leftNavItems: Array<{
     id: string;
+    i18nKey: LobbyI18nKey;
     label: string;
+    ariaLabel: string;
+    tooltip: string;
     icon: typeof ShoppingBag;
     accent: string;
     rimClass: string;
@@ -354,135 +496,145 @@ export function MainMenu({
   }> = [
     {
       id: 'shop',
-      label: 'Loja',
+      i18nKey: 'lobby.left.shop',
+      label: LOBBY_I18N_PT_PT['lobby.left.shop'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.shop'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.shop'].tooltip,
       icon: ShoppingBag,
       accent: 'text-amber-300',
       rimClass: 'darkoria-ref-rim-gold',
-      onClick: () => handleMenuAction('shop'),
+      onClick: handleOpenShopScreen,
     },
     {
       id: 'premium',
-      label: 'Menu Premium',
+      i18nKey: 'lobby.left.premium',
+      label: LOBBY_I18N_PT_PT['lobby.left.premium'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.premium'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.premium'].tooltip,
       icon: Gem,
       accent: 'text-sky-300',
       rimClass: 'darkoria-ref-rim-cyan',
-      onClick: () => {
-        audioEngine.playUiClick();
-        if (onOpenDiamondMarket) {
-          onOpenDiamondMarket('vitrine', 'destaques');
-        } else {
-          handleMenuAction('shop');
-        }
-      },
+      onClick: handleOpenPremiumMarket,
     },
     {
       id: 'battle_pass',
-      label: 'Passe DARK',
+      i18nKey: 'lobby.left.battlePass',
+      label: LOBBY_I18N_PT_PT['lobby.left.battlePass'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.battlePass'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.battlePass'].tooltip,
       icon: Crown,
       accent: 'text-purple-300',
       rimClass: 'darkoria-ref-rim-violet',
       badge: bpClaimable,
-      onClick: () => handleMenuAction('battle_pass'),
+      onClick: handleOpenBattlePassScreen,
     },
     {
       id: 'missions',
-      label: 'Missões',
+      i18nKey: 'lobby.left.missions',
+      label: LOBBY_I18N_PT_PT['lobby.left.missions'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.missions'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.missions'].tooltip,
       icon: ScrollText,
       accent: 'text-emerald-300',
       rimClass: 'darkoria-ref-rim-emerald',
       badge: claimableMissionsCount,
-      onClick: () => handleMenuAction('missions'),
+      onClick: handleOpenMissionsScreen,
     },
     {
       id: 'events',
-      label: 'Eventos',
+      i18nKey: 'lobby.left.events',
+      label: LOBBY_I18N_PT_PT['lobby.left.events'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.events'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.events'].tooltip,
       icon: CalendarDays,
       accent: 'text-rose-300',
       rimClass: 'darkoria-ref-rim-rose',
       badge: activeSeasonalEvents.length,
-      onClick: handleOpenEventsAction,
+      onClick: handleOpenEventsChronicles,
     },
   ];
 
   const primaryBottomItems: Array<{
     id: string;
+    i18nKey: LobbyI18nKey;
     label: string;
+    ariaLabel: string;
+    tooltip: string;
     icon: typeof Backpack;
     accent: string;
     onClick: () => void;
   }> = [
     {
-      id: 'vault',
-      label: 'COFRE',
+      id: 'inventory',
+      i18nKey: 'lobby.dock.inventory',
+      label: LOBBY_I18N_PT_PT['lobby.dock.inventory'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.inventory'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.dock.inventory'].tooltip,
       icon: Backpack,
       accent: 'text-sky-300',
-      onClick: () => handleMenuAction('inventory'),
+      onClick: handleOpenInventoryAll,
     },
     {
-      id: 'weapons',
-      label: 'ARMAS',
+      id: 'equipment',
+      i18nKey: 'lobby.dock.equipment',
+      label: LOBBY_I18N_PT_PT['lobby.dock.equipment'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.equipment'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.dock.equipment'].tooltip,
       icon: Sword,
       accent: 'text-rose-300',
-      onClick: () => {
-        audioEngine.playUiClick();
-        if (onOpenWeapons) {
-          onOpenWeapons();
-        } else {
-          handleMenuAction('inventory');
-        }
-      },
+      onClick: handleOpenEquipmentWeapons,
     },
     {
-      id: 'preset',
-      label: 'PREDEFINIÇÃO',
+      id: 'builds',
+      i18nKey: 'lobby.dock.builds',
+      label: LOBBY_I18N_PT_PT['lobby.dock.builds'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.builds'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.dock.builds'].tooltip,
       icon: Shield,
       accent: 'text-amber-300',
-      onClick: () => handleMenuAction('characters'),
+      onClick: handleOpenHeroBuilds,
     },
   ];
 
   const extraBottomItems: Array<{
     id: string;
+    i18nKey: LobbyI18nKey;
     label: string;
+    ariaLabel: string;
+    tooltip: string;
     icon: typeof Backpack;
     accent: string;
     onClick: () => void;
   }> = [
     {
-      id: 'lab',
-      label: 'LAB',
+      id: 'treasures',
+      i18nKey: 'lobby.dock.treasures',
+      label: LOBBY_I18N_PT_PT['lobby.dock.treasures'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.treasures'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.dock.treasures'].tooltip,
       icon: FlaskConical,
       accent: 'text-emerald-300',
-      onClick: () => handleMenuAction('treasures'),
+      onClick: handleOpenTreasuresSanctuary,
     },
-    ...(onOpenGoogleDrive
-      ? [
-          {
-            id: 'download',
-            label: 'BACKUP',
-            icon: Download,
-            accent: 'text-sky-200',
-            onClick: () => {
-              audioEngine.playUiClick();
-              onOpenGoogleDrive();
-            },
-          },
-        ]
-      : [
-          {
-            id: 'codice',
-            label: 'CÓDICE',
-            icon: BookOpen,
-            accent: 'text-amber-200',
-            onClick: () => handleMenuAction('journal'),
-          },
-        ]),
+    {
+      id: 'codice',
+      i18nKey: 'lobby.dock.journal',
+      label: LOBBY_I18N_PT_PT['lobby.dock.journal'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.journal'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.dock.journal'].tooltip,
+      icon: ScrollText,
+      accent: 'text-amber-200',
+      onClick: handleOpenJournalCodex,
+    },
     {
       id: 'map',
-      label: 'MAPA',
+      i18nKey: 'lobby.dock.worldMap',
+      label: LOBBY_I18N_PT_PT['lobby.dock.worldMap'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.worldMap'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.dock.worldMap'].tooltip,
       icon: Globe,
       accent: 'text-indigo-300',
-      onClick: () => handleMenuAction('world_map'),
+      onClick: handleOpenWorldMapScreen,
     },
   ];
 
@@ -510,9 +662,10 @@ export function MainMenu({
           <div className="flex items-center gap-1 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
             <button
               type="button"
-              onClick={() => handleMenuAction('profile')}
+              onClick={handleOpenProfileScreen}
+              data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.profile'].key}
               className="darkoria-btn-press group relative shrink-0 cursor-pointer rounded-full p-[2px] bg-gradient-to-b from-[#f9df8a] via-[#c88d2c] to-[#5e370a] shadow-[0_6px_18px_rgba(0,0,0,0.8)]"
-              aria-label={`Perfil de ${profile.playerName}, nível ${profile.accountLevel}`}
+              aria-label={`${LOBBY_I18N_PT_PT['lobby.top.profile'].ariaLabel} (${profile.playerName}, nível ${profile.accountLevel})`}
               title={`${profile.playerName} · Nível ${profile.accountLevel}`}
             >
               <HeroAvatar
@@ -529,8 +682,9 @@ export function MainMenu({
               <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                 {/* Ouro */}
                 <div
+                  data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.coins'].key}
                   className="darkoria-ref-plaque flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-sm min-w-0"
-                  title="Ouro"
+                  title={LOBBY_I18N_PT_PT['lobby.top.coins'].tooltip}
                 >
                   <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
                   <span className="font-mono-num font-bold text-amber-50 truncate">
@@ -541,16 +695,11 @@ export function MainMenu({
                 {/* Cristais (Preserva sincronização data-hud-diamonds) */}
                 <button
                   type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    if (onOpenDiamondMarket) {
-                      onOpenDiamondMarket('vitrine', 'destaques');
-                    } else {
-                      handleMenuAction('shop');
-                    }
-                  }}
+                  onClick={handleOpenCrystalMarket}
+                  data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.crystals'].key}
                   className="darkoria-ref-plaque darkoria-ref-rim-cyan darkoria-btn-press flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-sm cursor-pointer min-w-0"
-                  title="Cristais · Mercado dos Diamantes"
+                  title={LOBBY_I18N_PT_PT['lobby.top.crystals'].tooltip}
+                  aria-label={LOBBY_I18N_PT_PT['lobby.top.crystals'].ariaLabel}
                 >
                   <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
                   <span data-hud-diamonds="" className="font-mono-num font-bold text-sky-100 truncate">
@@ -578,13 +727,15 @@ export function MainMenu({
             </div>
           </div>
 
-          {/* Top-Right: Reference Square Beveled Icon Buttons (Crown, Bell, Speaker, Settings) */}
+          {/* Top-Right: Square Beveled Icon Buttons (Crown=Passe VIP, Bell=Notificações, Speaker=Áudio, Gear=Definições) */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={cycleQualityPreset}
+              data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.quality'].key}
               className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1 rounded-md darkoria-ref-bevel-btn text-[11px] font-semibold text-amber-200 cursor-pointer whitespace-nowrap"
-              title="Alternar qualidade gráfica Android (Baixa / Média / Alta)"
+              title={LOBBY_I18N_PT_PT['lobby.top.quality'].tooltip}
+              aria-label={`${LOBBY_I18N_PT_PT['lobby.top.quality'].ariaLabel}: ${qualityLabel}`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>{qualityLabel}</span>
@@ -593,66 +744,75 @@ export function MainMenu({
             {!firebaseUser ? (
               <button
                 type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  onOpenLogin();
-                }}
+                onClick={handleOpenAccountLoginModal}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.accountLink'].key}
                 className="darkoria-ref-bevel-btn darkoria-ref-rim-gold min-w-[32px] h-[32px] sm:min-w-[40px] sm:h-[40px] px-1.5 sm:px-2.5 rounded-md text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
-                title="Vincular conta Google ou E-mail"
-                aria-label="Vincular conta"
+                title={LOBBY_I18N_PT_PT['lobby.top.accountLink'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.top.accountLink'].ariaLabel}
               >
                 <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="hidden md:inline">Conta</span>
+                <span className="hidden md:inline">{LOBBY_I18N_PT_PT['lobby.top.accountLink'].label}</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => handleMenuAction('profile')}
+                onClick={handleOpenProfileScreen}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.accountCloud'].key}
                 className={`hidden xl:flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-md darkoria-ref-bevel-btn text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
                   firebaseUser.emailVerified && cloudStatus === 'synced'
                     ? 'text-emerald-300'
                     : 'text-amber-300'
                 }`}
-                title="Status da conta na nuvem"
+                title={LOBBY_I18N_PT_PT['lobby.top.accountCloud'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.top.accountCloud'].ariaLabel}
               >
                 <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span>{cloudStatus === 'synced' ? 'Nuvem' : 'Local'}</span>
+                <span>
+                  {cloudStatus === 'synced'
+                    ? LOBBY_I18N_PT_PT['lobby.top.accountCloud'].label
+                    : LOBBY_I18N_PT_PT['lobby.top.accountCloud'].shortLabel}
+                </span>
               </button>
             )}
 
-            {/* Crown Button (Admin when authorized, otherwise Passe DARK / VIP) */}
+            {isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={handleOpenAdminPanelModal}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.admin'].key}
+                className="darkoria-ref-bevel-btn darkoria-ref-rim-rose w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md text-rose-200 flex items-center justify-center cursor-pointer shrink-0"
+                title={LOBBY_I18N_PT_PT['lobby.top.admin'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.top.admin'].ariaLabel}
+              >
+                <ShieldCheck className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              </button>
+            )}
+
+            {/* Coroa -> Destino fixo e único: Passe de Batalha (nunca troca para Admin) */}
             <button
               type="button"
-              onClick={() => {
-                audioEngine.playUiClick();
-                if (isAdmin && onOpenAdmin) {
-                  onOpenAdmin();
-                } else {
-                  handleMenuAction('battle_pass');
-                }
-              }}
+              onClick={handleOpenBattlePassFromHeader}
+              data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.vipPass'].key}
               className="darkoria-ref-bevel-btn darkoria-ref-rim-gold w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md bg-gradient-to-b from-[#4a3714] to-[#261c0a] text-amber-200 flex items-center justify-center cursor-pointer shrink-0"
-              title={isAdmin && onOpenAdmin ? 'Painel Administrativo' : 'Passe DARK'}
-              aria-label={isAdmin && onOpenAdmin ? 'Abrir Painel Administrativo' : 'Passe DARK'}
+              title={LOBBY_I18N_PT_PT['lobby.top.vipPass'].tooltip}
+              aria-label={LOBBY_I18N_PT_PT['lobby.top.vipPass'].ariaLabel}
             >
               <Crown className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-amber-300 fill-amber-300/20" />
             </button>
 
-            {/* Notificações */}
+            {/* Sino -> Painel de Notificações */}
             <div className="relative z-20 shrink-0" ref={notifPanelRef}>
               <button
                 type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setAudioPanelOpen(false);
-                  setNotificationsOpen((v) => !v);
-                }}
+                onClick={handleToggleNotificationsPanel}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.notifications'].key}
                 className={`darkoria-ref-bevel-btn relative w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
                   notificationsOpen
                     ? 'darkoria-ref-rim-gold text-amber-100'
                     : 'text-amber-100'
                 }`}
-                aria-label="Notificações"
+                title={LOBBY_I18N_PT_PT['lobby.top.notifications'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.top.notifications'].ariaLabel}
                 aria-expanded={notificationsOpen}
               >
                 <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
@@ -690,11 +850,7 @@ export function MainMenu({
                           type="button"
                           onClick={() => {
                             setNotificationsOpen(false);
-                            if (n.target === 'events') {
-                              handleOpenEventsAction();
-                            } else {
-                              handleMenuAction(n.target);
-                            }
+                            handleNotificationTarget(n.target);
                           }}
                           className="w-full text-left p-2 rounded-lg bg-[#171A2B] hover:bg-[#232840] border border-amber-500/20 hover:border-amber-400/50 transition-colors cursor-pointer"
                         >
@@ -708,21 +864,19 @@ export function MainMenu({
               )}
             </div>
 
-            {/* Áudio Rápido */}
+            {/* Som -> Painel Rápido de Áudio */}
             <div className="relative z-10 shrink-0" ref={audioPanelRef}>
               <button
                 type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setNotificationsOpen(false);
-                  setAudioPanelOpen((v) => !v);
-                }}
+                onClick={handleToggleAudioPanel}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.audio'].key}
                 className={`darkoria-ref-bevel-btn w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
                   audioPanelOpen
                     ? 'darkoria-ref-rim-gold text-amber-100'
                     : 'text-amber-100'
                 }`}
-                aria-label="Áudio"
+                title={LOBBY_I18N_PT_PT['lobby.top.audio'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.top.audio'].ariaLabel}
                 aria-expanded={audioPanelOpen}
               >
                 {isAudioMuted ? (
@@ -818,13 +972,14 @@ export function MainMenu({
               )}
             </div>
 
-            {/* Configurações */}
+            {/* Definições */}
             <button
               type="button"
-              onClick={() => handleMenuAction('settings')}
+              onClick={handleOpenSettingsModal}
+              data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.settings'].key}
               className="darkoria-ref-bevel-btn w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md text-amber-100 flex items-center justify-center cursor-pointer shrink-0"
-              title="Configurações e Qualidade Gráfica"
-              aria-label="Configurações"
+              title={LOBBY_I18N_PT_PT['lobby.top.settings'].tooltip}
+              aria-label={LOBBY_I18N_PT_PT['lobby.top.settings'].ariaLabel}
             >
               <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
@@ -848,9 +1003,10 @@ export function MainMenu({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
+                data-i18n-key={item.i18nKey}
                 className={`hud-btn darkoria-ref-glass-btn ${item.rimClass} group hover:z-30 focus-visible:z-30 md:w-[144px] md:px-3 flex items-center justify-center md:justify-start gap-2.5 cursor-pointer`}
-                title={item.label}
-                aria-label={item.label}
+                title={item.tooltip}
+                aria-label={item.ariaLabel}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
                 <span className="hidden md:inline font-display text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
@@ -880,15 +1036,13 @@ export function MainMenu({
         >
           <button
             type="button"
-            onClick={() => {
-              audioEngine.playUiClick();
-              setSummaryDrawerOpen((v) => !v);
-            }}
+            onClick={handleToggleHeroSummaryDrawer}
+            data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.heroSummary'].key}
             className={`hud-btn darkoria-ref-glass-btn darkoria-ref-rim-gold lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
               summaryDrawerOpen ? 'brightness-125' : ''
             }`}
-            title="Resumo do Herói, Dragão e Campanha"
-            aria-label="Resumo do Herói"
+            title={LOBBY_I18N_PT_PT['lobby.right.heroSummary'].tooltip}
+            aria-label={LOBBY_I18N_PT_PT['lobby.right.heroSummary'].ariaLabel}
             aria-expanded={summaryDrawerOpen}
           >
             <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
@@ -899,41 +1053,44 @@ export function MainMenu({
 
           <button
             type="button"
-            onClick={() => handleMenuAction('multiplayer')}
+            onClick={handleOpenMultiplayerScreen}
+            data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].key}
             className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-violet lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
-            title="Multiplayer e Guildas"
-            aria-label="Multiplayer e Guildas"
+            title={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].tooltip}
+            aria-label={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].ariaLabel}
           >
             <Users className="w-5 h-5 shrink-0 text-purple-300" />
             <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
-              Grupo
+              {LOBBY_I18N_PT_PT['lobby.right.multiplayer'].label}
             </span>
           </button>
 
-          {onStartOpenWorld && (() => {
+          {(() => {
             const s2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
             return (
               <button
                 type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  onStartOpenWorld('despertar_dos_ceus');
-                }}
+                onClick={handleOpenSeason2OpenWorld}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.season2'].key}
                 className={`hud-btn darkoria-ref-glass-btn lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
                   s2Access.unlocked ? 'darkoria-ref-rim-gold text-amber-200' : 'text-amber-100/90'
                 }`}
                 title={
                   s2Access.unlocked
-                    ? 'Temporada 2: O Despertar dos Céus'
+                    ? LOBBY_I18N_PT_PT['lobby.right.season2'].tooltip
                     : `${SEASON2_LOCK_MESSAGE} (${s2Access.completedStageCount}/${s2Access.totalRequiredStages})`
                 }
-                aria-label="Temporada 2"
+                aria-label={LOBBY_I18N_PT_PT['lobby.right.season2'].ariaLabel}
               >
-                {s2Access.unlocked ? (
-                  <Compass className="w-5 h-5 shrink-0 text-amber-300" />
-                ) : (
-                  <Lock className="w-5 h-5 shrink-0 text-amber-200" />
-                )}
+                <span className="relative shrink-0">
+                  <Compass className="w-5 h-5 text-amber-300" />
+                  {!s2Access.unlocked && (
+                    <Lock
+                      className="w-2.5 h-2.5 text-amber-200 absolute -bottom-1 -right-1 bg-[#090B14] rounded-full p-[1px]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </span>
                 <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider whitespace-nowrap">
                   {s2Access.unlocked
                     ? `T2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
@@ -945,10 +1102,11 @@ export function MainMenu({
 
           <button
             type="button"
-            onClick={() => handleMenuAction('dragons')}
+            onClick={handleOpenDragonsSanctuary}
+            data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.dragons'].key}
             className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-orange lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
-            title="Santuário dos Dragões"
-            aria-label="Santuário dos Dragões"
+            title={LOBBY_I18N_PT_PT['lobby.right.dragons'].tooltip}
+            aria-label={LOBBY_I18N_PT_PT['lobby.right.dragons'].ariaLabel}
           >
             <Flame className="w-5 h-5 shrink-0 text-orange-400" />
             <span className="hidden lg:inline font-mono-num text-[11px] font-bold text-orange-100 whitespace-nowrap">
@@ -1099,7 +1257,7 @@ export function MainMenu({
         </div>
       )}
 
-      {/* BOTTOM REGION: Exact Reference Dual Mode Banners + COFRE/ARMAS/PREDEFINIÇÃO + Gold BATALHA CTA */}
+      {/* BOTTOM REGION: Clear Mode Banners + INVENTÁRIO/EQUIP./BUILDS + Gold JOGAR CTA */}
       <footer className="relative z-30 w-full min-w-0 pointer-events-none bg-gradient-to-t from-[#06070C]/92 via-[#080A12]/65 to-transparent">
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
           {/* Active World Event Banner docked cleanly above the mode bar (zero CTA overlap) */}
@@ -1115,14 +1273,14 @@ export function MainMenu({
                     if (onSelectSeasonalEvent) {
                       onSelectSeasonalEvent(ev);
                     } else {
-                      handleOpenEventsAction();
+                      handleOpenEventsChronicles();
                     }
                   }}
                   onOpenChronicles={() => {
                     if (onOpenEventChronicles) {
                       onOpenEventChronicles();
                     } else {
-                      handleOpenEventsAction();
+                      handleOpenEventsChronicles();
                     }
                   }}
                 />
@@ -1130,42 +1288,59 @@ export function MainMenu({
             </div>
           )}
 
-          {/* Responsive Video-Matched Footer: Mobile stacks dual mode banners above dock+BATALHA; Desktop/Landscape docks 5 icons left & mode stack right above BATALHA */}
+          {/* Responsive Footer: Mode banners + Bottom Dock (INVENTÁRIO / EQUIP. / BUILDS) + Primary CTA (JOGAR) */}
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-2 w-full min-w-0">
-            {/* Mode Banners: 2-column row on Mobile Portrait; Stacked right-side cards directly over BATALHA on md+ */}
+            {/* Mode Banners: 2-column row on Mobile Portrait; Stacked right-side cards directly over JOGAR on md+ */}
             <div className="grid grid-cols-2 md:hidden gap-2 w-full min-w-0">
               <button
                 type="button"
-                onClick={() => handleMenuAction('campaign')}
-                className="darkoria-btn-press darkoria-ref-banner-blue w-full min-w-0 min-h-[42px] sm:min-h-[44px] px-2 py-1 rounded-md flex items-center justify-between gap-1 cursor-pointer overflow-hidden"
+                onClick={handleEnterOpenWorld}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.modes.openWorld'].key}
+                title={LOBBY_I18N_PT_PT['lobby.modes.openWorld'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.modes.openWorld'].ariaLabel}
+                className="darkoria-btn-press darkoria-ref-banner-blue w-full min-w-0 min-h-[44px] px-2 py-1 rounded-md flex items-center justify-between gap-1 cursor-pointer overflow-hidden"
               >
                 <span className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                   <MapIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                  <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.02em] leading-[1.12] text-sky-50 text-left line-clamp-2 min-w-0">
-                    {isLegendComplete ? 'DESAFIO FINAL' : 'MUNDO ABERTO'}
+                  <span className="min-w-0 flex flex-col items-start text-left leading-none">
+                    <span className="text-[7.5px] font-bold tracking-[0.06em] uppercase text-sky-200/85 truncate max-w-full">
+                      {LOBBY_I18N_PT_PT['lobby.modes.openWorld'].kicker}
+                    </span>
+                    <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.02em] leading-[1.15] text-sky-50 truncate max-w-full mt-0.5">
+                      {LOBBY_I18N_PT_PT['lobby.modes.openWorld'].label}
+                    </span>
                   </span>
                 </span>
-                <BookOpen className="hidden min-[380px]:block w-3.5 h-3.5 text-purple-200/90 shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-sky-200/90 shrink-0" />
               </button>
 
               <button
                 type="button"
-                onClick={() => handleMenuAction('maps')}
-                className="darkoria-btn-press darkoria-ref-banner-forest w-full min-w-0 min-h-[42px] sm:min-h-[44px] px-2 py-1 rounded-md flex items-center justify-center gap-1 cursor-pointer overflow-hidden"
+                onClick={handleOpenMapModeSelector}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].key}
+                title={`${LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].tooltip} (${map.name})`}
+                aria-label={`${LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].ariaLabel}: ${map.name}`}
+                className="darkoria-btn-press darkoria-ref-banner-forest w-full min-w-0 min-h-[44px] px-2 py-1 rounded-md flex items-center justify-between gap-1 cursor-pointer overflow-hidden"
               >
-                <span className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+                <span className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                   <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.015em] leading-[1.12] text-amber-50 uppercase text-left line-clamp-2 min-w-0">
-                    {map.name}
+                  <span className="min-w-0 flex flex-col items-start text-left leading-none">
+                    <span className="text-[7.5px] font-bold tracking-[0.06em] uppercase text-amber-200/85 truncate max-w-full">
+                      {LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].kicker}
+                    </span>
+                    <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.015em] leading-[1.15] text-amber-50 uppercase truncate max-w-full mt-0.5">
+                      {map.name}
+                    </span>
                   </span>
                 </span>
+                <ChevronRight className="w-3.5 h-3.5 text-amber-200/85 shrink-0" />
               </button>
             </div>
 
-            {/* Bottom Navigation Dock: COFRE / ARMAS / PREDEFINIÇÃO (+ LAB / BACKUP / MAPA on tablet/desktop) */}
-            <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(106px,1.2fr)] sm:grid-cols-[repeat(5,minmax(0,1fr))_minmax(156px,1.35fr)] md:flex md:items-stretch md:justify-between gap-1.5 sm:gap-2 w-full md:w-auto md:flex-1 min-w-0">
+            {/* Bottom Navigation Dock: INVENTÁRIO / EQUIP. / BUILDS (+ TESOUROS / CÓDICE / MAPA on tablet/desktop) */}
+            <div className="grid grid-cols-[minmax(74px,1.22fr)_minmax(56px,0.9fr)_minmax(56px,0.9fr)_minmax(94px,1.15fr)] sm:grid-cols-[repeat(5,minmax(0,1fr))_minmax(136px,1.25fr)] md:flex md:items-stretch md:justify-between gap-1.5 sm:gap-2 w-full md:w-auto md:flex-1 min-w-0">
               <nav
-                aria-label="Menu inferior de equipamentos e oficina"
+                aria-label="Menu inferior de inventário e preparação"
                 className="contents md:flex md:items-stretch md:gap-2 md:flex-1 md:min-w-0"
               >
                 {primaryBottomItems.map((item) => {
@@ -1175,10 +1350,13 @@ export function MainMenu({
                       key={item.id}
                       type="button"
                       onClick={item.onClick}
+                      data-i18n-key={item.i18nKey}
+                      title={item.tooltip}
+                      aria-label={item.ariaLabel}
                       className="darkoria-ref-bevel-btn w-full min-w-0 md:w-auto md:flex-none min-h-[48px] sm:min-h-[54px] md:min-w-[98px] lg:min-w-[106px] px-1 sm:px-3 py-1.5 rounded-md flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden"
                     >
                       <Icon className={`w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 ${item.accent}`} />
-                      <span className="font-display text-[8.5px] min-[390px]:text-[9px] sm:text-[10px] font-bold tracking-[0.02em] sm:tracking-[0.05em] text-amber-50 whitespace-nowrap truncate max-w-full">
+                      <span className="font-display text-[clamp(8px,2.35vw,10px)] font-bold tracking-[0.015em] sm:tracking-[0.04em] text-amber-50 whitespace-nowrap leading-none">
                         {item.label}
                       </span>
                     </button>
@@ -1192,12 +1370,15 @@ export function MainMenu({
                       key={item.id}
                       type="button"
                       onClick={item.onClick}
+                      data-i18n-key={item.i18nKey}
+                      title={item.tooltip}
+                      aria-label={item.ariaLabel}
                       className={`${
                         idx < 2 ? 'hidden sm:flex' : 'hidden lg:flex'
-                      } darkoria-ref-bevel-btn w-full min-w-0 md:w-auto min-h-[48px] sm:min-h-[54px] md:min-w-[88px] px-1.5 sm:px-3 py-1.5 rounded-md flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden`}
+                      } darkoria-ref-bevel-btn w-full min-w-0 md:w-auto min-h-[48px] sm:min-h-[54px] md:min-w-[92px] px-1.5 sm:px-3 py-1.5 rounded-md flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden`}
                     >
                       <Icon className={`w-[18px] h-[18px] shrink-0 ${item.accent}`} />
-                      <span className="font-display text-[9.5px] sm:text-[10px] font-bold tracking-[0.04em] text-slate-100 whitespace-nowrap truncate max-w-full">
+                      <span className="font-display text-[9.5px] sm:text-[10px] font-bold tracking-[0.03em] text-slate-100 whitespace-nowrap leading-none">
                         {item.label}
                       </span>
                     </button>
@@ -1205,56 +1386,76 @@ export function MainMenu({
                 })}
               </nav>
 
-              {/* Mobile Portrait BATALHA CTA */}
+              {/* Mobile Portrait Primary CTA: JOGAR */}
               <button
                 type="button"
                 onClick={handleStartPlay}
-                className="md:hidden darkoria-ref-cta-gold relative overflow-hidden w-full min-w-0 min-h-[48px] sm:min-h-[54px] px-2 sm:px-5 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-[13px] min-[390px]:text-sm sm:text-lg tracking-[0.08em] sm:tracking-[0.14em] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.cta.play'].key}
+                title={LOBBY_I18N_PT_PT['lobby.cta.play'].tooltip}
+                aria-label={`${LOBBY_I18N_PT_PT['lobby.cta.play'].ariaLabel}: ${map.name}`}
+                className="md:hidden darkoria-ref-cta-gold relative overflow-hidden w-full min-w-0 min-h-[48px] sm:min-h-[54px] px-2 sm:px-5 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-[clamp(12px,3.5vw,17px)] tracking-[0.06em] sm:tracking-[0.12em] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
               >
                 <span
                   className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
                   aria-hidden="true"
                 />
                 <Swords className="relative z-10 w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.4]" />
-                <span className="relative z-10 truncate">BATALHA</span>
+                <span className="relative z-10">{LOBBY_I18N_PT_PT['lobby.cta.play'].label}</span>
               </button>
             </div>
 
-            {/* Widescreen Right-Side Stack (md+): MUNDO ABERTO + Map Selector stacked directly above dominant BATALHA CTA (Video Layout) */}
+            {/* Widescreen Right-Side Stack (md+): MUNDO ABERTO + Map Selector stacked directly above dominant JOGAR CTA */}
             <div className="hidden md:flex flex-col gap-1.5 w-[248px] lg:w-[272px] shrink-0">
               <button
                 type="button"
-                onClick={() => handleMenuAction('campaign')}
-                className="darkoria-btn-press darkoria-ref-banner-blue min-h-[38px] px-3.5 rounded-md flex items-center justify-between gap-2 cursor-pointer"
+                onClick={handleEnterOpenWorld}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.modes.openWorld'].key}
+                title={LOBBY_I18N_PT_PT['lobby.modes.openWorld'].tooltip}
+                aria-label={LOBBY_I18N_PT_PT['lobby.modes.openWorld'].ariaLabel}
+                className="darkoria-btn-press darkoria-ref-banner-blue min-h-[40px] px-3 py-1 rounded-md flex items-center justify-between gap-2 cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <MapIcon className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span className="font-display text-xs font-extrabold tracking-[0.08em] text-sky-50 truncate">
-                    {isLegendComplete ? 'DESAFIO FINAL' : 'MUNDO ABERTO'}
+                  <span className="min-w-0 flex flex-col items-start text-left leading-none">
+                    <span className="text-[8px] font-bold tracking-[0.08em] uppercase text-sky-200/85">
+                      {LOBBY_I18N_PT_PT['lobby.modes.openWorld'].kicker}
+                    </span>
+                    <span className="font-display text-xs font-extrabold tracking-[0.06em] text-sky-50 truncate mt-0.5">
+                      {LOBBY_I18N_PT_PT['lobby.modes.openWorld'].label}
+                    </span>
                   </span>
                 </span>
-                <BookOpen className="w-4 h-4 text-purple-200/90 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-sky-200/90 shrink-0" />
               </button>
 
               <button
                 type="button"
-                onClick={() => handleMenuAction('maps')}
-                className="darkoria-btn-press darkoria-ref-banner-forest min-h-[38px] px-2.5 py-1 rounded-md flex items-center justify-between gap-1.5 cursor-pointer"
+                onClick={handleOpenMapModeSelector}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].key}
+                title={`${LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].tooltip} (${map.name})`}
+                aria-label={`${LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].ariaLabel}: ${map.name}`}
+                className="darkoria-btn-press darkoria-ref-banner-forest min-h-[40px] px-3 py-1 rounded-md flex items-center justify-between gap-1.5 cursor-pointer"
               >
-                <span className="flex items-center gap-1.5 min-w-0">
+                <span className="flex items-center gap-2 min-w-0">
                   <Swords className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span className="font-display text-[10.5px] lg:text-[11px] font-extrabold tracking-[0.02em] leading-tight text-amber-50 uppercase text-left line-clamp-2">
-                    {map.name}
+                  <span className="min-w-0 flex flex-col items-start text-left leading-none">
+                    <span className="text-[8px] font-bold tracking-[0.08em] uppercase text-amber-200/85">
+                      {LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].kicker}
+                    </span>
+                    <span className="font-display text-[11px] font-extrabold tracking-[0.02em] leading-tight text-amber-50 uppercase truncate mt-0.5">
+                      {map.name}
+                    </span>
                   </span>
                 </span>
-                <span className="text-[10px] font-semibold tracking-wider text-amber-200/80 whitespace-nowrap shrink-0">
-                  {campaignPct}%
-                </span>
+                <ChevronRight className="w-4 h-4 text-amber-200/80 shrink-0" />
               </button>
 
               <button
                 type="button"
                 onClick={handleStartPlay}
+                data-i18n-key={LOBBY_I18N_PT_PT['lobby.cta.play'].key}
+                title={LOBBY_I18N_PT_PT['lobby.cta.play'].tooltip}
+                aria-label={`${LOBBY_I18N_PT_PT['lobby.cta.play'].ariaLabel}: ${map.name}`}
                 className="darkoria-ref-cta-gold relative overflow-hidden min-h-[54px] w-full px-6 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-xl tracking-[0.14em] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <span
@@ -1262,7 +1463,7 @@ export function MainMenu({
                   aria-hidden="true"
                 />
                 <Swords className="relative z-10 w-5 h-5 shrink-0 stroke-[2.4]" />
-                <span className="relative z-10">BATALHA</span>
+                <span className="relative z-10">{LOBBY_I18N_PT_PT['lobby.cta.play'].label}</span>
               </button>
             </div>
           </div>

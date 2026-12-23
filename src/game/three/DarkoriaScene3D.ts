@@ -437,7 +437,8 @@ export class DarkoriaScene3D {
     const footDiscMat = new THREE.MeshBasicMaterial({
       color: heroAccentColor,
       transparent: true,
-      opacity: 0.075,
+      opacity: 0.04,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -2382,6 +2383,25 @@ export class DarkoriaScene3D {
       ctx.restore();
     }
 
+    // Top-left Hero Portrait / XP Bar HUD safe exclusion zone so projected labels never overlap the XP bar
+    const isCompactHudViewport = width < 920 && height < 540;
+    const xpExclRight = isCompactHudViewport ? 226 : 262;
+    const xpExclBottom = isCompactHudViewport ? 86 : 98;
+    const avoidXpBarOverlap = (
+      rawX: number,
+      rawY: number,
+      halfW: number,
+      topExtent: number
+    ): [number, number] => {
+      if (rawX - halfW < xpExclRight && rawY - topExtent < xpExclBottom) {
+        if (rawX >= xpExclRight * 0.68) {
+          return [xpExclRight + halfW + 8, rawY];
+        }
+        return [rawX, xpExclBottom + topExtent + 8];
+      }
+      return [rawX, rawY];
+    };
+
     // 2. Projected 3D Enemy Overhead HP Bars, Category Badges, 7 Elite Modifier Tags & Magic Shields
     for (const e of engine.enemies) {
       if (e.vanishTimer && e.vanishTimer > 0) continue;
@@ -2399,9 +2419,9 @@ export class DarkoriaScene3D {
       _projVec.project(this.camera);
       if (_projVec.z > 1) continue;
 
-      const sx = (_projVec.x * 0.5 + 0.5) * width;
-      const sy = (-_projVec.y * 0.5 + 0.5) * height;
-      if (sx < -80 || sx > width + 80 || sy < -40 || sy > height + 40) continue;
+      const rawSx = (_projVec.x * 0.5 + 0.5) * width;
+      const rawSy = (-_projVec.y * 0.5 + 0.5) * height;
+      if (rawSx < -80 || rawSx > width + 80 || rawSy < -40 || rawSy > height + 40) continue;
 
       const isMiniOrGuardian = e.enemyCategory === 'mini_chefe' || e.isEggGuardian;
       const barW = isMiniOrGuardian
@@ -2410,6 +2430,8 @@ export class DarkoriaScene3D {
           ? 68
           : Math.max(30, Math.min(54, e.radius * 1.9));
       const barH = isMiniOrGuardian ? 7 : isSpecialTier ? 6 : 5;
+      const topExtent = isSpecialTier ? (e.modifiers && e.modifiers.length > 0 ? 30 : 18) : 8;
+      const [sx, sy] = avoidXpBarOverlap(rawSx, rawSy, Math.max(barW * 0.5, isSpecialTier ? 52 : 24), topExtent);
       const pct = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
       const catMeta = e.enemyCategory ? ENEMY_CATEGORY_META[e.enemyCategory] : null;
 
@@ -2487,9 +2509,10 @@ export class DarkoriaScene3D {
       _projVec.set(toWorldX(engine.worldNpc.x), 3.45, toWorldZ(engine.worldNpc.y));
       _projVec.project(this.camera);
       if (_projVec.z <= 1) {
-        const nx = (_projVec.x * 0.5 + 0.5) * width;
-        const ny = (-_projVec.y * 0.5 + 0.5) * height;
-        if (nx > -80 && nx < width + 80 && ny > -30 && ny < height + 30) {
+        const rawNx = (_projVec.x * 0.5 + 0.5) * width;
+        const rawNy = (-_projVec.y * 0.5 + 0.5) * height;
+        if (rawNx > -80 && rawNx < width + 80 && rawNy > -30 && rawNy < height + 30) {
+          const [nx, ny] = avoidXpBarOverlap(rawNx, rawNy, 56, 10);
           const badge =
             engine.worldNpc.quest.status === 'available'
               ? '! '
@@ -2516,10 +2539,11 @@ export class DarkoriaScene3D {
       _projVec.set(toWorldX(obj.x), 2.85, toWorldZ(obj.y));
       _projVec.project(this.camera);
       if (_projVec.z > 1) continue;
-      const ox = (_projVec.x * 0.5 + 0.5) * width;
-      const oy = (-_projVec.y * 0.5 + 0.5) * height;
-      if (ox < -90 || ox > width + 90 || oy < -40 || oy > height + 40) continue;
+      const rawOx = (_projVec.x * 0.5 + 0.5) * width;
+      const rawOy = (-_projVec.y * 0.5 + 0.5) * height;
+      if (rawOx < -90 || rawOx > width + 90 || rawOy < -40 || rawOy > height + 40) continue;
 
+      const [ox, oy] = avoidXpBarOverlap(rawOx, rawOy, 54, obj.maxHp ? 20 : 14);
       ctx.save();
       ctx.font = '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -2560,10 +2584,11 @@ export class DarkoriaScene3D {
       _projVec.project(this.camera);
       if (_projVec.z > 1) return;
 
-      const rx = (_projVec.x * 0.5 + 0.5) * width;
-      const ry = (-_projVec.y * 0.5 + 0.5) * height;
-      if (rx < -90 || rx > width + 90 || ry < -40 || ry > height + 40) return;
+      const rawRx = (_projVec.x * 0.5 + 0.5) * width;
+      const rawRy = (-_projVec.y * 0.5 + 0.5) * height;
+      if (rawRx < -90 || rawRx > width + 90 || rawRy < -40 || rawRy > height + 40) return;
 
+      const [rx, ry] = avoidXpBarOverlap(rawRx, rawRy, 52, 18);
       const barW = 58;
       const barH = 5;
       const pct = Math.max(0, Math.min(1, rp.hp / Math.max(1, rp.maxHp)));

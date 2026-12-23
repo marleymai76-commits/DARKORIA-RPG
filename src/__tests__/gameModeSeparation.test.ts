@@ -7,9 +7,10 @@ import { getWorldTileById } from '../data/worldMap';
 import { createDefaultProfile } from '../services/storage';
 
 describe('DARKORIA — Separação de Modos (CAMPANHA → Mundo Aberto vs. PvP 10 min)', () => {
-  it('botão CAMPANHA no MainMenu abre o Mundo Aberto em vez da partida cronometrada de 10 min', () => {
+  it('botão MUNDO ABERTO no MainMenu abre o Mundo Aberto em vez da partida cronometrada de 10 min', () => {
     const mainMenuSrc = fs.readFileSync(path.resolve('src/components/MainMenu.tsx'), 'utf8');
-    expect(mainMenuSrc).toContain("if (target === 'campaign' && onStartOpenWorld)");
+    expect(mainMenuSrc).toContain('const handleEnterOpenWorld = () => {');
+    expect(mainMenuSrc).toContain('onClick={handleEnterOpenWorld}');
     expect(mainMenuSrc).toContain('onStartOpenWorld();');
     expect(mainMenuSrc).toContain('const handleStartPlay = () => {');
     expect(mainMenuSrc).toContain('onStartHunt();');

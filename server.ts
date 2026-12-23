@@ -3781,7 +3781,7 @@ async function startServer() {
       const clientBonus = Math.floor(Number(args.clientBpBonusLevel) || 0);
       const currentBonus = prog.battlePass.bonusLevel ?? 0;
       if (prog.battlePass.level >= BATTLE_PASS_MAX_LEVEL && clientBonus > currentBonus) {
-        prog.battlePass.bonusLevel = Math.min(500, Math.min(clientBonus, currentBonus + 1));
+        prog.battlePass.bonusLevel = Math.min(500, Math.min(clientBonus, currentBonus + 10));
       }
     };
 
@@ -3888,6 +3888,37 @@ async function startServer() {
       syncClientBpLevel();
       const level = Math.floor(Number(args.level) || 0);
       const track = args.track === 'premium' ? 'premium' : 'free';
+      if (level < 1) {
+        res.status(400).json({ ok: false, error: 'invalid_bp_level' });
+        return;
+      }
+      if (level > BATTLE_PASS_MAX_LEVEL) {
+        const pending = getPendingBonusChestsCount(prog.battlePass);
+        if (prog.battlePass.level < BATTLE_PASS_MAX_LEVEL || pending <= 0) {
+          res.status(400).json({ ok: false, error: 'no_pending_bonus_chest' });
+          return;
+        }
+        const nextIdx = (prog.battlePass.claimedBonusLevels ?? 0) + 1;
+        const chest = rollEndgameDragonChestReward(nextIdx);
+        wallet.coins += chest.coins;
+        wallet.essences += chest.elementalEssence;
+        wallet.fragments += chest.ancestralFragments;
+        wallet.bag['spc_enchant_stone'] = Math.min(
+          999,
+          (wallet.bag['spc_enchant_stone'] ?? 0) + chest.enchantStones
+        );
+        prog.battlePass.claimedBonusLevels = nextIdx;
+        res.json({
+          ok: true,
+          chest,
+          rolledItems: [],
+          unlockedHeroes: prog.unlockedHeroes,
+          battlePass: prog.battlePass,
+          bag: wallet.bag,
+          serverBalances: serializeWalletBalances(wallet),
+        });
+        return;
+      }
       const tier = BATTLE_PASS_TIERS.find((t) => t.level === level);
       if (!tier) {
         res.status(400).json({ ok: false, error: 'invalid_bp_level' });
@@ -4781,6 +4812,14 @@ async function startServer() {
       serverBalances: serializeWalletBalances(wallet),
       bag: wallet.bag,
       unlockedRecipes: Array.from(wallet.unlockedRecipes),
+    });
+  });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      ok: false,
+      error: 'endpoint_unavailable',
+      message: 'API route not found',
     });
   });
 

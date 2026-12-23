@@ -1315,7 +1315,7 @@ export function createProceduralTexturePack(
   const slashGradientTexture = new THREE.CanvasTexture(slCanvas);
   slashGradientTexture.colorSpace = THREE.SRGBColorSpace;
 
-  // 9. Tintable White-Alpha Arcane Runic Ground Circle Texture (512x512) for Special Abilities (e.g. Chuva Arcana)
+  // 9. Tintable White-Alpha Arcane Runic Ground Circle Texture (512x512) with clear center aperture & soft radial falloff
   const arcCanvas = document.createElement('canvas');
   arcCanvas.width = 512;
   arcCanvas.height = 512;
@@ -1323,63 +1323,80 @@ export function createProceduralTexturePack(
   aCtx.clearRect(0, 0, 512, 512);
   aCtx.translate(256, 256);
 
-  const arcBg = aCtx.createRadialGradient(0, 0, 14, 0, 0, 246);
-  arcBg.addColorStop(0, 'rgba(255,255,255,0.34)');
-  arcBg.addColorStop(0.55, 'rgba(255,255,255,0.14)');
-  arcBg.addColorStop(0.86, 'rgba(255,255,255,0.28)');
+  // Soft outer-band glow halo with clear center so hero remains crisp & unobstructed
+  const arcBg = aCtx.createRadialGradient(0, 0, 72, 0, 0, 250);
+  arcBg.addColorStop(0, 'rgba(255,255,255,0)');
+  arcBg.addColorStop(0.28, 'rgba(255,255,255,0.06)');
+  arcBg.addColorStop(0.62, 'rgba(255,255,255,0.26)');
+  arcBg.addColorStop(0.82, 'rgba(255,255,255,0.16)');
   arcBg.addColorStop(1, 'rgba(255,255,255,0)');
   aCtx.fillStyle = arcBg;
   aCtx.beginPath();
-  aCtx.arc(0, 0, 246, 0, Math.PI * 2);
+  aCtx.arc(0, 0, 250, 0, Math.PI * 2);
   aCtx.fill();
 
-  // Outer double ritual rings
-  aCtx.strokeStyle = 'rgba(255,255,255,0.96)';
-  aCtx.lineWidth = 5;
+  // Outer glowing ritual rings (layered thickness with soft secondary aura)
+  aCtx.strokeStyle = 'rgba(255,255,255,0.28)';
+  aCtx.lineWidth = 10;
   aCtx.beginPath();
-  aCtx.arc(0, 0, 232, 0, Math.PI * 2);
+  aCtx.arc(0, 0, 224, 0, Math.PI * 2);
   aCtx.stroke();
 
-  aCtx.strokeStyle = 'rgba(255,255,255,0.75)';
-  aCtx.lineWidth = 2.5;
+  aCtx.strokeStyle = 'rgba(255,255,255,0.94)';
+  aCtx.lineWidth = 3.6;
   aCtx.beginPath();
-  aCtx.arc(0, 0, 198, 0, Math.PI * 2);
+  aCtx.arc(0, 0, 224, 0, Math.PI * 2);
   aCtx.stroke();
 
+  aCtx.strokeStyle = 'rgba(255,255,255,0.72)';
+  aCtx.lineWidth = 2.2;
   aCtx.beginPath();
-  aCtx.arc(0, 0, 126, 0, Math.PI * 2);
+  aCtx.arc(0, 0, 188, 0, Math.PI * 2);
   aCtx.stroke();
 
-  // Inscribed 6-point arcane hexagram star
-  aCtx.lineWidth = 3.2;
-  aCtx.strokeStyle = 'rgba(255,255,255,0.88)';
+  aCtx.strokeStyle = 'rgba(255,255,255,0.52)';
+  aCtx.lineWidth = 1.8;
+  aCtx.beginPath();
+  aCtx.arc(0, 0, 134, 0, Math.PI * 2);
+  aCtx.stroke();
+
+  // Inscribed 6-point arcane hexagram clipped to ring band (r >= 134) so center stays open
+  aCtx.save();
+  aCtx.beginPath();
+  aCtx.arc(0, 0, 224, 0, Math.PI * 2);
+  aCtx.arc(0, 0, 134, 0, Math.PI * 2, true);
+  aCtx.clip();
+
+  aCtx.lineWidth = 2.6;
+  aCtx.strokeStyle = 'rgba(255,255,255,0.78)';
   for (let tri = 0; tri < 2; tri++) {
     aCtx.beginPath();
     for (let v = 0; v < 3; v++) {
       const ang = (v * Math.PI * 2) / 3 + (tri * Math.PI) / 3;
-      const vx = Math.cos(ang) * 196;
-      const vy = Math.sin(ang) * 196;
+      const vx = Math.cos(ang) * 188;
+      const vy = Math.sin(ang) * 188;
       if (v === 0) aCtx.moveTo(vx, vy);
       else aCtx.lineTo(vx, vy);
     }
     aCtx.closePath();
     aCtx.stroke();
   }
+  aCtx.restore();
 
   // Stylized arcane rune ticks around perimeter band
   aCtx.strokeStyle = 'rgba(255,255,255,0.92)';
-  aCtx.lineWidth = 2.6;
+  aCtx.lineWidth = 2.4;
   for (let k = 0; k < 24; k++) {
     const a = (Math.PI * 2 * k) / 24;
     aCtx.save();
     aCtx.rotate(a);
     aCtx.beginPath();
-    aCtx.moveTo(204, -5);
-    aCtx.lineTo(224, 0);
-    aCtx.lineTo(204, 5);
+    aCtx.moveTo(194, -4.5);
+    aCtx.lineTo(214, 0);
+    aCtx.lineTo(194, 4.5);
     if (k % 2 === 0) {
-      aCtx.moveTo(212, -8);
-      aCtx.lineTo(212, 8);
+      aCtx.moveTo(203, -7);
+      aCtx.lineTo(203, 7);
     }
     aCtx.stroke();
     aCtx.restore();

@@ -623,7 +623,18 @@ export async function syncCloudProfile(
 ): Promise<void> {
   const uid = user.uid;
   const email = user.email || '';
-  if (!uid || !email || !user.emailVerified) return;
+  const activeUser = auth.currentUser;
+  if (
+    !uid ||
+    !email ||
+    !user.emailVerified ||
+    !activeUser ||
+    activeUser.uid !== uid ||
+    !activeUser.emailVerified
+  ) {
+    setCloudSyncStatus('local');
+    return;
+  }
 
   const powerScore = computeHunterPowerScore(profile);
   const playerName = (profile.playerName || user.displayName || 'Caçador').trim().slice(0, 40) || 'Caçador';

@@ -321,53 +321,69 @@ export function createMorvanPbrTextures(
   const cx = 256;
   const cy = 256;
 
-  const sGrad = slCtx.createRadialGradient(cx, cy, 12, cx, cy, 238);
-  sGrad.addColorStop(0, 'rgba(232, 121, 249, 0.36)');
-  sGrad.addColorStop(0.45, 'rgba(147, 51, 234, 0.22)');
-  sGrad.addColorStop(0.84, 'rgba(192, 132, 252, 0.44)');
+  const sGrad = slCtx.createRadialGradient(cx, cy, 74, cx, cy, 246);
+  sGrad.addColorStop(0, 'rgba(192, 132, 252, 0)');
+  sGrad.addColorStop(0.28, 'rgba(147, 51, 234, 0.1)');
+  sGrad.addColorStop(0.68, 'rgba(192, 132, 252, 0.34)');
+  sGrad.addColorStop(0.86, 'rgba(232, 121, 249, 0.24)');
   sGrad.addColorStop(1, 'rgba(88, 28, 135, 0)');
   slCtx.fillStyle = sGrad;
   slCtx.beginPath();
-  slCtx.arc(cx, cy, 238, 0, Math.PI * 2);
+  slCtx.arc(cx, cy, 246, 0, Math.PI * 2);
   slCtx.fill();
 
-  slCtx.strokeStyle = '#f5d0fe';
-  slCtx.lineWidth = 5;
+  slCtx.strokeStyle = 'rgba(245, 208, 254, 0.3)';
+  slCtx.lineWidth = 9;
   slCtx.beginPath();
-  slCtx.arc(cx, cy, 234, 0, Math.PI * 2);
+  slCtx.arc(cx, cy, 228, 0, Math.PI * 2);
+  slCtx.stroke();
+
+  slCtx.strokeStyle = '#f5d0fe';
+  slCtx.lineWidth = 4;
+  slCtx.beginPath();
+  slCtx.arc(cx, cy, 228, 0, Math.PI * 2);
   slCtx.stroke();
 
   slCtx.strokeStyle = '#c084fc';
-  slCtx.lineWidth = 3;
+  slCtx.lineWidth = 2.6;
   slCtx.beginPath();
-  slCtx.arc(cx, cy, 192, 0, Math.PI * 2);
+  slCtx.arc(cx, cy, 188, 0, Math.PI * 2);
   slCtx.stroke();
+  slCtx.strokeStyle = 'rgba(192, 132, 252, 0.58)';
+  slCtx.lineWidth = 2;
   slCtx.beginPath();
-  slCtx.arc(cx, cy, 138, 0, Math.PI * 2);
+  slCtx.arc(cx, cy, 134, 0, Math.PI * 2);
   slCtx.stroke();
 
-  // Hexagram dark oracle star
+  // Hexagram dark oracle star clipped outside center aperture so Morvan's silhouette pops cleanly
+  slCtx.save();
+  slCtx.beginPath();
+  slCtx.arc(cx, cy, 228, 0, Math.PI * 2);
+  slCtx.arc(cx, cy, 134, 0, Math.PI * 2, true);
+  slCtx.clip();
+
   slCtx.strokeStyle = '#e879f9';
-  slCtx.lineWidth = 3.2;
+  slCtx.lineWidth = 2.8;
   for (let k = 0; k < 2; k++) {
     slCtx.beginPath();
     for (let i = 0; i <= 3; i++) {
       const a = (i * Math.PI * 2) / 3 + (k * Math.PI) / 3 - Math.PI / 2;
-      const px = cx + Math.cos(a) * 190;
-      const py = cy + Math.sin(a) * 190;
+      const px = cx + Math.cos(a) * 188;
+      const py = cy + Math.sin(a) * 188;
       if (i === 0) slCtx.moveTo(px, py);
       else slCtx.lineTo(px, py);
     }
     slCtx.stroke();
   }
+  slCtx.restore();
 
   // 12 outer runic glyphs
   slCtx.strokeStyle = '#faf5ff';
-  slCtx.lineWidth = 3.5;
+  slCtx.lineWidth = 3.2;
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     slCtx.save();
-    slCtx.translate(cx + Math.cos(a) * 213, cy + Math.sin(a) * 213);
+    slCtx.translate(cx + Math.cos(a) * 208, cy + Math.sin(a) * 208);
     slCtx.rotate(a + Math.PI / 2);
     slCtx.beginPath();
     slCtx.moveTo(-7, -9);

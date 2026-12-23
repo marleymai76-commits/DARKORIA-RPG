@@ -1,4 +1,11 @@
-import type { BattlePassState, DragonId, HeroId, ItemRarity } from '../types/game.ts';
+import type {
+  BattlePassState,
+  DragonId,
+  EquipmentItem,
+  HeroId,
+  ItemRarity,
+  PlayerProfile,
+} from '../types/game.ts';
 
 export const BATTLE_PASS_SEASON_ID = 'season_1_dragons' as const;
 export const BATTLE_PASS_SEASON_TITLE = 'Temporada 1: A Lenda dos Cinco Dragões';
@@ -83,13 +90,16 @@ export function normalizeBattlePassState(
   const fallback = createDefaultBattlePassState();
   if (!raw || typeof raw !== 'object') return fallback;
 
+  const rawLevelNum = Math.floor(Number(raw.level) || 1);
   const level = Math.max(
     1,
-    Math.min(BATTLE_PASS_MAX_LEVEL, Math.floor(Number(raw.level) || 1))
+    Math.min(BATTLE_PASS_MAX_LEVEL, rawLevelNum)
   );
+  const overflowBonus =
+    rawLevelNum > BATTLE_PASS_MAX_LEVEL ? rawLevelNum - BATTLE_PASS_MAX_LEVEL : 0;
   const bonusLevel =
     level >= BATTLE_PASS_MAX_LEVEL
-      ? Math.max(0, Math.floor(Number(raw.bonusLevel) || 0))
+      ? Math.max(0, Math.floor(Number(raw.bonusLevel) || 0), overflowBonus)
       : 0;
   const claimedBonusLevels =
     level >= BATTLE_PASS_MAX_LEVEL
@@ -201,6 +211,203 @@ export function rollEndgameDragonChestReward(
     enchantStones,
     ancestralFragments,
     bonusLevelIndex: Math.max(1, Math.floor(bonusLevelIndex)),
+  };
+}
+
+export function createBonusLevelBattlePassReward(levelOrBonusIndex: number): BattlePassReward {
+  const safeNum = Math.max(1, Math.floor(Number(levelOrBonusIndex) || 1));
+  const bonusIndex =
+    safeNum > BATTLE_PASS_MAX_LEVEL ? safeNum - BATTLE_PASS_MAX_LEVEL : safeNum;
+  return {
+    kind: 'chest',
+    label: `Baú Dracônico de Endgame #${bonusIndex}`,
+    subtitle:
+      'Recompensa de Nível Bónus: Ouro, Essências Elementais, Pedras de Encantamento e chance de Fragmentos Ancestrais',
+    rarity: 'epico',
+    chestTier: 'arcane',
+  };
+}
+
+export function getBattlePassRewardForLevel(
+  level: number,
+  track: 'free' | 'premium'
+): BattlePassReward {
+  const safeLevel = Math.max(1, Math.floor(Number(level) || 1));
+  if (safeLevel > BATTLE_PASS_MAX_LEVEL) {
+    return createBonusLevelBattlePassReward(safeLevel);
+  }
+  const tier = BATTLE_PASS_TIERS.find((t) => t.level === safeLevel);
+  if (!tier) {
+    return createBonusLevelBattlePassReward(safeLevel);
+  }
+  return track === 'premium' ? tier.premium : tier.free;
+}
+
+export interface LocalBattlePassClaimResult {
+  nextProfile: PlayerProfile;
+  claimedCount: number;
+  rolledItems: EquipmentItem[];
+  bonusChests: EndgameDragonChestReward[];
+  coinsDelta: number;
+  crystalsDelta: number;
+}
+
+export function claimPendingBattlePassLocally(
+  profile: PlayerProfile,
+  deps?: {
+    rollChest?: (tier: 'hunter' | 'arcane') => EquipmentItem;
+    instantiateTemplate?: (templateId: string) => EquipmentItem | null;
+    maxEquipmentSlots?: number;
+  }
+): LocalBattlePassClaimResult {
+  const currBp = normalizeBattlePassState(profile.battlePass);
+  const nextFree = new Set(currBp.claimedFreeLevels);
+  const nextPrem = new Set(currBp.claimedPremiumLevels);
+
+  let coins = profile.coins;
+  let crystals = profile.crystals;
+  let essences = profile.campaign.elementalEssence;
+  let fragments = profile.campaign.ancestralFragments ?? 0;
+  let unlockedHeroes = [...profile.unlockedHeroes];
+  let equippedTitleId = profile.equippedTitleId;
+
+  const rawBag =
+    profile.economy && typeof profile.economy === 'object' && profile.economy.bag
+      ? profile.economy.bag
+      : {};
+  const bag: Record<string, number> = { ...rawBag };
+  const rolledItems: EquipmentItem[] = [];
+  const maxSlots = Math.max(20, Math.min(240, Math.floor(deps?.maxEquipmentSlots ?? 120)));
+  let usedSlots = profile.inventory.length;
+  let claimedCount = 0;
+
+  const applyReward = (reward: BattlePassReward) => {
+    if (reward.kind === 'coins') {
+      coins += Math.max(0, reward.amount ?? 0);
+    } else if (reward.kind === 'crystals') {
+      crystals += Math.max(0, reward.amount ?? 0);
+    } else if (reward.kind === 'essence') {
+      essences += Math.max(0, reward.amount ?? 0);
+    } else if (reward.kind === 'fragments') {
+      fragments += Math.max(0, reward.amount ?? 0);
+    } else if (reward.kind === 'bag_item' && reward.bagItemId) {
+      const qty = Math.max(1, reward.amount ?? 1);
+      bag[reward.bagItemId] = Math.min(999, (bag[reward.bagItemId] ?? 0) + qty);
+    } else if (reward.kind === 'chest') {
+      if (deps?.rollChest && usedSlots < maxSlots) {
+        rolledItems.push(deps.rollChest(reward.chestTier ?? 'hunter'));
+        usedSlots += 1;
+      } else {
+        coins += 250;
+      }
+    } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
+      const item =
+        usedSlots < maxSlots && deps?.instantiateTemplate
+          ? deps.instantiateTemplate(reward.equipmentTemplateId)
+          : null;
+      if (item) {
+        rolledItems.push(item);
+        usedSlots += 1;
+      } else {
+        coins += 450;
+      }
+    } else if (reward.kind === 'hero_unlock' && reward.heroId) {
+      if (!unlockedHeroes.includes(reward.heroId)) {
+        unlockedHeroes = [...unlockedHeroes, reward.heroId];
+      } else if ((reward.duplicateCrystals ?? 0) > 0) {
+        crystals += reward.duplicateCrystals ?? 0;
+      }
+      if (reward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
+        equippedTitleId = BATTLE_PASS_SOVEREIGN_TITLE_ID;
+      }
+    } else if (reward.kind === 'dragon_unlock' && reward.unlockHeroId) {
+      if (!unlockedHeroes.includes(reward.unlockHeroId)) {
+        unlockedHeroes = [...unlockedHeroes, reward.unlockHeroId];
+      } else if ((reward.duplicateCrystals ?? 0) > 0) {
+        crystals += reward.duplicateCrystals ?? 0;
+      }
+    }
+  };
+
+  for (let lvl = 1; lvl <= currBp.level; lvl++) {
+    if (!nextFree.has(lvl)) {
+      applyReward(getBattlePassRewardForLevel(lvl, 'free'));
+      nextFree.add(lvl);
+      claimedCount += 1;
+    }
+    if (currBp.isPremium && !nextPrem.has(lvl)) {
+      applyReward(getBattlePassRewardForLevel(lvl, 'premium'));
+      nextPrem.add(lvl);
+      claimedCount += 1;
+    }
+  }
+
+  const pendingBonus = getPendingBonusChestsCount(currBp);
+  const bonusChests: EndgameDragonChestReward[] = [];
+  let nextBonusIdx = currBp.claimedBonusLevels ?? 0;
+  for (let i = 0; i < pendingBonus; i++) {
+    nextBonusIdx += 1;
+    // Validate bonus level (> 30) descriptor safely without ever accessing undefined
+    getBattlePassRewardForLevel(BATTLE_PASS_MAX_LEVEL + nextBonusIdx, 'free');
+    const chest = rollEndgameDragonChestReward(nextBonusIdx);
+    coins += chest.coins;
+    essences += chest.elementalEssence;
+    fragments += chest.ancestralFragments;
+    bag['spc_enchant_stone'] = Math.min(
+      999,
+      (bag['spc_enchant_stone'] ?? 0) + chest.enchantStones
+    );
+    bonusChests.push(chest);
+    claimedCount += 1;
+  }
+
+  if (claimedCount === 0) {
+    return {
+      nextProfile: profile,
+      claimedCount: 0,
+      rolledItems: [],
+      bonusChests: [],
+      coinsDelta: 0,
+      crystalsDelta: 0,
+    };
+  }
+
+  const coinsDelta = Math.max(0, coins - profile.coins);
+  const crystalsDelta = Math.max(0, crystals - profile.crystals);
+
+  const nextProfile: PlayerProfile = {
+    ...profile,
+    coins,
+    crystals,
+    unlockedHeroes,
+    equippedTitleId,
+    inventory: rolledItems.length > 0 ? [...rolledItems, ...profile.inventory] : profile.inventory,
+    campaign: {
+      ...profile.campaign,
+      elementalEssence: essences,
+      ancestralFragments: fragments,
+    },
+    economy: profile.economy
+      ? {
+          ...profile.economy,
+          bag,
+        }
+      : undefined,
+    battlePass: {
+      ...currBp,
+      claimedFreeLevels: Array.from(nextFree).sort((a, b) => a - b),
+      claimedPremiumLevels: Array.from(nextPrem).sort((a, b) => a - b),
+      claimedBonusLevels: nextBonusIdx,
+    },
+  };
+
+  return {
+    nextProfile,
+    claimedCount,
+    rolledItems,
+    bonusChests,
+    coinsDelta,
+    crystalsDelta,
   };
 }
 

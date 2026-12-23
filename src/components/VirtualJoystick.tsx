@@ -111,7 +111,11 @@ export function VirtualJoystick({
         style={{
           width: 116,
           height: 116,
-          left: active ? origin.x : side === 'right' ? 'calc(100% - 82px)' : 82,
+          left: active
+            ? origin.x
+            : side === 'right'
+              ? 'calc(100% - (82px + env(safe-area-inset-right, 0px)))'
+              : 'calc(82px + env(safe-area-inset-left, 0px))',
           top: active ? origin.y : 'calc(100% - (94px + env(safe-area-inset-bottom, 0px)))',
           opacity: baseIdleOpacity,
           transform: `translate(-50%, -50%) scale(${clampedScale})`,

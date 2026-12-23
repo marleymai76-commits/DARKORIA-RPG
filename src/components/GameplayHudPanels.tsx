@@ -150,16 +150,14 @@ export const TopCombatHeader = memo(function TopCombatHeader({
 
   return (
     <div
-      className={`w-full max-w-6xl mx-auto box-border flex items-center gap-1.5 sm:gap-3 ${
-        hideRightControls ? 'justify-start' : 'justify-between'
-      }`}
+      className="w-full max-w-6xl mx-auto box-border flex items-center justify-between gap-1.5 sm:gap-3"
     >
       {/* Left: Compact Ornate Hero Medallion + HP & XP Bars */}
       <div
         className={`darkoria-panel relative min-w-0 flex-1 box-border rounded-xl sm:rounded-2xl border transition-colors duration-200 ${
           isLandscape
             ? 'max-w-[208px] sm:max-w-[250px] p-1 sm:p-1.5'
-            : 'max-w-[146px] sm:max-w-[236px] p-1 sm:p-1.5'
+            : 'max-w-[154px] min-[390px]:max-w-[168px] sm:max-w-[236px] p-1 sm:p-1.5'
         } ${
           isLowHp
             ? 'border-red-500/65 shadow-[0_0_18px_rgba(220,38,38,0.24)]'
@@ -188,7 +186,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
               }`}
             />
             <div
-              className="absolute -bottom-1 -right-1 min-w-[18px] sm:min-w-[20px] h-[17px] sm:h-[19px] px-1 rounded-md bg-gradient-to-b from-amber-400 to-amber-700 border border-amber-200/80 shadow-md flex items-center justify-center"
+              className="absolute -bottom-0.5 -right-1 min-w-[18px] sm:min-w-[20px] h-[17px] sm:h-[19px] px-1 rounded-md bg-gradient-to-b from-amber-400 to-amber-700 border border-amber-200/80 shadow-md flex items-center justify-center"
               title={`Nível ${level}`}
             >
               <span className="font-mono-num text-[9px] sm:text-[10px] font-extrabold text-[#120A1A] leading-none">
@@ -200,11 +198,11 @@ export const TopCombatHeader = memo(function TopCombatHeader({
           {/* Hero Name + HP + XP Bars */}
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline justify-between gap-1 mb-0.5 sm:mb-1 leading-tight">
-              <span className="font-display text-[11px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate leading-tight">
+              <span className="font-display text-[10.5px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate leading-tight">
                 {heroName}
               </span>
               <span
-                className={`font-mono-num text-[10px] sm:text-[11px] font-semibold shrink-0 leading-tight ${
+                className={`font-mono-num text-[9.5px] sm:text-[11px] font-semibold shrink-0 leading-tight ${
                   isLowHp ? 'text-red-300' : 'text-slate-200'
                 }`}
               >
@@ -986,110 +984,125 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
       )}
 
       {/* Compact Companion Dragon Command & Buff Strip */}
-      {companion && (
-        <div className="pointer-events-auto max-w-[238px] sm:max-w-sm flex flex-col items-start gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              if (companion.commandReady) {
-                onTriggerDragonCommand();
-              }
-            }}
-            className={`darkoria-panel rounded-md border px-2 py-0.5 text-[9px] sm:text-[10px] flex items-center gap-1 leading-tight transition-all ${
-              companion.commandReady
-                ? 'cursor-pointer shadow-[0_0_10px_rgba(251,191,36,0.3)] hover:brightness-110'
-                : 'cursor-default opacity-90'
-            }`}
-            style={{
-              borderColor: companion.commandReady
-                ? '#FBBF24'
-                : `${companion.accentColor}77`,
-            }}
-            title={`${companion.synergyName} — Clique ou pressione V quando pronto para Comando Dracônico (+35%)`}
-          >
-            <Flame
-              className="w-2.5 h-2.5 shrink-0"
-              style={{ color: companion.accentColor }}
-            />
-            <span className="font-display font-bold text-slate-100 whitespace-nowrap">
-              {companion.name}
-            </span>
-            <span
-              className={`font-mono-num font-bold whitespace-nowrap ${
-                companion.commandReady ? 'text-amber-300' : 'text-slate-300'
+      {companion && (() => {
+        const hasActiveTimedDragonBuff = Boolean(
+          companion.stealthActiveSec > 0 || (companion.frenzySec ?? 0) > 0
+        );
+        const companionShowsZero = !companion.commandReady && Math.round(companion.skillCooldown) <= 0;
+        return (
+          <div className="pointer-events-auto max-w-[238px] sm:max-w-sm flex flex-col items-start gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (companion.commandReady) {
+                  onTriggerDragonCommand();
+                }
+              }}
+              className={`darkoria-panel rounded-md border px-2 py-0.5 text-[9px] sm:text-[10px] flex items-center gap-1 leading-tight transition-all ${
+                hasActiveTimedDragonBuff
+                  ? 'opacity-100 cursor-pointer shadow-[0_0_10px_rgba(251,191,36,0.3)]'
+                  : companion.commandReady
+                    ? 'cursor-pointer opacity-75 hover:opacity-100 shadow-[0_0_8px_rgba(251,191,36,0.2)]'
+                    : companionShowsZero
+                      ? 'cursor-default opacity-50'
+                      : 'cursor-default opacity-65'
               }`}
+              style={{
+                borderColor: companion.commandReady && hasActiveTimedDragonBuff
+                  ? '#FBBF24'
+                  : companion.commandReady
+                    ? 'rgba(251, 191, 36, 0.55)'
+                    : `${companion.accentColor}55`,
+              }}
+              title={`${companion.synergyName} — Clique ou pressione V quando pronto para Comando Dracônico (+35%)`}
             >
-              {companion.commandReady
-                ? '[V]'
-                : `${companion.skillCooldown.toFixed(0)}s`}
-            </span>
-            {companion.stealthActiveSec > 0 && (
-              <span className="flex items-center gap-0.5 text-purple-300 font-semibold whitespace-nowrap">
-                <EyeOff className="w-2.5 h-2.5" />
-                {companion.stealthActiveSec.toFixed(0)}s
+              <Flame
+                className="w-2.5 h-2.5 shrink-0"
+                style={{ color: companion.accentColor }}
+              />
+              <span className="font-display font-bold text-slate-100 whitespace-nowrap">
+                {companion.name}
               </span>
-            )}
-            {(companion.frenzySec ?? 0) > 0 && (
-              <span className="rounded border border-amber-300/75 bg-purple-950/90 px-1 py-0.5 text-[8px] font-display font-extrabold tracking-wider text-amber-200 whitespace-nowrap leading-none">
-                FRENESI 2X · {(companion.frenzySec ?? 0).toFixed(1)}s
+              <span
+                className={`font-mono-num font-bold whitespace-nowrap ${
+                  companion.commandReady ? 'text-amber-300' : 'text-slate-300'
+                }`}
+              >
+                {companion.commandReady
+                  ? '[V]'
+                  : `${companion.skillCooldown.toFixed(0)}s`}
               </span>
-            )}
-          </button>
+              {companion.stealthActiveSec > 0 && (
+                <span className="flex items-center gap-0.5 text-purple-300 font-semibold whitespace-nowrap">
+                  <EyeOff className="w-2.5 h-2.5" />
+                  {companion.stealthActiveSec.toFixed(0)}s
+                </span>
+              )}
+              {(companion.frenzySec ?? 0) > 0 && (
+                <span className="rounded border border-amber-300/75 bg-purple-950/90 px-1 py-0.5 text-[8px] font-display font-extrabold tracking-wider text-amber-200 whitespace-nowrap leading-none">
+                  FRENESI 2X · {(companion.frenzySec ?? 0).toFixed(1)}s
+                </span>
+              )}
+            </button>
 
-          {companion.skills && companion.skills.length > 0 && (
-            <div className="flex items-center gap-1 flex-nowrap max-w-full overflow-x-auto no-scrollbar">
-              {companion.skills.map((sk) => (
-                <button
-                  key={sk.id}
-                  type="button"
-                  disabled={!sk.ready}
-                  onClick={() => {
-                    if (sk.ready) {
-                      onTriggerDragonSkill(sk.slot);
-                    }
-                  }}
-                  title={
-                    sk.unlocked
-                      ? `${sk.name} — Toque para ativar (+35% Vínculo)`
-                      : `${sk.name} — Desbloqueia no Nível ${sk.unlockLevel}`
-                  }
-                  className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[8.5px] sm:text-[9px] font-display font-bold flex items-center gap-1 leading-none transition-all ${
-                    sk.ready
-                      ? 'bg-[#19122B]/95 text-amber-100 cursor-pointer hover:brightness-110'
-                      : sk.unlocked
-                        ? 'bg-black/70 text-slate-300 border-white/15 cursor-default'
-                        : 'bg-black/60 text-slate-400 border-white/10 opacity-75 cursor-not-allowed'
-                  }`}
-                  style={{
-                    borderColor: sk.ready ? sk.accentColor : undefined,
-                  }}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: sk.ready
-                        ? sk.accentColor
-                        : sk.unlocked
-                          ? '#64748B'
-                          : '#334155',
-                    }}
-                  />
-                  <span className="whitespace-nowrap">{sk.shortLabel}</span>
-                  {!sk.unlocked ? (
-                    <span className="font-mono-num text-[7.5px] text-slate-400">
-                      Nv.{sk.unlockLevel}
-                    </span>
-                  ) : !sk.ready ? (
-                    <span className="font-mono-num text-[7.5px] text-slate-300">
-                      {sk.cooldown.toFixed(0)}s
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+            {companion.skills && companion.skills.length > 0 && (
+              <div className="flex items-center gap-1 flex-nowrap max-w-full overflow-x-auto no-scrollbar">
+                {companion.skills.map((sk) => {
+                  const skAtZeroStandby = !sk.ready && sk.unlocked && Math.round(sk.cooldown) <= 0;
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      disabled={!sk.ready}
+                      onClick={() => {
+                        if (sk.ready) {
+                          onTriggerDragonSkill(sk.slot);
+                        }
+                      }}
+                      title={
+                        sk.unlocked
+                          ? `${sk.name} — Toque para ativar (+35% Vínculo)`
+                          : `${sk.name} — Desbloqueia no Nível ${sk.unlockLevel}`
+                      }
+                      className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[8.5px] sm:text-[9px] font-display font-bold flex items-center gap-1 leading-none transition-all ${
+                        sk.ready
+                          ? `${hasActiveTimedDragonBuff ? 'opacity-95' : 'opacity-70 hover:opacity-100'} bg-[#19122B]/85 text-amber-100/90 cursor-pointer`
+                          : sk.unlocked
+                            ? `${skAtZeroStandby ? 'opacity-45' : 'opacity-60'} bg-black/55 text-slate-300 border-white/12 cursor-default`
+                            : 'bg-black/55 text-slate-400 border-white/10 opacity-50 cursor-not-allowed'
+                      }`}
+                      style={{
+                        borderColor: sk.ready ? `${sk.accentColor}99` : undefined,
+                      }}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: sk.ready
+                            ? sk.accentColor
+                            : sk.unlocked
+                              ? '#64748B'
+                              : '#334155',
+                        }}
+                      />
+                      <span className="whitespace-nowrap">{sk.shortLabel}</span>
+                      {!sk.unlocked ? (
+                        <span className="font-mono-num text-[7.5px] text-slate-400">
+                          Nv.{sk.unlockLevel}
+                        </span>
+                      ) : !sk.ready ? (
+                        <span className="font-mono-num text-[7.5px] text-slate-300">
+                          {sk.cooldown.toFixed(0)}s
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Compact Elemental Debuffs on Hero */}
       {playerDebuffs &&
@@ -1236,7 +1249,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   const sideProp = swapped ? 'left' : 'right';
   const sideBase = 14;
   const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
-  const bottomBase = 18;
+  const bottomBase = 22;
   const bottomOffset = bottomBase - offsetY;
 
   return (
@@ -1247,18 +1260,18 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
       style={{
         position: 'fixed',
         [sideProp]: `max(14px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
-        bottom: `max(18px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
-        width: '204px',
-        height: '240px',
+        bottom: `max(22px, calc(${Math.max(18, bottomOffset)}px + env(safe-area-inset-bottom, 0px)))`,
+        width: '214px',
+        height: '226px',
         opacity: Math.max(0.82, clampedOpacity),
         transform: `scale(${clampedScale})`,
       }}
     >
-      {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor */}
+      {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor of Balanced Arc */}
       {ultimateSkill && (
         <div
           className="pointer-events-auto absolute"
-          style={{ right: '10px', bottom: '164px' }}
+          style={{ right: '3px', bottom: isTwoHand ? '152px' : '144px' }}
         >
           <div className="relative flex items-center justify-center">
             {ultimateReady && (
@@ -1295,7 +1308,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                 onTriggerSkill(4);
               }}
               disabled={!ultimateReady}
-              className={`relative z-10 w-[56px] h-[56px] rounded-full flex flex-col items-center justify-center border-2 transition-all active:scale-92 cursor-pointer overflow-hidden ${
+              className={`relative z-10 w-[52px] h-[52px] rounded-full flex flex-col items-center justify-center border-2 transition-all active:scale-92 cursor-pointer overflow-hidden ${
                 ultimateReady
                   ? 'border-amber-200 text-white opacity-100'
                   : 'border-amber-500/25 bg-[#0E0A18]/45 text-slate-300/80 opacity-55'
@@ -1359,27 +1372,27 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         </div>
       )}
 
-      {/* Active Skills 1, 2, 3 in Ergonomic Radial Arc around Primary Attack */}
+      {/* Active Skills 1, 2, 3 + Ultimate Crown in Concentric Radial Arc around Primary Attack */}
       {([
         {
           skill: skill1,
           slot: 1 as const,
-          right: isTwoHand ? 118 : 104,
-          bottom: isTwoHand ? 62 : 58,
+          right: isTwoHand ? 144 : 132,
+          bottom: isTwoHand ? 61 : 56,
           keyHint: '1',
         },
         {
           skill: skill2,
           slot: 2 as const,
-          right: isTwoHand ? 80 : 68,
-          bottom: isTwoHand ? 112 : 104,
+          right: isTwoHand ? 113 : 104,
+          bottom: isTwoHand ? 110 : 102,
           keyHint: '2',
         },
         {
           skill: skill3,
           slot: 3 as const,
-          right: isTwoHand ? 14 : 12,
-          bottom: isTwoHand ? 104 : 96,
+          right: isTwoHand ? 65 : 59,
+          bottom: isTwoHand ? 141 : 131,
           keyHint: '3',
         },
       ]).map(({ skill, slot, right, bottom, keyHint }) => {
@@ -1474,10 +1487,10 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         );
       })}
 
-      {/* Tactical Dodge / Esquiva Button — Left of Basic Attack */}
+      {/* Tactical Dodge / Esquiva Button — Cleanly Left of Basic Attack */}
       <div
         className="pointer-events-auto absolute"
-        style={{ right: '92px', bottom: '6px' }}
+        style={{ right: '94px', bottom: '12px' }}
       >
         <div className="relative">
           <button
@@ -1575,7 +1588,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
       {showDefend && (
         <div
           className="pointer-events-auto absolute"
-          style={{ right: '148px', bottom: '10px' }}
+          style={{ right: '150px', bottom: '8px' }}
         >
           <button
             type="button"
@@ -1742,6 +1755,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
 export interface MountControlsClusterProps {
   dragonMount: DragonMountHudState | null;
   isCompactLandscape: boolean;
+  isMobilePortrait?: boolean;
   hudButtonScale?: number;
   hudOpacity?: number;
   swapped?: boolean;
@@ -1763,6 +1777,7 @@ export interface MountControlsClusterProps {
 export const MountControlsCluster = memo(function MountControlsCluster({
   dragonMount,
   isCompactLandscape,
+  isMobilePortrait = false,
   hudButtonScale = 1,
   hudOpacity = 0.92,
   swapped = false,
@@ -1782,13 +1797,16 @@ export const MountControlsCluster = memo(function MountControlsCluster({
 }: MountControlsClusterProps) {
   if (!dragonMount) return null;
 
-  const scale = (isCompactLandscape ? 0.82 : 1) * Math.max(0.75, Math.min(1.25, hudButtonScale));
+  const scale =
+    (isCompactLandscape ? 0.82 : isMobilePortrait ? 0.92 : 1) *
+    Math.max(0.75, Math.min(1.25, hudButtonScale));
   const opacity = Math.max(0.55, Math.min(1, hudOpacity));
-  const sideProp = swapped ? 'left' : 'right';
-  const sideBase = 216;
-  const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
-  const bottomBase = isCompactLandscape ? 14 : 18;
+  const sideProp = isMobilePortrait ? (swapped ? 'right' : 'left') : (swapped ? 'left' : 'right');
+  const sideBase = isMobilePortrait ? 18 : 216;
+  const sideOffset = sideProp === 'left' ? sideBase + offsetX : sideBase - offsetX;
+  const bottomBase = isCompactLandscape ? 22 : 24;
   const bottomOffset = bottomBase - offsetY;
+  const portraitBottomOffset = 166 - offsetY;
 
   const isLockedStage = !dragonMount.unlocked;
   const isBlockedArea = dragonMount.unlocked && !dragonMount.canMountHere && !dragonMount.mounted;
@@ -1805,12 +1823,15 @@ export const MountControlsCluster = memo(function MountControlsCluster({
 
   return (
     <div
+      data-testid="mount-controls-cluster"
       className={`pointer-events-none fixed z-[84] box-border select-none flex flex-col gap-1.5 ${
-        swapped ? 'items-start origin-bottom-left' : 'items-end origin-bottom-right'
+        sideProp === 'left' ? 'items-start origin-bottom-left' : 'items-end origin-bottom-right'
       }`}
       style={{
-        [sideProp]: `max(12px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
-        bottom: `max(12px, calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px)))`,
+        [sideProp]: `max(${isMobilePortrait ? 16 : 12}px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
+        bottom: isMobilePortrait
+          ? `max(166px, calc(${Math.max(158, portraitBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`
+          : `max(20px, calc(${Math.max(16, bottomOffset)}px + env(safe-area-inset-bottom, 0px)))`,
         opacity: Math.max(0.84, opacity),
         transform: `scale(${scale})`,
       }}

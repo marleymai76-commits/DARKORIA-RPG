@@ -7,6 +7,7 @@ import {
   MessageSquare,
   RefreshCw,
   ScrollText,
+  Settings,
   Smartphone,
   Sparkles,
   Swords,
@@ -2143,7 +2144,7 @@ export function GameplayScreen({
       {/* 1. Left & Center Top Combat HUD — Reserves Safe Gutter for Unified Top-Right Column */}
       <div
         className={`pointer-events-none fixed inset-x-0 top-0 z-40 box-border flex flex-col ${
-          isCompactLandscape ? 'gap-1' : 'gap-1.5'
+          isCompactLandscape ? 'gap-2' : 'gap-2'
         }`}
         style={{
           paddingTop: isCompactLandscape
@@ -2154,7 +2155,17 @@ export function GameplayScreen({
         }}
       >
         {/* Row 1 (Left -> Center): Hero Portrait & Bars | Timer & Kills / Zone */}
-        <div className="w-full max-w-6xl mx-auto pr-[56px] md:pr-[168px] box-border">
+        <div
+          className={`w-full max-w-6xl mx-auto box-border ${
+            onOpenSettings
+              ? isTouch
+                ? 'pr-[106px] md:pr-[196px]'
+                : 'pr-[94px] md:pr-[196px]'
+              : isTouch
+                ? 'pr-[76px] md:pr-[168px]'
+                : 'pr-[56px] md:pr-[168px]'
+          }`}
+        >
           <TopCombatHeader
             heroId={hero.id}
             heroName={hero.name}
@@ -2215,7 +2226,7 @@ export function GameplayScreen({
         {/* Below Row 1: Left Stack + Landscape Center (Guttered Away from Top-Right Stack) */}
         <div
           className={`w-full max-w-6xl mx-auto flex items-start justify-between gap-2 box-border ${
-            isCompactLandscape ? 'pr-[148px]' : 'pr-[86px] sm:pr-[96px]'
+            isCompactLandscape ? 'pr-[168px]' : 'pr-[104px] sm:pr-[112px]'
           }`}
         >
           {/* Single Left Vertical HUD Stack (Objective, Dragon, Pistas, Biome Hazard, Events, Combate Rúnico) */}
@@ -2376,9 +2387,11 @@ export function GameplayScreen({
         )}
       </div>
 
-      {/* Unified Top-Right Column (Menu + Minimap + Combo + Compact Event Card) */}
+      {/* Unified Top-Right Column (Utility Buttons + Minimap + Combo + Compact Event Card) */}
       <div
-        className="pointer-events-none fixed z-[80] flex flex-col items-end gap-2"
+        className={`pointer-events-none fixed z-[80] flex flex-col items-end ${
+          isMobilePortrait ? 'gap-1.5' : 'gap-2'
+        }`}
         style={{
           top: isCompactLandscape
             ? 'max(6px, env(safe-area-inset-top, 0px))'
@@ -2386,7 +2399,7 @@ export function GameplayScreen({
           right: 'max(12px, env(safe-area-inset-right, 0px))',
         }}
       >
-        {/* Menu / Pause + Optional FPS / Desktop Zoom / Latency Dot */}
+        {/* Menu / Settings / Optional FPS / Desktop Zoom / Latency Dot */}
         <div className="pointer-events-auto flex items-center justify-end gap-1.5">
           {Boolean(profile.settings.showFpsCounter) && (
             <div
@@ -2452,6 +2465,21 @@ export function GameplayScreen({
                   isLandscape ? 'rotate-0' : 'rotate-90'
                 }`}
               />
+            </button>
+          )}
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={handleOpenSettingsClick}
+              className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-200 hover:border-amber-400/75 hover:text-amber-100 active:scale-95 transition-all cursor-pointer ${
+                isCompactLandscape || isMobilePortrait
+                  ? 'w-8 h-8'
+                  : 'w-9 h-9 sm:w-10 sm:h-10'
+              }`}
+              title="Configurações"
+              aria-label="Configurações de áudio e controles"
+            >
+              <Settings className="w-4 h-4" />
             </button>
           )}
           <button
@@ -2563,6 +2591,7 @@ export function GameplayScreen({
               serverNowMs={seasonalServerNowMs}
               variant="gameplay"
               popoverAlign="right"
+              sleekPortrait={isMobilePortrait}
               currentCoords={
                 openWorldTile?.coords ?? profile.currentCoords ?? getDefaultWorldCoords()
               }
@@ -2697,6 +2726,7 @@ export function GameplayScreen({
           <MountControlsCluster
             dragonMount={hud.dragonMount}
             isCompactLandscape={isCompactLandscape}
+            isMobilePortrait={isMobilePortrait}
             hudButtonScale={profile.settings.hudButtonScale ?? 1}
             hudOpacity={profile.settings.hudOpacity ?? 0.92}
             swapped={Boolean(profile.settings.swapControlSides)}
@@ -2725,7 +2755,9 @@ export function GameplayScreen({
             bottom: isTouch
               ? isCompactLandscape
                 ? 'max(146px, calc(146px + env(safe-area-inset-bottom, 0px)))'
-                : 'max(172px, calc(172px + env(safe-area-inset-bottom, 0px)))'
+                : isMobilePortrait && hud.dragonMount
+                  ? 'max(226px, calc(226px + env(safe-area-inset-bottom, 0px)))'
+                  : 'max(172px, calc(172px + env(safe-area-inset-bottom, 0px)))'
               : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
           }}
         >

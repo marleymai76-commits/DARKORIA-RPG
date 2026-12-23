@@ -126,15 +126,15 @@ const DRAGON_STYLE_SPECS: Record<DragonArchetypeKey, DragonStyleSpec> = {
   },
   aetherion: {
     key: 'aetherion',
-    primaryHex: 0x475569,
-    secondaryHex: 0xfbbf24,
-    bellyHex: 0xfde68a,
-    hornHex: 0xf59e0b,
+    primaryHex: 0xc28a14,
+    secondaryHex: 0xfde047,
+    bellyHex: 0xfef08a,
+    hornHex: 0xfbbf24,
     glowHex: 0xfef08a,
-    membraneBaseHex: 0x92400e,
+    membraneBaseHex: 0x78350f,
     membraneVeinHex: 0xfef08a,
-    metalness: 0.68,
-    roughness: 0.24,
+    metalness: 0.86,
+    roughness: 0.19,
     wingSpanMult: 1.18,
     neckLengthMult: 1.1,
     hornStyle: 'solar_crown',
@@ -158,6 +158,7 @@ interface DragonPbrMaps {
   scaleAo: THREE.CanvasTexture;
   scaleRoughness: THREE.CanvasTexture;
   membraneColor: THREE.CanvasTexture;
+  membraneEmissive: THREE.CanvasTexture;
   emberSprite: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -220,7 +221,7 @@ function createElementalDragonMaps(
       const rx = cellW * 0.54;
       const ry = cellH * 0.62;
 
-      tmpC.copy(primary).lerp(secondary, 0.14 + rand() * 0.34);
+      tmpC.copy(primary).lerp(secondary, (spec.key === 'aetherion' ? 0.28 : 0.14) + rand() * 0.36);
       const scaleGrad = cCtx.createRadialGradient(
         cx,
         cy - ry * 0.18,
@@ -231,18 +232,21 @@ function createElementalDragonMaps(
       );
       scaleGrad.addColorStop(0, `#${tmpC.getHexString()}`);
       scaleGrad.addColorStop(0.76, `#${primary.getHexString()}`);
-      scaleGrad.addColorStop(1, '#08060c');
+      scaleGrad.addColorStop(1, spec.key === 'aetherion' ? '#2c1904' : '#08060c');
 
       cCtx.fillStyle = scaleGrad;
       cCtx.beginPath();
       cCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       cCtx.fill();
 
-      // Scale ridge highlight
-      cCtx.strokeStyle = `rgba(${Math.round(glow.r * 255)}, ${Math.round(
-        glow.g * 255
-      )}, ${Math.round(glow.b * 255)}, ${0.08 + rand() * 0.12})`;
-      cCtx.lineWidth = Math.max(1, res * 0.003);
+      // Scale ridge highlight (crisp brushed metallic specular rim for gold scales)
+      cCtx.strokeStyle =
+        spec.key === 'aetherion'
+          ? `rgba(255, 251, 224, ${0.24 + rand() * 0.18})`
+          : `rgba(${Math.round(glow.r * 255)}, ${Math.round(
+              glow.g * 255
+            )}, ${Math.round(glow.b * 255)}, ${0.08 + rand() * 0.12})`;
+      cCtx.lineWidth = Math.max(1, res * (spec.key === 'aetherion' ? 0.0045 : 0.003));
       cCtx.beginPath();
       cCtx.ellipse(cx, cy - ry * 0.06, rx * 0.72, ry * 0.62, 0, Math.PI * 1.1, Math.PI * 1.9);
       cCtx.stroke();
@@ -259,8 +263,8 @@ function createElementalDragonMaps(
 
       // Roughness variation (smoother shiny scale crowns, rougher seams)
       const rGrad = rCtx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, ry);
-      rGrad.addColorStop(0, '#444444');
-      rGrad.addColorStop(0.8, '#666666');
+      rGrad.addColorStop(0, spec.key === 'aetherion' ? '#2e2e2e' : '#444444');
+      rGrad.addColorStop(0.8, spec.key === 'aetherion' ? '#4a4a4a' : '#666666');
       rGrad.addColorStop(1, '#a8a8a8');
       rCtx.fillStyle = rGrad;
       rCtx.beginPath();
@@ -269,39 +273,73 @@ function createElementalDragonMaps(
     }
   }
 
-  // 2. Veined Translucent Dragon Wing Membrane Texture
+  // 2. Veined Translucent Dragon Wing Membrane Texture + Luminous Wing-Edge Emissive Mask
   const mCan = document.createElement('canvas');
   mCan.width = res;
   mCan.height = res;
   const mCtx = mCan.getContext('2d')!;
+
+  const meCan = document.createElement('canvas');
+  meCan.width = res;
+  meCan.height = res;
+  const meCtx = meCan.getContext('2d')!;
+
   const memBase = new THREE.Color(spec.membraneBaseHex);
   const memVein = new THREE.Color(spec.membraneVeinHex);
 
   const memGrad = mCtx.createLinearGradient(0, 0, res, res);
   memGrad.addColorStop(0, `#${primary.getHexString()}`);
-  memGrad.addColorStop(0.45, `#${memBase.getHexString()}`);
-  memGrad.addColorStop(1, `#${memVein.getHexString()}`);
+  memGrad.addColorStop(0.42, `#${memBase.getHexString()}`);
+  memGrad.addColorStop(0.82, `#${memVein.getHexString()}`);
+  memGrad.addColorStop(1, `#${glow.getHexString()}`);
   mCtx.fillStyle = memGrad;
   mCtx.fillRect(0, 0, res, res);
 
-  // Branching biological wing veins
+  // Dark inner membrane core with glowing scalloped trailing & outer tip borders
+  meCtx.fillStyle = '#181818';
+  meCtx.fillRect(0, 0, res, res);
+  const edgeGradV = meCtx.createLinearGradient(0, res * 0.45, 0, res);
+  edgeGradV.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  edgeGradV.addColorStop(0.65, 'rgba(255, 255, 255, 0.34)');
+  edgeGradV.addColorStop(1, 'rgba(255, 255, 255, 0.96)');
+  meCtx.fillStyle = edgeGradV;
+  meCtx.fillRect(0, 0, res, res);
+  const edgeGradH = meCtx.createLinearGradient(res * 0.55, 0, res, 0);
+  edgeGradH.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  edgeGradH.addColorStop(1, 'rgba(255, 255, 255, 0.85)');
+  meCtx.fillStyle = edgeGradH;
+  meCtx.fillRect(0, 0, res, res);
+
+  // Bright rim highlight along trailing edge on color texture too
+  const colorRimGrad = mCtx.createLinearGradient(0, res * 0.7, 0, res);
+  colorRimGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  colorRimGrad.addColorStop(1, `rgba(${Math.round(glow.r * 255)}, ${Math.round(glow.g * 255)}, ${Math.round(glow.b * 255)}, 0.55)`);
+  mCtx.fillStyle = colorRimGrad;
+  mCtx.fillRect(0, 0, res, res);
+
+  // Branching biological wing veins (drawn into both diffuse color and emissive mask)
   mCtx.strokeStyle = `rgba(${Math.round(memVein.r * 255)}, ${Math.round(
     memVein.g * 255
-  )}, ${Math.round(memVein.b * 255)}, 0.42)`;
+  )}, ${Math.round(memVein.b * 255)}, 0.48)`;
+  meCtx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
   for (let v = 0; v < 14; v++) {
-    mCtx.lineWidth = Math.max(1, res * (0.004 + (v % 3) * 0.002));
-    mCtx.beginPath();
+    const lw = Math.max(1, res * (0.004 + (v % 3) * 0.002));
+    mCtx.lineWidth = lw;
+    meCtx.lineWidth = lw * 1.15;
     const startY = (v / 14) * res;
+    const cp1y = startY + (rand() - 0.5) * res * 0.25;
+    const cp2y = startY + (rand() - 0.5) * res * 0.35;
+    const endY = startY + (rand() - 0.5) * res * 0.22;
+
+    mCtx.beginPath();
     mCtx.moveTo(0, startY);
-    mCtx.bezierCurveTo(
-      res * 0.35,
-      startY + (rand() - 0.5) * res * 0.25,
-      res * 0.68,
-      startY + (rand() - 0.5) * res * 0.35,
-      res,
-      startY + (rand() - 0.5) * res * 0.22
-    );
+    mCtx.bezierCurveTo(res * 0.35, cp1y, res * 0.68, cp2y, res, endY);
     mCtx.stroke();
+
+    meCtx.beginPath();
+    meCtx.moveTo(0, startY);
+    meCtx.bezierCurveTo(res * 0.35, cp1y, res * 0.68, cp2y, res, endY);
+    meCtx.stroke();
   }
 
   // 3. Soft Elemental Breath / Ember Sprite
@@ -346,6 +384,10 @@ function createElementalDragonMaps(
   membraneColor.colorSpace = THREE.SRGBColorSpace;
   membraneColor.anisotropy = maxAniso;
 
+  const membraneEmissive = new THREE.CanvasTexture(meCan);
+  membraneEmissive.colorSpace = THREE.NoColorSpace;
+  membraneEmissive.anisotropy = maxAniso;
+
   const emberSprite = new THREE.CanvasTexture(sCan);
   emberSprite.colorSpace = THREE.SRGBColorSpace;
 
@@ -356,6 +398,7 @@ function createElementalDragonMaps(
     scaleAo,
     scaleRoughness,
     membraneColor,
+    membraneEmissive,
     emberSprite,
     dispose: () => {
       scaleColor.dispose();
@@ -364,6 +407,7 @@ function createElementalDragonMaps(
       scaleAo.dispose();
       scaleRoughness.dispose();
       membraneColor.dispose();
+      membraneEmissive.dispose();
       emberSprite.dispose();
     },
   };
@@ -811,10 +855,10 @@ export function buildDistinctDragonAAARig(
       aoMap: maps.scaleAo,
       aoMapIntensity: 0.45,
       roughnessMap: maps.scaleRoughness,
-      roughness: Math.max(0.2, spec.roughness - (tier - 1) * 0.03),
-      metalness: Math.min(0.72, spec.metalness + (tier - 1) * 0.05),
-      clearcoat: spec.key === 'glacius' ? 0.55 : isLendario ? 0.35 : 0.14,
-      clearcoatRoughness: spec.key === 'glacius' ? 0.18 : 0.38,
+      roughness: Math.max(0.16, spec.roughness - (tier - 1) * 0.025),
+      metalness: Math.min(0.92, spec.metalness + (tier - 1) * 0.03),
+      clearcoat: spec.key === 'glacius' ? 0.55 : spec.key === 'aetherion' ? 0.48 : isLendario ? 0.35 : 0.14,
+      clearcoatRoughness: spec.key === 'glacius' ? 0.18 : spec.key === 'aetherion' ? 0.22 : 0.38,
     })
   );
 
@@ -825,8 +869,8 @@ export function buildDistinctDragonAAARig(
       normalScale: new THREE.Vector2(0.52, 0.52),
       aoMap: maps.scaleAo,
       aoMapIntensity: 0.35,
-      roughness: 0.42,
-      metalness: 0.28 + (tier - 1) * 0.05,
+      roughness: spec.key === 'aetherion' ? 0.28 : 0.42,
+      metalness: (spec.key === 'aetherion' ? 0.58 : 0.28) + (tier - 1) * 0.05,
       emissive: glowCol,
       emissiveIntensity: 0.14 + (tier - 1) * 0.07,
     })
@@ -834,11 +878,11 @@ export function buildDistinctDragonAAARig(
 
   const hornMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isLendario && spec.key === 'aetherion' ? 0xfbbf24 : spec.hornHex,
-      roughness: spec.key === 'glacius' ? 0.14 : 0.3,
-      metalness: spec.key === 'glacius' ? 0.2 : isLendario ? 0.78 : 0.52,
-      emissive: spec.key === 'glacius' || isLendario ? glowCol : 0x000000,
-      emissiveIntensity: spec.key === 'glacius' ? 0.36 : isLendario ? 0.24 : 0,
+      color: isLendario && spec.key === 'aetherion' ? 0xfde047 : spec.hornHex,
+      roughness: spec.key === 'glacius' ? 0.14 : spec.key === 'aetherion' ? 0.2 : 0.3,
+      metalness: spec.key === 'glacius' ? 0.2 : spec.key === 'aetherion' ? 0.85 : isLendario ? 0.78 : 0.52,
+      emissive: spec.key === 'glacius' || spec.key === 'aetherion' || isLendario ? glowCol : 0x000000,
+      emissiveIntensity: spec.key === 'glacius' ? 0.36 : spec.key === 'aetherion' ? 0.22 : isLendario ? 0.24 : 0,
     })
   );
 
@@ -847,9 +891,10 @@ export function buildDistinctDragonAAARig(
       color: 0xffffff,
       map: maps.membraneColor,
       emissive: glowCol,
-      emissiveIntensity: 0.36 + (tier - 1) * 0.1,
-      roughness: spec.key === 'glacius' ? 0.24 : 0.46,
-      metalness: spec.key === 'glacius' ? 0.18 : 0.08,
+      emissiveMap: maps.membraneEmissive,
+      emissiveIntensity: (spec.key === 'aetherion' ? 0.72 : 0.5) + (tier - 1) * 0.12,
+      roughness: spec.key === 'glacius' ? 0.24 : 0.42,
+      metalness: spec.key === 'glacius' ? 0.18 : spec.key === 'aetherion' ? 0.28 : 0.08,
       transparent: true,
       opacity: spec.key === 'glacius' ? Math.max(0.76, spec.membraneOpacity) : spec.membraneOpacity,
       side: THREE.DoubleSide,
@@ -1864,8 +1909,8 @@ export function buildDistinctDragonAAARig(
   bodyPivot.add(saddleAnchor);
 
   const tierScale =
-    tier === 1 ? 0.68 : tier === 2 ? 0.82 : tier === 3 ? 0.96 : tier === 4 ? 1.08 : 1.2;
-  const baseShadowScale = 1.35 + (tier - 1) * 0.18;
+    tier === 1 ? 0.56 : tier === 2 ? 0.74 : tier === 3 ? 1.0 : tier === 4 ? 1.16 : 1.34;
+  const baseShadowScale = 1.28 + (tier - 1) * 0.22;
 
   // Real 3-Tier THREE.LOD (LOD0 full detail 0m, LOD1 mid simplified 16m, LOD2 far silhouette + no shadow 32m)
   const dragonLod = new THREE.LOD();
@@ -2343,17 +2388,18 @@ export function buildDistinctDragonAAARig(
       groundAura.rotation.z = elapsedSec * 0.75;
       groundAura.scale.setScalar((1 - altNorm * 0.35) * (1 + Math.sin(elapsedSec * 3) * 0.06));
 
-      // Update Orbiting Embers (skip when LOD >= 1)
+      // Update Subtle Trailing & Orbiting Embers (skip when LOD >= 1)
       if (embers.visible) {
         const arr = emberPosAttr.array as Float32Array;
+        const speedNorm = Math.min(1, speed / 220);
         for (let i = 0; i < EMBER_COUNT; i++) {
           const idx = i * 3;
-          const t = ((elapsedSec * (isBoosting ? 0.9 : 0.55) + i / EMBER_COUNT) % 1);
-          const ang = emberPhase[i] + elapsedSec * (isSkill || isBoosting ? 3.2 : 1.4);
-          const rad = 0.45 + Math.sin(t * Math.PI) * 0.65;
+          const t = ((elapsedSec * (isBoosting ? 0.95 : 0.58) + i / EMBER_COUNT) % 1);
+          const ang = emberPhase[i] + elapsedSec * (isSkill || isBoosting ? 3.0 : 1.35);
+          const rad = (0.38 + Math.sin(t * Math.PI) * 0.58) * (1 - t * 0.2);
           arr[idx] = Math.cos(ang) * rad;
-          arr[idx + 1] = -0.2 + t * 1.1;
-          arr[idx + 2] = Math.sin(ang) * rad;
+          arr[idx + 1] = -0.15 + t * 0.95;
+          arr[idx + 2] = Math.sin(ang) * rad - t * (0.28 + speedNorm * 0.55);
         }
         emberPosAttr.needsUpdate = true;
       }
