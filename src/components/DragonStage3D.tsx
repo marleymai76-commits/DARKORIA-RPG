@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DRAGON_EGG_MAP } from '../data/dragons';
 import { CompanionDragonEntity } from '../game/engine';
+import { glbAssetManager } from '../game/three/glbAssetManager';
 import { createProceduralTexturePack } from '../game/three/materials';
 import { CompanionDragonRig3D, ModelFactory3D } from '../game/three/models3d';
 import { isSoftwareWebGL } from '../game/three/webglCapability';
@@ -513,6 +514,7 @@ export function DragonStage3D({
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    glbAssetManager.configureRenderer(renderer);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -1093,6 +1095,7 @@ export function DragonStage3D({
       }
 
       if (runtime.activeDragonRig && dragonHolder.visible) {
+        runtime.activeDragonRig.lod?.update(camera);
         runtime.activeDragonRig.update(runtime.dragonStub, elapsed, dt);
       }
 
@@ -1260,6 +1263,7 @@ export function DragonStage3D({
     runtime.dragonStub = createStubDragonEntity(dragonId, STAGE_STUB_LEVEL_MAP[effectiveStage] ?? 1);
 
     if (!lockedEggPreview) {
+      void runtime.modelFactory.preloadSceneGlbModels('kael', [], [], dragonId, effectiveStage);
       const nextRig = runtime.modelFactory.createCompanionDragonRig(dragonId, effectiveStage);
       nextRig.root.traverse((obj) => {
         if (

@@ -6,6 +6,7 @@ import { glbAssetManager } from './glbAssetManager';
 import { GlbAnimSlot, matchGlbClips } from './glbHeroLoader';
 import { safeDamp, safeFinite } from './graphicsIntegrity';
 import { toWorldSize } from './materials';
+import { ModelLodTier, resolveModelManifestUrls } from './modelManifest3d';
 import type { EnemyRig3D } from './models3d';
 
 interface FlashableEnemyGlbMat {
@@ -18,21 +19,33 @@ const _flashWhite = new THREE.Color(0xffffff);
 const _flashCrimson = new THREE.Color(0xef4444);
 const _dissolveTarget = new THREE.Color();
 
-export function resolveEnemyGlbDescriptor(enemy: Pick<EnemyEntity, 'kind' | 'bossId' | 'monsterType'>): {
-  key: string;
-  url: string;
-} {
+export function getEnemyGlbCandidateUrls(
+  enemy: Pick<EnemyEntity, 'kind' | 'bossId' | 'monsterType'>,
+  lodTier: ModelLodTier = 'lod0'
+): string[] {
   if (enemy.kind === 'boss') {
     const bossId: BossId = enemy.bossId ?? 'drakor';
-    return {
-      key: `boss:${bossId}`,
-      url: `./models/bosses/${bossId}.glb`,
-    };
+    const key = `boss:${bossId}`;
+    return resolveModelManifestUrls(key, lodTier, [`./models/bosses/${bossId}.glb`]);
   }
   const monsterType: MonsterTypeId = enemy.monsterType ?? 'goblin';
+  const key = `monster:${monsterType}`;
+  return resolveModelManifestUrls(key, lodTier, [`./models/monsters/${monsterType}.glb`]);
+}
+
+export function resolveEnemyGlbDescriptor(
+  enemy: Pick<EnemyEntity, 'kind' | 'bossId' | 'monsterType'>
+): {
+  key: string;
+  url: string[];
+} {
+  const key =
+    enemy.kind === 'boss'
+      ? `boss:${enemy.bossId ?? 'drakor'}`
+      : `monster:${enemy.monsterType ?? 'goblin'}`;
   return {
-    key: `monster:${monsterType}`,
-    url: `./models/monsters/${monsterType}.glb`,
+    key,
+    url: getEnemyGlbCandidateUrls(enemy, 'lod0'),
   };
 }
 

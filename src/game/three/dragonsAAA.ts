@@ -3,6 +3,10 @@ import { DRAGON_EGG_MAP } from '../../data/dragons';
 import { DragonEvolutionStage, DragonId } from '../../types/game';
 import { CompanionDragonEntity } from '../engine';
 import { computeBloomEmissiveIntensity } from './materials';
+import {
+  createCavityAoMapFromHeightCanvas,
+  createNormalMapFromHeightCanvas,
+} from './pbrMaps';
 
 export type DragonShowcaseAction =
   | 'idle'
@@ -12,13 +16,15 @@ export type DragonShowcaseAction =
   | 'walk'
   | 'attack'
   | 'breath'
-  | 'interact';
+  | 'interact'
+  | 'sanctuary';
 
 import type { DragonMountCosmeticAppearance } from './models3d';
 
 export interface DistinctDragonRigHandle {
   root: THREE.Group;
   saddleAnchor: THREE.Group;
+  lod?: THREE.LOD;
   triggerFireBreath: (durationSec?: number) => void;
   triggerInteract: () => void;
   setShowcaseAction: (action: DragonShowcaseAction) => void;
@@ -146,6 +152,8 @@ function makeRand(seedInit: number): () => number {
 interface DragonPbrMaps {
   scaleColor: THREE.CanvasTexture;
   scaleBump: THREE.CanvasTexture;
+  scaleNormal: THREE.CanvasTexture;
+  scaleAo: THREE.CanvasTexture;
   scaleRoughness: THREE.CanvasTexture;
   membraneColor: THREE.CanvasTexture;
   emberSprite: THREE.CanvasTexture;
@@ -322,6 +330,9 @@ function createElementalDragonMaps(
   scaleBump.repeat.set(2, 2);
   scaleBump.anisotropy = maxAniso;
 
+  const scaleNormal = createNormalMapFromHeightCanvas(bCan, 2.2, maxAniso, 2, 2);
+  const scaleAo = createCavityAoMapFromHeightCanvas(bCan, 0.52, maxAniso, 2, 2);
+
   const scaleRoughness = new THREE.CanvasTexture(rCan);
   scaleRoughness.colorSpace = THREE.NoColorSpace;
   scaleRoughness.wrapS = THREE.RepeatWrapping;
@@ -339,12 +350,16 @@ function createElementalDragonMaps(
   return {
     scaleColor,
     scaleBump,
+    scaleNormal,
+    scaleAo,
     scaleRoughness,
     membraneColor,
     emberSprite,
     dispose: () => {
       scaleColor.dispose();
       scaleBump.dispose();
+      scaleNormal.dispose();
+      scaleAo.dispose();
       scaleRoughness.dispose();
       membraneColor.dispose();
       emberSprite.dispose();
@@ -399,11 +414,16 @@ function createContouredDragonWingGeo(
 /**
  * Generates a realistic sculpted anatomical Dragon Skull upper cranium + tapered snout + brow crests.
  */
-function createSculptedDragonSkullGeo(isMobileEco: boolean): THREE.BufferGeometry {
+function createSculptedDragonSkullGeo(
+  isMobileEco: boolean,
+  stageTier: 1 | 2 | 3 | 4 | 5 = 2
+): THREE.BufferGeometry {
   const segW = isMobileEco ? 14 : 22;
   const segH = isMobileEco ? 12 : 18;
   const geo = new THREE.SphereGeometry(0.18, segW, segH);
   const pos = geo.attributes.position as THREE.BufferAttribute;
+  const snoutLen = stageTier === 1 ? 1.48 : stageTier === 2 ? 1.78 : stageTier === 3 ? 1.94 : stageTier === 4 ? 2.04 : 2.14;
+  const browBonus = stageTier === 1 ? 0.65 : 0.85 + (stageTier - 1) * 0.16;
 
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -412,15 +432,15 @@ function createSculptedDragonSkullGeo(isMobileEco: boolean): THREE.BufferGeometr
 
     const isFront = z > 0;
     if (isFront) {
-      // Taper and elongate snout forward
+      // Taper and elongate snout forward according to evolution stage
       const snoutT = Math.min(1, z / 0.18);
-      z *= 1.85;
-      x *= THREE.MathUtils.lerp(1.0, 0.44, snoutT * 0.92);
-      y *= THREE.MathUtils.lerp(0.92, 0.54, snoutT);
+      z *= snoutLen;
+      x *= THREE.MathUtils.lerp(1.0, stageTier === 1 ? 0.54 : 0.42, snoutT * 0.92);
+      y *= THREE.MathUtils.lerp(0.92, stageTier === 1 ? 0.62 : 0.52, snoutT);
 
       // Nasal bridge crest & flared nostrils near snout tip
       if (y > 0 && Math.abs(x) < 0.05) {
-        y += Math.sin(snoutT * Math.PI) * 0.022;
+        y += Math.sin(snoutT * Math.PI) * 0.022 * browBonus;
       }
       if (snoutT > 0.72 && Math.abs(x) > 0.025 && y > -0.02) {
         x += Math.sign(x) * 0.015;
@@ -429,8 +449,8 @@ function createSculptedDragonSkullGeo(isMobileEco: boolean): THREE.BufferGeometr
       // Heavy supraorbital dragon brow ridges above eye sockets
       if (snoutT > 0.12 && snoutT < 0.56 && Math.abs(x) > 0.045) {
         if (y > 0.02) {
-          y += 0.026;
-          x += Math.sign(x) * 0.014;
+          y += 0.026 * browBonus;
+          x += Math.sign(x) * 0.014 * browBonus;
         } else if (y > -0.04) {
           // Recessed eye socket hollow
           x *= 0.86;
@@ -439,8 +459,8 @@ function createSculptedDragonSkullGeo(isMobileEco: boolean): THREE.BufferGeometr
     } else {
       // Muscular cranium & zygomatic flare at rear jaw hinge
       z *= 1.15;
-      x *= 1.12;
-      y *= 0.88;
+      x *= stageTier >= 4 ? 1.2 : 1.12;
+      y *= stageTier === 1 ? 0.96 : 0.88;
     }
 
     pos.setXYZ(i, x, y, z);
@@ -779,13 +799,15 @@ export function buildDistinctDragonAAARig(
     return m;
   };
 
-  // PBR Dragon Materials
+  // PBR Dragon Materials (Normal + Roughness + Cavity AO)
   const scaleMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: maps.scaleColor,
-      bumpMap: maps.scaleBump,
-      bumpScale: 0.055 + (tier - 1) * 0.008,
+      normalMap: maps.scaleNormal,
+      normalScale: new THREE.Vector2(0.85 + (tier - 1) * 0.08, 0.85 + (tier - 1) * 0.08),
+      aoMap: maps.scaleAo,
+      aoMapIntensity: 0.45,
       roughnessMap: maps.scaleRoughness,
       roughness: Math.max(0.2, spec.roughness - (tier - 1) * 0.03),
       metalness: Math.min(0.72, spec.metalness + (tier - 1) * 0.05),
@@ -797,8 +819,10 @@ export function buildDistinctDragonAAARig(
   const bellyMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: spec.bellyHex,
-      bumpMap: maps.scaleBump,
-      bumpScale: 0.035,
+      normalMap: maps.scaleNormal,
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      aoMap: maps.scaleAo,
+      aoMapIntensity: 0.35,
       roughness: 0.42,
       metalness: 0.28 + (tier - 1) * 0.05,
       emissive: glowCol,
@@ -856,6 +880,10 @@ export function buildDistinctDragonAAARig(
     })
   );
 
+  const shadowCasters: THREE.Mesh[] = [];
+  const lod0DetailObjs: THREE.Object3D[] = [];
+  const lod1OptionalObjs: THREE.Object3D[] = [];
+
   const makeMesh = (
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
@@ -868,6 +896,7 @@ export function buildDistinctDragonAAARig(
     if (castShadows) {
       m.castShadow = true;
       m.receiveShadow = true;
+      shadowCasters.push(m);
     }
     return m;
   };
@@ -920,9 +949,9 @@ export function buildDistinctDragonAAARig(
     bodyPivot.add(bp);
   }
 
-  // Sculpted Curved Dorsal Osteoderm Fins (Element-distinct shape)
+  // Sculpted Curved Dorsal Osteoderm Fins + Adult+/Ancestral+ Pectoral Carapace Armor
   const spineGeo = trackGeo(createDorsalOsteodermGeo(spec.key));
-  const spineCount = isAdultoPlus ? 8 : 6;
+  const spineCount = isLendario ? 9 : isAdultoPlus ? 8 : 6;
   for (let i = 0; i < spineCount; i++) {
     const t = i / (spineCount - 1);
     const sp = makeMesh(
@@ -932,10 +961,38 @@ export function buildDistinctDragonAAARig(
       0.24 + Math.sin(t * Math.PI) * 0.075,
       0.28 - t * 0.74
     );
-    const finScale = (1.15 - Math.abs(t - 0.35) * 0.52) * (isLendario ? 1.25 : 1.0);
+    const finScale = (1.05 - Math.abs(t - 0.35) * 0.45) * (isFilhote ? 0.72 : isLendario ? 1.32 : isAncestralPlus ? 1.14 : 1.0);
     sp.scale.set(finScale * 0.9, finScale, finScale * 1.15);
     sp.rotation.x = -0.34;
+    if (i % 2 === 1) lod0DetailObjs.push(sp);
     bodyPivot.add(sp);
+  }
+  if (isAdultoPlus) {
+    for (const side of [-1, 1] as const) {
+      const shoulderPlate = makeMesh(
+        bellyPlateGeo,
+        isLendario ? hornMat : scaleMat,
+        side * 0.25,
+        0.1,
+        0.26
+      );
+      shoulderPlate.scale.set(0.95 + (tier - 3) * 0.14, 0.85, 1.05 + (tier - 3) * 0.12);
+      shoulderPlate.rotation.set(-0.35, side * 0.42, -side * 0.58);
+      bodyPivot.add(shoulderPlate);
+      if (isAncestralPlus) {
+        const flankSpur = makeMesh(
+          spineGeo,
+          hornMat,
+          side * 0.29,
+          0.16,
+          0.18
+        );
+        flankSpur.scale.set(0.75, 0.92, 0.92);
+        flankSpur.rotation.set(-0.65, side * 0.25, -side * 0.5);
+        lod1OptionalObjs.push(flankSpur);
+        bodyPivot.add(flankSpur);
+      }
+    }
   }
 
   // --- Multi-Segment S-Curved Articulated Neck & Sculpted Dragon Skull ---
@@ -1000,10 +1057,12 @@ export function buildDistinctDragonAAARig(
   headPivot.position.set(0, neckSegLen * 0.84, neckSegLen * 0.22);
   neckMid.add(headPivot);
 
-  const skullGeo = trackGeo(createSculptedDragonSkullGeo(isMobileEco));
+  const skullGeo = trackGeo(createSculptedDragonSkullGeo(isMobileEco, tier));
   const skull = makeMesh(skullGeo, scaleMat, 0, 0.02, 0.14);
   if (isFilhote) {
     skull.scale.set(1.12, 1.12, 0.94);
+  } else if (isAncestralPlus) {
+    skull.scale.set(1.04, 1.02, 1.08);
   }
   headPivot.add(skull);
 
@@ -1061,7 +1120,7 @@ export function buildDistinctDragonAAARig(
   dragonTongue.rotation.x = 0.08;
   jawPivot.add(dragonTongue);
 
-  // Curved Dragon Fangs (Upper & Lower Dental Arch)
+  // Curved Dragon Fangs (Upper & Lower Dental Arch — LOD0 close detail)
   const fangGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.058, 8));
   const ivoryFangMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xf1eee9, roughness: 0.24, metalness: 0.12 })
@@ -1069,24 +1128,29 @@ export function buildDistinctDragonAAARig(
   for (const side of [-1, 1] as const) {
     const uf1 = makeMesh(fangGeo, ivoryFangMat, side * 0.052, -0.045, 0.35);
     uf1.rotation.x = Math.PI;
+    lod0DetailObjs.push(uf1);
     headPivot.add(uf1);
 
     const uf2 = makeMesh(fangGeo, ivoryFangMat, side * 0.068, -0.045, 0.25);
     uf2.scale.setScalar(0.82);
     uf2.rotation.x = Math.PI;
+    lod0DetailObjs.push(uf2);
     headPivot.add(uf2);
 
     const uf3 = makeMesh(fangGeo, ivoryFangMat, side * 0.076, -0.042, 0.16);
     uf3.scale.setScalar(0.68);
     uf3.rotation.x = Math.PI;
+    lod0DetailObjs.push(uf3);
     headPivot.add(uf3);
 
     const lf1 = makeMesh(fangGeo, ivoryFangMat, side * 0.044, 0.014, 0.31);
     lf1.scale.setScalar(0.76);
+    lod0DetailObjs.push(lf1);
     jawPivot.add(lf1);
 
     const lf2 = makeMesh(fangGeo, ivoryFangMat, side * 0.062, 0.012, 0.21);
     lf2.scale.setScalar(0.62);
+    lod0DetailObjs.push(lf2);
     jawPivot.add(lf2);
   }
 
@@ -1098,6 +1162,7 @@ export function buildDistinctDragonAAARig(
     -0.018,
     0.18
   );
+  lod0DetailObjs.push(throatGlow);
   headPivot.add(throatGlow);
 
   // Sculpted Slit-Pupil Dragon Eyes
@@ -1110,6 +1175,7 @@ export function buildDistinctDragonAAARig(
 
     const slit = makeMesh(slitGeo, pupilMat, side * 0.122, 0.048, 0.218);
     slit.rotation.y = side * 0.2;
+    lod0DetailObjs.push(slit);
     headPivot.add(slit);
   }
 
@@ -1269,38 +1335,62 @@ export function buildDistinctDragonAAARig(
   flameStream.visible = false;
   headPivot.add(flameStream);
 
-  // --- 4 Digitigrade Articulated Dragon Limbs (Sculpted Femur + Tibia + Metatarsus + 4 Curved Talons + Dewclaw) ---
+  // --- 4 Digitigrade Articulated Dragon Limbs (Hip -> Knee -> Ankle + 4 Curved Talons + Dewclaw) ---
   const femurGeo = trackGeo(createDragonLimbSegmentGeo('femur', isMobileEco));
   const tibiaGeo = trackGeo(createDragonLimbSegmentGeo('tibia', isMobileEco));
   const metatarsusGeo = trackGeo(createDragonLimbSegmentGeo('metatarsus', isMobileEco));
   const curvedTalonGeo = trackGeo(createCurvedDragonTalonGeo(0.95));
   const ankleSpurGeo = trackGeo(createCurvedDragonTalonGeo(0.62));
-  const knuckleBossGeo = trackGeo(new THREE.SphereGeometry(0.048, 8, 6));
+  const jointCapGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.052),
+        new THREE.Vector2(0.052, -0.02),
+        new THREE.Vector2(0.056, 0.015),
+        new THREE.Vector2(0.01, 0.048),
+      ],
+      10
+    )
+  );
+
+  interface DragonLimbRig {
+    hip: THREE.Group;
+    knee: THREE.Group;
+    ankle: THREE.Group;
+  }
 
   const buildDragonLimb = (
     x: number,
     y: number,
     z: number,
     isFront: boolean
-  ): THREE.Group => {
+  ): DragonLimbRig => {
     const leg = new THREE.Group();
     leg.position.set(x, y, z);
 
-    const hip = makeMesh(knuckleBossGeo, scaleMat, 0, 0, 0);
-    hip.scale.set(1.25, 1.1, 1.25);
-    leg.add(hip);
+    const hipBoss = makeMesh(jointCapGeo, scaleMat, 0, 0, 0);
+    hipBoss.scale.set(1.22, 1.08, 1.22);
+    leg.add(hipBoss);
 
     const femur = makeMesh(femurGeo, scaleMat, 0, -0.11, isFront ? 0.03 : -0.04);
     femur.rotation.x = isFront ? 0.32 : -0.44;
     leg.add(femur);
 
-    const tibia = makeMesh(tibiaGeo, scaleMat, 0, -0.28, isFront ? -0.04 : 0.06);
-    tibia.rotation.x = isFront ? -0.45 : 0.52;
-    leg.add(tibia);
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -0.2, isFront ? 0.055 : -0.065);
+    const kneeBoss = makeMesh(jointCapGeo, scaleMat, 0, 0, 0);
+    kneeBoss.scale.set(0.86, 0.86, 0.92);
+    kneePivot.add(kneeBoss);
 
-    const meta = makeMesh(metatarsusGeo, scaleMat, 0, -0.41, isFront ? 0.02 : -0.02);
+    const tibia = makeMesh(tibiaGeo, scaleMat, 0, -0.1, isFront ? -0.065 : 0.085);
+    tibia.rotation.x = isFront ? -0.45 : 0.52;
+    kneePivot.add(tibia);
+
+    const anklePivot = new THREE.Group();
+    anklePivot.position.set(0, -0.17, isFront ? -0.075 : 0.11);
+    const meta = makeMesh(metatarsusGeo, scaleMat, 0, -0.055, isFront ? 0.025 : -0.025);
     meta.rotation.x = isFront ? 0.25 : -0.35;
-    leg.add(meta);
+    anklePivot.add(meta);
 
     // 4 splayed curved raptor talons
     const toeAngles = [-0.42, -0.14, 0.14, 0.42];
@@ -1311,21 +1401,25 @@ export function buildDistinctDragonAAARig(
         curvedTalonGeo,
         hornMat,
         Math.sin(ang) * 0.048,
-        -0.46,
-        0.04 + Math.cos(ang) * 0.025
+        -0.11,
+        0.045 + Math.cos(ang) * 0.025
       );
       talon.rotation.y = ang;
       talon.scale.setScalar(scaleLen);
-      leg.add(talon);
+      if (t === 0 || t === 3) lod0DetailObjs.push(talon);
+      anklePivot.add(talon);
     }
 
     // Rear dewclaw / ankle spur
-    const dew = makeMesh(ankleSpurGeo, hornMat, 0, -0.44, -0.04);
+    const dew = makeMesh(ankleSpurGeo, hornMat, 0, -0.085, -0.04);
     dew.rotation.y = Math.PI;
-    leg.add(dew);
+    lod0DetailObjs.push(dew);
+    anklePivot.add(dew);
 
+    kneePivot.add(anklePivot);
+    leg.add(kneePivot);
     bodyPivot.add(leg);
-    return leg;
+    return { hip: leg, knee: kneePivot, ankle: anklePivot };
   };
 
   const legFL = buildDragonLimb(-0.27, -0.06, 0.3, true);
@@ -1505,7 +1599,17 @@ export function buildDistinctDragonAAARig(
   });
 
   const thumbClawGeo = trackGeo(createCurvedDragonTalonGeo(1.05));
-  const wristJointGeo = trackGeo(new THREE.SphereGeometry(0.052, 8, 6));
+  const wristJointGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.048),
+        new THREE.Vector2(0.052, -0.01),
+        new THREE.Vector2(0.046, 0.03),
+        new THREE.Vector2(0.01, 0.05),
+      ],
+      10
+    )
+  );
 
   const buildArticulatedWing = (side: -1 | 1): { root: THREE.Group; elbow: THREE.Group } => {
     const wRoot = new THREE.Group();
@@ -1631,9 +1735,20 @@ export function buildDistinctDragonAAARig(
   saddleGroup.visible = isAdultoPlus;
   bodyPivot.add(saddleGroup);
 
-  const seatGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.21, 0.09, isMobileEco ? 10 : 14));
+  const seatGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.04),
+        new THREE.Vector2(0.19, -0.03),
+        new THREE.Vector2(0.175, 0.03),
+        new THREE.Vector2(0.12, 0.052),
+        new THREE.Vector2(0.01, 0.045),
+      ],
+      isMobileEco ? 10 : 14
+    )
+  );
   const seatMesh = makeMesh(seatGeo, saddleBaseMat, 0, 0.02, 0);
-  seatMesh.scale.set(1.06, 0.85, 1.38);
+  seatMesh.scale.set(1.08, 0.9, 1.38);
   saddleGroup.add(seatMesh);
 
   // Raised Front Pommel & Rear Cantle Crest (frames the seated rider cleanly)
@@ -1750,6 +1865,23 @@ export function buildDistinctDragonAAARig(
     tier === 1 ? 0.68 : tier === 2 ? 0.82 : tier === 3 ? 0.96 : tier === 4 ? 1.08 : 1.2;
   const baseShadowScale = 1.35 + (tier - 1) * 0.18;
 
+  // Real 3-Tier THREE.LOD (LOD0 full detail 0m, LOD1 mid simplified 16m, LOD2 far silhouette + no shadow 32m)
+  const dragonLod = new THREE.LOD();
+  const lod0Group = new THREE.Group();
+  const lod1Group = new THREE.Group();
+  const lod2Group = new THREE.Group();
+  const farProxyBody = new THREE.Mesh(torsoGeo, scaleMat);
+  farProxyBody.position.set(0, 0.9, 0);
+  farProxyBody.scale.set(1.12, 1.08, 1.25);
+  const farProxyWings = new THREE.Mesh(innerWingMemGeo, membraneMat);
+  farProxyWings.position.set(-innerSpan * 0.5, 1.05, 0.05);
+  farProxyWings.scale.set(1.4, 1, 1);
+  lod2Group.add(farProxyBody, farProxyWings);
+  dragonLod.addLevel(lod0Group, 0);
+  dragonLod.addLevel(lod1Group, 16);
+  dragonLod.addLevel(lod2Group, 32);
+  root.add(dragonLod);
+
   let fireBreathTimer = 0;
   let interactTimer = 0;
   let showcaseAction: DragonShowcaseAction = 'idle';
@@ -1757,10 +1889,12 @@ export function buildDistinctDragonAAARig(
   let mountWalkPhase = 0;
   let currentCosmeticArmor = false;
   let hasActiveMountAppearance = false;
+  let prevLodTier = -1;
 
   const rig: DistinctDragonRigHandle = {
     root,
     saddleAnchor,
+    lod: dragonLod,
     triggerFireBreath: (durationSec = 1.65) => {
       fireBreathTimer = Math.max(fireBreathTimer, durationSec);
     },
@@ -1860,6 +1994,7 @@ export function buildDistinctDragonAAARig(
       const isLand = showcaseAction === 'land' || mountPhase === 'landing';
       const isMountTransition = mountPhase === 'mounting' || mountPhase === 'dismounting';
       const isInteracting = interactTimer > 0 || showcaseAction === 'interact';
+      const isSanctuary = showcaseAction === 'sanctuary';
 
       saddleGroup.visible = isAdultoPlus && (isMountedState || hasActiveMountAppearance);
       mountArmorGroup.visible = (currentCosmeticArmor || isAncestralPlus) && (isMountedState || isAdultoPlus);
@@ -1881,7 +2016,11 @@ export function buildDistinctDragonAAARig(
       let pitch = 0.08 + Math.min(0.24, speed / 950);
       let roll = mountBank;
 
-      if (isMountTransition) {
+      if (isSanctuary) {
+        // Rearing cathedral canopy stance towering behind the hero
+        hoverY = 0.96 + Math.sin(safeElapsed * 1.45) * 0.038;
+        pitch = -0.46 + Math.sin(safeElapsed * 1.45) * 0.022;
+      } else if (isMountTransition) {
         hoverY = 0.46 + Math.sin(safeElapsed * 3.0) * 0.02;
         pitch = 0.02;
       } else if (isMountedIdleGround) {
@@ -1914,8 +2053,9 @@ export function buildDistinctDragonAAARig(
       bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, roll, 10, safeDt);
 
       // 2-Stage Articulated Wing Flap, Glide Spread & Ground-Fold Kinematics
-      const flapSpeed =
-        isSkill || isTakeoff
+      const flapSpeed = isSanctuary
+        ? 1.55
+        : isSkill || isTakeoff
           ? 12.2
           : isBoosting && isFly
             ? 10.4
@@ -1928,8 +2068,9 @@ export function buildDistinctDragonAAARig(
                   : isFly
                     ? 7.2
                     : 5.4;
-      const flapAmp =
-        isGlide
+      const flapAmp = isSanctuary
+        ? 0.055
+        : isGlide
           ? 0.05
           : isWalk || isMountedIdleGround || isMountTransition
             ? 0.055
@@ -1943,24 +2084,27 @@ export function buildDistinctDragonAAARig(
       const flapSin = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2);
       const outerLag = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2 - 0.65);
 
-      const wingRestRoll =
-        isWalk || isMountedIdleGround || isMountTransition
+      const wingRestRoll = isSanctuary
+        ? 0.52
+        : isWalk || isMountedIdleGround || isMountTransition
           ? 0.68
           : isGlide
             ? 0.04
             : isLand
               ? 0.28
               : 0.12;
-      const wingSweepYaw =
-        isWalk || isMountedIdleGround || isMountTransition
+      const wingSweepYaw = isSanctuary
+        ? 0.34
+        : isWalk || isMountedIdleGround || isMountTransition
           ? 0.64
           : isGlide
             ? 0.12
             : isLand
               ? 0.34
               : 0.22;
-      const elbowFoldRoll =
-        isWalk || isMountedIdleGround || isMountTransition
+      const elbowFoldRoll = isSanctuary
+        ? -0.68
+        : isWalk || isMountedIdleGround || isMountTransition
           ? 0.84
           : isGlide
             ? 0.06
@@ -1982,7 +2126,9 @@ export function buildDistinctDragonAAARig(
       );
       leftWing.elbow.rotation.z = THREE.MathUtils.damp(
         leftWing.elbow.rotation.z,
-        -(elbowFoldRoll + outerLag * (flapAmp * 0.62)),
+        isSanctuary
+          ? elbowFoldRoll + outerLag * (flapAmp * 0.45)
+          : -(elbowFoldRoll + outerLag * (flapAmp * 0.62)),
         14,
         safeDt
       );
@@ -2001,23 +2147,29 @@ export function buildDistinctDragonAAARig(
       );
       rightWing.elbow.rotation.z = THREE.MathUtils.damp(
         rightWing.elbow.rotation.z,
-        elbowFoldRoll + outerLag * (flapAmp * 0.62),
+        elbowFoldRoll + outerLag * (flapAmp * (isSanctuary ? 0.45 : 0.62)),
         14,
         safeDt
       );
 
       // Muscular Neck & Head Tracking / Bite / Breath Roar
       const breathPower = isSkill ? 1.0 : isAtk ? 0.55 : 0.0;
-      const neckPitch = isSkill
-        ? -0.24
-        : isTakeoff
-          ? -0.16
-          : isInteracting
-            ? -0.2 + Math.sin(elapsedSec * 7) * 0.12
-            : Math.sin(elapsedSec * 2.2) * 0.05;
-      const neckYaw = isInteracting
-        ? Math.sin(elapsedSec * 4.2) * 0.34
-        : THREE.MathUtils.clamp(-mountBank * 0.65 + Math.sin(elapsedSec * 1.4) * 0.08, -0.45, 0.45);
+      const neckPitch = isSanctuary
+        ? isSkill
+          ? 0.12
+          : 0.46 + Math.sin(elapsedSec * 1.45) * 0.03
+        : isSkill
+          ? -0.24
+          : isTakeoff
+            ? -0.16
+            : isInteracting
+              ? -0.2 + Math.sin(elapsedSec * 7) * 0.12
+              : Math.sin(elapsedSec * 2.2) * 0.05;
+      const neckYaw = isSanctuary
+        ? -0.14 + Math.sin(elapsedSec * 0.65) * 0.08
+        : isInteracting
+          ? Math.sin(elapsedSec * 4.2) * 0.34
+          : THREE.MathUtils.clamp(-mountBank * 0.65 + Math.sin(elapsedSec * 1.4) * 0.08, -0.45, 0.45);
 
       neckBase.rotation.x = THREE.MathUtils.damp(neckBase.rotation.x, neckPitch * 0.6, 12, safeDt);
       neckBase.rotation.y = THREE.MathUtils.damp(neckBase.rotation.y, neckYaw * 0.5, 10, safeDt);
@@ -2025,13 +2177,29 @@ export function buildDistinctDragonAAARig(
       headPivot.rotation.y = THREE.MathUtils.damp(headPivot.rotation.y, neckYaw * 0.6, 12, safeDt);
       headPivot.rotation.x = THREE.MathUtils.damp(
         headPivot.rotation.x,
-        isSkill ? -0.22 : isAtk ? 0.18 * Math.sin(elapsedSec * 14) : 0.06,
+        isSanctuary
+          ? isSkill
+            ? -0.04
+            : 0.24 + Math.sin(elapsedSec * 1.9) * 0.03
+          : isSkill
+            ? -0.22
+            : isAtk
+              ? 0.18 * Math.sin(elapsedSec * 14)
+              : 0.06,
         14,
         safeDt
       );
 
       // Articulated Jaw Opening & Elemental Breath Cone
-      const jawOpen = isSkill ? 0.58 : isAtk ? 0.42 : isInteracting ? 0.26 : 0.06 + Math.sin(elapsedSec * 2.6) * 0.04;
+      const jawOpen = isSkill
+        ? 0.58
+        : isAtk
+          ? 0.42
+          : isInteracting
+            ? 0.36
+            : isSanctuary
+              ? 0.32 + Math.sin(elapsedSec * 2.1) * 0.05
+              : 0.06 + Math.sin(elapsedSec * 2.6) * 0.04;
       jawPivot.rotation.x = THREE.MathUtils.damp(jawPivot.rotation.x, jawOpen, 18, safeDt);
 
       flameStream.visible = isSkill || breathPower > 0.7;
@@ -2041,17 +2209,59 @@ export function buildDistinctDragonAAARig(
         flameStream.scale.set(fPulse, fPulse, 1.0 + Math.sin(elapsedSec * 18) * 0.12);
       }
 
-      // 4-Limb Quadruped Stride (Ground), Brace (Landing), or Flight Tuck
+      // Sync 3-tier LOD visibility & shadow casting
+      const lodLevel = dragonLod.getCurrentLevel();
+      if (lodLevel !== prevLodTier) {
+        prevLodTier = lodLevel;
+        const near = lodLevel === 0;
+        const midOrNear = lodLevel < 2;
+        bodyPivot.visible = midOrNear;
+        embers.visible = near;
+        for (let i = 0; i < lod0DetailObjs.length; i++) {
+          lod0DetailObjs[i].visible = near;
+        }
+        for (let i = 0; i < lod1OptionalObjs.length; i++) {
+          lod1OptionalObjs[i].visible = midOrNear;
+        }
+        for (let i = 0; i < shadowCasters.length; i++) {
+          shadowCasters[i].castShadow = castShadows && (near || (midOrNear && isLendario));
+        }
+      }
+
+      // Subtle muscular ribcage breathing cycle
+      const ribBreath = Math.sin(safeElapsed * 2.4);
+      torsoMesh.scale.set(
+        1.04 + ribBreath * 0.016,
+        1.02 + ribBreath * 0.026,
+        1.06
+      );
+
+      // 4-Limb Quadruped Stride (Hip + Knee + Ankle), Brace (Landing), or Flight Tuck
       let targetFL = 0.38;
       let targetFR = 0.38;
       let targetBL = 0.52;
       let targetBR = 0.52;
+      let targetKneeF = 0.14;
+      let targetKneeB = -0.18;
+      let targetAnkleF = -0.08;
+      let targetAnkleB = 0.14;
 
-      if (isMountedIdleGround || isMountTransition) {
+      if (isSanctuary) {
+        targetFL = -0.26;
+        targetFR = -0.26;
+        targetBL = 0.48;
+        targetBR = 0.48;
+        targetKneeF = -0.42;
+        targetKneeB = -0.24;
+        targetAnkleF = 0.28;
+        targetAnkleB = 0.16;
+      } else if (isMountedIdleGround || isMountTransition) {
         targetFL = -0.05;
         targetFR = -0.05;
         targetBL = 0.06;
         targetBR = 0.06;
+        targetKneeF = 0.06;
+        targetKneeB = -0.08;
       } else if (isWalk) {
         const wPh = mountPhase === 'mounted_ground' ? mountWalkPhase : elapsedSec * 7.2;
         const wSwing = Math.sin(wPh) * (isBoosting ? 0.64 : 0.48);
@@ -2059,22 +2269,45 @@ export function buildDistinctDragonAAARig(
         targetFR = -wSwing;
         targetBL = -wSwing * 0.95;
         targetBR = wSwing * 0.95;
+        targetKneeF = Math.max(0, wSwing) * 0.55;
+        targetKneeB = -Math.max(0, -wSwing) * 0.5;
+        targetAnkleF = -Math.sin(wPh) * 0.22;
+        targetAnkleB = Math.sin(wPh) * 0.22;
       } else if (isLand) {
         targetFL = -0.46;
         targetFR = -0.46;
         targetBL = -0.28;
         targetBR = -0.28;
+        targetKneeF = -0.48;
+        targetKneeB = 0.36;
+        targetAnkleF = 0.32;
+        targetAnkleB = -0.24;
       } else if (isFly || isGlide || isTakeoff) {
         targetFL = 0.54;
         targetFR = 0.54;
         targetBL = 0.72;
         targetBR = 0.72;
+        targetKneeF = 0.52;
+        targetKneeB = -0.46;
+        targetAnkleF = -0.35;
+        targetAnkleB = 0.34;
       }
 
-      legFL.rotation.x = THREE.MathUtils.damp(legFL.rotation.x, targetFL, 14, safeDt);
-      legFR.rotation.x = THREE.MathUtils.damp(legFR.rotation.x, targetFR, 14, safeDt);
-      legBL.rotation.x = THREE.MathUtils.damp(legBL.rotation.x, targetBL, 14, safeDt);
-      legBR.rotation.x = THREE.MathUtils.damp(legBR.rotation.x, targetBR, 14, safeDt);
+      legFL.hip.rotation.x = THREE.MathUtils.damp(legFL.hip.rotation.x, targetFL, 14, safeDt);
+      legFR.hip.rotation.x = THREE.MathUtils.damp(legFR.hip.rotation.x, targetFR, 14, safeDt);
+      legBL.hip.rotation.x = THREE.MathUtils.damp(legBL.hip.rotation.x, targetBL, 14, safeDt);
+      legBR.hip.rotation.x = THREE.MathUtils.damp(legBR.hip.rotation.x, targetBR, 14, safeDt);
+
+      const walkKneeOsc = isWalk ? Math.cos(mountPhase === 'mounted_ground' ? mountWalkPhase : elapsedSec * 7.2) * 0.32 : 0;
+      legFL.knee.rotation.x = THREE.MathUtils.damp(legFL.knee.rotation.x, targetKneeF + walkKneeOsc, 14, safeDt);
+      legFR.knee.rotation.x = THREE.MathUtils.damp(legFR.knee.rotation.x, targetKneeF - walkKneeOsc, 14, safeDt);
+      legBL.knee.rotation.x = THREE.MathUtils.damp(legBL.knee.rotation.x, targetKneeB - walkKneeOsc, 14, safeDt);
+      legBR.knee.rotation.x = THREE.MathUtils.damp(legBR.knee.rotation.x, targetKneeB + walkKneeOsc, 14, safeDt);
+
+      legFL.ankle.rotation.x = THREE.MathUtils.damp(legFL.ankle.rotation.x, targetAnkleF, 14, safeDt);
+      legFR.ankle.rotation.x = THREE.MathUtils.damp(legFR.ankle.rotation.x, -targetAnkleF, 14, safeDt);
+      legBL.ankle.rotation.x = THREE.MathUtils.damp(legBL.ankle.rotation.x, targetAnkleB, 14, safeDt);
+      legBR.ankle.rotation.x = THREE.MathUtils.damp(legBR.ankle.rotation.x, -targetAnkleB, 14, safeDt);
 
       // 4-Segment Sinuous Tail Wave
       const tailFreq = isSkill ? 5.2 : isFly || isGlide ? 3.4 : 2.6;
@@ -2091,18 +2324,20 @@ export function buildDistinctDragonAAARig(
       groundAura.rotation.z = elapsedSec * 0.75;
       groundAura.scale.setScalar((1 - altNorm * 0.35) * (1 + Math.sin(elapsedSec * 3) * 0.06));
 
-      // Update Orbiting Embers
-      const arr = emberPosAttr.array as Float32Array;
-      for (let i = 0; i < EMBER_COUNT; i++) {
-        const idx = i * 3;
-        const t = ((elapsedSec * (isBoosting ? 0.9 : 0.55) + i / EMBER_COUNT) % 1);
-        const ang = emberPhase[i] + elapsedSec * (isSkill || isBoosting ? 3.2 : 1.4);
-        const rad = 0.45 + Math.sin(t * Math.PI) * 0.65;
-        arr[idx] = Math.cos(ang) * rad;
-        arr[idx + 1] = -0.2 + t * 1.1;
-        arr[idx + 2] = Math.sin(ang) * rad;
+      // Update Orbiting Embers (skip when LOD >= 1)
+      if (embers.visible) {
+        const arr = emberPosAttr.array as Float32Array;
+        for (let i = 0; i < EMBER_COUNT; i++) {
+          const idx = i * 3;
+          const t = ((elapsedSec * (isBoosting ? 0.9 : 0.55) + i / EMBER_COUNT) % 1);
+          const ang = emberPhase[i] + elapsedSec * (isSkill || isBoosting ? 3.2 : 1.4);
+          const rad = 0.45 + Math.sin(t * Math.PI) * 0.65;
+          arr[idx] = Math.cos(ang) * rad;
+          arr[idx + 1] = -0.2 + t * 1.1;
+          arr[idx + 2] = Math.sin(ang) * rad;
+        }
+        emberPosAttr.needsUpdate = true;
       }
-      emberPosAttr.needsUpdate = true;
     },
     dispose: () => {
       maps.dispose();

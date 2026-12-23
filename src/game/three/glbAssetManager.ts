@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import {
+  ensureModelManifestSynced,
+  isManifestAssetAvailable,
+  ModelLodTier,
+  resolveModelManifestUrls,
+} from './modelManifest3d';
 
 export interface GlbLoadingProgress {
   isLoading: boolean;
@@ -142,6 +149,7 @@ class GlbAssetManager {
   public readonly loadingManager: THREE.LoadingManager;
   private readonly gltfLoader: GLTFLoader;
   private readonly dracoLoader: DRACOLoader;
+  private ktx2Loader: KTX2Loader | null = null;
   private readonly cache = new Map<string, CachedGlbEntry>();
   private readonly releaseTimers = new Map<string, number>();
   private readonly listeners = new Set<GlbProgressListener>();
@@ -214,6 +222,21 @@ class GlbAssetManager {
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
   }
 
+  public configureRenderer(renderer: THREE.WebGLRenderer): void {
+    if (this.ktx2Loader) return;
+    try {
+      const ktx2 = new KTX2Loader(this.loadingManager);
+      ktx2.setTranscoderPath(
+        'https://www.gstatic.com/basis-universal/versioned/2021-04-15-ba1c3e4/'
+      );
+      ktx2.detectSupport(renderer);
+      this.gltfLoader.setKTX2Loader(ktx2);
+      this.ktx2Loader = ktx2;
+    } catch {
+      // KTX2 optional: fallback cleanly if transcoder/WebGL support is unavailable
+    }
+  }
+
   private updateProgress(next: GlbLoadingProgress): void {
     this.progressState = next;
     this.listeners.forEach((listener) => {
@@ -237,19 +260,23 @@ class GlbAssetManager {
     };
   }
 
-  public acquireGlb(
+  public async acquireGlb(
     key: string,
     urlOrUrls: string | string[],
     sceneTracker?: Set<string>,
-    maxAnisotropy = 4
+    maxAnisotropy = 4,
+    lodTier: ModelLodTier = 'lod0'
   ): Promise<LoadedGlbAsset> {
-    const candidateUrls = Array.isArray(urlOrUrls)
+    await ensureModelManifestSynced();
+    const rawUrls = Array.isArray(urlOrUrls)
       ? urlOrUrls.filter((u) => Boolean(u))
       : [urlOrUrls];
-    const primaryUrl = candidateUrls[0] ?? '';
+    const candidateUrls = resolveModelManifestUrls(key, lodTier, rawUrls);
+    const primaryUrl = candidateUrls[0] ?? rawUrls[0] ?? '';
 
-    if (!EXTERNAL_GLB_ENABLED) {
-      return Promise.resolve({ status: 'missing', key, url: primaryUrl });
+    const assetAllowed = EXTERNAL_GLB_ENABLED || isManifestAssetAvailable(key);
+    if (!assetAllowed) {
+      return { status: 'missing', key, url: primaryUrl };
     }
 
     const pendingTimer = this.releaseTimers.get(key);
@@ -406,9 +433,14 @@ class GlbAssetManager {
     sceneTracker?: Set<string>,
     maxAnisotropy = 4
   ): Promise<void> {
-    if (!EXTERNAL_GLB_ENABLED || items.length === 0) return;
+    if (items.length === 0) return;
+    await ensureModelManifestSynced();
+    const allowed = items.filter(
+      (item) => EXTERNAL_GLB_ENABLED || isManifestAssetAvailable(item.key)
+    );
+    if (allowed.length === 0) return;
     await Promise.all(
-      items.map((item) =>
+      allowed.map((item) =>
         this.acquireGlb(item.key, item.url, sceneTracker, maxAnisotropy)
       )
     );
@@ -514,11 +546,13 @@ class GlbAssetManager {
     sceneTracker?: Set<string>,
     maxAnisotropy = 4
   ): Promise<string[]> {
-    if (!EXTERNAL_GLB_ENABLED || this.failedAssets.size === 0) return [];
+    if (this.failedAssets.size === 0) return [];
+    await ensureModelManifestSynced();
     const failed = Array.from(this.failedAssets.entries());
     const recovered: string[] = [];
     for (let i = 0; i < failed.length; i++) {
       const [key, info] = failed[i];
+      if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(key)) continue;
       this.cache.delete(key);
       const res = await this.acquireGlb(key, info.urls, sceneTracker, maxAnisotropy);
       if (res.status === 'loaded') {
@@ -557,6 +591,8 @@ class GlbAssetManager {
       }
     }
     this.dracoLoader.dispose();
+    this.ktx2Loader?.dispose();
+    this.ktx2Loader = null;
     THREE.Cache.clear();
   }
 }

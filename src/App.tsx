@@ -5031,6 +5031,7 @@ export default function App() {
           profile={profile}
           firebaseUser={firebaseUser}
           activeSeasonalEvents={activeSeasonalEvents}
+          seasonalServerNowMs={seasonalServerNowMs}
           onNavigate={setScreen}
           onStartHunt={startNewHunt}
           onStartOpenWorld={handleStartOpenWorld}
@@ -5046,6 +5047,13 @@ export default function App() {
           }}
           onOpenEvents={() => {
             setJournalInitialTab('threats');
+            setScreen('journal');
+          }}
+          onSelectSeasonalEvent={setSelectedSeasonalEvent}
+          onOpenEventChronicles={() => {
+            setSelectedSeasonalEvent(null);
+            setJournalInitialTab('threats');
+            setJournalThreatCoords(null);
             setScreen('journal');
           }}
           isAdmin={isAdminVerified}
@@ -5535,9 +5543,10 @@ export default function App() {
         onClose={() => setDiamondMarketOpen(false)}
       />
 
-      {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Screens */}
+      {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Secondary Screens (Menu renders it docked cleanly above footer modes) */}
       {screen !== 'splash' &&
         screen !== 'gameplay' &&
+        screen !== 'menu' &&
         !adminModalOpen &&
         activeSeasonalEvents.length > 0 && (
           <div

@@ -696,9 +696,13 @@ export function buildTheronAAAHeroRig(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: skinMaps.colorMap,
+      normalMap: skinMaps.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
       bumpMap: skinMaps.bumpMap,
-      bumpScale: 0.015,
+      bumpScale: 0.01,
       roughnessMap: skinMaps.roughnessMap,
+      aoMap: skinMaps.aoMap,
+      aoMapIntensity: 0.45,
       roughness: 0.7,
       metalness: 0.03,
     })

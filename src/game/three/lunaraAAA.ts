@@ -593,15 +593,52 @@ export function buildLunaraAAAHeroRig(
 
   // --- PBR Materials ---
   const blueArmorMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pbr.midnightArmorColor,
-      roughnessMap: pbr.midnightArmorRoughness,
-      bumpMap: pbr.midnightArmorBump,
-      bumpScale: 0.036,
-      roughness: 0.28,
-      metalness: 0.84,
-    }),
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0xc2b2d8,
+          map: pbr.midnightArmorColor,
+          roughnessMap: pbr.midnightArmorRoughness,
+          bumpMap: pbr.midnightArmorBump,
+          bumpScale: 0.036,
+          roughness: 0.34,
+          metalness: 0.88,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xc2b2d8,
+          map: pbr.midnightArmorColor,
+          roughnessMap: pbr.midnightArmorRoughness,
+          bumpMap: pbr.midnightArmorBump,
+          bumpScale: 0.038,
+          roughness: 0.32,
+          metalness: 0.88,
+          anisotropy: 0.58,
+          clearcoat: 0.18,
+          clearcoatRoughness: 0.36,
+        }),
+    true
+  );
+
+  const bowFrameMat = trackMat(
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0x3b2c58,
+          roughnessMap: pbr.midnightArmorRoughness,
+          bumpMap: pbr.midnightArmorBump,
+          bumpScale: 0.026,
+          roughness: 0.28,
+          metalness: 0.9,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x3b2c58,
+          roughnessMap: pbr.midnightArmorRoughness,
+          bumpMap: pbr.midnightArmorBump,
+          bumpScale: 0.028,
+          roughness: 0.24,
+          metalness: 0.92,
+          anisotropy: 0.72,
+          clearcoat: 0.24,
+          clearcoatRoughness: 0.28,
+        }),
     true
   );
 
@@ -630,22 +667,22 @@ export function buildLunaraAAAHeroRig(
   const silverTrimMat = trackMat(
     isMobileEco
       ? new THREE.MeshStandardMaterial({
-          color: 0xb8c7da,
-          roughness: 0.26,
-          metalness: 0.9,
+          color: 0x8c9bb3,
+          roughness: 0.28,
+          metalness: 0.92,
           bumpMap: pbr.silverFiligreeBump,
-          bumpScale: 0.024,
+          bumpScale: 0.026,
         })
       : new THREE.MeshPhysicalMaterial({
-          color: 0xb8c7da,
-          roughness: 0.24,
-          metalness: 0.92,
-          anisotropy: 0.72,
+          color: 0x8c9bb3,
+          roughness: 0.25,
+          metalness: 0.94,
+          anisotropy: 0.78,
           anisotropyRotation: 0.25,
           bumpMap: pbr.silverFiligreeBump,
-          bumpScale: 0.024,
-          clearcoat: 0.12,
-          clearcoatRoughness: 0.28,
+          bumpScale: 0.026,
+          clearcoat: 0.18,
+          clearcoatRoughness: 0.26,
         }),
     true
   );
@@ -695,50 +732,69 @@ export function buildLunaraAAAHeroRig(
   const skinMaps = createAnatomySkinMaps('elven', isMobileEco ? 2 : 4, isMobileEco);
   const skinMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xfbe8de,
       map: skinMaps.colorMap,
+      normalMap: skinMaps.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
       bumpMap: skinMaps.bumpMap,
-      bumpScale: 0.012,
+      bumpScale: 0.008,
       roughnessMap: skinMaps.roughnessMap,
-      roughness: 0.68,
-      metalness: 0.03,
+      aoMap: skinMaps.aoMap,
+      aoMapIntensity: 0.42,
+      roughness: 0.64,
+      metalness: 0.02,
     }),
     true
   );
 
-  const hairMaps = createHairStrandMaps(0x1f1b3d, isMobileEco);
+  const hairMaps = createHairStrandMaps(0x5b2d90, isMobileEco);
   const hairMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: hairMaps.colorMap,
-      bumpMap: hairMaps.bumpMap,
-      bumpScale: 0.016,
-      roughnessMap: hairMaps.roughnessMap,
-      roughness: 0.52,
-      metalness: 0.14,
-    }),
+    isMobileEco
+      ? new THREE.MeshStandardMaterial({
+          color: 0xe6d4ff,
+          map: hairMaps.colorMap,
+          bumpMap: hairMaps.bumpMap,
+          bumpScale: 0.018,
+          roughnessMap: hairMaps.roughnessMap,
+          roughness: 0.38,
+          metalness: 0.16,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xe8d9ff,
+          map: hairMaps.colorMap,
+          bumpMap: hairMaps.bumpMap,
+          bumpScale: 0.018,
+          roughnessMap: hairMaps.roughnessMap,
+          roughness: 0.34,
+          metalness: 0.18,
+          clearcoat: 0.36,
+          clearcoatRoughness: 0.28,
+          sheen: 0.65,
+          sheenRoughness: 0.42,
+          sheenColor: new THREE.Color(0xd8b4fe),
+        }),
     true
   );
 
   const cyanGlowCol = new THREE.Color(0x0284c7);
   const cyanGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x7dd3fc,
+      color: 0x93c5fd,
       emissive: cyanGlowCol,
-      emissiveIntensity: computeBloomEmissiveIntensity(cyanGlowCol, 0.85, 0.95, 1.45),
-      roughness: 0.14,
-      metalness: 0.15,
+      emissiveIntensity: computeBloomEmissiveIntensity(cyanGlowCol, 0.72, 0.85, 1.2),
+      roughness: 0.18,
+      metalness: 0.28,
     })
   );
 
   const violetGlowCol = new THREE.Color(0x9333ea);
   const violetGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd8b4fe,
+      color: 0xc084fc,
       emissive: violetGlowCol,
-      emissiveIntensity: computeBloomEmissiveIntensity(violetGlowCol, 0.82, 0.95, 1.4),
-      roughness: 0.16,
-      metalness: 0.15,
+      emissiveIntensity: computeBloomEmissiveIntensity(violetGlowCol, 0.75, 0.88, 1.25),
+      roughness: 0.18,
+      metalness: 0.24,
     })
   );
 
@@ -1066,7 +1122,8 @@ export function buildLunaraAAAHeroRig(
       isMobileEco,
     })
   );
-  addMesh(head, sculptedHeadGeo, skinMat, 1, 1, 1, 0, 0.052, 0.01);
+  const faceMesh = addMesh(head, sculptedHeadGeo, skinMat, 1, 1, 1, 0, 0.052, 0.01);
+  faceMesh.receiveShadow = false;
   const faceRig = buildDetailedHumanEyesAndEars(head, {
     eyeOffsetX: 0.036,
     eyeOffsetY: 0.064,
@@ -1075,7 +1132,7 @@ export function buildLunaraAAAHeroRig(
     irisColor: 0x0284c7,
     irisEmissive: 0x0369a1,
     irisEmissiveIntensity: 0.35,
-    browColor: 0x1a1732,
+    browColor: 0x3b1d68,
     skinMat,
     trackGeo,
     trackMat,
@@ -1091,20 +1148,26 @@ export function buildLunaraAAAHeroRig(
   });
   const scalp = addMesh(head, hairCrownShellGeo, hairMat, 0.98, 1.04, 1.06, 0, 0.068, -0.01);
   scalp.rotation.x = -0.32;
+  scalp.castShadow = false;
   for (const side of [-1, 1] as const) {
     const lock = addMesh(head, hairLockGeo, hairMat, side, 1, 1, side * 0.052, 0.0, 0.015);
     lock.rotation.y = side * 0.16;
+    lock.castShadow = false;
     const lockInner = addMesh(head, hairLockGeo, hairMat, side * 0.72, 0.86, 0.85, side * 0.038, 0.018, 0.024);
     lockInner.rotation.set(0.08, side * 0.24, 0);
+    lockInner.castShadow = false;
   }
 
-  // Seamless Draped Purple Twilight Hood
-  addMesh(head, rangerHoodGeo, hoodPurpleMat, 1.0, 1.0, 1.0, 0, 0.0, 0.0);
+  // Seamless Draped Purple Twilight Hood (disabled shadow cast so brow never bands dark shadow over eyes)
+  const rangerHoodMesh = addMesh(head, rangerHoodGeo, hoodPurpleMat, 1.0, 1.0, 1.0, 0, 0.0, 0.0);
+  rangerHoodMesh.castShadow = false;
 
   // Delicate Silver Moon-Crest Diadem & Brow Gem
   const browRim = addMesh(head, torusGeo, silverTrimMat, 0.28, 0.3, 0.2, 0, 0.125, 0.0);
   browRim.rotation.x = Math.PI / 2 - 0.12;
-  addMesh(head, octaGeo, cyanGlowMat, 0.042, 0.068, 0.038, 0, 0.135, 0.145);
+  browRim.castShadow = false;
+  const browGem = addMesh(head, octaGeo, violetGlowMat, 0.042, 0.068, 0.038, 0, 0.135, 0.145);
+  browGem.castShadow = false;
 
   // Lower twilight collar / sculpted anatomical neck bridge
   const neckBridgeGeo = trackGeo(
@@ -1244,13 +1307,13 @@ export function buildLunaraAAAHeroRig(
   const bowTubeSeg = isMobileEco ? 18 : 28;
   const bowRadSeg = isMobileEco ? 6 : 8;
   const bowLimbGeo = trackGeo(new THREE.TubeGeometry(bowCurve, bowTubeSeg, 0.03, bowRadSeg, false));
-  addMesh(bowGroup, bowLimbGeo, blueArmorMat);
+  addMesh(bowGroup, bowLimbGeo, bowFrameMat);
 
   const bowEnergyGeo = trackGeo(new THREE.TubeGeometry(bowCurve, bowTubeSeg, 0.016, 6, false));
-  const bowEnergyMesh = addMesh(bowGroup, bowEnergyGeo, cyanGlowMat, 1, 1, 1, 0, 0, 0.022);
+  const bowEnergyMesh = addMesh(bowGroup, bowEnergyGeo, violetGlowMat, 1, 1, 1, 0, 0, 0.022);
 
   addMesh(bowGroup, cylGeo, silverTrimMat, 0.062, 0.25, 0.08, 0, 0, 0.1);
-  const bowCoreGem = addMesh(bowGroup, octaGeo, cyanGlowMat, 0.08, 0.13, 0.08, 0, 0, 0.16);
+  const bowCoreGem = addMesh(bowGroup, octaGeo, violetGlowMat, 0.08, 0.13, 0.08, 0, 0, 0.16);
 
   for (const ySign of [-1, 1] as const) {
     const tipBlade = addMesh(bowGroup, coneGeo, silverTrimMat, 0.056, 0.22, 0.1, 0, ySign * 0.7, -0.2);
@@ -1842,7 +1905,10 @@ export function buildLunaraAAAHeroRig(
         capeSheetGeo.computeVertexNormals();
       }
 
-      frontTabard.rotation.x = -0.08 + Math.max(0, stride * 0.34) + Math.sin(elapsedSec * 2.3) * 0.02;
+      frontTabard.rotation.x = -0.08 + Math.max(0, stride * 0.34) + Math.sin(elapsedSec * 2.3) * 0.028;
+
+      bowGroup.rotation.z = Math.sin(elapsedSec * 1.45) * 0.028 * idleWeight;
+      bowGroup.rotation.x = Math.cos(elapsedSec * 1.15) * 0.018 * idleWeight;
 
       updateBowstring(bowPull);
       nockedArrowGroup.visible = arrowVisible;
@@ -1872,7 +1938,9 @@ export function buildLunaraAAAHeroRig(
 
       const pulse = 0.85 + Math.sin(elapsedSec * 3.2) * 0.16 + energyBoost * 0.3;
       cyanGlowMat.emissiveIntensity =
-        computeBloomEmissiveIntensity(cyanGlowCol, 0.85, 0.95, 1.45) * pulse;
+        computeBloomEmissiveIntensity(cyanGlowCol, 0.72, 0.85, 1.2) * pulse;
+      violetGlowMat.emissiveIntensity =
+        computeBloomEmissiveIntensity(violetGlowCol, 0.75, 0.88, 1.25) * pulse;
       bowCoreGem.rotation.y = elapsedSec * 2.6;
       bowEnergyMesh.scale.setScalar(1 + Math.sin(elapsedSec * 4.5) * 0.015);
       const gemPulse = 1 + Math.sin(elapsedSec * 2.8) * 0.04;
@@ -1952,8 +2020,8 @@ export function buildLunaraAAAHeroRig(
     weaponPivot,
     armorMats: [blueArmorMat],
     trimMats: [silverTrimMat],
-    weaponGlowMats: [cyanGlowMat],
-    baseTrimHex: 0xdbe6f2,
+    weaponGlowMats: [cyanGlowMat, violetGlowMat],
+    baseTrimHex: 0x8c9bb3,
     baseWeaponGlowHex: 0x38bdf8,
     helmStyle: 'ranger_circlet',
     helmScale: 0.95,

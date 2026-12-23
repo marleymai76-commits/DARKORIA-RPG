@@ -28,8 +28,8 @@ export class MonsterMaterialPool {
       this.leatherMat = this.track(
         new THREE.MeshStandardMaterial({
           color: 0x462c1c,
-          bumpMap: pbr.fabricBump,
-          bumpScale: 0.03,
+          normalMap: pbr.fabricNormal,
+          normalScale: new THREE.Vector2(0.85, 0.85),
           roughnessMap: pbr.fabricRoughness,
           roughness: 0.82,
           metalness: 0.08,
@@ -44,8 +44,8 @@ export class MonsterMaterialPool {
       this.forgedSteelMat = this.track(
         new THREE.MeshStandardMaterial({
           color: 0x5d6574,
-          bumpMap: pbr.forgedMetalBump,
-          bumpScale: 0.042,
+          normalMap: pbr.forgedMetalNormal,
+          normalScale: new THREE.Vector2(0.95, 0.95),
           roughnessMap: pbr.forgedMetalRoughness,
           roughness: 0.36,
           metalness: 0.86,
@@ -60,8 +60,8 @@ export class MonsterMaterialPool {
       this.rustedIronMat = this.track(
         new THREE.MeshStandardMaterial({
           color: 0x6b4632,
-          bumpMap: pbr.forgedMetalBump,
-          bumpScale: 0.048,
+          normalMap: pbr.forgedMetalNormal,
+          normalScale: new THREE.Vector2(1.05, 1.05),
           roughnessMap: pbr.forgedMetalRoughness,
           roughness: 0.58,
           metalness: 0.7,
@@ -76,8 +76,8 @@ export class MonsterMaterialPool {
       this.goldTrimMat = this.track(
         new THREE.MeshStandardMaterial({
           color: 0xcfa144,
-          bumpMap: pbr.forgedMetalBump,
-          bumpScale: 0.028,
+          normalMap: pbr.forgedMetalNormal,
+          normalScale: new THREE.Vector2(0.75, 0.75),
           roughnessMap: pbr.forgedMetalRoughness,
           roughness: 0.28,
           metalness: 0.92,
@@ -93,8 +93,8 @@ export class MonsterMaterialPool {
         new THREE.MeshStandardMaterial({
           color: 0xded5be,
           map: pbr.boneColor,
-          bumpMap: pbr.boneBump,
-          bumpScale: 0.035,
+          normalMap: pbr.boneNormal,
+          normalScale: new THREE.Vector2(0.9, 0.9),
           roughnessMap: pbr.boneRoughness,
           roughness: 0.72,
           metalness: 0.05,
@@ -115,8 +115,8 @@ export class MonsterMaterialPool {
       mat = this.track(
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(primaryHex).multiplyScalar(0.42),
-          bumpMap: useCloth ? pbr.fabricBump : pbr.fleshBump,
-          bumpScale: 0.028,
+          normalMap: useCloth ? pbr.fabricNormal : pbr.fleshNormal,
+          normalScale: new THREE.Vector2(0.85, 0.85),
           roughnessMap: useCloth ? pbr.fabricRoughness : pbr.fleshRoughness,
           roughness: 0.84,
           metalness: 0.14,
@@ -304,19 +304,19 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
   const primaryMat = regCore({
     color: shiftColor(primaryHex),
-    ...(useScaleOnPrimary ? { map: pbr.scaleColor } : {}),
-    bumpMap: useScaleOnPrimary
-      ? pbr.scaleBump
+    ...(useScaleOnPrimary ? { map: pbr.scaleColor, aoMap: pbr.scaleAo, aoMapIntensity: 0.42 } : {}),
+    normalMap: useScaleOnPrimary
+      ? pbr.scaleNormal
       : useFurOnPrimary
-        ? pbr.furBump
+        ? pbr.furNormal
         : useChitinOnPrimary
-          ? pbr.chitinBump
+          ? pbr.chitinNormal
           : useStoneBarkOnPrimary
-            ? pbr.stoneBarkBump
+            ? pbr.stoneBarkNormal
             : useClothOnPrimary
-              ? pbr.fabricBump
-              : pbr.fleshBump,
-    bumpScale: useScaleOnPrimary ? 0.045 : 0.036,
+              ? pbr.fabricNormal
+              : pbr.fleshNormal,
+    normalScale: new THREE.Vector2(useScaleOnPrimary ? 0.9 : 0.72, useScaleOnPrimary ? 0.9 : 0.72),
     roughnessMap: useScaleOnPrimary
       ? pbr.scaleRoughness
       : useFurOnPrimary
@@ -338,8 +338,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     ? materialPool!.getDark(primaryHex, useClothOnPrimary, pbr)
     : regCore({
         color: shiftColor(primaryHex, 0.8, 0.8).multiplyScalar(0.42),
-        bumpMap: useClothOnPrimary ? pbr.fabricBump : pbr.fleshBump,
-        bumpScale: 0.028,
+        normalMap: useClothOnPrimary ? pbr.fabricNormal : pbr.fleshNormal,
+        normalScale: new THREE.Vector2(0.65, 0.65),
         roughnessMap: useClothOnPrimary ? pbr.fabricRoughness : pbr.fleshRoughness,
         roughness: 0.84,
         metalness: 0.14,
@@ -349,8 +349,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     ? materialPool!.getLeather(pbr)
     : regCore({
         color: shiftColor(0x462c1c, 1.1, 1.2),
-        bumpMap: pbr.fabricBump,
-        bumpScale: 0.03,
+        normalMap: pbr.fabricNormal,
+        normalScale: new THREE.Vector2(0.65, 0.65),
         roughnessMap: pbr.fabricRoughness,
         roughness: 0.82,
         metalness: 0.08,
@@ -360,8 +360,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     ? materialPool!.getForgedSteel(pbr)
     : regCore({
         color: shiftColor(0x5d6574, 0.5, 1.2),
-        bumpMap: pbr.forgedMetalBump,
-        bumpScale: 0.042,
+        normalMap: pbr.forgedMetalNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
         roughnessMap: pbr.forgedMetalRoughness,
         roughness: 0.36,
         metalness: 0.86,
@@ -371,8 +371,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     ? materialPool!.getRustedIron(pbr)
     : regCore({
         color: shiftColor(0x6b4632, 0.7, 1.1),
-        bumpMap: pbr.forgedMetalBump,
-        bumpScale: 0.048,
+        normalMap: pbr.forgedMetalNormal,
+        normalScale: new THREE.Vector2(0.95, 0.95),
         roughnessMap: pbr.forgedMetalRoughness,
         roughness: 0.58,
         metalness: 0.7,
@@ -382,8 +382,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     ? materialPool!.getGoldTrim(pbr)
     : regCore({
         color: shiftColor(0xcfa144, 0.3, 0.7),
-        bumpMap: pbr.forgedMetalBump,
-        bumpScale: 0.028,
+        normalMap: pbr.forgedMetalNormal,
+        normalScale: new THREE.Vector2(0.62, 0.62),
         roughnessMap: pbr.forgedMetalRoughness,
         roughness: 0.28,
         metalness: 0.92,
@@ -394,8 +394,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     : regCore({
         color: shiftColor(0xded5be, 0.3, 0.85),
         map: pbr.boneColor,
-        bumpMap: pbr.boneBump,
-        bumpScale: 0.035,
+        normalMap: pbr.boneNormal,
+        normalScale: new THREE.Vector2(0.75, 0.75),
         roughnessMap: pbr.boneRoughness,
         roughness: 0.72,
         metalness: 0.05,
@@ -406,8 +406,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       color: shiftColor(accentHex, 0.5, 0.6),
       roughness: 0.32,
       metalness: 0.52,
-      bumpMap: pbr.forgedMetalBump,
-      bumpScale: 0.026,
+      normalMap: pbr.forgedMetalNormal,
+      normalScale: new THREE.Vector2(0.6, 0.6),
     },
     accentHex,
     0.38
@@ -618,8 +618,10 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
                 ? 0x451212
                 : 0x3b1018,
         map: pbr.scaleColor,
-        bumpMap: pbr.scaleBump,
-        bumpScale: 0.048,
+        normalMap: pbr.scaleNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        aoMap: pbr.scaleAo,
+        aoMapIntensity: 0.45,
         roughnessMap: pbr.scaleRoughness,
         roughness: 0.36,
         metalness: 0.56,
@@ -628,8 +630,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       const wingMembraneMat = regCore(
         {
           color: bossId === 'azrak' ? 0x1a0728 : bossId === 'pyrox' ? 0x2e0b06 : 0x250a12,
-          bumpMap: pbr.fleshBump,
-          bumpScale: 0.025,
+          normalMap: pbr.fleshNormal,
+          normalScale: new THREE.Vector2(0.55, 0.55),
           roughness: 0.68,
           metalness: 0.14,
           side: THREE.DoubleSide,
@@ -2092,7 +2094,23 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     },
   };
 
-  // Tactical THREE.LOD indicator
+  // Collect body shadow casters & close-range micro-detail meshes for structural multi-tier LOD
+  const shadowCasters: THREE.Mesh[] = [];
+  const microDetailMeshes: THREE.Object3D[] = [];
+  bodyPivot.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.castShadow) shadowCasters.push(mesh);
+    if (
+      mesh.geometry === geos.fangGeo ||
+      mesh.geometry === geos.crystalMonolithGeo
+    ) {
+      microDetailMeshes.push(mesh);
+    }
+  });
+  let prevEnemyLodTier = -1;
+
+  // Real 3-Tier THREE.LOD (near full mesh + micro details, mid hides micro-details/orbits, far single proxy + shadow off)
   const enemyLod = new THREE.LOD();
   let lodMat: THREE.MeshBasicMaterial;
   if (materialPool) {
@@ -2126,13 +2144,45 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
   lodMidRing.rotation.x = Math.PI / 2;
   lodMidRing.scale.set(lodR * 2, lodR * 2, 0.16);
   lodMid.add(lodMidRing);
+
   const lodFar = new THREE.Group();
+  const farSilhouetteGeo = isWingedDragon ? geos.dragonTorsoGeo : geos.muscularTorsoGeo;
+  const farSilhouette = new THREE.Mesh(farSilhouetteGeo, primaryMat);
+  const proxyScale = Math.max(0.55, radiusM * 0.9);
+  farSilhouette.scale.set(proxyScale * baseScaleX, proxyScale * baseScaleY, proxyScale * baseScaleZ);
+  farSilhouette.position.y = 0.72 * proxyScale;
+  lodFar.add(farSilhouette);
+
   enemyLod.addLevel(lodNear, 0);
   enemyLod.addLevel(lodMid, 16);
   enemyLod.addLevel(lodFar, 30);
   enemyLod.position.y = 0.025;
   root.add(enemyLod);
   baseRig.lod = enemyLod;
+
+  const rawUpdate = baseRig.update;
+  baseRig.update = (curEnemy: EnemyEntity, elapsedSec: number, dt: number) => {
+    const lodLevel = enemyLod.getCurrentLevel();
+    if (lodLevel !== prevEnemyLodTier) {
+      prevEnemyLodTier = lodLevel;
+      const isNear = lodLevel === 0;
+      const isMidOrNear = lodLevel < 2;
+      bodyPivot.visible = isMidOrNear;
+      if (secondaryOrbit) secondaryOrbit.visible = isNear;
+      for (let i = 0; i < microDetailMeshes.length; i++) {
+        microDetailMeshes[i].visible = isNear;
+      }
+      for (let i = 0; i < shadowCasters.length; i++) {
+        shadowCasters[i].castShadow = castShadows && (isNear || (isMidOrNear && isBoss));
+      }
+    }
+    if (lodLevel >= 2 && curEnemy.hp > 0) {
+      const safeFacing = Number.isFinite(curEnemy.facingAngle) ? curEnemy.facingAngle : 0;
+      root.rotation.y = Math.PI / 2 - safeFacing;
+      return;
+    }
+    rawUpdate(curEnemy, elapsedSec, dt);
+  };
 
   return baseRig;
 }

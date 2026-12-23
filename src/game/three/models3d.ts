@@ -39,8 +39,14 @@ import {
   TheronPbrTextures,
 } from './theronAAA';
 import { EXTERNAL_GLB_ENABLED, glbAssetManager } from './glbAssetManager';
-import { attachGlbEnemySupport } from './glbEnemyLoader';
+import { attachGlbDragonSupport, getDragonGlbCandidateUrls } from './glbDragonLoader';
+import { attachGlbEnemySupport, getEnemyGlbCandidateUrls } from './glbEnemyLoader';
 import { attachGlbHeroSupport, getHeroGlbCandidateUrls } from './glbHeroLoader';
+import {
+  ensureModelManifestSynced,
+  isManifestAssetAvailable,
+  resolveDragonManifestKey,
+} from './modelManifest3d';
 import { createCreaturePbrPack, CreaturePbrPack } from './creatureTextures3d';
 import { createCreatureGeometryBank, CreatureGeometryBank } from './creatureAnatomy3d';
 import { buildRealisticEnemyRig, MonsterMaterialPool } from './monstersAndBossesAAA';
@@ -148,6 +154,7 @@ export interface EnemyRig3D {
 export interface CompanionDragonRig3D {
   root: THREE.Group;
   saddleAnchor?: THREE.Group;
+  lod?: THREE.LOD;
   triggerFireBreath?: (durationSec?: number) => void;
   triggerInteract?: () => void;
   setShowcaseAction?: (action: DragonShowcaseAction) => void;
@@ -899,7 +906,8 @@ export class ModelFactory3D {
 
   public createHeroRig(
     heroId: HeroId,
-    visualLoadout?: HeroVisualLoadout | null
+    visualLoadout?: HeroVisualLoadout | null,
+    onGlbReady?: () => void
   ): HeroRig3D {
     let rig: HeroRig3D;
     if (heroId === 'kael') {
@@ -948,7 +956,7 @@ export class ModelFactory3D {
 
     rig.applyLoadout?.(visualLoadout ?? null);
 
-    // Attach lightweight combat-only THREE.LOD on auraRing (hidden automatically in lobby)
+    // Attach Real 3-Tier THREE.LOD (LOD0 full facial/hand/armor detail, LOD1 mid simplified, LOD2 far silhouette + shadow off)
     const heroLod = new THREE.LOD();
     const heroLodMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -957,11 +965,17 @@ export class ModelFactory3D {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const prevDispose = rig.dispose;
-    rig.dispose = () => {
-      heroLodMat.dispose();
-      prevDispose();
-    };
+    const farProxyMat = new THREE.MeshStandardMaterial({
+      color: 0x3f4759,
+      roughness: 0.65,
+      metalness: 0.35,
+    });
+    const heroShadowCasters: THREE.Mesh[] = [];
+    rig.bodyPivot.traverse((node) => {
+      const m = node as THREE.Mesh;
+      if (m.isMesh && m.castShadow) heroShadowCasters.push(m);
+    });
+
     const highLodGroup = new THREE.Group();
     const highRing = new THREE.Mesh(this.torusGeo, heroLodMat);
     highRing.rotation.x = Math.PI / 2;
@@ -979,14 +993,53 @@ export class ModelFactory3D {
     midRing.rotation.x = Math.PI / 2;
     midRing.scale.set(1.52, 1.52, 0.25);
     midLodGroup.add(midRing);
+
     const farLodGroup = new THREE.Group();
+    const farBody = new THREE.Mesh(this.cuirassGeo, farProxyMat);
+    farBody.position.set(0, 1.05, 0);
+    farBody.scale.set(0.75, 1.3, 0.75);
+    farLodGroup.add(farBody);
+
     heroLod.addLevel(highLodGroup, 0);
     heroLod.addLevel(midLodGroup, 16);
     heroLod.addLevel(farLodGroup, 30);
     rig.auraRing.add(heroLod);
     rig.lod = heroLod;
 
-    if (!EXTERNAL_GLB_ENABLED) {
+    let prevHeroLodTier = -1;
+    const rawHeroUpdate = rig.update;
+    rig.update = (player, elapsedSec, dt) => {
+      const lvl = heroLod.getCurrentLevel();
+      if (lvl !== prevHeroLodTier) {
+        prevHeroLodTier = lvl;
+        const near = lvl === 0;
+        const midOrNear = lvl < 2;
+        rig.bodyPivot.visible = midOrNear;
+        if (rig.faceRig) {
+          rig.faceRig.upperLipMesh.visible = near;
+          rig.faceRig.lowerLipMesh.visible = near;
+          rig.faceRig.leftUpperLid.visible = near;
+          rig.faceRig.rightUpperLid.visible = near;
+          rig.faceRig.leftBrow.visible = near;
+          rig.faceRig.rightBrow.visible = near;
+        }
+        if (rig.hands?.left) rig.hands.left.group.visible = near;
+        if (rig.hands?.right) rig.hands.right.group.visible = near;
+        for (let i = 0; i < heroShadowCasters.length; i++) {
+          heroShadowCasters[i].castShadow = this.castShadows && midOrNear;
+        }
+      }
+      rawHeroUpdate(player, elapsedSec, dt);
+    };
+
+    const prevDispose = rig.dispose;
+    rig.dispose = () => {
+      heroLodMat.dispose();
+      farProxyMat.dispose();
+      prevDispose();
+    };
+
+    if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(`hero:${heroId}`)) {
       return rig;
     }
 
@@ -995,7 +1048,8 @@ export class ModelFactory3D {
       heroId,
       this.castShadows,
       this.acquiredGlbKeys,
-      this.maxAnisotropy
+      this.maxAnisotropy,
+      onGlbReady
     );
   }
 
@@ -1046,7 +1100,10 @@ export class ModelFactory3D {
       materialPool: this.monsterMaterialPool,
     });
 
-    if (!EXTERNAL_GLB_ENABLED) {
+    const enemyKey = enemy.kind === 'boss' && enemy.bossId
+      ? `boss:${enemy.bossId}`
+      : `monster:${enemy.monsterType ?? 'goblin'}`;
+    if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(enemyKey)) {
       return baseRig;
     }
 
@@ -1059,34 +1116,43 @@ export class ModelFactory3D {
     );
   }
 
-
-
-  public preloadSceneGlbModels(
+  public async preloadSceneGlbModels(
     heroId: HeroId,
     bossIds: BossId[] = [],
-    monsterTypes: MonsterTypeId[] = []
+    monsterTypes: MonsterTypeId[] = [],
+    dragonId?: DragonId | null,
+    evolutionStage: DragonEvolutionStage = 'jovem'
   ): Promise<void> {
-    if (!EXTERNAL_GLB_ENABLED) {
-      return Promise.resolve();
-    }
-
+    await ensureModelManifestSynced();
     const seen = new Set<string>();
     const items: Array<{ key: string; url: string | string[] }> = [];
 
     const addItem = (key: string, url: string | string[]) => {
       if (seen.has(key)) return;
+      if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(key)) return;
       seen.add(key);
       items.push({ key, url });
     };
 
     addItem(`hero:${heroId}`, getHeroGlbCandidateUrls(heroId));
+    if (dragonId) {
+      const dragonKey = resolveDragonManifestKey(dragonId, evolutionStage);
+      addItem(
+        dragonKey,
+        getDragonGlbCandidateUrls(dragonId, evolutionStage)
+      );
+    }
     for (let i = 0; i < bossIds.length; i++) {
       const bId = bossIds[i];
-      addItem(`boss:${bId}`, `./models/bosses/${bId}.glb`);
+      addItem(`boss:${bId}`, getEnemyGlbCandidateUrls({ kind: 'boss', bossId: bId }));
     }
     for (let i = 0; i < monsterTypes.length; i++) {
       const mType = monsterTypes[i];
-      addItem(`monster:${mType}`, `./models/monsters/${mType}.glb`);
+      addItem(`monster:${mType}`, getEnemyGlbCandidateUrls({ kind: 'monster', monsterType: mType }));
+    }
+
+    if (items.length === 0) {
+      return;
     }
 
     return glbAssetManager.preloadGlbBatch(
@@ -1098,9 +1164,10 @@ export class ModelFactory3D {
 
   public createCompanionDragonRig(
     dragonId: DragonId | 'kael_guardian' | 'lunara_guardian',
-    evolutionStage: DragonEvolutionStage = 'jovem'
+    evolutionStage: DragonEvolutionStage = 'jovem',
+    onGlbReady?: () => void
   ): CompanionDragonRig3D {
-    return buildDistinctDragonAAARig(
+    const rig = buildDistinctDragonAAARig(
       dragonId,
       this.isMobileEco ? 2 : 4,
       this.shadowPlaneGeo,
@@ -1108,6 +1175,19 @@ export class ModelFactory3D {
       this.castShadows,
       this.isMobileEco,
       evolutionStage
+    );
+    const key = resolveDragonManifestKey(dragonId, evolutionStage);
+    if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(key)) {
+      return rig;
+    }
+    return attachGlbDragonSupport(
+      rig,
+      dragonId,
+      evolutionStage,
+      this.castShadows,
+      this.acquiredGlbKeys,
+      this.maxAnisotropy,
+      onGlbReady
     );
   }
 

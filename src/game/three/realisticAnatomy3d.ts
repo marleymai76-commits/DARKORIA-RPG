@@ -7,6 +7,10 @@ import {
   EquippedLoadout,
   ItemRarity,
 } from '../../types/game';
+import {
+  createCavityAoMapFromHeightCanvas,
+  createNormalMapFromHeightCanvas,
+} from './pbrMaps';
 
 export interface EquippedSlotVisual {
   slot: EquipmentSlot;
@@ -82,7 +86,9 @@ export type SkinTonePreset = 'warrior' | 'paladin' | 'elven' | 'gaunt' | 'assass
 export interface AnatomySkinMaps {
   colorMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  aoMap: THREE.CanvasTexture;
   lipColorHex: number;
   dispose: () => void;
 }
@@ -233,19 +239,27 @@ export function createAnatomySkinMaps(
   bumpMap.colorSpace = THREE.NoColorSpace;
   bumpMap.anisotropy = maxAniso;
 
+  const normalMap = createNormalMapFromHeightCanvas(bCan, 1.85, maxAniso, 1, 1);
+
   const roughnessMap = new THREE.CanvasTexture(rCan);
   roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.anisotropy = maxAniso;
 
+  const aoMap = createCavityAoMapFromHeightCanvas(bCan, 0.42, maxAniso, 1, 1);
+
   return {
     colorMap,
     bumpMap,
+    normalMap,
     roughnessMap,
+    aoMap,
     lipColorHex: SKIN_LIP_TONES[preset],
     dispose: () => {
       colorMap.dispose();
       bumpMap.dispose();
+      normalMap.dispose();
       roughnessMap.dispose();
+      aoMap.dispose();
     },
   };
 }
@@ -1912,11 +1926,11 @@ export function attachHeroEquipmentVisuals(
   );
   const gemDynamicMat = hooks.trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xd0e2f6,
       emissive: new THREE.Color(hooks.baseWeaponGlowHex),
-      emissiveIntensity: 2.2,
-      roughness: 0.14,
-      metalness: 0.25,
+      emissiveIntensity: 1.35,
+      roughness: 0.16,
+      metalness: 0.28,
     })
   );
 

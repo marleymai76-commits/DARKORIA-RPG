@@ -15,6 +15,7 @@ import {
   createAnatomicalTorsoGeo,
   createAnatomySkinMaps,
   createSculptedHumanHeadGeo,
+  createTaperedHairLockGeo,
   type FaceRigHandle,
   type FacialExpressionState,
   type HandRigHandle,
@@ -621,9 +622,13 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   const skinMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: skinMaps.colorMap,
+      normalMap: skinMaps.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
       bumpMap: skinMaps.bumpMap,
-      bumpScale: 0.012,
+      bumpScale: 0.008,
       roughnessMap: skinMaps.roughnessMap,
+      aoMap: skinMaps.aoMap,
+      aoMapIntensity: 0.45,
       roughness: 0.55,
       metalness: 0.02,
     })
@@ -693,9 +698,19 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   const torsoMat = heroId === 'morvan' ? clothMat : armorMat;
   torsoPivot.add(makeMesh(torsoGeo, torsoMat, 1, 1, 1, 0, 0, 0));
 
-  // Anatomical neck column
-  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.056, 0.072, 0.14, 14));
-  torsoPivot.add(makeMesh(neckGeo, skinMat, 1, 1, 1, 0, 0.63, 0.008));
+  // Anatomical sculpted neck column with sternocleidomastoid flare
+  const neckGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.078, -0.075),
+        new THREE.Vector2(0.064, -0.02),
+        new THREE.Vector2(0.056, 0.035),
+        new THREE.Vector2(0.061, 0.075),
+      ],
+      16
+    )
+  );
+  torsoPivot.add(makeMesh(neckGeo, skinMat, 1, 1, 0.94, 0, 0.63, 0.008));
 
   // Sculpted 2-Segment Articulated Legs
   const thighGeo = trackGeo(
@@ -797,13 +812,40 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   if (heroId === 'lunara' || heroId === 'morvan') {
     head.add(makeMesh(sharedGeos.hoodGeo, clothMat, 0.96, 1.0, 1.04, 0, 0.02, -0.02));
   } else {
-    const hairMat = stdMat(pal.hair, 0.78, 0.06);
-    const hairCapGeo = trackGeo(
-      new THREE.SphereGeometry(0.108, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)
+    const hairMat = stdMat(pal.hair, 0.72, 0.08);
+    // Sculpted cranial hair crown + layered tapered hair locks (eliminates raw SphereGeometry dome)
+    const hairCrownGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.005, 0.128),
+          new THREE.Vector2(0.065, 0.118),
+          new THREE.Vector2(0.098, 0.088),
+          new THREE.Vector2(0.106, 0.035),
+          new THREE.Vector2(0.094, -0.02),
+        ],
+        18
+      )
     );
-    const hairCap = makeMesh(hairCapGeo, hairMat, 0.98, 1.04, 1.08, 0, 0.075, -0.008);
-    hairCap.rotation.x = -0.32;
-    head.add(hairCap);
+    const hairCrown = makeMesh(hairCrownGeo, hairMat, 0.98, 1.0, 1.08, 0, 0.055, -0.008);
+    head.add(hairCrown);
+    const lockOffsets = [-0.048, -0.018, 0.018, 0.048];
+    for (let li = 0; li < lockOffsets.length; li++) {
+      const lx = lockOffsets[li];
+      const lockGeo = trackGeo(
+        createTaperedHairLockGeo(
+          [
+            new THREE.Vector3(lx * 0.7, 0.155, 0.02),
+            new THREE.Vector3(lx * 0.95, 0.135, -0.045),
+            new THREE.Vector3(lx * 1.12, 0.055, -0.105),
+            new THREE.Vector3(lx * 1.04, -0.025, -0.118),
+          ],
+          0.034,
+          0.018,
+          8
+        )
+      );
+      head.add(makeMesh(lockGeo, hairMat, 1, 1, 1));
+    }
   }
   torsoPivot.add(head);
 
@@ -863,7 +905,19 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
   let orbMesh: THREE.Object3D | undefined;
 
   if (heroId === 'kael') {
-    const grip = makeMesh(sharedGeos.cylGeo, darkLeatherMat, 0.075, 0.34, 0.075, 0, 0, 0.08);
+    const sculptedHiltGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.052, -0.19),
+          new THREE.Vector2(0.032, -0.14),
+          new THREE.Vector2(0.028, 0),
+          new THREE.Vector2(0.038, 0.15),
+          new THREE.Vector2(0.048, 0.17),
+        ],
+        12
+      )
+    );
+    const grip = makeMesh(sculptedHiltGeo, darkLeatherMat, 1, 1, 1, 0, 0, 0.08);
     grip.rotation.x = Math.PI / 2;
     const blade = makeMesh(sharedGeos.greatswordBladeGeo, armorMat, 1.15, 1.0, 1.08, 0, 0, 1.02);
     weaponPivot.add(grip, blade);
@@ -885,7 +939,19 @@ export function buildUniversalHeroRig(opts: UniversalHeroRigOptions): HeroRig3D 
     leftWeaponPivot.add(makeMesh(sharedGeos.curvedDaggerGeo, glowMat, -1.1, 1.1, 1.12, 0, 0, 0.16));
     weaponAnchors.push(leftWeaponPivot);
   } else {
-    const shaft = makeMesh(sharedGeos.cylGeo, darkLeatherMat, 0.085, 1.38, 0.085, 0, 0, 0.52);
+    const sculptedHaftGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.056, -0.69),
+          new THREE.Vector2(0.036, -0.58),
+          new THREE.Vector2(0.032, 0),
+          new THREE.Vector2(0.044, 0.56),
+          new THREE.Vector2(0.058, 0.69),
+        ],
+        12
+      )
+    );
+    const shaft = makeMesh(sculptedHaftGeo, darkLeatherMat, 1, 1, 1, 0, 0, 0.52);
     shaft.rotation.x = Math.PI / 2;
     const headMesh = makeMesh(sharedGeos.hammerHeadGeo, trimMat, 1.0, 1.0, 1.0, 0, 0, 1.18);
     weaponPivot.add(shaft, headMesh);

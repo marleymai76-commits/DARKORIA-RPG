@@ -5,8 +5,14 @@ import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import type { CompanionDragonEntity, PlayerEntity } from '../game/engine';
 import { AdaptiveMobileScaler } from '../game/three/adaptiveQuality';
+import { EXTERNAL_GLB_ENABLED, glbAssetManager } from '../game/three/glbAssetManager';
 import type { HeroShowcaseAction } from '../game/three/kaelAAA';
 import { createProceduralTexturePack } from '../game/three/materials';
+import {
+  ensureModelManifestSynced,
+  isManifestAssetAvailable,
+  resolveDragonManifestKey,
+} from '../game/three/modelManifest3d';
 import {
   CompanionDragonRig3D,
   HeroRig3D,
@@ -16,6 +22,7 @@ import type { HeroVisualLoadout } from '../game/three/realisticAnatomy3d';
 import { isSoftwareWebGL } from '../game/three/webglCapability';
 import { DragonId, GameSettings, HeroId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
+import darkoriaCleanLobbyBg from '../assets/images/darkoria_lobby_clean_bg_1797958429542.jpg';
 
 export interface HomeHallStage3DProps {
   heroId: HeroId;
@@ -32,7 +39,7 @@ export interface HomeHallStage3DProps {
 
 type QualityTier = 'high' | 'balanced' | 'mobile_eco';
 
-const IDLE_CYCLE_ACTIONS: HeroShowcaseAction[] = ['idle', 'idle', 'defend', 'idle', 'victory'];
+const IDLE_CYCLE_ACTIONS: HeroShowcaseAction[] = ['idle'];
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -105,79 +112,6 @@ function createHallCompanionProxy(
   };
 }
 
-function createEggLatheGeo(): THREE.LatheGeometry {
-  const pts: THREE.Vector2[] = [];
-  const steps = 16;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const angle = t * Math.PI;
-    const taper = 1 - t * 0.26;
-    const r = Math.sin(angle) * 0.28 * taper;
-    const y = t * 0.72;
-    pts.push(new THREE.Vector2(Math.max(0.002, r), y));
-  }
-  return new THREE.LatheGeometry(pts, 20);
-}
-
-function createEggScaleTextures(primaryHex: string, glowHex: string): {
-  colorMap: THREE.CanvasTexture;
-  emissiveMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const cCan = document.createElement('canvas');
-  cCan.width = size;
-  cCan.height = size;
-  const c = cCan.getContext('2d')!;
-  const grad = c.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, primaryHex);
-  grad.addColorStop(0.55, '#2b1318');
-  grad.addColorStop(1, '#100811');
-  c.fillStyle = grad;
-  c.fillRect(0, 0, size, size);
-
-  c.strokeStyle = 'rgba(0,0,0,0.52)';
-  c.lineWidth = 2;
-  for (let r = 0; r < 12; r++) {
-    const y = (r / 12) * size;
-    const off = r % 2 === 0 ? 0 : size / 20;
-    for (let k = -1; k <= 10; k++) {
-      const x = (k / 10) * size + off;
-      c.beginPath();
-      c.arc(x, y, size / 18, 0.1 * Math.PI, 0.9 * Math.PI);
-      c.stroke();
-    }
-  }
-
-  const eCan = document.createElement('canvas');
-  eCan.width = size;
-  eCan.height = size;
-  const e = eCan.getContext('2d')!;
-  e.fillStyle = '#000000';
-  e.fillRect(0, 0, size, size);
-  e.strokeStyle = glowHex;
-  e.lineWidth = 3;
-  e.lineCap = 'round';
-  const fissures = [0.22, 0.52, 0.78];
-  for (const fx of fissures) {
-    e.beginPath();
-    let x = size * fx;
-    let y = 18;
-    e.moveTo(x, y);
-    for (let s = 0; s < 6; s++) {
-      x += Math.sin(s * 2.2 + fx * 10) * 14;
-      y += size / 7;
-      e.lineTo(x, y);
-    }
-    e.stroke();
-  }
-
-  const colorMap = new THREE.CanvasTexture(cCan);
-  colorMap.colorSpace = THREE.SRGBColorSpace;
-  const emissiveMap = new THREE.CanvasTexture(eCan);
-  emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  return { colorMap, emissiveMap };
-}
-
 function createGothicArchShape(width: number, height: number, thickness: number): THREE.Shape {
   const outer = new THREE.Shape();
   const hw = width * 0.5;
@@ -200,166 +134,459 @@ function createGothicArchShape(width: number, height: number, thickness: number)
 }
 
 /**
- * Builds the Right-Side 3D Gothic Weapon & Armor Arsenal Wall inspired by the reference hall.
+ * Generates an emissive vertical Norse/Gothic rune glyph texture for flanking cathedral pillars.
  */
-function buildArsenalRackWall(
+function createPillarRuneTexture(): THREE.CanvasTexture {
+  const w = 128;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#ff5a2b';
+  ctx.shadowColor = '#ff2a14';
+  ctx.shadowBlur = 14;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const glyphs = [
+    (cx: number, cy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 22);
+      ctx.lineTo(cx, cy + 22);
+      ctx.moveTo(cx - 14, cy - 12);
+      ctx.lineTo(cx + 14, cy + 12);
+      ctx.moveTo(cx + 14, cy - 12);
+      ctx.lineTo(cx - 14, cy + 12);
+      ctx.stroke();
+    },
+    (cx: number, cy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 22);
+      ctx.lineTo(cx - 12, cy + 22);
+      ctx.moveTo(cx - 12, cy - 20);
+      ctx.lineTo(cx + 14, cy - 4);
+      ctx.lineTo(cx - 12, cy + 10);
+      ctx.stroke();
+    },
+    (cx: number, cy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 22);
+      ctx.lineTo(cx, cy + 22);
+      ctx.moveTo(cx - 15, cy - 4);
+      ctx.lineTo(cx, cy - 20);
+      ctx.lineTo(cx + 15, cy - 4);
+      ctx.stroke();
+    },
+    (cx: number, cy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 20);
+      ctx.lineTo(cx + 12, cy);
+      ctx.lineTo(cx - 12, cy + 20);
+      ctx.moveTo(cx + 12, cy - 20);
+      ctx.lineTo(cx - 12, cy);
+      ctx.lineTo(cx + 12, cy + 20);
+      ctx.stroke();
+    },
+  ];
+
+  for (let i = 0; i < 6; i++) {
+    glyphs[i % glyphs.length](w * 0.5, 48 + i * 82);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates a deep blood-crimson stained-glass rose/lancet texture with dark Gothic vignette edges
+ * so the cathedral backdrop never appears like a flat pink/red cutout.
+ */
+function createStainedGlassVignetteTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 384;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 12, w * 0.5, h * 0.5, h * 0.54);
+  grad.addColorStop(0, '#9f1239');
+  grad.addColorStop(0.45, '#580a1c');
+  grad.addColorStop(0.78, '#24050e');
+  grad.addColorStop(1, '#08050a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(12, 8, 14, 0.78)';
+  ctx.lineWidth = 4;
+  for (let r = 36; r <= 150; r += 36) {
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.44, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, h * 0.44);
+    ctx.lineTo(w * 0.5 + Math.cos(a) * 165, h * 0.44 + Math.sin(a) * 165);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates an organic multi-lobe volumetric fog puff texture for creeping cathedral mist.
+ */
+function createMistPuffTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const lobes = [
+    { x: 0.5, y: 0.52, r: 0.44, a: 0.38 },
+    { x: 0.34, y: 0.55, r: 0.3, a: 0.28 },
+    { x: 0.66, y: 0.5, r: 0.31, a: 0.26 },
+    { x: 0.48, y: 0.38, r: 0.26, a: 0.22 },
+  ];
+  for (let i = 0; i < lobes.length; i++) {
+    const l = lobes[i];
+    const cx = size * l.x;
+    const cy = size * l.y;
+    const rad = size * l.r;
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+    g.addColorStop(0, `rgba(255, 255, 255, ${l.a})`);
+    g.addColorStop(0.5, `rgba(230, 240, 255, ${l.a * 0.45})`);
+    g.addColorStop(1, 'rgba(200, 220, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Builds a perched stone Gothic gargoyle statue flanking the cathedral arch.
+ */
+function buildColumnGargoyle(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
-  trackMat: <T extends THREE.Material>(m: T) => T,
-  forgedIronMat: THREE.Material,
-  darkStoneMat: THREE.Material,
-  goldMat: THREE.Material,
-  isSoftwareGl: boolean
+  stoneMat: THREE.Material,
+  side: -1 | 1,
+  castShadows: boolean
 ): THREE.Group {
-  const arsenal = new THREE.Group();
+  const g = new THREE.Group();
 
-  const bladeSteelMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x8f9db5,
-      roughness: 0.22,
-      metalness: 0.94,
-    })
+  // Carved stone corbel pedestal
+  const corbelGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.34),
+        new THREE.Vector2(0.11, -0.26),
+        new THREE.Vector2(0.2, -0.14),
+        new THREE.Vector2(0.3, -0.02),
+        new THREE.Vector2(0.28, 0.02),
+      ],
+      10
+    )
   );
-  const crimsonStripMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xe11d48,
-      transparent: true,
-      opacity: 0.82,
-    })
+  const corbel = new THREE.Mesh(corbelGeo, stoneMat);
+  g.add(corbel);
+
+  // Sculpted hunched stone gargoyle torso (ribbed Lathe chest + spinal crest)
+  const torsoGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.08, -0.14),
+        new THREE.Vector2(0.13, -0.04),
+        new THREE.Vector2(0.175, 0.08),
+        new THREE.Vector2(0.15, 0.17),
+        new THREE.Vector2(0.075, 0.22),
+      ],
+      12
+    )
   );
-  const shieldRimMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2c242d,
-      roughness: 0.36,
-      metalness: 0.86,
-    })
-  );
+  const torso = new THREE.Mesh(torsoGeo, stoneMat);
+  torso.position.set(0, 0.16, 0.02);
+  torso.scale.set(0.92, 1, 1.08);
+  torso.rotation.x = 0.34;
+  torso.castShadow = castShadows;
+  g.add(torso);
 
-  // Monumental stone backing panel & forged iron vault frame
-  const backPanelGeo = trackGeo(new THREE.BoxGeometry(3.4, 3.85, 0.28));
-  const backPanel = new THREE.Mesh(backPanelGeo, darkStoneMat);
-  backPanel.position.set(0, 1.9, -0.16);
-  backPanel.receiveShadow = true;
-  arsenal.add(backPanel);
-
-  const sidePostGeo = trackGeo(new THREE.BoxGeometry(0.24, 4.0, 0.44));
-  for (const sx of [-1.62, 1.62]) {
-    const post = new THREE.Mesh(sidePostGeo, forgedIronMat);
-    post.position.set(sx, 1.98, 0);
-    post.castShadow = !isSoftwareGl;
-    arsenal.add(post);
-  }
-  const topBeamGeo = trackGeo(new THREE.BoxGeometry(3.6, 0.28, 0.48));
-  const topBeam = new THREE.Mesh(topBeamGeo, forgedIronMat);
-  topBeam.position.set(0, 3.92, 0.02);
-  arsenal.add(topBeam);
-
-  // Subtle glowing crimson recessed backlights illuminating weapon silhouettes
-  const stripGeo = trackGeo(new THREE.BoxGeometry(2.96, 0.05, 0.04));
-  for (const sy of [0.95, 1.95, 2.95]) {
-    const strip = new THREE.Mesh(stripGeo, crimsonStripMat);
-    strip.position.set(0, sy + 0.36, -0.01);
-    arsenal.add(strip);
-
-    const shelfGeo = trackGeo(new THREE.BoxGeometry(3.08, 0.08, 0.36));
-    const shelf = new THREE.Mesh(shelfGeo, forgedIronMat);
-    shelf.position.set(0, sy - 0.14, 0.06);
-    shelf.receiveShadow = true;
-    arsenal.add(shelf);
-  }
-
-  // Sculpted beveled 3D Greatswords & Blades horizontally displayed on top two shelves
-  const swordBladeShape = new THREE.Shape();
-  swordBladeShape.moveTo(-0.74, -0.052);
-  swordBladeShape.lineTo(0.56, -0.044);
-  swordBladeShape.lineTo(0.8, 0);
-  swordBladeShape.lineTo(0.56, 0.044);
-  swordBladeShape.lineTo(-0.74, 0.052);
-  swordBladeShape.closePath();
-  const bladeGeo = trackGeo(
-    new THREE.ExtrudeGeometry(swordBladeShape, {
-      depth: 0.018,
+  // Contoured gargoyle skull & projecting snout (curved Extrude profile)
+  const skullShape = new THREE.Shape();
+  skullShape.moveTo(-0.08, -0.06);
+  skullShape.lineTo(0.08, -0.06);
+  skullShape.lineTo(0.11, 0.02);
+  skullShape.lineTo(0.06, 0.09);
+  skullShape.lineTo(-0.06, 0.09);
+  skullShape.lineTo(-0.11, 0.02);
+  skullShape.closePath();
+  const skullGeo = trackGeo(
+    new THREE.ExtrudeGeometry(skullShape, {
+      depth: 0.15,
       bevelEnabled: true,
-      bevelSize: 0.008,
-      bevelThickness: 0.006,
+      bevelThickness: 0.025,
+      bevelSize: 0.02,
       bevelSegments: 2,
     })
   );
-  bladeGeo.center();
+  skullGeo.center();
+  const head = new THREE.Mesh(skullGeo, stoneMat);
+  head.position.set(0, 0.37, 0.14);
+  head.rotation.x = 0.26;
+  g.add(head);
 
-  const hiltGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.36, 12));
-  hiltGeo.rotateZ(Math.PI / 2);
+  // Curved swept stone horns via TubeGeometry
+  const hornCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.02, 0.06, -0.04),
+    new THREE.Vector3(0.055, 0.13, -0.09),
+  ]);
+  const hornGeo = trackGeo(new THREE.TubeGeometry(hornCurve, 6, 0.02, 6, false));
+  for (const hs of [-1, 1] as const) {
+    const horn = new THREE.Mesh(hornGeo, stoneMat);
+    horn.position.set(hs * 0.06, 0.43, 0.08);
+    horn.scale.x = hs;
+    g.add(horn);
+  }
+
+  // Clawed perched forelimbs
+  const limbGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.036, 0),
+        new THREE.Vector2(0.028, 0.09),
+        new THREE.Vector2(0.042, 0.18),
+      ],
+      8
+    )
+  );
+  for (const ls of [-1, 1] as const) {
+    const arm = new THREE.Mesh(limbGeo, stoneMat);
+    arm.position.set(ls * 0.13, 0.03, 0.14);
+    arm.rotation.x = -0.35;
+    g.add(arm);
+  }
+
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0, 0);
+  wingShape.quadraticCurveTo(0.22, 0.34, 0.42, 0.26);
+  wingShape.lineTo(0.32, -0.06);
+  wingShape.lineTo(0.16, 0.02);
+  wingShape.closePath();
+  const wingGeo = trackGeo(
+    new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.03,
+      bevelEnabled: true,
+      bevelThickness: 0.008,
+      bevelSize: 0.006,
+      bevelSegments: 1,
+    })
+  );
+  for (const ws of [-1, 1] as const) {
+    const wing = new THREE.Mesh(wingGeo, stoneMat);
+    wing.position.set(ws * 0.08, 0.22, -0.06);
+    wing.scale.x = ws;
+    wing.rotation.y = ws * -0.35;
+    wing.rotation.z = ws * 0.22;
+    g.add(wing);
+  }
+
+  g.rotation.y = side * -0.22;
+  return g;
+}
+
+/**
+ * Builds an ornate Gothic sanctuary weapon armory rack (forged iron shelves + gleaming dark-fantasy blades)
+ * flanking the right wing of the cathedral hall using beveled gothic stonework and forged blades (zero BoxGeometry).
+ */
+function buildSanctuaryArmoryRack(
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  stoneMat: THREE.Material,
+  ironMat: THREE.Material,
+  goldMat: THREE.Material,
+  bladeMat: THREE.Material,
+  emberMat: THREE.Material,
+  castShadows: boolean
+): THREE.Group {
+  const rack = new THREE.Group();
+
+  // Backing pointed gothic arch stone slab
+  const slabShape = new THREE.Shape();
+  slabShape.moveTo(-1.05, 0);
+  slabShape.lineTo(1.05, 0);
+  slabShape.lineTo(1.05, 2.55);
+  slabShape.quadraticCurveTo(0.65, 2.95, 0, 3.02);
+  slabShape.quadraticCurveTo(-0.65, 2.95, -1.05, 2.55);
+  slabShape.closePath();
+  const backSlabGeo = trackGeo(
+    new THREE.ExtrudeGeometry(slabShape, {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
+      bevelSegments: 1,
+    })
+  );
+  const backSlab = new THREE.Mesh(backSlabGeo, stoneMat);
+  backSlab.position.set(0, 0.06, -0.18);
+  backSlab.receiveShadow = true;
+  rack.add(backSlab);
+
+  // Carved chamfered stone plinth
+  const plinthShape = new THREE.Shape();
+  plinthShape.moveTo(-1.18, 0);
+  plinthShape.lineTo(1.18, 0);
+  plinthShape.lineTo(1.1, 0.34);
+  plinthShape.lineTo(-1.1, 0.34);
+  plinthShape.closePath();
+  const plinthGeo = trackGeo(
+    new THREE.ExtrudeGeometry(plinthShape, {
+      depth: 0.36,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.025,
+      bevelSegments: 1,
+    })
+  );
+  const plinth = new THREE.Mesh(plinthGeo, stoneMat);
+  plinth.position.set(0, 0, -0.18);
+  plinth.receiveShadow = true;
+  rack.add(plinth);
+
+  const pierGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 2.7, 10));
+  for (const sx of [-1.02, 1.02]) {
+    const pier = new THREE.Mesh(pierGeo, ironMat);
+    pier.position.set(sx, 1.5, 0.04);
+    pier.castShadow = castShadows;
+    rack.add(pier);
+  }
+
+  // Beveled gothic cornice crown
+  const corniceShape = new THREE.Shape();
+  corniceShape.moveTo(-1.16, 0);
+  corniceShape.lineTo(1.16, 0);
+  corniceShape.lineTo(1.24, 0.22);
+  corniceShape.lineTo(-1.24, 0.22);
+  corniceShape.closePath();
+  const corniceGeo = trackGeo(
+    new THREE.ExtrudeGeometry(corniceShape, {
+      depth: 0.3,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
+      bevelSegments: 1,
+    })
+  );
+  const cornice = new THREE.Mesh(corniceGeo, ironMat);
+  cornice.position.set(0, 2.9, -0.13);
+  rack.add(cornice);
+
+  // Horizontal forged iron racks + 3 fuller-ground dark-fantasy greatswords
+  const barGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.032, -0.94),
+        new THREE.Vector2(0.024, -0.86),
+        new THREE.Vector2(0.024, 0.86),
+        new THREE.Vector2(0.032, 0.94),
+      ],
+      10
+    )
+  );
+  barGeo.rotateZ(Math.PI / 2);
+
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0, -0.055);
+  bladeShape.lineTo(0.95, -0.038);
+  bladeShape.lineTo(1.26, 0);
+  bladeShape.lineTo(0.95, 0.038);
+  bladeShape.lineTo(0, 0.055);
+  bladeShape.closePath();
+  const bladeGeo = trackGeo(
+    new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.016,
+      bevelEnabled: true,
+      bevelThickness: 0.008,
+      bevelSize: 0.008,
+      bevelSegments: 1,
+    })
+  );
+  bladeGeo.translate(-0.36, 0, -0.008);
 
   const guardShape = new THREE.Shape();
-  guardShape.moveTo(-0.022, -0.16);
-  guardShape.quadraticCurveTo(0.035, -0.05, 0.028, 0);
-  guardShape.quadraticCurveTo(0.035, 0.05, -0.022, 0.16);
-  guardShape.lineTo(-0.045, 0.12);
-  guardShape.lineTo(-0.032, 0);
-  guardShape.lineTo(-0.045, -0.12);
+  guardShape.moveTo(-0.02, -0.13);
+  guardShape.quadraticCurveTo(0.03, 0, -0.02, 0.13);
+  guardShape.lineTo(0.025, 0.1);
+  guardShape.quadraticCurveTo(0.055, 0, 0.025, -0.1);
   guardShape.closePath();
   const guardGeo = trackGeo(
     new THREE.ExtrudeGeometry(guardShape, {
-      depth: 0.048,
+      depth: 0.034,
       bevelEnabled: true,
-      bevelSize: 0.006,
       bevelThickness: 0.006,
-      bevelSegments: 2,
+      bevelSize: 0.006,
+      bevelSegments: 1,
     })
   );
-  guardGeo.center();
-  const pommelGeo = trackGeo(new THREE.OctahedronGeometry(0.046, 1));
+  guardGeo.translate(0, 0, -0.017);
 
-  const rackSlots = [
-    { x: -0.45, y: 2.98, scale: 1.02 },
-    { x: 0.48, y: 2.52, scale: 0.9 },
-    { x: -0.25, y: 2.02, scale: 0.96 },
-    { x: 0.42, y: 1.56, scale: 0.84 },
-  ];
-  for (const slot of rackSlots) {
+  const hiltGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.032, -0.14),
+        new THREE.Vector2(0.018, -0.11),
+        new THREE.Vector2(0.018, 0.11),
+        new THREE.Vector2(0.024, 0.13),
+      ],
+      8
+    )
+  );
+  hiltGeo.rotateZ(Math.PI / 2);
+  const gemGeo = trackGeo(new THREE.OctahedronGeometry(0.032, 0));
+
+  const rackHeights = [0.95, 1.65, 2.35];
+  for (let i = 0; i < rackHeights.length; i++) {
+    const ry = rackHeights[i];
+    const bar = new THREE.Mesh(barGeo, ironMat);
+    bar.position.set(0, ry, 0.06);
+    rack.add(bar);
+
     const sword = new THREE.Group();
-    sword.position.set(slot.x, slot.y, 0.12);
-    sword.scale.setScalar(slot.scale);
+    sword.position.set(i % 2 === 0 ? -0.1 : 0.1, ry + 0.08, 0.09);
 
-    const blade = new THREE.Mesh(bladeGeo, bladeSteelMat);
+    const blade = new THREE.Mesh(bladeGeo, bladeMat);
     sword.add(blade);
 
     const guard = new THREE.Mesh(guardGeo, goldMat);
-    guard.position.set(-0.78, 0, 0);
+    guard.position.x = -0.38;
     sword.add(guard);
 
-    const hilt = new THREE.Mesh(hiltGeo, forgedIronMat);
-    hilt.position.set(-0.98, 0, 0);
+    const hilt = new THREE.Mesh(hiltGeo, ironMat);
+    hilt.position.x = -0.53;
     sword.add(hilt);
 
-    const pommel = new THREE.Mesh(pommelGeo, goldMat);
-    pommel.position.set(-1.18, 0, 0);
-    sword.add(pommel);
+    const gem = new THREE.Mesh(gemGeo, emberMat);
+    gem.position.set(-0.38, 0, 0.035);
+    sword.add(gem);
 
-    arsenal.add(sword);
+    rack.add(sword);
   }
 
-  // Forged Metal Shields & Vertical Spears on bottom shelf
-  const shieldGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.28, 0.08, 8));
-  shieldGeo.rotateX(Math.PI / 2);
-  const bossGeo = trackGeo(new THREE.SphereGeometry(0.095, 10, 8));
-  for (const sx of [-0.95, 0.0, 0.95]) {
-    const sh = new THREE.Mesh(shieldGeo, shieldRimMat);
-    sh.position.set(sx, 0.88, 0.14);
-    arsenal.add(sh);
-
-    const rim = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.32, 0.022, 6, 8)),
-      goldMat
-    );
-    rim.position.set(sx, 0.88, 0.18);
-    arsenal.add(rim);
-
-    const boss = new THREE.Mesh(bossGeo, goldMat);
-    boss.position.set(sx, 0.88, 0.19);
-    arsenal.add(boss);
-  }
-
-  return arsenal;
+  return rack;
 }
 
 export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
@@ -375,7 +602,18 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
-  const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
+  const [fallbackImgStage, setFallbackImgStage] = useState<0 | 1 | 2>(0);
+  const [manifestSynced, setManifestSynced] = useState(false);
+
+  const showcaseDragonId: DragonId = activeDragonId ?? previewEggId ?? 'ignar';
+  const showcaseStage = activeDragonId
+    ? getDragonEvolutionStage(activeDragonLevel).stage
+    : ('ancestral' as const);
+  const heroGlbAvailable =
+    manifestSynced && (EXTERNAL_GLB_ENABLED || isManifestAssetAvailable(`hero:${heroId}`));
+  const dragonManifestKey = resolveDragonManifestKey(showcaseDragonId, showcaseStage);
+  const dragonGlbAvailable =
+    manifestSynced && (EXTERNAL_GLB_ENABLED || isManifestAssetAvailable(dragonManifestKey));
 
   const equippedLoadoutRef = useRef<HeroVisualLoadout | null>(equippedLoadout);
   equippedLoadoutRef.current = equippedLoadout;
@@ -387,6 +625,12 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     yaw: 0.04,
     targetYaw: 0.04,
     angularVelocity: 0,
+    parallaxX: 0,
+    parallaxY: 0,
+    targetParallaxX: 0,
+    targetParallaxY: 0,
+    gyroParallaxX: 0,
+    gyroParallaxY: 0,
     isDragging: false,
     action: 'idle' as HeroShowcaseAction,
     actionTimer: 0,
@@ -403,6 +647,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     renderer: THREE.WebGLRenderer;
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
+    sanctuaryGroup: THREE.Group;
     keyLight: THREE.DirectionalLight;
     coolFillLight: THREE.DirectionalLight;
     rimLight: THREE.DirectionalLight;
@@ -419,9 +664,6 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     activeDragonAnchor: THREE.Group | null;
     companionProxy: CompanionDragonEntity | null;
     hiddenDragonOverlays: THREE.Object3D[];
-    eggGroup: THREE.Group | null;
-    eggMesh: THREE.Mesh | null;
-    eggTextures: { colorMap: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } | null;
     scaler: AdaptiveMobileScaler;
     applyQualityConfig: (s: HomeHallStage3DProps['settings']) => void;
     syncSize: () => void;
@@ -429,6 +671,47 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
 
   const runtimeRef = useRef<HallRuntime | null>(null);
   const effectiveQualityKey = `${settings.performanceMode}:${settings.targetFps}:${settings.resolutionScale}:${settings.shadowsEnabled}`;
+
+  useEffect(() => {
+    let active = true;
+    void ensureModelManifestSynced().then(() => {
+      if (active) setManifestSynced(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Throttled mobile gyroscope parallax listener (kept relative to resting hold angle)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof DeviceOrientationEvent === 'undefined') return;
+    let baseBeta: number | null = null;
+    let baseGamma: number | null = null;
+    let lastSampleMs = 0;
+
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      if (ev.beta == null || ev.gamma == null) return;
+      const now = performance.now();
+      if (now - lastSampleMs < 32) return;
+      lastSampleMs = now;
+
+      if (baseBeta === null || baseGamma === null) {
+        baseBeta = ev.beta;
+        baseGamma = ev.gamma;
+        return;
+      }
+
+      const dGamma = clamp((ev.gamma - baseGamma) / 22, -1, 1);
+      const dBeta = clamp((ev.beta - baseBeta) / 22, -1, 1);
+      stageStateRef.current.gyroParallaxX = dGamma;
+      stageStateRef.current.gyroParallaxY = dBeta;
+    };
+
+    window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation);
+    };
+  }, []);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -473,14 +756,15 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     try {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.18;
+      renderer.toneMappingExposure = 1.12;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.setClearColor(0x0b0c14, 1);
+      glbAssetManager.configureRenderer(renderer);
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0b0c14);
-      // Cool slate-blue depth fog contrasting against warm crimson core
-      scene.fog = new THREE.FogExp2(0x111524, 0.046);
+      // Deep slate-indigo atmospheric depth fog separating foreground hero, dragon, and Gothic arch
+      scene.fog = new THREE.FogExp2(0x0b0e1c, 0.056);
 
       // PMREM studio environment so armor steel, gold, and arsenal blades gleam realistically
       try {
@@ -510,6 +794,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     const initialW = Math.max(240, viewport.clientWidth || 360);
     const initialH = Math.max(320, viewport.clientHeight || 640);
     const camera = new THREE.PerspectiveCamera(40, initialW / initialH, 0.15, 70);
+    const baseCamPos = new THREE.Vector3(0.0, 1.32, 7.05);
+    const baseLookAt = new THREE.Vector3(0.0, 1.18, -0.35);
 
     // Lower heroic camera angle tuned separately for portrait (vertical) & landscape (horizontal) phones
     const syncCameraFraming = (w: number, h: number) => {
@@ -519,24 +805,26 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       const isCompactPhoneLandscape = aspect >= 1.55 && h < 540;
 
       if (isNarrowPortrait) {
-        // Vertical phone: frame centered hero + towering great dragon behind cleanly between header & dock
+        // Vertical phone: frame centered hero + rearing great dragon behind cleanly between header & dock
         camera.fov = 45;
-        camera.position.set(0.02, 1.32, 7.05);
-        camera.lookAt(0.04, 1.16, -0.3);
+        baseCamPos.set(0.0, 1.32, 7.05);
+        baseLookAt.set(0.0, 1.18, -0.35);
       } else if (isSquareTablet) {
         camera.fov = 42;
-        camera.position.set(0.04, 1.28, 6.35);
-        camera.lookAt(0.06, 1.08, -0.3);
+        baseCamPos.set(0.02, 1.28, 6.45);
+        baseLookAt.set(0.02, 1.12, -0.35);
       } else if (isCompactPhoneLandscape) {
-        // Horizontal phone: heroic wide shot displaying arsenal wall, great dragon & hero
+        // Horizontal phone: heroic wide shot displaying cathedral columns, great dragon & hero
         camera.fov = 43;
-        camera.position.set(0.08, 1.28, 6.05);
-        camera.lookAt(0.1, 1.15, -0.45);
+        baseCamPos.set(0.04, 1.32, 6.25);
+        baseLookAt.set(0.04, 1.2, -0.45);
       } else {
-        camera.fov = 42;
-        camera.position.set(0.08, 1.38, 6.45);
-        camera.lookAt(0.1, 1.26, -0.4);
+        camera.fov = 43;
+        baseCamPos.set(0.04, 1.38, 6.65);
+        baseLookAt.set(0.04, 1.28, -0.45);
       }
+      camera.position.copy(baseCamPos);
+      camera.lookAt(baseLookAt);
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     };
@@ -586,12 +874,12 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     };
     syncSize();
 
-    // --- Bimodal Cinematic Lighting: Cool Steel Blue Edges vs Crimson/Amber Core ---
-    const hemiLight = new THREE.HemisphereLight(0x9bb7dc, 0x26090e, 0.62);
+    // --- Bimodal Cinematic Lighting: Balanced Cool Blue & Warm Ember Rim Lights without blown-out frontal fill ---
+    const hemiLight = new THREE.HemisphereLight(0x8fb3e8, 0x220a10, 0.64);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xeef3ff, 2.05);
-    keyLight.position.set(2.4, 5.2, 4.4);
+    const keyLight = new THREE.DirectionalLight(0xedf4ff, 1.38);
+    keyLight.position.set(2.8, 5.0, 3.6);
     keyLight.castShadow =
       !isSoftwareGl && initSettings.shadowsEnabled && initSettings.performanceMode !== 'mobile_eco';
     const shadowRes =
@@ -608,34 +896,45 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     scene.add(keyLight);
 
     // Cool blue side fill giving metallic armor & mist cinematic separation
-    const coolFillLight = new THREE.DirectionalLight(0x6398dc, 1.55);
-    coolFillLight.position.set(-4.2, 2.4, 2.6);
+    const coolFillLight = new THREE.DirectionalLight(0x60a5fa, 1.28);
+    coolFillLight.position.set(-4.4, 2.5, 1.8);
     scene.add(coolFillLight);
 
-    // Intense crimson portal silhouette rim behind hero & towering great dragon
-    const rimLight = new THREE.DirectionalLight(0xe11d48, 3.1);
-    rimLight.position.set(-1.2, 3.6, -5.6);
+    // Deep crimson cathedral portal rim lighting hero & dragon silhouette
+    const rimLight = new THREE.DirectionalLight(0xdc2626, 2.5);
+    rimLight.position.set(0.0, 3.8, -5.2);
     scene.add(rimLight);
 
-    const goldRimLight = new THREE.DirectionalLight(0xf59e0b, 1.6);
-    goldRimLight.position.set(3.2, 2.8, -3.6);
+    // Cool arcane-blue portal rim light carving crisp edge highlights on dragon wings & horns
+    const portalBlueRimLight = new THREE.DirectionalLight(0x38bdf8, 2.25);
+    portalBlueRimLight.position.set(-2.9, 3.3, -4.3);
+    scene.add(portalBlueRimLight);
+
+    // Warm ember-orange rim light balancing the cool blue edge light
+    const goldRimLight = new THREE.DirectionalLight(0xf97316, 2.25);
+    goldRimLight.position.set(2.9, 2.8, -3.5);
     scene.add(goldRimLight);
 
-    // Crimson underglow radiating directly upward from the glowing floor rune circle
-    const runeGlowLight = new THREE.PointLight(0xff2a14, 4.2, 7.2, 1.6);
-    runeGlowLight.position.set(0, 0.34, 0.25);
+    // Subtle soft portrait fill keeping face, hair & armor details clearly readable on mobile
+    const faceFillLight = new THREE.PointLight(0xffe4d0, 0.58, 3.6, 1.7);
+    faceFillLight.position.set(0.12, 1.56, 1.54);
+    scene.add(faceFillLight);
+
+    // Molten orange-crimson underglow radiating upward from the floor rune circle
+    const runeGlowLight = new THREE.PointLight(0xff521b, 4.2, 8.0, 1.5);
+    runeGlowLight.position.set(0, 0.34, 0.28);
     scene.add(runeGlowLight);
 
     const brazierLightL = new THREE.PointLight(0xff5b1a, 3.2, 11, 1.5);
-    brazierLightL.position.set(-2.95, 1.45, 0.25);
+    brazierLightL.position.set(-2.95, 1.45, -0.4);
     scene.add(brazierLightL);
 
     const brazierLightR = new THREE.PointLight(0xff6b24, 3.2, 11, 1.5);
-    brazierLightR.position.set(3.15, 1.55, -0.45);
+    brazierLightR.position.set(2.95, 1.45, -0.4);
     scene.add(brazierLightR);
 
-    const portalLight = new THREE.PointLight(0xef2a2a, 6.4, 22, 1.28);
-    portalLight.position.set(0, 3.7, -9.2);
+    const portalLight = new THREE.PointLight(0xb91c1c, 4.2, 16, 1.35);
+    portalLight.position.set(0, 3.4, -4.8);
     scene.add(portalLight);
 
     // --- Procedural PBR Textures & Rig Factory ---
@@ -671,8 +970,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         map: texturePack.stoneColor,
         bumpMap: texturePack.stoneBump,
         bumpScale: 0.032,
-        roughness: 0.28,
-        metalness: 0.44,
+        roughness: 0.22,
+        metalness: 0.52,
       })
     );
     const darkStoneMat = trackMat(
@@ -712,6 +1011,13 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         metalness: 0.88,
       })
     );
+    const armoryBladeMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x9aa6bd,
+        roughness: 0.22,
+        metalness: 0.92,
+      })
+    );
     const bannerMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x7c121b,
@@ -737,12 +1043,16 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         depthWrite: false,
       })
     );
+    const sanctuaryGroup = new THREE.Group();
+    scene.add(sanctuaryGroup);
+
+    const stainedGlassTex = createStainedGlassVignetteTexture();
     const stainedGlassMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xe11d2a,
+        map: stainedGlassTex,
+        color: 0xc81d38,
         transparent: true,
-        opacity: 0.84,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.94,
         depthWrite: false,
       })
     );
@@ -753,17 +1063,17 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     const hallFloor = new THREE.Mesh(hallFloorGeo, basaltFloorMat);
     hallFloor.position.y = -0.02;
     hallFloor.receiveShadow = true;
-    scene.add(hallFloor);
+    sanctuaryGroup.add(hallFloor);
 
-    // Glowing Crimson Arcane Rune Circle directly beneath Hero
+    // Glowing Crimson Arcane Rune Circle directly beneath Hero + Soft Floor Glow & Boot Contact Shadow
     const runeCircleGeo = trackGeo(new THREE.PlaneGeometry(2.65, 2.65));
     runeCircleGeo.rotateX(-Math.PI / 2);
     const runeCircleMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: texturePack.arcaneRuneCircleTexture,
-        color: 0xff2b14,
+        color: 0xff5a1f,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.92,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         polygonOffset: true,
@@ -773,89 +1083,113 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     );
     const runeCircleMesh = new THREE.Mesh(runeCircleGeo, runeCircleMat);
     runeCircleMesh.position.set(0, 0.008, 0.28);
-    scene.add(runeCircleMesh);
+    runeCircleMesh.renderOrder = 2;
+    sanctuaryGroup.add(runeCircleMesh);
 
     const innerRingGeo = trackGeo(new THREE.TorusGeometry(0.92, 0.018, 8, 48));
     innerRingGeo.rotateX(Math.PI / 2);
     const innerRingMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xff5722,
+        color: 0xff7b29,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.94,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
     innerRing.position.set(0, 0.012, 0.28);
-    scene.add(innerRing);
+    innerRing.renderOrder = 2;
+    sanctuaryGroup.add(innerRing);
 
-    const outerGlowGeo = trackGeo(new THREE.CircleGeometry(1.55, 36));
+    const outerGlowGeo = trackGeo(new THREE.PlaneGeometry(3.85, 3.85));
     outerGlowGeo.rotateX(-Math.PI / 2);
     const outerGlowMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xdc2626,
+        map: texturePack.glowSpriteTexture,
+        color: 0xff551a,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.44,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     const outerGlow = new THREE.Mesh(outerGlowGeo, outerGlowMat);
     outerGlow.position.set(0, 0.004, 0.28);
-    scene.add(outerGlow);
+    outerGlow.renderOrder = 1;
+    sanctuaryGroup.add(outerGlow);
+
+    // Crisp grounded contact shadow anchoring Heroine's boots onto the glowing rune floor
+    const heroFloorShadowGeo = trackGeo(new THREE.PlaneGeometry(1.18, 0.92));
+    heroFloorShadowGeo.rotateX(-Math.PI / 2);
+    const heroFloorShadowMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: texturePack.contactShadowTexture,
+        color: 0x020206,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    const heroFloorShadow = new THREE.Mesh(heroFloorShadowGeo, heroFloorShadowMat);
+    heroFloorShadow.position.set(0, 0.015, 0.28);
+    heroFloorShadow.renderOrder = 3;
+    sanctuaryGroup.add(heroFloorShadow);
 
     // Subtle stone dais rim flush beneath actors
     const daisGeo = trackGeo(new THREE.CylinderGeometry(1.42, 1.56, 0.04, 16));
     const daisMesh = new THREE.Mesh(daisGeo, carvedStoneMat);
     daisMesh.position.set(0, -0.02, 0.28);
     daisMesh.receiveShadow = true;
-    scene.add(daisMesh);
+    sanctuaryGroup.add(daisMesh);
 
-    // --- 2. Right-Side 3D Weapon & Armor Arsenal Wall ---
-    const arsenalWall = buildArsenalRackWall(
-      trackGeo,
-      trackMat,
-      forgedIronMat,
-      darkStoneMat,
-      goldMat,
-      isSoftwareGl
+    // --- 2. Gothic Cathedral Colonnade, Glowing Rune Pillars & Perched Gargoyles ---
+    const pillarRuneTex = createPillarRuneTexture();
+    const pillarRuneMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: pillarRuneTex,
+        color: 0xff4b24,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    arsenalWall.position.set(3.25, -0.02, -3.15);
-    arsenalWall.rotation.y = -0.58;
-    scene.add(arsenalWall);
+    const pillarRunePlaneGeo = trackGeo(new THREE.PlaneGeometry(0.46, 2.25));
 
-    // --- 3. Gothic Colonnade Pillars, Pointed Arches & Medieval Banners ---
-    const pillarShaftGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.48, 7.6, 12));
-    const pillarBaseGeo = trackGeo(new THREE.BoxGeometry(1.24, 0.65, 1.24));
-    const pillarCapGeo = trackGeo(new THREE.BoxGeometry(1.36, 0.55, 1.36));
-    const bannerClothGeo = trackGeo(new THREE.PlaneGeometry(0.92, 2.75, 4, 8));
-    const bannerPoleGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 1.15, 8));
+    const pillarShaftGeo = trackGeo(new THREE.CylinderGeometry(0.4, 0.46, 7.6, 12));
+    const pillarBaseGeo = trackGeo(new THREE.BoxGeometry(1.22, 0.65, 1.22));
+    const pillarCapGeo = trackGeo(new THREE.BoxGeometry(1.34, 0.55, 1.34));
+    const bannerClothGeo = trackGeo(new THREE.PlaneGeometry(0.88, 2.65, 4, 8));
+    const bannerPoleGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 1.1, 8));
     bannerPoleGeo.rotateZ(Math.PI / 2);
 
-    const archShape = createGothicArchShape(9.4, 7.4, 0.68);
+    const archShape = createGothicArchShape(8.4, 6.8, 0.66);
     const archGeo = trackGeo(
       new THREE.ExtrudeGeometry(archShape, {
-        depth: 0.62,
+        depth: 0.58,
         bevelEnabled: true,
         bevelThickness: 0.08,
         bevelSize: 0.06,
         bevelSegments: 2,
       })
     );
-    archGeo.translate(0, 0, -0.31);
+    archGeo.translate(0, 0, -0.29);
 
     const banners: Array<{ mesh: THREE.Mesh; phase: number }> = [];
-    const bayZCoords = [-2.6, -6.2, -9.8];
+    const bayZCoords = [-2.2, -4.15];
     for (let bi = 0; bi < bayZCoords.length; bi++) {
       const bz = bayZCoords[bi];
       const arch = new THREE.Mesh(archGeo, darkStoneMat);
       arch.position.set(0, -0.02, bz);
       arch.receiveShadow = true;
-      scene.add(arch);
+      sanctuaryGroup.add(arch);
 
-      for (const side of [-1, 1]) {
-        const px = side * 4.65;
+      for (const side of [-1, 1] as const) {
+        const px = side * (bi === 0 ? 3.55 : 4.25);
         const pGroup = new THREE.Group();
         pGroup.position.set(px, -0.02, bz);
 
@@ -874,7 +1208,19 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         cap.position.y = 7.45;
         pGroup.add(cap);
 
-        if (side === -1 || bi > 0) {
+        // Glowing crimson vertical runes carved onto foreground sanctuary columns
+        if (bi === 0) {
+          const runeStrip = new THREE.Mesh(pillarRunePlaneGeo, pillarRuneMat);
+          runeStrip.position.set(-side * 0.2, 1.72, 0.43);
+          runeStrip.rotation.y = side * -0.24;
+          pGroup.add(runeStrip);
+
+          const gargoyle = buildColumnGargoyle(trackGeo, carvedStoneMat, side, !isSoftwareGl);
+          gargoyle.position.set(-side * 0.54, 2.55, 0.48);
+          pGroup.add(gargoyle);
+        }
+
+        if (bi === 1) {
           const pole = new THREE.Mesh(bannerPoleGeo, goldMat);
           pole.position.set(-side * 0.52, 4.75, 0.45);
           pGroup.add(pole);
@@ -886,38 +1232,52 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
           banners.push({ mesh: banner, phase: bi * 1.3 + side * 0.5 });
         }
 
-        scene.add(pGroup);
+        sanctuaryGroup.add(pGroup);
       }
     }
 
-    // Back Sanctuary Wall + Monumental Crimson Pointed Stained-Glass Arch
-    const backWallGeo = trackGeo(new THREE.BoxGeometry(20, 12, 0.8));
+    // Back Sanctuary Wall + Monumental Deep-Crimson Vignetted Stained-Glass Cathedral Arch behind Dragon
+    const backWallGeo = trackGeo(new THREE.BoxGeometry(18, 11, 0.7));
     const backWall = new THREE.Mesh(backWallGeo, darkStoneMat);
-    backWall.position.set(0, 5.6, -12.8);
+    backWall.position.set(0, 5.2, -6.15);
     backWall.receiveShadow = true;
-    scene.add(backWall);
+    sanctuaryGroup.add(backWall);
 
-    const portalFrameGeo = trackGeo(new THREE.TorusGeometry(2.55, 0.24, 10, 28));
+    const portalFrameGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.22, 10, 28));
     const portalFrame = new THREE.Mesh(portalFrameGeo, forgedIronMat);
-    portalFrame.position.set(0, 3.65, -12.3);
-    portalFrame.scale.set(0.88, 1.32, 1);
-    scene.add(portalFrame);
+    portalFrame.position.set(0, 3.2, -5.65);
+    portalFrame.scale.set(0.95, 1.38, 1);
+    sanctuaryGroup.add(portalFrame);
 
-    const portalGlowGeo = trackGeo(new THREE.CircleGeometry(2.38, 24));
+    const portalGlowGeo = trackGeo(new THREE.CircleGeometry(2.22, 24));
     const portalGlow = new THREE.Mesh(portalGlowGeo, stainedGlassMat);
-    portalGlow.position.set(0, 3.65, -12.36);
-    portalGlow.scale.set(0.86, 1.3, 1);
-    scene.add(portalGlow);
+    portalGlow.position.set(0, 3.2, -5.72);
+    portalGlow.scale.set(0.93, 1.36, 1);
+    sanctuaryGroup.add(portalGlow);
 
-    // Subtle gothic mullions across stained-glass portal
-    const mullionGeo = trackGeo(new THREE.BoxGeometry(0.11, 5.9, 0.14));
-    for (const mx of [-0.9, 0, 0.9]) {
+    // Gothic iron lancet mullions across the crimson stained-glass arch
+    const mullionGeo = trackGeo(new THREE.BoxGeometry(0.1, 5.6, 0.12));
+    for (const mx of [-0.92, 0, 0.92]) {
       const m = new THREE.Mesh(mullionGeo, forgedIronMat);
-      m.position.set(mx, 3.65, -12.22);
-      scene.add(m);
+      m.position.set(mx, 3.2, -5.56);
+      sanctuaryGroup.add(m);
     }
 
-    // --- 4. Forged Iron Fire Braziers ---
+    // Ornate Gothic Armory Weapon Rack along right cathedral wall (frames wide/landscape views)
+    const armoryRack = buildSanctuaryArmoryRack(
+      trackGeo,
+      carvedStoneMat,
+      forgedIronMat,
+      goldMat,
+      armoryBladeMat,
+      hearthEmberMat,
+      !isSoftwareGl
+    );
+    armoryRack.position.set(3.25, -0.02, -3.2);
+    armoryRack.rotation.y = -0.44;
+    sanctuaryGroup.add(armoryRack);
+
+    // --- 4. Forged Iron Fire Braziers flanking the Cathedral Steps ---
     const brazierBowlGeo = trackGeo(
       new THREE.LatheGeometry(
         [
@@ -957,8 +1317,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     );
 
     const brazierFlames: THREE.Group[] = [];
-    for (const bx of [-3.15, 2.95]) {
-      const bz = bx < 0 ? -0.4 : -1.2;
+    for (const bx of [-2.85, 2.85]) {
+      const bz = -0.85;
       const bGroup = new THREE.Group();
       bGroup.position.set(bx, -0.02, bz);
 
@@ -994,29 +1354,31 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       bGroup.add(flameCluster);
       brazierFlames.push(flameCluster);
 
-      scene.add(bGroup);
+      sanctuaryGroup.add(bGroup);
     }
 
-    // --- 5. Volumetric Rising Embers & Cool Drifting Mist ---
+    // --- 5. Volumetric Rising Embers, Arcane Dust & Creeping Cathedral Mist (Always Active) ---
+    const mistPuffTex = createMistPuffTexture();
+
     const emberCount = isSoftwareGl
-      ? 24
+      ? 34
       : initSettings.performanceMode === 'mobile_eco'
-        ? 28
+        ? 44
         : initSettings.performanceMode === 'high'
-          ? 84
-          : 52;
+          ? 108
+          : 72;
     const emberPositions = new Float32Array(emberCount * 3);
     const emberColors = new Float32Array(emberCount * 3);
     const emberSpeeds = new Float32Array(emberCount);
     const emberPhases = new Float32Array(emberCount);
 
-    const cEmberHot = new THREE.Color(0xff9b26);
-    const cEmberCrimson = new THREE.Color(0xff3824);
+    const cEmberHot = new THREE.Color(0xffb338);
+    const cEmberCrimson = new THREE.Color(0xff4224);
     for (let i = 0; i < emberCount; i++) {
-      emberPositions[i * 3] = (((i * 73) % 100) / 100 - 0.5) * 9.0;
-      emberPositions[i * 3 + 1] = (((i * 37) % 100) / 100) * 4.5;
-      emberPositions[i * 3 + 2] = -8.0 + (((i * 53) % 100) / 100) * 10.5;
-      emberSpeeds[i] = 0.3 + (((i * 29) % 100) / 100) * 0.58;
+      emberPositions[i * 3] = (((i * 73) % 100) / 100 - 0.5) * 6.8;
+      emberPositions[i * 3 + 1] = 0.05 + (((i * 37) % 100) / 100) * 4.5;
+      emberPositions[i * 3 + 2] = -3.6 + (((i * 53) % 100) / 100) * 5.4;
+      emberSpeeds[i] = 0.34 + (((i * 29) % 100) / 100) * 0.62;
       emberPhases[i] = i * 0.71;
       const col = i % 2 === 0 ? cEmberCrimson : cEmberHot;
       emberColors[i * 3] = col.r;
@@ -1030,47 +1392,185 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     emberGeo.setAttribute('color', new THREE.BufferAttribute(emberColors, 3));
     const emberMat = trackMat(
       new THREE.PointsMaterial({
-        size: 0.085,
+        size: 0.14,
         map: texturePack.glowSpriteTexture,
         vertexColors: true,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.92,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         sizeAttenuation: true,
+        fog: false,
       })
     );
     const emberPoints = new THREE.Points(emberGeo, emberMat);
+    emberPoints.renderOrder = 6;
     scene.add(emberPoints);
 
-    // Cool steel-blue mist sprites drifting near the floor
-    const smokeCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 6 : 16;
+    // Fine drifting arcane violet & golden dust motes rising across the hall
+    const arcaneDustCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 20 : 42;
+    const arcaneDustPos = new Float32Array(arcaneDustCount * 3);
+    const arcaneDustColors = new Float32Array(arcaneDustCount * 3);
+    const arcaneDustSpeeds = new Float32Array(arcaneDustCount);
+    const cArcaneViolet = new THREE.Color(0xc084fc);
+    const cArcaneGold = new THREE.Color(0xfcd34d);
+    for (let i = 0; i < arcaneDustCount; i++) {
+      arcaneDustPos[i * 3] = (((i * 47) % 100) / 100 - 0.5) * 5.6;
+      arcaneDustPos[i * 3 + 1] = 0.08 + (((i * 83) % 100) / 100) * 4.1;
+      arcaneDustPos[i * 3 + 2] = -2.4 + (((i * 31) % 100) / 100) * 3.8;
+      arcaneDustSpeeds[i] = 0.18 + (((i * 23) % 100) / 100) * 0.28;
+      const col = i % 3 === 0 ? cArcaneGold : cArcaneViolet;
+      arcaneDustColors[i * 3] = col.r;
+      arcaneDustColors[i * 3 + 1] = col.g;
+      arcaneDustColors[i * 3 + 2] = col.b;
+    }
+    const arcaneDustGeo = trackGeo(new THREE.BufferGeometry());
+    const arcaneDustAttr = new THREE.BufferAttribute(arcaneDustPos, 3);
+    arcaneDustGeo.setAttribute('position', arcaneDustAttr);
+    arcaneDustGeo.setAttribute('color', new THREE.BufferAttribute(arcaneDustColors, 3));
+    const arcaneDustMat = trackMat(
+      new THREE.PointsMaterial({
+        size: 0.088,
+        map: texturePack.glowSpriteTexture,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+        fog: false,
+      })
+    );
+    const arcaneDustPoints = new THREE.Points(arcaneDustGeo, arcaneDustMat);
+    arcaneDustPoints.renderOrder = 6;
+    scene.add(arcaneDustPoints);
+
+    // Cool steel-blue creeping mist sprites drifting near the cathedral floor
+    const smokeCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 10 : 20;
     const smokePositions = new Float32Array(smokeCount * 3);
     const smokeSpeeds = new Float32Array(smokeCount);
     for (let i = 0; i < smokeCount; i++) {
-      smokePositions[i * 3] = (((i * 61) % 100) / 100 - 0.5) * 8.4;
-      smokePositions[i * 3 + 1] = 0.14 + (((i * 41) % 100) / 100) * 1.8;
-      smokePositions[i * 3 + 2] = -6.8 + (((i * 89) % 100) / 100) * 8.8;
-      smokeSpeeds[i] = 0.1 + (((i * 19) % 100) / 100) * 0.14;
+      smokePositions[i * 3] = (((i * 61) % 100) / 100 - 0.5) * 7.6;
+      smokePositions[i * 3 + 1] = 0.12 + (((i * 41) % 100) / 100) * 1.4;
+      smokePositions[i * 3 + 2] = -3.8 + (((i * 89) % 100) / 100) * 5.8;
+      smokeSpeeds[i] = 0.14 + (((i * 19) % 100) / 100) * 0.18;
     }
     const smokeGeo = trackGeo(new THREE.BufferGeometry());
     const smokePosAttr = new THREE.BufferAttribute(smokePositions, 3);
     smokeGeo.setAttribute('position', smokePosAttr);
     const smokeMat = trackMat(
       new THREE.PointsMaterial({
-        size: 2.25,
-        color: 0x2a3b58,
-        map: texturePack.glowSpriteTexture,
+        size: 2.65,
+        color: 0x3b5888,
+        map: mistPuffTex,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.22,
         depthWrite: false,
         sizeAttenuation: true,
+        fog: false,
       })
     );
     const smokePoints = new THREE.Points(smokeGeo, smokeMat);
+    smokePoints.renderOrder = 2;
     scene.add(smokePoints);
 
-    // --- 6. Central Turntable (Hero Center + Colossal Dragon Directly Behind + Arsenal Right) ---
+    // Discrete floating magic-circle motes spiraling upward around the floor rune perimeter
+    const circleMoteCount = isSoftwareGl || initSettings.performanceMode === 'mobile_eco' ? 16 : 28;
+    const circleMotePos = new Float32Array(circleMoteCount * 3);
+    const circleMoteAngles = new Float32Array(circleMoteCount);
+    const circleMoteRadii = new Float32Array(circleMoteCount);
+    const circleMoteSpeeds = new Float32Array(circleMoteCount);
+    for (let i = 0; i < circleMoteCount; i++) {
+      circleMoteAngles[i] = (i / circleMoteCount) * Math.PI * 2 + (i % 3) * 0.21;
+      circleMoteRadii[i] = 0.84 + (((i * 37) % 100) / 100) * 0.56;
+      circleMoteSpeeds[i] = 0.28 + (((i * 17) % 100) / 100) * 0.34;
+      circleMotePos[i * 3] = Math.cos(circleMoteAngles[i]) * circleMoteRadii[i];
+      circleMotePos[i * 3 + 1] = 0.04 + (((i * 53) % 100) / 100) * 1.65;
+      circleMotePos[i * 3 + 2] = 0.28 + Math.sin(circleMoteAngles[i]) * circleMoteRadii[i];
+    }
+    const circleMoteGeo = trackGeo(new THREE.BufferGeometry());
+    const circleMoteAttr = new THREE.BufferAttribute(circleMotePos, 3);
+    circleMoteGeo.setAttribute('position', circleMoteAttr);
+    const circleMoteMat = trackMat(
+      new THREE.PointsMaterial({
+        size: 0.088,
+        color: 0xffa447,
+        map: texturePack.glowSpriteTexture,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+        fog: false,
+      })
+    );
+    const circleMotePoints = new THREE.Points(circleMoteGeo, circleMoteMat);
+    circleMotePoints.renderOrder = 7;
+    scene.add(circleMotePoints);
+
+    // Animated drifting cathedral mist veils (lateral creeping fog + depth separation)
+    const mistVeilGeo = trackGeo(new THREE.PlaneGeometry(8.8, 4.4));
+    const heroDragonMistMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: mistPuffTex,
+        color: 0x263f6b,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    const heroDragonMist = new THREE.Mesh(mistVeilGeo, heroDragonMistMat);
+    heroDragonMist.position.set(0, 1.35, -1.25);
+    scene.add(heroDragonMist);
+
+    const dragonPortalMistMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: mistPuffTex,
+        color: 0x6b1426,
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    const dragonPortalMist = new THREE.Mesh(mistVeilGeo, dragonPortalMistMat);
+    dragonPortalMist.position.set(0, 2.25, -3.5);
+    scene.add(dragonPortalMist);
+
+    // Side creeping floor mist planes (left cool arcane blue, right warm crimson ember)
+    const sideMistGeo = trackGeo(new THREE.PlaneGeometry(4.8, 2.4));
+    const sideMistLeftMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: mistPuffTex,
+        color: 0x2c4c80,
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    const sideMistLeft = new THREE.Mesh(sideMistGeo, sideMistLeftMat);
+    sideMistLeft.position.set(-2.3, 0.52, 0.85);
+    sideMistLeft.renderOrder = 3;
+    scene.add(sideMistLeft);
+
+    const sideMistRightMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: mistPuffTex,
+        color: 0x6e2329,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    const sideMistRight = new THREE.Mesh(sideMistGeo, sideMistRightMat);
+    sideMistRight.position.set(2.3, 0.54, 0.85);
+    sideMistRight.renderOrder = 3;
+    scene.add(sideMistRight);
+
+    // --- 6. Central Turntable holding the 3D Hero + Guardian Dragon ---
     const actorTurntable = new THREE.Group();
     scene.add(actorTurntable);
 
@@ -1078,6 +1578,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       renderer,
       scene,
       camera,
+      sanctuaryGroup,
       keyLight,
       coolFillLight,
       rimLight,
@@ -1094,9 +1595,6 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       activeDragonAnchor: null,
       companionProxy: null,
       hiddenDragonOverlays: [],
-      eggGroup: null,
-      eggMesh: null,
-      eggTextures: null,
       scaler,
       applyQualityConfig: (nextSettings) => {
         const qState = scaler.getState(false);
@@ -1221,41 +1719,62 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         st.yaw += yawDiff * Math.min(1, rawDt * 10);
         actorTurntable.rotation.y = st.yaw;
 
-        // Update hero rig front-and-center
+        // Update 3D hero rig front-and-center on the cathedral dais
         playerProxy.facingAngle = Math.PI / 2;
         if (runtime.activeHeroRig) {
+          runtime.activeHeroRig.root.visible = true;
+          runtime.activeHeroRig.lod?.update(camera);
           runtime.activeHeroRig.update(playerProxy, elapsedSec, rawDt);
           runtime.activeHeroRig.auraRing.visible = false;
         }
 
-        // Update colossal guardian dragon looming behind the hero
+        // Update 3D guardian dragon framed behind the hero
         if (runtime.activeDragonRig && runtime.companionProxy && runtime.activeDragonAnchor) {
+          runtime.activeDragonAnchor.visible = true;
+          runtime.activeDragonRig.lod?.update(camera);
           runtime.companionProxy.facingAngle =
-            Math.PI / 2 - 0.1 + Math.sin(elapsedSec * 0.42) * 0.08;
-          runtime.activeDragonRig.update(
-            runtime.companionProxy,
-            elapsedSec * 0.56,
-            rawDt * 0.56
-          );
+            Math.PI / 2 - 0.08 + Math.sin(elapsedSec * 0.35) * 0.05;
+          runtime.activeDragonRig.update(runtime.companionProxy, elapsedSec, rawDt);
           for (let i = 0; i < runtime.hiddenDragonOverlays.length; i++) {
             runtime.hiddenDragonOverlays[i].visible = false;
           }
         }
-        if (runtime.eggMesh) {
-          runtime.eggMesh.rotation.y = Math.sin(elapsedSec * 0.6) * 0.14;
-          runtime.eggMesh.rotation.z = Math.sin(elapsedSec * 2.4) * 0.025;
-        }
 
-        // Animate glowing rune circle + bimodal lighting pulse
+        // Smoothly damp interactive pointer/touch + gyro parallax (exponential decay)
+        const targetPx = clamp(st.targetParallaxX + st.gyroParallaxX * 0.65, -1, 1);
+        const targetPy = clamp(st.targetParallaxY + st.gyroParallaxY * 0.65, -1, 1);
+        const dampAlpha = 1 - Math.exp(-5.5 * rawDt);
+        st.parallaxX += (targetPx - st.parallaxX) * dampAlpha;
+        st.parallaxY += (targetPy - st.parallaxY) * dampAlpha;
+
+        const camSwayX = Math.sin(elapsedSec * 0.44) * 0.065;
+        const camSwayY = Math.cos(elapsedSec * 0.68) * 0.032;
+
+        // Continuous lateral & ground creeping mist drift over the cathedral basalt floor
+        sideMistLeft.position.x = -2.3 + Math.sin(elapsedSec * 0.32) * 0.58;
+        sideMistLeft.position.y = 0.52 + Math.cos(elapsedSec * 0.45) * 0.08;
+        sideMistLeftMat.opacity = 0.24 + Math.sin(elapsedSec * 0.55) * 0.06;
+
+        sideMistRight.position.x = 2.3 + Math.cos(elapsedSec * 0.29) * 0.58;
+        sideMistRight.position.y = 0.54 + Math.sin(elapsedSec * 0.42) * 0.08;
+        sideMistRightMat.opacity = 0.22 + Math.cos(elapsedSec * 0.52) * 0.06;
+
+        heroDragonMist.position.x = Math.sin(elapsedSec * 0.21) * 0.72;
+        heroDragonMistMat.opacity = 0.16 + Math.sin(elapsedSec * 0.48) * 0.04;
+
+        dragonPortalMist.position.x = Math.cos(elapsedSec * 0.18) * 0.68;
+        dragonPortalMistMat.opacity = 0.14 + Math.cos(elapsedSec * 0.42) * 0.04;
+
+        // Animate 3D sanctuary lights, braziers, banners & glowing rune circle
         const flickerA = Math.sin(elapsedSec * 6.8) * 0.28 + Math.sin(elapsedSec * 14.3) * 0.14;
         const flickerB = Math.cos(elapsedSec * 6.2) * 0.26 + Math.sin(elapsedSec * 12.1) * 0.12;
-        brazierLightL.intensity = 3.1 + flickerA;
-        brazierLightR.intensity = 3.1 + flickerB;
-        portalLight.intensity = 6.2 + Math.sin(elapsedSec * 1.9) * 0.7;
-        runeGlowLight.intensity = 4.0 + Math.sin(elapsedSec * 2.6) * 0.65;
+        brazierLightL.intensity = 2.9 + flickerA;
+        brazierLightR.intensity = 2.9 + flickerB;
+        portalLight.intensity = 4.0 + Math.sin(elapsedSec * 1.9) * 0.45;
+        runeGlowLight.intensity = 3.8 + Math.sin(elapsedSec * 2.6) * 0.6;
         runeCircleMesh.rotation.y = elapsedSec * 0.2;
-        runeCircleMat.opacity = 0.72 + Math.sin(elapsedSec * 2.6) * 0.14;
-        innerRingMat.opacity = 0.8 + Math.sin(elapsedSec * 3.1) * 0.15;
+        runeCircleMat.opacity = 0.78 + Math.sin(elapsedSec * 2.6) * 0.14;
+        innerRingMat.opacity = 0.84 + Math.sin(elapsedSec * 3.1) * 0.14;
 
         for (let i = 0; i < brazierFlames.length; i++) {
           const fl = brazierFlames[i];
@@ -1274,20 +1793,59 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         for (let i = 0; i < emberCount; i++) {
           const idx = i * 3;
           eArr[idx + 1] += emberSpeeds[i] * rawDt;
-          eArr[idx] += Math.sin(elapsedSec * 1.4 + emberPhases[i]) * 0.14 * rawDt;
-          if (eArr[idx + 1] > 4.7) eArr[idx + 1] = 0.05;
+          eArr[idx] += Math.sin(elapsedSec * 1.5 + emberPhases[i]) * 0.18 * rawDt;
+          if (eArr[idx + 1] > 4.6) eArr[idx + 1] = 0.05;
         }
         emberPosAttr.needsUpdate = true;
+
+        const adArr = arcaneDustAttr.array as Float32Array;
+        for (let i = 0; i < arcaneDustCount; i++) {
+          const idx = i * 3;
+          adArr[idx + 1] += arcaneDustSpeeds[i] * rawDt;
+          adArr[idx] += Math.cos(elapsedSec * 1.1 + i * 0.9) * 0.12 * rawDt;
+          if (adArr[idx + 1] > 4.2) adArr[idx + 1] = 0.08;
+        }
+        arcaneDustAttr.needsUpdate = true;
 
         if (smokePoints.visible) {
           const sArr = smokePosAttr.array as Float32Array;
           for (let i = 0; i < smokeCount; i++) {
             const idx = i * 3;
             sArr[idx + 1] += smokeSpeeds[i] * rawDt;
-            if (sArr[idx + 1] > 2.4) sArr[idx + 1] = 0.12;
+            sArr[idx] += Math.sin(elapsedSec * 0.48 + i * 1.1) * 0.3 * rawDt;
+            if (sArr[idx + 1] > 1.55) sArr[idx + 1] = 0.12;
+            if (sArr[idx] > 4.2) sArr[idx] = -4.2;
+            if (sArr[idx] < -4.2) sArr[idx] = 4.2;
           }
           smokePosAttr.needsUpdate = true;
         }
+
+        const cmArr = circleMoteAttr.array as Float32Array;
+        const runeCenterY = 0.04;
+        const runeCenterZ = 0.28;
+        for (let i = 0; i < circleMoteCount; i++) {
+          const idx = i * 3;
+          cmArr[idx + 1] += circleMoteSpeeds[i] * rawDt;
+          if (cmArr[idx + 1] > runeCenterY + 1.9) cmArr[idx + 1] = runeCenterY;
+          const swirlA = circleMoteAngles[i] + elapsedSec * 0.34;
+          cmArr[idx] = Math.cos(swirlA) * circleMoteRadii[i];
+          cmArr[idx + 2] = runeCenterZ + Math.sin(swirlA) * circleMoteRadii[i];
+        }
+        circleMoteAttr.needsUpdate = true;
+
+        // Subtle camera breathing + pointer/gyro parallax for genuine 3D sanctuary depth
+        const camParallaxX = st.parallaxX * 0.22;
+        const camParallaxY = -st.parallaxY * 0.14;
+        camera.position.set(
+          baseCamPos.x + camSwayX + camParallaxX,
+          baseCamPos.y + camSwayY + camParallaxY,
+          baseCamPos.z
+        );
+        camera.lookAt(
+          baseLookAt.x + camSwayX * 0.25 + camParallaxX * 0.32,
+          baseLookAt.y + camSwayY * 0.35 + camParallaxY * 0.32,
+          baseLookAt.z
+        );
 
         try {
           renderer!.render(scene, camera);
@@ -1325,12 +1883,11 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       runtime.activeHeroRig?.dispose();
       runtime.activeDragonRig?.dispose();
       runtime.hiddenDragonOverlays.length = 0;
-      if (runtime.eggTextures) {
-        runtime.eggTextures.colorMap.dispose();
-        runtime.eggTextures.emissiveMap.dispose();
-      }
       modelFactory.dispose();
       texturePack.dispose();
+      pillarRuneTex.dispose();
+      stainedGlassTex.dispose();
+      mistPuffTex.dispose();
       hallGeos.forEach((g) => g.dispose());
       hallMats.forEach((m) => m.dispose());
       hemiLight.dispose();
@@ -1338,7 +1895,9 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       keyLight.dispose();
       coolFillLight.dispose();
       rimLight.dispose();
+      portalBlueRimLight.dispose();
       goldRimLight.dispose();
+      faceFillLight.dispose();
       runeGlowLight.dispose();
       brazierLightL.dispose();
       brazierLightR.dispose();
@@ -1366,10 +1925,12 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     rt.syncSize();
   }, [effectiveQualityKey, settings]);
 
-  // Swap hero + colossal guardian dragon centered directly behind the hero (plus optional egg altar)
+  // Instantiate live 3D hero + companion dragon centered on the cathedral dais (with seamless .glb upgrade when manifest marks available)
   useEffect(() => {
     const rt = runtimeRef.current;
     if (!rt) return;
+
+    let cancelled = false;
 
     if (rt.activeHeroRig) {
       rt.actorTurntable.remove(rt.activeHeroRig.root);
@@ -1385,63 +1946,58 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.activeDragonRig = null;
     }
     rt.hiddenDragonOverlays = [];
-    if (rt.eggGroup) {
-      rt.actorTurntable.remove(rt.eggGroup);
-      rt.eggGroup.traverse((obj) => {
-        const m = obj as THREE.Mesh;
-        m.geometry?.dispose?.();
-        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
-        else (m.material as THREE.Material | undefined)?.dispose?.();
-      });
-      rt.eggGroup = null;
-      rt.eggMesh = null;
-    }
-    if (rt.eggTextures) {
-      rt.eggTextures.colorMap.dispose();
-      rt.eggTextures.emissiveMap.dispose();
-      rt.eggTextures = null;
-    }
     rt.companionProxy = null;
 
     try {
-      void rt.modelFactory.preloadSceneGlbModels(heroId);
-      const heroRig = rt.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
-      // Front-and-center commanding hero stance right over the glowing crimson rune circle
+      if (heroGlbAvailable || dragonGlbAvailable) {
+        void rt.modelFactory.preloadSceneGlbModels(
+          heroId,
+          [],
+          [],
+          showcaseDragonId,
+          showcaseStage
+        );
+      }
+
+      const heroRig = rt.modelFactory.createHeroRig(
+        heroId,
+        equippedLoadoutRef.current
+      );
       heroRig.root.position.set(0, 0.0, 0.28);
       heroRig.root.scale.setScalar(1.15);
       heroRig.auraRing.visible = false;
+      heroRig.root.visible = true;
       rt.actorTurntable.add(heroRig.root);
       rt.activeHeroRig = heroRig;
 
-      // Colossal Dragon always centered directly behind the hero inside the Gothic sanctuary arch
-      const showcaseDragonId: DragonId = activeDragonId ?? previewEggId ?? 'ignar';
-      const stageInfo = activeDragonId
-        ? getDragonEvolutionStage(activeDragonLevel)
-        : { stage: 'ancestral' as const };
+      const swapProxy = createHallPlayerProxy();
+      heroRig.update(swapProxy, 0.016, 0.016);
+      heroRig.auraRing.visible = false;
+
       const dragonRig = rt.modelFactory.createCompanionDragonRig(
         showcaseDragonId,
-        stageInfo.stage
+        showcaseStage
       );
       const stageTierScale =
-        stageInfo.stage === 'filhote'
+        showcaseStage === 'filhote'
           ? 0.68
-          : stageInfo.stage === 'jovem'
+          : showcaseStage === 'jovem'
             ? 0.82
-            : stageInfo.stage === 'adulto'
+            : showcaseStage === 'adulto'
               ? 0.96
-              : stageInfo.stage === 'ancestral'
+              : showcaseStage === 'ancestral'
                 ? 1.08
                 : 1.2;
       const targetVisualScale =
-        stageInfo.stage === 'filhote'
-          ? 1.52
-          : stageInfo.stage === 'jovem'
-            ? 1.62
-            : stageInfo.stage === 'adulto'
-              ? 1.7
-              : stageInfo.stage === 'ancestral'
-                ? 1.76
-                : 1.84;
+        showcaseStage === 'filhote'
+          ? 1.42
+          : showcaseStage === 'jovem'
+            ? 1.48
+            : showcaseStage === 'adulto'
+              ? 1.54
+              : showcaseStage === 'ancestral'
+                ? 1.58
+                : 1.64;
 
       const hiddenOverlays: THREE.Object3D[] = [];
       dragonRig.root.traverse((obj) => {
@@ -1457,17 +2013,18 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.hiddenDragonOverlays = hiddenOverlays;
 
       const anchor = new THREE.Group();
-      anchor.position.set(0.0, -0.1, -2.02);
-      anchor.rotation.set(-0.08, 0.0, 0.0);
-      anchor.scale.setScalar(targetVisualScale / stageTierScale);
+      anchor.position.set(0.0, -0.04, -2.56);
+      anchor.rotation.set(0.0, 0.0, 0.0);
+      anchor.scale.setScalar((targetVisualScale * 1.07) / stageTierScale);
+      anchor.visible = true;
       dragonRig.root.position.set(0, 0, 0);
-      dragonRig.setShowcaseAction?.('idle');
+      dragonRig.setShowcaseAction?.('sanctuary');
 
       const companionProxy = createHallCompanionProxy(
         showcaseDragonId,
         activeDragonId ? activeDragonLevel : 45
       );
-      companionProxy.facingAngle = Math.PI / 2 - 0.1;
+      companionProxy.facingAngle = Math.PI / 2 - 0.08;
       dragonRig.update(companionProxy, 0.016, 0.016);
       hiddenOverlays.forEach((obj) => {
         obj.visible = false;
@@ -1477,49 +2034,6 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.activeDragonRig = dragonRig;
       rt.activeDragonAnchor = anchor;
       rt.companionProxy = companionProxy;
-
-      if (!activeDragonId && previewEggId) {
-        const eggDef = DRAGON_EGG_MAP[previewEggId] ?? DRAGON_EGG_MAP.ignar;
-        const tex = createEggScaleTextures(eggDef.primaryColor, eggDef.glowColor);
-        rt.eggTextures = tex;
-
-        const altarGroup = new THREE.Group();
-        altarGroup.position.set(-1.48, 0, -0.72);
-
-        const pedGeo = new THREE.CylinderGeometry(0.34, 0.46, 0.56, 8);
-        const pedMat = new THREE.MeshStandardMaterial({
-          color: 0x1e202c,
-          roughness: 0.7,
-          metalness: 0.3,
-        });
-        const ped = new THREE.Mesh(pedGeo, pedMat);
-        ped.position.y = 0.28;
-        ped.castShadow = !rt.isSoftwareGl;
-        ped.receiveShadow = true;
-        altarGroup.add(ped);
-
-        const eggGeo = createEggLatheGeo();
-        const eggMat = new THREE.MeshStandardMaterial({
-          map: tex.colorMap,
-          emissiveMap: tex.emissiveMap,
-          emissive: new THREE.Color(eggDef.glowColor),
-          emissiveIntensity: 1.45,
-          roughness: 0.32,
-          metalness: 0.28,
-        });
-        const eggMesh = new THREE.Mesh(eggGeo, eggMat);
-        eggMesh.position.y = 0.56;
-        eggMesh.castShadow = !rt.isSoftwareGl;
-        altarGroup.add(eggMesh);
-
-        rt.actorTurntable.add(altarGroup);
-        rt.eggGroup = altarGroup;
-        rt.eggMesh = eggMesh;
-      }
-
-      const swapProxy = createHallPlayerProxy();
-      heroRig.update(swapProxy, 0.016, 0.016);
-      heroRig.auraRing.visible = false;
 
       if (!rt.isSoftwareGl) {
         try {
@@ -1534,9 +2048,21 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         // ignore if context temporarily unavailable
       }
     } catch {
-      setWebglFailed(true);
+      if (!cancelled) setWebglFailed(true);
     }
-  }, [heroId, activeDragonId, activeDragonLevel, previewEggId]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    heroId,
+    activeDragonId,
+    activeDragonLevel,
+    showcaseDragonId,
+    showcaseStage,
+    heroGlbAvailable,
+    dragonGlbAvailable,
+  ]);
 
   useEffect(() => {
     equippedLoadoutRef.current = equippedLoadout ?? null;
@@ -1560,6 +2086,17 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const vp = viewportRef.current;
+    if (vp) {
+      const rect = vp.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 2, -1, 1);
+        const ny = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 2, -1, 1);
+        stageStateRef.current.targetParallaxX = nx;
+        stageStateRef.current.targetParallaxY = ny;
+      }
+    }
+
     if (dragPointerIdRef.current !== e.pointerId) return;
     const dx = e.clientX - lastDragXRef.current;
     lastDragXRef.current = e.clientX;
@@ -1614,33 +2151,47 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         displayDragonDef ? ` com ${displayDragonDef.dragonName}` : ' com Grande Dragão Guardião'
       } atrás do personagem. Arraste para girar ou toque para interagir.`}
     >
-      {!webglFailed ? (
-        <div
-          ref={canvasMountRef}
-          className="pointer-events-none absolute inset-0 w-full h-full"
-        />
-      ) : (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0b0c14]">
-          {!fallbackImgFailed ? (
+      {/* RESILIENT 2D FALLBACK (Only shown if WebGL context is unavailable) */}
+      {webglFailed && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#080910]">
+          {fallbackImgStage < 2 ? (
             <img
-              src="/assets/aistudio/IMG-20261221-WA0000_1__215691fe.jpg"
-              alt={`Catedral de Darkoria — ${hero.name}`}
+              src={
+                fallbackImgStage === 0
+                  ? darkoriaCleanLobbyBg
+                  : '/assets/images/darkoria_official_home_bg_1795430454058.jpg'
+              }
+              alt={`Catedral de Darkoria — ${hero.name}${
+                displayDragonDef ? ` e ${displayDragonDef.dragonName}` : ''
+              }`}
               referrerPolicy="no-referrer"
-              onError={() => setFallbackImgFailed(true)}
-              className="w-full h-full object-cover object-center opacity-70"
+              onError={() =>
+                setFallbackImgStage((prev) => (prev === 0 ? 1 : 2))
+              }
+              className="w-full h-full object-cover object-center select-none"
             />
           ) : (
-            <HeroAvatar heroId={heroId} size="lg" />
+            <div className="w-full h-full flex items-center justify-center">
+              <HeroAvatar heroId={heroId} size="lg" />
+            </div>
           )}
         </div>
       )}
 
-      {/* Subtle cool/dark top & bottom framing vignette keeping the entire 3D stage luminous */}
+      {/* LIVE 3D CATHEDRAL, HERO & GUARDIAN DRAGON CANVAS */}
+      {!webglFailed && (
+        <div
+          ref={canvasMountRef}
+          className="pointer-events-none absolute inset-0 z-10 w-full h-full"
+        />
+      )}
+
+      {/* Subtle cool/dark top & bottom framing vignette keeping the entire stage luminous */}
       <div
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-0 z-20"
         style={{
           background:
-            'linear-gradient(180deg, rgba(8,10,18,0.7) 0%, rgba(8,10,18,0.06) 16%, rgba(8,10,18,0.03) 76%, rgba(8,8,14,0.84) 100%)',
+            'linear-gradient(180deg, rgba(8,10,18,0.72) 0%, rgba(8,10,18,0.06) 16%, rgba(8,10,18,0.03) 76%, rgba(8,8,14,0.86) 100%)',
         }}
         aria-hidden="true"
       />

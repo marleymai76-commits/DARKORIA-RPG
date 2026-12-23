@@ -933,9 +933,13 @@ export function buildMorvanAAAHeroRig(
     new THREE.MeshStandardMaterial({
       color: 0x8d7ca6,
       map: skinMaps.colorMap,
+      normalMap: skinMaps.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
       bumpMap: skinMaps.bumpMap,
-      bumpScale: 0.016,
+      bumpScale: 0.012,
       roughnessMap: skinMaps.roughnessMap,
+      aoMap: skinMaps.aoMap,
+      aoMapIntensity: 0.5,
       roughness: 0.78,
       metalness: 0.05,
     })

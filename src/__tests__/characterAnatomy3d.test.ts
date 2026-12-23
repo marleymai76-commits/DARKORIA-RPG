@@ -337,7 +337,7 @@ describe('Anatomia Realista 3D — Heróis, NPCs, Dragões, Monstros e Chefes', 
 
   it('todos os cinco dragões (Ignar, Glacius, Sylvara, Noxar, Aetherion) não possuem BoxGeometry e animam sem NaN', () => {
     const dragons: DragonId[] = ['ignar', 'glacius', 'sylvara', 'noxar', 'aetherion'];
-    const actions = ['idle', 'walk', 'fly', 'attack', 'breath'] as const;
+    const actions = ['idle', 'walk', 'fly', 'attack', 'breath', 'sanctuary'] as const;
 
     for (const dragonId of dragons) {
       const rig = factory.createCompanionDragonRig(dragonId, 'ancestral');

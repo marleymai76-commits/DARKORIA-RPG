@@ -71,6 +71,7 @@ export interface DarkoriaScene3DOptions {
 
 const _projVec = new THREE.Vector3();
 const _tmpSaddleWorldPos = new THREE.Vector3();
+const _tmpCullSphere = new THREE.Sphere(new THREE.Vector3(), 2.8);
 const _tmpRiderMountPose: MountPoseState = {
   active: false,
   blend: 0,
@@ -123,7 +124,18 @@ export class DarkoriaScene3D {
   private companionRig: CompanionDragonRig3D | null = null;
   private companionKey: string | null = null;
   private readonly vfx: VfxManager3D;
-  private readonly enemyRigs = new Map<number, { rig: EnemyRig3D; isBoss: boolean }>();
+  private readonly frustum = new THREE.Frustum();
+  private readonly projScreenMatrix = new THREE.Matrix4();
+  private readonly enemyRigs = new Map<
+    number,
+    {
+      rig: EnemyRig3D;
+      isBoss: boolean;
+      lastAnimElapsed: number;
+      shadowCasters: THREE.Mesh[];
+      shadowsActive: boolean;
+    }
+  >();
   private readonly activeEnemyIds = new Set<number>();
   private readonly dyingRigs: DyingEnemyRig[] = [];
   private readonly remoteHeroRigs = new Map<
@@ -283,6 +295,7 @@ export class DarkoriaScene3D {
 
     this.renderer.shadowMap.enabled = castShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    glbAssetManager.configureRenderer(this.renderer);
 
     const domEl = this.renderer.domElement;
     domEl.style.display = 'block';
@@ -474,10 +487,15 @@ export class DarkoriaScene3D {
       const mType = engine.enemies[i].monsterType;
       if (mType) monsterSet.add(mType);
     }
+    const companionEvoStage = engine.companion
+      ? getDragonEvolutionStage(engine.companion.level).stage
+      : undefined;
     void this.modelFactory.preloadSceneGlbModels(
       engine.hero.id,
       [engine.bossDef.id],
-      Array.from(monsterSet)
+      Array.from(monsterSet),
+      engine.companion?.dragonId,
+      companionEvoStage
     );
     this.heroRig = this.modelFactory.createHeroRig(engine.hero.id, visualLoadout);
     this.scene.add(this.heroRig.root);
@@ -834,7 +852,7 @@ export class DarkoriaScene3D {
         for (let i = 0; i < mats.length; i++) {
           const mat = mats[i] as THREE.MeshStandardMaterial & Record<string, unknown>;
           if (!mat) continue;
-          const texKeys = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap'];
+          const texKeys = ['map', 'bumpMap', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap'];
           for (let k = 0; k < texKeys.length; k++) {
             const tex = mat[texKeys[k]] as THREE.Texture | undefined;
             if (tex && tex.isTexture) {
@@ -1619,7 +1637,42 @@ export class DarkoriaScene3D {
       this.fxLightEnergy = burstSlot.energy;
     }
 
-    // 3. Sync & Animate 3D Enemies & Bosses (zero-GC activeEnemyIds reuse + articulated death queue)
+    // Trigger subtle 100ms tactical micro-camera shake on critical hits and special activations
+    if (!frozen) {
+      if (engine.critHits > this.prevCritHits) {
+        this.microShakeTime = 0.1;
+        this.microShakeDuration = 0.1;
+        this.microShakeMag = Math.max(this.microShakeMag, 0.14);
+      }
+      if (engine.specialCasts > this.prevSpecialCasts) {
+        this.microShakeTime = 0.1;
+        this.microShakeDuration = 0.1;
+        this.microShakeMag = Math.max(this.microShakeMag, 0.24);
+      }
+      this.prevCritHits = engine.critHits;
+      this.prevSpecialCasts = engine.specialCasts;
+    }
+
+    // 3. Update Isometric Camera & Frustum first so culling, LODs, X-Ray occlusion, and distance throttling use the live frame
+    this.updateCameraTransform(dt, engine);
+    this.env3D.updateOcclusion(this.camera.position, px, pz, dt);
+    this.projScreenMatrix.multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse
+    );
+    this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
+    this.heroRig.lod?.update(this.camera);
+    this.companionRig?.lod?.update(this.camera);
+    this.openWorld3D.updateLod(this.camera);
+    this.remoteHeroRigs.forEach((remoteEntry) => {
+      remoteEntry.rig.lod?.update(this.camera);
+      remoteEntry.dragonRig?.lod?.update(this.camera);
+    });
+
+    // 4. Sync, Cull, LOD-Switch & Distance-Throttle 3D Enemies & Bosses
+    const shadowsEnabledGlobal = this.renderer.shadowMap.enabled && this.keyLight.castShadow;
+    const isEcoOrThrottled = this.quality === 'mobile_eco' || adaptiveState.tier >= 1;
+    const shadowCutoffSq = (this.quality === 'high' ? 22 : 17) ** 2;
     this.activeEnemyIds.clear();
     for (let i = 0; i < engine.enemies.length; i++) {
       const enemy = engine.enemies[i];
@@ -1627,19 +1680,81 @@ export class DarkoriaScene3D {
       let entry = this.enemyRigs.get(enemy.id);
       if (!entry) {
         const rig = this.modelFactory.createEnemyRig(enemy);
-        entry = { rig, isBoss: enemy.kind === 'boss' };
+        const shadowCasters: THREE.Mesh[] = [];
+        rig.root.traverse((node) => {
+          const m = node as THREE.Mesh;
+          if (m.isMesh && m.castShadow) shadowCasters.push(m);
+        });
+        entry = {
+          rig,
+          isBoss: enemy.kind === 'boss',
+          lastAnimElapsed: elapsed,
+          shadowCasters,
+          shadowsActive: shadowsEnabledGlobal,
+        };
         this.enemyRigs.set(enemy.id, entry);
         this.scene.add(rig.root);
       }
+      const wx = safeFinite(toWorldX(enemy.x), px);
+      const wy = safeFinite(engine.sampleTerrainHeight(enemy.x, enemy.y), 0);
+      const wz = safeFinite(toWorldZ(enemy.y), pz);
+      entry.rig.root.position.set(wx, wy, wz);
+
       const isVanished = Boolean(enemy.vanishTimer && enemy.vanishTimer > 0);
-      entry.rig.root.visible = !isVanished;
-      entry.rig.root.position.set(
-        safeFinite(toWorldX(enemy.x), px),
-        safeFinite(engine.sampleTerrainHeight(enemy.x, enemy.y), 0),
-        safeFinite(toWorldZ(enemy.y), pz)
-      );
-      if (!isVanished) {
-        entry.rig.update(enemy, elapsed, simDt);
+      if (isVanished) {
+        entry.rig.root.visible = false;
+        continue;
+      }
+
+      const distSq = this.camera.position.distanceToSquared(entry.rig.root.position);
+      _tmpCullSphere.center.set(wx, wy + 1.1, wz);
+      _tmpCullSphere.radius = entry.isBoss ? 5.2 : Math.max(2.6, toWorldSize(enemy.radius) * 2.2);
+      const inView = entry.isBoss || distSq < 15 * 15 || this.frustum.intersectsSphere(_tmpCullSphere);
+
+      if (!inView) {
+        entry.rig.root.visible = false;
+        continue;
+      }
+
+      entry.rig.root.visible = true;
+      entry.rig.lod?.update(this.camera);
+
+      // Distance shadow culling for non-boss enemies preserves Android GPU budget
+      if (!entry.isBoss && entry.shadowCasters.length > 0) {
+        const wantShadow = shadowsEnabledGlobal && distSq < shadowCutoffSq;
+        if (entry.shadowsActive !== wantShadow) {
+          entry.shadowsActive = wantShadow;
+          for (let s = 0; s < entry.shadowCasters.length; s++) {
+            entry.shadowCasters[s].castShadow = wantShadow;
+          }
+        }
+      }
+
+      const showOrbitDetail = distSq < 26 * 26;
+      if (entry.rig.orbitGroup) entry.rig.orbitGroup.visible = showOrbitDetail;
+      if (entry.rig.secondaryOrbit) entry.rig.secondaryOrbit.visible = showOrbitDetail;
+      if (entry.rig.jawPivot) entry.rig.jawPivot.visible = distSq < 22 * 22;
+
+      // Distance-based animation throttling for non-boss enemies on mobile/Android
+      let skipInterval = 1;
+      if (!entry.isBoss) {
+        if (distSq > 28 * 28) {
+          skipInterval = isEcoOrThrottled ? 4 : 3;
+        } else if (distSq > 18 * 18) {
+          skipInterval = isEcoOrThrottled ? 3 : 2;
+        } else if (adaptiveState.tier >= 2 && distSq > 13 * 13) {
+          skipInterval = 2;
+        }
+      }
+
+      if (skipInterval === 1 || (this.renderFrameCount + enemy.id) % skipInterval === 0) {
+        const stepDt = frozen
+          ? 0
+          : skipInterval === 1
+            ? simDt
+            : Math.min(0.09, Math.max(simDt, elapsed - entry.lastAnimElapsed));
+        entry.lastAnimElapsed = elapsed;
+        entry.rig.update(enemy, elapsed, stepDt);
       }
     }
 
@@ -1678,37 +1793,6 @@ export class DarkoriaScene3D {
         }
       }
     }
-
-    // Trigger subtle 100ms tactical micro-camera shake on critical hits and special activations
-    if (!frozen) {
-      if (engine.critHits > this.prevCritHits) {
-        this.microShakeTime = 0.1;
-        this.microShakeDuration = 0.1;
-        this.microShakeMag = Math.max(this.microShakeMag, 0.14);
-      }
-      if (engine.specialCasts > this.prevSpecialCasts) {
-        this.microShakeTime = 0.1;
-        this.microShakeDuration = 0.1;
-        this.microShakeMag = Math.max(this.microShakeMag, 0.24);
-      }
-      this.prevCritHits = engine.critHits;
-      this.prevSpecialCasts = engine.specialCasts;
-    }
-
-    // 4. Update Isometric Camera first so smoke billboards, X-Ray occlusion, and LOD distances align with current frame's view
-    this.updateCameraTransform(dt, engine);
-    this.env3D.updateOcclusion(this.camera.position, px, pz, dt);
-    this.heroRig.lod?.update(this.camera);
-    this.enemyRigs.forEach((entry) => {
-      if (entry.rig.root.visible) {
-        entry.rig.lod?.update(this.camera);
-        const distSq = this.camera.position.distanceToSquared(entry.rig.root.position);
-        const showOrbitDetail = distSq < 26 * 26;
-        if (entry.rig.orbitGroup) entry.rig.orbitGroup.visible = showOrbitDetail;
-        if (entry.rig.secondaryOrbit) entry.rig.secondaryOrbit.visible = showOrbitDetail;
-        if (entry.rig.jawPivot) entry.rig.jawPivot.visible = distSq < 22 * 22;
-      }
-    });
 
     // 5. Sync 3D Combat VFX, Pooled Projectiles, Slash Trails, Specials, Level-Up Pillar & Particle Pools
     this.vfx.sync(engine, elapsed, simDt, this.camera.quaternion, dt);

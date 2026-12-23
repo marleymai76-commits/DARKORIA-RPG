@@ -182,11 +182,11 @@ export const GlobalActiveEventsIndicator: React.FC<GlobalActiveEventsIndicatorPr
           </span>
         </button>
       ) : (
-        <div className="inline-flex items-center gap-1 rounded-xl border border-amber-400/55 bg-[#120B1F]/92 shadow-[0_6px_20px_rgba(0,0,0,0.65)] backdrop-blur-sm">
+        <div className="w-full sm:w-auto inline-flex items-center justify-between gap-1 rounded-lg border border-amber-400/45 bg-[#100b1b]/76 shadow-[0_6px_18px_rgba(0,0,0,0.58)] backdrop-blur-md">
           <button
             type="button"
             onClick={handlePrimaryClick}
-            className="min-h-[40px] px-3 py-1.5 flex items-center gap-2 text-left cursor-pointer hover:bg-white/5 transition-colors rounded-l-xl"
+            className="min-h-[36px] flex-1 min-w-0 px-2.5 py-1 flex items-center gap-2 text-left cursor-pointer hover:bg-white/5 transition-colors rounded-l-lg"
             aria-label={
               count === 1
                 ? `Evento ativo: ${featured.name}. Toque para detalhes.`
@@ -194,39 +194,40 @@ export const GlobalActiveEventsIndicator: React.FC<GlobalActiveEventsIndicatorPr
             }
           >
             <span
-              className="relative flex items-center justify-center shrink-0 motion-safe:animate-pulse"
+              className="relative flex items-center justify-center shrink-0"
               style={{ filter: `drop-shadow(0 0 6px ${featured.accentColor}88)` }}
             >
-              <SeasonalEventIcon eventId={featured.id} size={18} />
+              <SeasonalEventIcon eventId={featured.id} size={16} />
             </span>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-amber-300 leading-none">
-                  {count > 1 ? `${count} Eventos Ativos` : featuredScope.label}
-                </span>
-                {count > 1 && (
-                  <ChevronDown
-                    className={`w-3 h-3 text-amber-200 transition-transform ${
-                      listOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                )}
-              </div>
-              <div className="font-display font-bold text-slate-100 truncate leading-tight text-xs max-w-[160px] sm:max-w-[220px]">
+            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2 flex-1">
+              <span className="text-[9px] font-extrabold uppercase tracking-wider text-amber-300 leading-none shrink-0">
+                {count > 1 ? `${count} Eventos Ativos` : featuredScope.label}
+              </span>
+              <span className="text-amber-300/40 text-[10px] leading-none shrink-0" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-display font-bold text-slate-100 truncate leading-tight text-[11px] sm:text-xs">
                 {featured.name}
-              </div>
+              </span>
+              {count > 1 && (
+                <ChevronDown
+                  className={`w-3 h-3 text-amber-200 shrink-0 transition-transform ${
+                    listOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              )}
             </div>
           </button>
 
-          <span className="w-px h-5 bg-white/15 shrink-0" aria-hidden="true" />
+          <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
 
           <button
             type="button"
             onClick={onOpenChronicles}
             title="Abrir Crônicas das Ameaças"
             aria-label="Abrir Crônicas das Ameaças"
-            className="min-w-[40px] min-h-[40px] px-2.5 flex items-center justify-center text-amber-200 hover:text-white hover:bg-white/10 rounded-r-xl cursor-pointer transition-colors"
+            className="min-w-[36px] min-h-[36px] px-2 flex items-center justify-center text-amber-200 hover:text-white hover:bg-white/10 rounded-r-lg cursor-pointer transition-colors shrink-0"
           >
             <ScrollText className="w-3.5 h-3.5" />
           </button>

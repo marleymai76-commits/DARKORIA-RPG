@@ -1,23 +1,36 @@
 import * as THREE from 'three';
+import {
+  createCavityAoMapFromHeightCanvas,
+  createNormalMapFromHeightCanvas,
+} from './pbrMaps';
 
 export interface CreaturePbrPack {
   fleshBump: THREE.CanvasTexture;
+  fleshNormal: THREE.CanvasTexture;
   fleshRoughness: THREE.CanvasTexture;
   scaleColor: THREE.CanvasTexture;
   scaleBump: THREE.CanvasTexture;
+  scaleNormal: THREE.CanvasTexture;
+  scaleAo: THREE.CanvasTexture;
   scaleRoughness: THREE.CanvasTexture;
   chitinBump: THREE.CanvasTexture;
+  chitinNormal: THREE.CanvasTexture;
   chitinRoughness: THREE.CanvasTexture;
   boneColor: THREE.CanvasTexture;
   boneBump: THREE.CanvasTexture;
+  boneNormal: THREE.CanvasTexture;
   boneRoughness: THREE.CanvasTexture;
   furBump: THREE.CanvasTexture;
+  furNormal: THREE.CanvasTexture;
   furRoughness: THREE.CanvasTexture;
   stoneBarkBump: THREE.CanvasTexture;
+  stoneBarkNormal: THREE.CanvasTexture;
   stoneBarkRoughness: THREE.CanvasTexture;
   forgedMetalBump: THREE.CanvasTexture;
+  forgedMetalNormal: THREE.CanvasTexture;
   forgedMetalRoughness: THREE.CanvasTexture;
   fabricBump: THREE.CanvasTexture;
+  fabricNormal: THREE.CanvasTexture;
   fabricRoughness: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -419,22 +432,31 @@ export function createCreaturePbrPack(
 
   return {
     fleshBump: track(finalizeTexture(fleshBCan, false, anisotropy, 2, 2)),
+    fleshNormal: track(createNormalMapFromHeightCanvas(fleshBCan, 2.1, anisotropy, 2, 2)),
     fleshRoughness: track(finalizeTexture(fleshRCan, false, anisotropy, 2, 2)),
     scaleColor: track(finalizeTexture(scCCan, true, anisotropy, 2, 2)),
     scaleBump: track(finalizeTexture(scBCan, false, anisotropy, 2, 2)),
+    scaleNormal: track(createNormalMapFromHeightCanvas(scBCan, 2.8, anisotropy, 2, 2)),
+    scaleAo: track(createCavityAoMapFromHeightCanvas(scBCan, 0.58, anisotropy, 2, 2)),
     scaleRoughness: track(finalizeTexture(scRCan, false, anisotropy, 2, 2)),
     chitinBump: track(finalizeTexture(chBCan, false, anisotropy, 2, 2)),
+    chitinNormal: track(createNormalMapFromHeightCanvas(chBCan, 2.4, anisotropy, 2, 2)),
     chitinRoughness: track(finalizeTexture(chRCan, false, anisotropy, 2, 2)),
     boneColor: track(finalizeTexture(bnCCan, true, anisotropy, 1, 1)),
     boneBump: track(finalizeTexture(bnBCan, false, anisotropy, 1, 1)),
+    boneNormal: track(createNormalMapFromHeightCanvas(bnBCan, 2.1, anisotropy, 1, 1)),
     boneRoughness: track(finalizeTexture(bnRCan, false, anisotropy, 1, 1)),
     furBump: track(finalizeTexture(frBCan, false, anisotropy, 2, 2)),
+    furNormal: track(createNormalMapFromHeightCanvas(frBCan, 2.3, anisotropy, 2, 2)),
     furRoughness: track(finalizeTexture(frRCan, false, anisotropy, 2, 2)),
     stoneBarkBump: track(finalizeTexture(sbBCan, false, anisotropy, 2, 2)),
+    stoneBarkNormal: track(createNormalMapFromHeightCanvas(sbBCan, 2.6, anisotropy, 2, 2)),
     stoneBarkRoughness: track(finalizeTexture(sbRCan, false, anisotropy, 2, 2)),
     forgedMetalBump: track(finalizeTexture(fmBCan, false, anisotropy, 2, 2)),
+    forgedMetalNormal: track(createNormalMapFromHeightCanvas(fmBCan, 2.2, anisotropy, 2, 2)),
     forgedMetalRoughness: track(finalizeTexture(fmRCan, false, anisotropy, 2, 2)),
     fabricBump: track(finalizeTexture(fbBCan, false, anisotropy, 2, 2)),
+    fabricNormal: track(createNormalMapFromHeightCanvas(fbBCan, 1.9, anisotropy, 2, 2)),
     fabricRoughness: track(finalizeTexture(fbRCan, false, anisotropy, 2, 2)),
     dispose: () => {
       for (let i = 0; i < created.length; i++) {

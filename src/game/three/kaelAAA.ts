@@ -21,6 +21,7 @@ import {
   HeroVisualLoadout,
 } from './realisticAnatomy3d';
 import type { MountPoseState } from './models3d';
+import { synthesizeNormalFromTexture } from './pbrMaps';
 
 export type HeroShowcaseAction =
   | 'idle'
@@ -934,6 +935,13 @@ export function buildKaelAAAHeroRig(
     return m;
   };
 
+  const steelNormalMap = trackTex(
+    synthesizeNormalFromTexture(pbr.blackSteelBump, 1.85)
+  );
+  const goldNormalMap = trackTex(
+    synthesizeNormalFromTexture(pbr.goldFiligreeBump, 1.65)
+  );
+
   // --- Calibrated PBR Materials (Aged Steel, Warm Gold, Weathered Leather, Cloth & Skin) ---
   const blackSteelMat = trackMat(
     isMobileEco
@@ -941,19 +949,23 @@ export function buildKaelAAAHeroRig(
           color: 0xd0d6e2,
           map: pbr.blackSteelColor,
           roughnessMap: pbr.blackSteelRoughness,
+          normalMap: steelNormalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
           bumpMap: pbr.blackSteelBump,
-          bumpScale: 0.036,
+          bumpScale: 0.022,
           roughness: 0.34,
           metalness: 0.84,
         })
       : new THREE.MeshPhysicalMaterial({
-          color: 0xd0d6e2,
+          color: 0xa4afc4,
           map: pbr.blackSteelColor,
           roughnessMap: pbr.blackSteelRoughness,
+          normalMap: steelNormalMap,
+          normalScale: new THREE.Vector2(0.9, 0.9),
           bumpMap: pbr.blackSteelBump,
-          bumpScale: 0.038,
+          bumpScale: 0.024,
           roughness: 0.34,
-          metalness: 0.85,
+          metalness: 0.88,
           anisotropy: 0.65,
           anisotropyRotation: 0.35,
           clearcoat: 0.12,
@@ -967,8 +979,8 @@ export function buildKaelAAAHeroRig(
       color: 0x262d3f,
       roughness: 0.52,
       metalness: 0.65,
-      bumpMap: pbr.blackSteelBump,
-      bumpScale: 0.024,
+      normalMap: steelNormalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
     }),
     true
   );
@@ -979,8 +991,8 @@ export function buildKaelAAAHeroRig(
           color: 0xf59e0b,
           roughness: 0.25,
           metalness: 0.92,
-          bumpMap: pbr.goldFiligreeBump,
-          bumpScale: 0.022,
+          normalMap: goldNormalMap,
+          normalScale: new THREE.Vector2(0.65, 0.65),
         })
       : new THREE.MeshPhysicalMaterial({
           color: 0xf59e0b,
@@ -988,8 +1000,8 @@ export function buildKaelAAAHeroRig(
           metalness: 0.92,
           anisotropy: 0.72,
           anisotropyRotation: 0.2,
-          bumpMap: pbr.goldFiligreeBump,
-          bumpScale: 0.022,
+          normalMap: goldNormalMap,
+          normalScale: new THREE.Vector2(0.7, 0.7),
           clearcoat: 0.16,
           clearcoatRoughness: 0.3,
         }),
@@ -999,8 +1011,8 @@ export function buildKaelAAAHeroRig(
   const leatherMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x3b2318,
-      bumpMap: pbr.blackSteelBump,
-      bumpScale: 0.024,
+      normalMap: steelNormalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
       roughness: 0.8,
       metalness: 0.08,
     }),
@@ -1012,9 +1024,13 @@ export function buildKaelAAAHeroRig(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: skinMaps.colorMap,
+      normalMap: skinMaps.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
       bumpMap: skinMaps.bumpMap,
-      bumpScale: 0.008,
+      bumpScale: 0.006,
       roughnessMap: skinMaps.roughnessMap,
+      aoMap: skinMaps.aoMap,
+      aoMapIntensity: 0.45,
       roughness: 0.56,
       metalness: 0.03,
     }),
@@ -1096,16 +1112,16 @@ export function buildKaelAAAHeroRig(
       ? new THREE.MeshStandardMaterial({
           color: 0xa5b4cc,
           roughnessMap: pbr.blackSteelRoughness,
-          bumpMap: pbr.blackSteelBump,
-          bumpScale: 0.018,
+          normalMap: steelNormalMap,
+          normalScale: new THREE.Vector2(0.55, 0.55),
           roughness: 0.24,
           metalness: 0.9,
         })
       : new THREE.MeshPhysicalMaterial({
           color: 0xa5b4cc,
           roughnessMap: pbr.blackSteelRoughness,
-          bumpMap: pbr.blackSteelBump,
-          bumpScale: 0.02,
+          normalMap: steelNormalMap,
+          normalScale: new THREE.Vector2(0.6, 0.6),
           roughness: 0.22,
           metalness: 0.92,
           anisotropy: 0.75,

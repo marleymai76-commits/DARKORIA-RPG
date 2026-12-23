@@ -5,6 +5,7 @@ import { RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import type { CompanionDragonEntity, PlayerEntity } from '../game/engine';
+import { glbAssetManager } from '../game/three/glbAssetManager';
 import type { HeroShowcaseAction } from '../game/three/kaelAAA';
 import { createProceduralTexturePack } from '../game/three/materials';
 import {
@@ -323,6 +324,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    glbAssetManager.configureRenderer(renderer);
 
     const scene = new THREE.Scene();
     const fog = new THREE.FogExp2(initPal.fogHex, 0.052);
@@ -591,11 +593,13 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
           ? elapsedSec * 9.5
           : 0;
       if (runtime.activeHeroRig) {
+        runtime.activeHeroRig.lod?.update(camera);
         runtime.activeHeroRig.update(playerProxy, elapsedSec, stepDt);
         runtime.activeHeroRig.auraRing.visible = false;
       }
 
       if (runtime.activeDragonRig && runtime.companionProxy) {
+        runtime.activeDragonRig.lod?.update(camera);
         if (runtime.activeDragonAnchor) {
           runtime.activeDragonAnchor.position.y = 1.15 + Math.sin(elapsedSec * 2.2) * 0.06;
         }

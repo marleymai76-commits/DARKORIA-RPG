@@ -9,6 +9,7 @@ import {
 } from './glbAssetManager';
 import { safeDamp, safeFinite } from './graphicsIntegrity';
 import type { HeroShowcaseAction } from './kaelAAA';
+import { resolveModelManifestUrls } from './modelManifest3d';
 import type { HeroRig3D, MountPoseState } from './models3d';
 
 export { clearHeroGlbCache };
@@ -31,15 +32,17 @@ interface FlashableGlbMaterial {
 }
 
 export function getHeroGlbCandidateUrls(heroId: HeroId): string[] {
-  if (heroId === 'kael') {
-    return [
-      './hero_kael_1795260114237.glb',
-      './models/hero_kael_1795260114237.glb',
-      './models/kael.glb',
-      './kael.glb',
-    ];
-  }
-  return [`./models/${heroId}.glb`, `./${heroId}.glb`];
+  const legacyFallbacks =
+    heroId === 'kael'
+      ? [
+          './models/heroes/kael.glb',
+          './hero_kael_1795260114237.glb',
+          './models/hero_kael_1795260114237.glb',
+          './models/kael.glb',
+          './kael.glb',
+        ]
+      : [`./models/heroes/${heroId}.glb`, `./models/${heroId}.glb`, `./${heroId}.glb`];
+  return resolveModelManifestUrls(`hero:${heroId}`, 'lod0', legacyFallbacks);
 }
 
 export function loadHeroGlbTemplate(
@@ -173,7 +176,8 @@ export function attachGlbHeroSupport(
   heroId: HeroId,
   castShadows: boolean,
   sceneTracker?: Set<string>,
-  maxAnisotropy = 4
+  maxAnisotropy = 4,
+  onGlbReady?: () => void
 ): HeroRig3D {
   const baseWeaponChildrenCount = baseRig.weaponPivot.children.length;
   const baseSetShowcaseAction = baseRig.setShowcaseAction?.bind(baseRig);
@@ -508,6 +512,7 @@ export function attachGlbHeroSupport(
         transitionToSlot('skill', 1, 0.12);
       }
     }
+    onGlbReady?.();
       } catch (err) {
         console.warn('[Darkoria GLB Hero] Fallback procedural mantido após erro no modelo:', heroId, err);
         glbActive = false;
