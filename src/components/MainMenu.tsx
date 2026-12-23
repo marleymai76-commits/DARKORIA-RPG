@@ -489,7 +489,7 @@ export function MainMenu({
   const combatPower = Math.round(combatSummary.damage + combatSummary.maxHp * 0.2);
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden text-slate-100 flex flex-col justify-between">
+    <div className="relative h-dvh w-full max-w-[100vw] overflow-hidden box-border text-slate-100">
       {/* FULL-VIEWPORT 3D GOTHIC HALL (Hero Center + Colossal Dragon Rearing Behind + Rune Pillars & Gargoyles) */}
       <HomeHallStage3D
         heroId={profile.selectedHeroId}
@@ -500,18 +500,14 @@ export function MainMenu({
         settings={profile.settings}
       />
 
+      <div className="hud-root">
       {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}
       <header
-        className="relative z-30 w-full bg-gradient-to-b from-[#07080F]/92 via-[#090B14]/56 to-transparent"
-        style={{
-          paddingTop: 'env(safe-area-inset-top, 0px)',
-          paddingLeft: 'env(safe-area-inset-left, 0px)',
-          paddingRight: 'env(safe-area-inset-right, 0px)',
-        }}
+        className="relative z-30 pointer-events-auto w-full min-w-0 bg-gradient-to-b from-[#07080F]/90 via-[#090B14]/45 to-transparent"
       >
-        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 pt-2 pb-1 flex items-center justify-between gap-2">
+        <div className="max-w-[1440px] mx-auto px-2 sm:px-5 pb-1 flex items-center justify-between gap-1 sm:gap-2 min-w-0">
           {/* Top-Left: Circular Gold-Rimmed Medallion + Level Badge + Beveled Currencies */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
             <button
               type="button"
               onClick={() => handleMenuAction('profile')}
@@ -522,22 +518,22 @@ export function MainMenu({
               <HeroAvatar
                 heroId={profile.selectedHeroId}
                 size="sm"
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#0b0d14]"
+                className="w-9 h-9 sm:w-12 sm:h-12 rounded-full border border-[#0b0d14]"
               />
-              <span className="absolute -bottom-0.5 -right-0.5 min-w-[20px] h-[18px] px-1 rounded bg-[#141722] border border-[#e3b353] font-mono-num text-[10px] font-bold text-amber-100 flex items-center justify-center leading-none shadow-md">
+              <span className="absolute -bottom-0.5 -right-0.5 min-w-[17px] sm:min-w-[20px] h-[15px] sm:h-[18px] px-1 rounded bg-[#141722] border border-[#e3b353] font-mono-num text-[9px] sm:text-[10px] font-bold text-amber-100 flex items-center justify-center leading-none shadow-md">
                 {profile.accountLevel}
               </span>
             </button>
 
             <div className="flex flex-col gap-1 min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                 {/* Ouro */}
                 <div
-                  className="darkoria-ref-plaque flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm shrink-0"
+                  className="darkoria-ref-plaque flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-sm min-w-0"
                   title="Ouro"
                 >
-                  <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="font-mono-num font-bold text-amber-50">
+                  <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+                  <span className="font-mono-num font-bold text-amber-50 truncate">
                     {profile.coins.toLocaleString('pt-BR')}
                   </span>
                 </div>
@@ -553,11 +549,11 @@ export function MainMenu({
                       handleMenuAction('shop');
                     }
                   }}
-                  className="darkoria-ref-plaque darkoria-ref-rim-cyan darkoria-btn-press flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm cursor-pointer shrink-0"
+                  className="darkoria-ref-plaque darkoria-ref-rim-cyan darkoria-btn-press flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-sm cursor-pointer min-w-0"
                   title="Cristais · Mercado dos Diamantes"
                 >
-                  <Gem className="w-4 h-4 text-sky-400 shrink-0" />
-                  <span data-hud-diamonds="" className="font-mono-num font-bold text-sky-100">
+                  <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
+                  <span data-hud-diamonds="" className="font-mono-num font-bold text-sky-100 truncate">
                     {profile.crystals.toLocaleString('pt-BR')}
                   </span>
                 </button>
@@ -583,7 +579,7 @@ export function MainMenu({
           </div>
 
           {/* Top-Right: Reference Square Beveled Icon Buttons (Crown, Bell, Speaker, Settings) */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={cycleQualityPreset}
@@ -601,11 +597,11 @@ export function MainMenu({
                   audioEngine.playUiClick();
                   onOpenLogin();
                 }}
-                className="darkoria-ref-bevel-btn darkoria-ref-rim-gold min-h-[40px] px-2.5 rounded-md text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="darkoria-ref-bevel-btn darkoria-ref-rim-gold min-w-[32px] h-[32px] sm:min-w-[40px] sm:h-[40px] px-1.5 sm:px-2.5 rounded-md text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                 title="Vincular conta Google ou E-mail"
                 aria-label="Vincular conta"
               >
-                <LogIn className="w-4 h-4 shrink-0" />
+                <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span className="hidden md:inline">Conta</span>
               </button>
             ) : (
@@ -635,15 +631,15 @@ export function MainMenu({
                   handleMenuAction('battle_pass');
                 }
               }}
-              className="darkoria-ref-bevel-btn darkoria-ref-rim-gold min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md bg-gradient-to-b from-[#4a3714] to-[#261c0a] text-amber-200 flex items-center justify-center cursor-pointer"
+              className="darkoria-ref-bevel-btn darkoria-ref-rim-gold w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md bg-gradient-to-b from-[#4a3714] to-[#261c0a] text-amber-200 flex items-center justify-center cursor-pointer shrink-0"
               title={isAdmin && onOpenAdmin ? 'Painel Administrativo' : 'Passe DARK'}
               aria-label={isAdmin && onOpenAdmin ? 'Abrir Painel Administrativo' : 'Passe DARK'}
             >
-              <Crown className="w-[18px] h-[18px] text-amber-300 fill-amber-300/20" />
+              <Crown className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-amber-300 fill-amber-300/20" />
             </button>
 
             {/* Notificações */}
-            <div className="relative z-20 mr-0.5 shrink-0" ref={notifPanelRef}>
+            <div className="relative z-20 shrink-0" ref={notifPanelRef}>
               <button
                 type="button"
                 onClick={() => {
@@ -651,7 +647,7 @@ export function MainMenu({
                   setAudioPanelOpen(false);
                   setNotificationsOpen((v) => !v);
                 }}
-                className={`darkoria-ref-bevel-btn relative min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
+                className={`darkoria-ref-bevel-btn relative w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
                   notificationsOpen
                     ? 'darkoria-ref-rim-gold text-amber-100'
                     : 'text-amber-100'
@@ -659,9 +655,9 @@ export function MainMenu({
                 aria-label="Notificações"
                 aria-expanded={notificationsOpen}
               >
-                <Bell className="w-[18px] h-[18px]" />
+                <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 {notifications.length > 0 && (
-                  <span className="darkoria-hud-badge font-mono-num absolute -top-1 -right-1 z-20 pointer-events-none">
+                  <span className="hud-badge font-mono-num">
                     {notifications.length > 99 ? '99+' : notifications.length}
                   </span>
                 )}
@@ -721,7 +717,7 @@ export function MainMenu({
                   setNotificationsOpen(false);
                   setAudioPanelOpen((v) => !v);
                 }}
-                className={`darkoria-ref-bevel-btn min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
+                className={`darkoria-ref-bevel-btn w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md flex items-center justify-center cursor-pointer ${
                   audioPanelOpen
                     ? 'darkoria-ref-rim-gold text-amber-100'
                     : 'text-amber-100'
@@ -730,9 +726,9 @@ export function MainMenu({
                 aria-expanded={audioPanelOpen}
               >
                 {isAudioMuted ? (
-                  <VolumeX className="w-[18px] h-[18px] text-slate-400" />
+                  <VolumeX className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-slate-400" />
                 ) : (
-                  <Volume2 className="w-[18px] h-[18px] text-amber-200" />
+                  <Volume2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-amber-200" />
                 )}
               </button>
 
@@ -826,11 +822,11 @@ export function MainMenu({
             <button
               type="button"
               onClick={() => handleMenuAction('settings')}
-              className="darkoria-ref-bevel-btn min-w-[40px] min-h-[40px] sm:min-w-[42px] sm:min-h-[42px] rounded-md text-amber-100 flex items-center justify-center cursor-pointer"
+              className="darkoria-ref-bevel-btn w-[32px] h-[32px] sm:w-[42px] sm:h-[42px] rounded-md text-amber-100 flex items-center justify-center cursor-pointer shrink-0"
               title="Configurações e Qualidade Gráfica"
               aria-label="Configurações"
             >
-              <Settings className="w-[18px] h-[18px]" />
+              <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
           </div>
         </div>
@@ -838,16 +834,12 @@ export function MainMenu({
 
       {/* MIDDLE STAGE: Centered Fiery Gold DARKORIA Logo + Slim Side Beveled Icon Rails */}
       <div
-        className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto px-2.5 sm:px-5 py-1 flex items-stretch justify-between pointer-events-none"
-        style={{
-          paddingLeft: 'max(10px, env(safe-area-inset-left, 0px))',
-          paddingRight: 'max(10px, env(safe-area-inset-right, 0px))',
-        }}
+        className="relative z-20 min-h-0 min-w-0 w-full max-w-[1440px] mx-auto px-2.5 sm:px-5 py-1 flex items-stretch justify-between gap-1 pointer-events-none"
       >
         {/* LEFT VERTICAL RAIL: Compact Dark Glassmorphism Icon Buttons */}
         <aside
           aria-label="Menu lateral esquerdo"
-          className="pointer-events-auto flex flex-col justify-center gap-2.5 sm:gap-3 shrink-0 pt-4 sm:pt-6"
+          className="hud-side-rail justify-center self-center shrink-0 pt-2 sm:pt-4"
         >
           {leftNavItems.map((item) => {
             const Icon = item.icon;
@@ -856,16 +848,16 @@ export function MainMenu({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className={`darkoria-ref-glass-btn ${item.rimClass} group relative z-10 hover:z-30 focus-visible:z-30 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] md:w-[144px] px-2 md:px-3 py-1.5 rounded-md flex items-center justify-center md:justify-start gap-2.5 cursor-pointer`}
+                className={`hud-btn darkoria-ref-glass-btn ${item.rimClass} group hover:z-30 focus-visible:z-30 md:w-[144px] md:px-3 flex items-center justify-center md:justify-start gap-2.5 cursor-pointer`}
                 title={item.label}
                 aria-label={item.label}
               >
-                <Icon className={`w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 ${item.accent}`} />
+                <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
                 <span className="hidden md:inline font-display text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
-                  <span className="darkoria-hud-badge font-mono-num absolute -top-1 -right-1 z-20 pointer-events-none md:static md:ml-auto">
+                  <span className="hud-badge font-mono-num md:static md:ml-auto">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 ) : null}
@@ -875,8 +867,8 @@ export function MainMenu({
         </aside>
 
         {/* CENTER BREATHING SPACE — Centered Ornate DARKORIA Title Over Live 3D Stage */}
-        <div className="flex-1 flex flex-col items-center justify-start pointer-events-none pt-1 sm:pt-2 px-1">
-          <h1 className="font-display darkoria-ref-logo text-center text-[30px] sm:text-4xl lg:text-5xl font-extrabold tracking-[0.16em] leading-none select-none">
+        <div className="flex-1 min-w-0 overflow-hidden flex flex-col items-center justify-start pointer-events-none pt-1 sm:pt-2 px-1">
+          <h1 className="font-display darkoria-ref-logo text-center text-[23px] min-[390px]:text-[27px] sm:text-4xl lg:text-5xl font-extrabold tracking-[0.11em] sm:tracking-[0.16em] leading-none select-none max-w-full truncate">
             DARKORIA
           </h1>
         </div>
@@ -884,7 +876,7 @@ export function MainMenu({
         {/* RIGHT VERTICAL RAIL: Compact Dark Glassmorphism Quick Actions */}
         <aside
           aria-label="Atalhos laterais direitos"
-          className="pointer-events-auto flex flex-col justify-start items-end gap-2 shrink-0 pt-2"
+          className="hud-side-rail justify-start items-end shrink-0 pt-1"
         >
           <button
             type="button"
@@ -892,14 +884,14 @@ export function MainMenu({
               audioEngine.playUiClick();
               setSummaryDrawerOpen((v) => !v);
             }}
-            className={`darkoria-ref-glass-btn darkoria-ref-rim-gold min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] lg:w-[134px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
+            className={`hud-btn darkoria-ref-glass-btn darkoria-ref-rim-gold lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
               summaryDrawerOpen ? 'brightness-125' : ''
             }`}
             title="Resumo do Herói, Dragão e Campanha"
             aria-label="Resumo do Herói"
             aria-expanded={summaryDrawerOpen}
           >
-            <UserIcon className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-amber-200" />
+            <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
             <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
               {combatPower} POD
             </span>
@@ -908,11 +900,11 @@ export function MainMenu({
           <button
             type="button"
             onClick={() => handleMenuAction('multiplayer')}
-            className="darkoria-ref-glass-btn darkoria-ref-rim-violet min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] lg:w-[134px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
+            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-violet lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
             title="Multiplayer e Guildas"
             aria-label="Multiplayer e Guildas"
           >
-            <Users className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-purple-300" />
+            <Users className="w-5 h-5 shrink-0 text-purple-300" />
             <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
               Grupo
             </span>
@@ -927,7 +919,7 @@ export function MainMenu({
                   audioEngine.playUiClick();
                   onStartOpenWorld('despertar_dos_ceus');
                 }}
-                className={`darkoria-ref-glass-btn min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] lg:w-[134px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
+                className={`hud-btn darkoria-ref-glass-btn lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
                   s2Access.unlocked ? 'darkoria-ref-rim-gold text-amber-200' : 'text-amber-100/90'
                 }`}
                 title={
@@ -938,9 +930,9 @@ export function MainMenu({
                 aria-label="Temporada 2"
               >
                 {s2Access.unlocked ? (
-                  <Compass className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-amber-300" />
+                  <Compass className="w-5 h-5 shrink-0 text-amber-300" />
                 ) : (
-                  <Lock className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-amber-200" />
+                  <Lock className="w-5 h-5 shrink-0 text-amber-200" />
                 )}
                 <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider whitespace-nowrap">
                   {s2Access.unlocked
@@ -954,11 +946,11 @@ export function MainMenu({
           <button
             type="button"
             onClick={() => handleMenuAction('dragons')}
-            className="darkoria-ref-glass-btn darkoria-ref-rim-orange min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] lg:w-[134px] px-2 lg:px-3 py-1.5 rounded-md flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
+            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-orange lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
             title="Santuário dos Dragões"
             aria-label="Santuário dos Dragões"
           >
-            <Flame className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-orange-400" />
+            <Flame className="w-5 h-5 shrink-0 text-orange-400" />
             <span className="hidden lg:inline font-mono-num text-[11px] font-bold text-orange-100 whitespace-nowrap">
               {dragonsHatchedCount}/5
             </span>
@@ -1108,19 +1100,12 @@ export function MainMenu({
       )}
 
       {/* BOTTOM REGION: Exact Reference Dual Mode Banners + COFRE/ARMAS/PREDEFINIÇÃO + Gold BATALHA CTA */}
-      <footer
-        className="relative z-30 w-full bg-gradient-to-t from-[#06070C]/96 via-[#080A12]/80 to-transparent"
-        style={{
-          paddingBottom: 'max(10px, env(safe-area-inset-bottom, 0px))',
-          paddingLeft: 'env(safe-area-inset-left, 0px)',
-          paddingRight: 'env(safe-area-inset-right, 0px)',
-        }}
-      >
-        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 pt-1.5 flex flex-col gap-2">
+      <footer className="relative z-30 w-full min-w-0 pointer-events-none bg-gradient-to-t from-[#06070C]/92 via-[#080A12]/65 to-transparent">
+        <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
           {/* Active World Event Banner docked cleanly above the mode bar (zero CTA overlap) */}
           {activeSeasonalEvents.length > 0 && (
-            <div className="flex justify-center md:justify-start">
-              <div className="w-full sm:w-auto max-w-full">
+            <div className="flex justify-center md:justify-start min-w-0 w-full">
+              <div className="w-full sm:w-auto max-w-full min-w-0">
                 <GlobalActiveEventsIndicator
                   activeEvents={activeSeasonalEvents}
                   serverNowMs={seasonalServerNowMs}
@@ -1146,31 +1131,31 @@ export function MainMenu({
           )}
 
           {/* Responsive Video-Matched Footer: Mobile stacks dual mode banners above dock+BATALHA; Desktop/Landscape docks 5 icons left & mode stack right above BATALHA */}
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-2 w-full">
+          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-2 w-full min-w-0">
             {/* Mode Banners: 2-column row on Mobile Portrait; Stacked right-side cards directly over BATALHA on md+ */}
-            <div className="grid grid-cols-2 md:hidden gap-2 w-full">
+            <div className="grid grid-cols-2 md:hidden gap-2 w-full min-w-0">
               <button
                 type="button"
                 onClick={() => handleMenuAction('campaign')}
-                className="darkoria-btn-press darkoria-ref-banner-blue min-h-[44px] px-2 py-1 rounded-md flex items-center justify-between gap-1.5 cursor-pointer"
+                className="darkoria-btn-press darkoria-ref-banner-blue w-full min-w-0 min-h-[42px] sm:min-h-[44px] px-2 py-1 rounded-md flex items-center justify-between gap-1 cursor-pointer overflow-hidden"
               >
-                <span className="flex items-center gap-1.5 min-w-0">
+                <span className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                   <MapIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                  <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.02em] leading-[1.12] text-sky-50 text-left line-clamp-2">
+                  <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.02em] leading-[1.12] text-sky-50 text-left line-clamp-2 min-w-0">
                     {isLegendComplete ? 'DESAFIO FINAL' : 'MUNDO ABERTO'}
                   </span>
                 </span>
-                <BookOpen className="hidden xs:block w-3.5 h-3.5 text-purple-200/90 shrink-0" />
+                <BookOpen className="hidden min-[380px]:block w-3.5 h-3.5 text-purple-200/90 shrink-0" />
               </button>
 
               <button
                 type="button"
                 onClick={() => handleMenuAction('maps')}
-                className="darkoria-btn-press darkoria-ref-banner-forest min-h-[44px] px-2 py-1 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
+                className="darkoria-btn-press darkoria-ref-banner-forest w-full min-w-0 min-h-[42px] sm:min-h-[44px] px-2 py-1 rounded-md flex items-center justify-center gap-1 cursor-pointer overflow-hidden"
               >
-                <span className="flex items-center gap-1.5 min-w-0">
+                <span className="flex items-center gap-1.5 min-w-0 overflow-hidden">
                   <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.015em] leading-[1.12] text-amber-50 uppercase text-left line-clamp-2">
+                  <span className="font-display text-[9.5px] sm:text-[11px] font-extrabold tracking-[0.015em] leading-[1.12] text-amber-50 uppercase text-left line-clamp-2 min-w-0">
                     {map.name}
                   </span>
                 </span>
@@ -1178,10 +1163,10 @@ export function MainMenu({
             </div>
 
             {/* Bottom Navigation Dock: COFRE / ARMAS / PREDEFINIÇÃO (+ LAB / BACKUP / MAPA on tablet/desktop) */}
-            <div className="flex items-stretch justify-between gap-1.5 sm:gap-2 w-full md:w-auto md:flex-1 min-w-0">
+            <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(106px,1.2fr)] sm:grid-cols-[repeat(5,minmax(0,1fr))_minmax(156px,1.35fr)] md:flex md:items-stretch md:justify-between gap-1.5 sm:gap-2 w-full md:w-auto md:flex-1 min-w-0">
               <nav
                 aria-label="Menu inferior de equipamentos e oficina"
-                className="flex items-stretch gap-1.5 sm:gap-2 flex-1 min-w-0"
+                className="contents md:flex md:items-stretch md:gap-2 md:flex-1 md:min-w-0"
               >
                 {primaryBottomItems.map((item) => {
                   const Icon = item.icon;
@@ -1190,10 +1175,10 @@ export function MainMenu({
                       key={item.id}
                       type="button"
                       onClick={item.onClick}
-                      className="darkoria-ref-bevel-btn flex-1 md:flex-none min-h-[50px] sm:min-h-[54px] md:min-w-[98px] lg:min-w-[106px] px-1.5 sm:px-3 py-1.5 rounded-md flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      className="darkoria-ref-bevel-btn w-full min-w-0 md:w-auto md:flex-none min-h-[48px] sm:min-h-[54px] md:min-w-[98px] lg:min-w-[106px] px-1 sm:px-3 py-1.5 rounded-md flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden"
                     >
                       <Icon className={`w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 ${item.accent}`} />
-                      <span className="font-display text-[9px] sm:text-[10px] font-bold tracking-[0.05em] text-amber-50 whitespace-nowrap truncate max-w-full">
+                      <span className="font-display text-[8.5px] min-[390px]:text-[9px] sm:text-[10px] font-bold tracking-[0.02em] sm:tracking-[0.05em] text-amber-50 whitespace-nowrap truncate max-w-full">
                         {item.label}
                       </span>
                     </button>
@@ -1209,10 +1194,10 @@ export function MainMenu({
                       onClick={item.onClick}
                       className={`${
                         idx < 2 ? 'hidden sm:flex' : 'hidden lg:flex'
-                      } darkoria-ref-bevel-btn min-h-[50px] sm:min-h-[54px] min-w-[78px] md:min-w-[88px] px-2.5 sm:px-3 py-1.5 rounded-md flex-col items-center justify-center gap-1 cursor-pointer`}
+                      } darkoria-ref-bevel-btn w-full min-w-0 md:w-auto min-h-[48px] sm:min-h-[54px] md:min-w-[88px] px-1.5 sm:px-3 py-1.5 rounded-md flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden`}
                     >
                       <Icon className={`w-[18px] h-[18px] shrink-0 ${item.accent}`} />
-                      <span className="font-display text-[10px] font-bold tracking-[0.05em] text-slate-100 whitespace-nowrap">
+                      <span className="font-display text-[9.5px] sm:text-[10px] font-bold tracking-[0.04em] text-slate-100 whitespace-nowrap truncate max-w-full">
                         {item.label}
                       </span>
                     </button>
@@ -1224,14 +1209,14 @@ export function MainMenu({
               <button
                 type="button"
                 onClick={handleStartPlay}
-                className="md:hidden darkoria-ref-cta-gold relative overflow-hidden min-h-[50px] sm:min-h-[54px] min-w-[126px] sm:min-w-[180px] px-4 sm:px-6 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-sm sm:text-lg tracking-[0.14em] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                className="md:hidden darkoria-ref-cta-gold relative overflow-hidden w-full min-w-0 min-h-[48px] sm:min-h-[54px] px-2 sm:px-5 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-[13px] min-[390px]:text-sm sm:text-lg tracking-[0.08em] sm:tracking-[0.14em] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
               >
                 <span
                   className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
                   aria-hidden="true"
                 />
                 <Swords className="relative z-10 w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.4]" />
-                <span className="relative z-10">BATALHA</span>
+                <span className="relative z-10 truncate">BATALHA</span>
               </button>
             </div>
 
@@ -1283,6 +1268,7 @@ export function MainMenu({
           </div>
         </div>
       </footer>
+      </div>
     </div>
   );
 }

@@ -123,7 +123,7 @@ export const GlobalActiveEventsIndicator: React.FC<GlobalActiveEventsIndicatorPr
   };
 
   return (
-    <div className="relative pointer-events-auto z-30">
+    <div className="relative pointer-events-auto z-30 w-full sm:w-auto max-w-full min-w-0">
       {variant === 'gameplay' ? (
         <button
           type="button"
@@ -182,11 +182,11 @@ export const GlobalActiveEventsIndicator: React.FC<GlobalActiveEventsIndicatorPr
           </span>
         </button>
       ) : (
-        <div className="w-full sm:w-auto inline-flex items-center justify-between gap-1 rounded-lg border border-amber-400/45 bg-[#100b1b]/76 shadow-[0_6px_18px_rgba(0,0,0,0.58)] backdrop-blur-md">
+        <div className="w-full sm:w-auto max-w-full min-w-0 flex sm:inline-flex items-center justify-between gap-1 rounded-lg border border-amber-400/45 bg-[#100b1b]/76 shadow-[0_6px_18px_rgba(0,0,0,0.58)] backdrop-blur-md">
           <button
             type="button"
             onClick={handlePrimaryClick}
-            className="min-h-[36px] flex-1 min-w-0 px-2.5 py-1 flex items-center gap-2 text-left cursor-pointer hover:bg-white/5 transition-colors rounded-l-lg"
+            className="min-h-[36px] flex-1 min-w-0 px-2 sm:px-2.5 py-1 flex items-center gap-1.5 sm:gap-2 text-left cursor-pointer hover:bg-white/5 transition-colors rounded-l-lg overflow-hidden"
             aria-label={
               count === 1
                 ? `Evento ativo: ${featured.name}. Toque para detalhes.`
@@ -197,17 +197,17 @@ export const GlobalActiveEventsIndicator: React.FC<GlobalActiveEventsIndicatorPr
               className="relative flex items-center justify-center shrink-0"
               style={{ filter: `drop-shadow(0 0 6px ${featured.accentColor}88)` }}
             >
-              <SeasonalEventIcon eventId={featured.id} size={16} />
+              <SeasonalEventIcon eventId={featured.id} size={15} />
             </span>
 
-            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2 flex-1">
-              <span className="text-[9px] font-extrabold uppercase tracking-wider text-amber-300 leading-none shrink-0">
-                {count > 1 ? `${count} Eventos Ativos` : featuredScope.label}
+            <div className="min-w-0 flex items-center gap-1 sm:gap-2 flex-1 overflow-hidden">
+              <span className="text-[8.5px] sm:text-[9px] font-extrabold uppercase tracking-wider text-amber-300 leading-none shrink-0">
+                {count > 1 ? `${count} Eventos` : featuredScope.label}
               </span>
               <span className="text-amber-300/40 text-[10px] leading-none shrink-0" aria-hidden="true">
                 ·
               </span>
-              <span className="font-display font-bold text-slate-100 truncate leading-tight text-[11px] sm:text-xs">
+              <span className="font-display font-bold text-slate-100 truncate leading-tight text-[10.5px] sm:text-xs min-w-0">
                 {featured.name}
               </span>
               {count > 1 && (
