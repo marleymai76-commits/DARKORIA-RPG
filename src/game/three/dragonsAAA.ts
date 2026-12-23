@@ -28,6 +28,7 @@ export interface DistinctDragonRigHandle {
   triggerFireBreath: (durationSec?: number) => void;
   triggerInteract: () => void;
   setShowcaseAction: (action: DragonShowcaseAction) => void;
+  setAlwaysVisible?: (enabled: boolean) => void;
   applyMountCosmetics: (appearance: DragonMountCosmeticAppearance | null) => void;
   update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -1889,7 +1890,29 @@ export function buildDistinctDragonAAARig(
   let mountWalkPhase = 0;
   let currentCosmeticArmor = false;
   let hasActiveMountAppearance = false;
+  let alwaysVisible = false;
   let prevLodTier = -1;
+
+  const applyDragonLodState = () => {
+    const lodLevel = dragonLod.getCurrentLevel();
+    if (lodLevel === prevLodTier) return;
+    prevLodTier = lodLevel;
+    const near = alwaysVisible || lodLevel === 0;
+    const midOrNear = alwaysVisible || lodLevel < 2;
+    bodyPivot.visible = midOrNear;
+    farProxyBody.visible = !alwaysVisible;
+    farProxyWings.visible = !alwaysVisible;
+    embers.visible = near;
+    for (let i = 0; i < lod0DetailObjs.length; i++) {
+      lod0DetailObjs[i].visible = near;
+    }
+    for (let i = 0; i < lod1OptionalObjs.length; i++) {
+      lod1OptionalObjs[i].visible = midOrNear;
+    }
+    for (let i = 0; i < shadowCasters.length; i++) {
+      shadowCasters[i].castShadow = castShadows && (near || (midOrNear && isLendario));
+    }
+  };
 
   const rig: DistinctDragonRigHandle = {
     root,
@@ -1909,6 +1932,11 @@ export function buildDistinctDragonAAARig(
       } else if (action === 'interact') {
         interactTimer = 1.4;
       }
+    },
+    setAlwaysVisible: (enabled: boolean) => {
+      alwaysVisible = enabled;
+      prevLodTier = -1;
+      applyDragonLodState();
     },
     applyMountCosmetics: (appearance: DragonMountCosmeticAppearance | null) => {
       const saddleId = appearance?.saddleId ?? null;
@@ -2210,23 +2238,7 @@ export function buildDistinctDragonAAARig(
       }
 
       // Sync 3-tier LOD visibility & shadow casting
-      const lodLevel = dragonLod.getCurrentLevel();
-      if (lodLevel !== prevLodTier) {
-        prevLodTier = lodLevel;
-        const near = lodLevel === 0;
-        const midOrNear = lodLevel < 2;
-        bodyPivot.visible = midOrNear;
-        embers.visible = near;
-        for (let i = 0; i < lod0DetailObjs.length; i++) {
-          lod0DetailObjs[i].visible = near;
-        }
-        for (let i = 0; i < lod1OptionalObjs.length; i++) {
-          lod1OptionalObjs[i].visible = midOrNear;
-        }
-        for (let i = 0; i < shadowCasters.length; i++) {
-          shadowCasters[i].castShadow = castShadows && (near || (midOrNear && isLendario));
-        }
-      }
+      applyDragonLodState();
 
       // Subtle muscular ribcage breathing cycle
       const ribBreath = Math.sin(safeElapsed * 2.4);

@@ -111,6 +111,7 @@ export interface HeroRig3D {
   deathProgress: number;
   setShowcaseAction?: (action: HeroShowcaseAction) => void;
   setMountPose?: (pose: MountPoseState | null) => void;
+  setAlwaysFullBody?: (enabled: boolean) => void;
   applyLoadout?: (loadout: HeroVisualLoadout | null) => void;
   lod?: THREE.LOD;
   update: (player: PlayerEntity, elapsedSec: number, dt: number) => void;
@@ -158,6 +159,7 @@ export interface CompanionDragonRig3D {
   triggerFireBreath?: (durationSec?: number) => void;
   triggerInteract?: () => void;
   setShowcaseAction?: (action: DragonShowcaseAction) => void;
+  setAlwaysVisible?: (enabled: boolean) => void;
   applyMountCosmetics?: (appearance: DragonMountCosmeticAppearance | null) => void;
   update: (companion: CompanionDragonEntity, elapsedSec: number, dt: number) => void;
   dispose: () => void;
@@ -965,11 +967,6 @@ export class ModelFactory3D {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const farProxyMat = new THREE.MeshStandardMaterial({
-      color: 0x3f4759,
-      roughness: 0.65,
-      metalness: 0.35,
-    });
     const heroShadowCasters: THREE.Mesh[] = [];
     rig.bodyPivot.traverse((node) => {
       const m = node as THREE.Mesh;
@@ -995,10 +992,10 @@ export class ModelFactory3D {
     midLodGroup.add(midRing);
 
     const farLodGroup = new THREE.Group();
-    const farBody = new THREE.Mesh(this.cuirassGeo, farProxyMat);
-    farBody.position.set(0, 1.05, 0);
-    farBody.scale.set(0.75, 1.3, 0.75);
-    farLodGroup.add(farBody);
+    const farRing = new THREE.Mesh(this.torusGeo, heroLodMat);
+    farRing.rotation.x = Math.PI / 2;
+    farRing.scale.set(1.48, 1.48, 0.2);
+    farLodGroup.add(farRing);
 
     heroLod.addLevel(highLodGroup, 0);
     heroLod.addLevel(midLodGroup, 16);
@@ -1006,36 +1003,47 @@ export class ModelFactory3D {
     rig.auraRing.add(heroLod);
     rig.lod = heroLod;
 
+    let alwaysFullBody = false;
     let prevHeroLodTier = -1;
+    const applyHeroLodState = () => {
+      const lvl = heroLod.getCurrentLevel();
+      if (lvl === prevHeroLodTier) return;
+      prevHeroLodTier = lvl;
+      const near = alwaysFullBody || lvl === 0;
+      const midOrNear = alwaysFullBody || lvl < 2;
+      // Never hide the hero's sculpted body pivot at gameplay camera distances (e.g. portrait Android 34m+, boss/flight zoom)
+      rig.bodyPivot.visible = true;
+      if (rig.faceRig) {
+        rig.faceRig.upperLipMesh.visible = near;
+        rig.faceRig.lowerLipMesh.visible = near;
+        rig.faceRig.leftUpperLid.visible = near;
+        rig.faceRig.rightUpperLid.visible = near;
+        rig.faceRig.leftBrow.visible = near;
+        rig.faceRig.rightBrow.visible = near;
+      }
+      if (rig.hands?.left) rig.hands.left.group.visible = near;
+      if (rig.hands?.right) rig.hands.right.group.visible = near;
+      for (let i = 0; i < heroShadowCasters.length; i++) {
+        heroShadowCasters[i].castShadow = this.castShadows && midOrNear;
+      }
+    };
+
+    rig.setAlwaysFullBody = (enabled: boolean) => {
+      alwaysFullBody = enabled;
+      prevHeroLodTier = -1;
+      applyHeroLodState();
+    };
+
     const rawHeroUpdate = rig.update;
     rig.update = (player, elapsedSec, dt) => {
-      const lvl = heroLod.getCurrentLevel();
-      if (lvl !== prevHeroLodTier) {
-        prevHeroLodTier = lvl;
-        const near = lvl === 0;
-        const midOrNear = lvl < 2;
-        rig.bodyPivot.visible = midOrNear;
-        if (rig.faceRig) {
-          rig.faceRig.upperLipMesh.visible = near;
-          rig.faceRig.lowerLipMesh.visible = near;
-          rig.faceRig.leftUpperLid.visible = near;
-          rig.faceRig.rightUpperLid.visible = near;
-          rig.faceRig.leftBrow.visible = near;
-          rig.faceRig.rightBrow.visible = near;
-        }
-        if (rig.hands?.left) rig.hands.left.group.visible = near;
-        if (rig.hands?.right) rig.hands.right.group.visible = near;
-        for (let i = 0; i < heroShadowCasters.length; i++) {
-          heroShadowCasters[i].castShadow = this.castShadows && midOrNear;
-        }
-      }
+      applyHeroLodState();
       rawHeroUpdate(player, elapsedSec, dt);
+      rig.bodyPivot.visible = true;
     };
 
     const prevDispose = rig.dispose;
     rig.dispose = () => {
       heroLodMat.dispose();
-      farProxyMat.dispose();
       prevDispose();
     };
 

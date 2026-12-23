@@ -591,6 +591,11 @@ export function attachGlbHeroSupport(
         baseRig.setMountPose?.(pose);
       }
     },
+    setAlwaysFullBody: (enabled: boolean) => {
+      if (!baseRigDisposed) {
+        baseRig.setAlwaysFullBody?.(enabled);
+      }
+    },
     update: (player: PlayerEntity, elapsedSec: number, dt: number) => {
       if (disposed) return;
 

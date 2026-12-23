@@ -622,4 +622,61 @@ describe('DARKORIA Reformulação 3D — Suite Completa de Anatomia, PBR, LOD & 
       MODEL_MANIFEST_REGISTRY['dragon:noxar'] = prevNoxarBase;
     }
   });
+
+  it('Cenário 12: Heróis e dragões companheiros permanecem visíveis em distâncias de câmera Android retrato (34m-42m)', () => {
+    const heroes: HeroId[] = ['kael', 'theron', 'ryker', 'morvan', 'lunara'];
+    const dragons: DragonId[] = ['ignar', 'glacius', 'noxar', 'sylvara', 'aetherion'];
+    const cam = new THREE.PerspectiveCamera(38, 390 / 844, 0.5, 240);
+    cam.position.set(0, 27.1, 20.9); // ~34.2m — distância real Android retrato (aspect < 0.7)
+    cam.updateMatrixWorld(true);
+
+    for (const heroId of heroes) {
+      const rig = factory.createHeroRig(heroId);
+      rig.setAlwaysFullBody?.(true);
+      rig.root.updateMatrixWorld(true);
+      rig.lod?.update(cam);
+      expect(rig.lod?.getCurrentLevel(), `${heroId} deve atingir nível LOD2 em ~34.2m`).toBe(2);
+      rig.update(createSamplePlayer({ vx: 120, walkPhase: 1.5 }), 1.2, 0.016);
+      expect(rig.root.visible, `${heroId} root precisa continuar visível em Android retrato`).toBe(true);
+      expect(rig.bodyPivot.visible, `${heroId} bodyPivot NUNCA pode sumir em LOD2`).toBe(true);
+      if (rig.faceRig) {
+        expect(rig.faceRig.upperLipMesh.visible, `${heroId} rosto visível com setAlwaysFullBody`).toBe(true);
+      }
+      if (rig.hands?.left) {
+        expect(rig.hands.left.group.visible, `${heroId} mão esquerda visível com setAlwaysFullBody`).toBe(true);
+      }
+      if (rig.hands?.right) {
+        expect(rig.hands.right.group.visible, `${heroId} mão direita visível com setAlwaysFullBody`).toBe(true);
+      }
+
+      // Mesmo sem setAlwaysFullBody (ex.: herói remoto distante), bodyPivot nunca é ocultado
+      rig.setAlwaysFullBody?.(false);
+      rig.update(createSamplePlayer({ vx: 80, walkPhase: 2.0 }), 1.4, 0.016);
+      expect(rig.bodyPivot.visible, `${heroId} remoto bodyPivot também permanece visível`).toBe(true);
+      rig.dispose();
+    }
+
+    cam.position.set(0, 32.5, 25.4); // ~41.2m — retrato + chefe / voo dracônico
+    cam.updateMatrixWorld(true);
+
+    for (const dragonId of dragons) {
+      const dRig = factory.createCompanionDragonRig(dragonId, 'adulto');
+      dRig.setAlwaysVisible?.(true);
+      dRig.root.updateMatrixWorld(true);
+      dRig.lod?.update(cam);
+      expect(dRig.lod?.getCurrentLevel(), `${dragonId} deve atingir nível LOD2 em ~41.2m`).toBe(2);
+      dRig.update(createSampleDragon(dragonId, 20), 1.5, 0.016);
+      const bodyPivot = dRig.root.children.find(
+        (c) => c instanceof THREE.Group && !(c instanceof THREE.LOD)
+      );
+      expect(bodyPivot?.visible, `${dragonId} bodyPivot precisa permanecer visível com setAlwaysVisible`).toBe(true);
+      const lod2Obj = dRig.lod?.levels[2]?.object;
+      if (lod2Obj) {
+        lod2Obj.children.forEach((proxyMesh) => {
+          expect(proxyMesh.visible, `${dragonId} proxy LOD2 deve ficar oculto quando alwaysVisible=true`).toBe(false);
+        });
+      }
+      dRig.dispose();
+    }
+  });
 });

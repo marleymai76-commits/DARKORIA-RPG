@@ -498,6 +498,13 @@ export class DarkoriaScene3D {
       companionEvoStage
     );
     this.heroRig = this.modelFactory.createHeroRig(engine.hero.id, visualLoadout);
+    this.heroRig.setAlwaysFullBody?.(true);
+    this.heroRig.root.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.frustumCulled = false;
+      }
+    });
     this.scene.add(this.heroRig.root);
 
     const isTheronHero = engine.hero.id === 'theron';
@@ -636,7 +643,10 @@ export class DarkoriaScene3D {
     this.prevSpecialCasts = engine.specialCasts;
     this.camTargetX = toWorldX(engine.player.x);
     this.camTargetZ = toWorldZ(engine.player.y);
-    this.heroRig.root.position.set(this.camTargetX, 0, this.camTargetZ);
+    const initTerrainY = safeFinite(engine.sampleTerrainHeight(engine.player.x, engine.player.y), 0);
+    this.heroRig.root.position.set(this.camTargetX, initTerrainY, this.camTargetZ);
+    this.heroRig.root.visible = true;
+    this.heroRig.bodyPivot.visible = true;
     this.updateCameraTransform(0.016, engine);
 
     const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
@@ -1207,10 +1217,15 @@ export class DarkoriaScene3D {
       engine.companion.dragonId,
       evoStage
     );
+    this.companionRig.setAlwaysVisible?.(true);
     this.companionRig.applyMountCosmetics?.(this.mountAppearance);
+    const companionInitY = safeFinite(
+      engine.sampleTerrainHeight(engine.companion.x, engine.companion.y),
+      0
+    );
     this.companionRig.root.position.set(
       toWorldX(engine.companion.x),
-      0,
+      companionInitY,
       toWorldZ(engine.companion.y)
     );
     this.scene.add(this.companionRig.root);
@@ -1662,10 +1677,16 @@ export class DarkoriaScene3D {
     );
     this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
     this.heroRig.lod?.update(this.camera);
+    this.heroRig.root.visible = true;
+    this.heroRig.bodyPivot.visible = true;
     this.companionRig?.lod?.update(this.camera);
+    if (this.companionRig) {
+      this.companionRig.root.visible = true;
+    }
     this.openWorld3D.updateLod(this.camera);
     this.remoteHeroRigs.forEach((remoteEntry) => {
       remoteEntry.rig.lod?.update(this.camera);
+      remoteEntry.rig.bodyPivot.visible = true;
       remoteEntry.dragonRig?.lod?.update(this.camera);
     });
 
@@ -1824,6 +1845,7 @@ export class DarkoriaScene3D {
 
     // Sanitiza transformações de entidades principais, remotas e em morte antes de renderizar (previne NaN no Bloom HDR)
     sanitizeObject3DTransforms(this.heroRig.root, px, altWorld, pz);
+    sanitizeObject3DTransforms(this.heroRig.bodyPivot, 0, 0, 0);
     if (this.companionRig) {
       sanitizeObject3DTransforms(this.companionRig.root, dx, altWorld, dz);
     }
@@ -2083,6 +2105,7 @@ export class DarkoriaScene3D {
             desiredDragonId,
             desiredDragonStage
           );
+          dRig.setAlwaysVisible?.(true);
           entry.dragonCurX = entry.curX + 1.5;
           entry.dragonCurZ = entry.curZ - 1.1;
           dRig.root.position.set(entry.dragonCurX, 0, entry.dragonCurZ);
