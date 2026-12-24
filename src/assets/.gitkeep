@@ -1,0 +1,5 @@
+Este arquivo mantém o diretório src/assets existente no repositório.
+
+O workflow gerar-assets faz `git add -A ... src/assets` no passo de
+commit; sem o diretório, o git falha com "pathspec did not match any
+files" e os modelos .glb gerados nunca são publicados.

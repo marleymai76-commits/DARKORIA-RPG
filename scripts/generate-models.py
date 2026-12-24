@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Nota: src/assets/.gitkeep mantém o pathspec do workflow gerar-assets válido
+# (sem ele, o git add do passo de commit falha e os .glb não são publicados).
 """
 Gerador procedural dos modelos .glb do DARKORIA (V3: PBR realista).
 
