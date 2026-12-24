@@ -144,16 +144,24 @@ function ArtLayer({ url, opacity, parallaxPx = 0, onLoad, onError }: ArtLayerPro
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+  // Regressão 2026-12-24 (lobby roxo vazio): com o service worker, a arte
+  // pode vir do cache e terminar de carregar ANTES de o React ligar o
+  // onLoad — o evento se perde, `loadedHeroId` nunca marca e a frontal
+  // ficava em opacity 0 para sempre. Conferir `complete` no ref fecha a
+  // corrida; a frontal também não é mais escondida atrás do onLoad.
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) onLoad?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
   return (
     <div
-      className="absolute inset-0 [contain:paint]"
+      className="absolute inset-0"
       style={{
         opacity,
         visibility: opacity <= 0 ? 'hidden' : 'visible',
-        // Transform sempre presente (GPU): crossfade/parallax só mexem em
-        // opacity/transform, sem repaint da imagem.
         transform: `translate3d(${parallaxPx}px, 0, 0) scale(1.03)`,
-        willChange: 'opacity, transform',
       }}
     >
       {isLandscape && (
@@ -167,6 +175,7 @@ function ArtLayer({ url, opacity, parallaxPx = 0, onLoad, onError }: ArtLayerPro
         />
       )}
       <img
+        ref={imgRef}
         src={url}
         alt=""
         aria-hidden="true"
@@ -325,7 +334,7 @@ export function HomeLobbyArt({
       <ArtLayer
         key={heroId}
         url={getLobbyArtUrl(heroId)}
-        opacity={currentLoaded ? 1 : 0}
+        opacity={1}
         parallaxPx={anglePosition * -6}
         onLoad={() => setLoadedHeroId(heroId)}
         onError={() => onArtError?.(heroId)}

@@ -102,4 +102,15 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     // Sem entrada da cena 3D no lobby; o 3D continua em gameplay.
     expect(mainMenuSrc).not.toContain('HomeHallStage3D');
   });
+
+  it('regressão lobby vazio: frontal não depende do onLoad (cache do SW)', () => {
+    const artSrc = fs.readFileSync(
+      path.resolve('src/components/HomeLobbyArt.tsx'),
+      'utf8'
+    );
+    // Arte servida do cache pode carregar antes do handler: conferir
+    // complete/naturalWidth no ref e nunca esconder a frontal atrás disso.
+    expect(artSrc).toContain('img.complete && img.naturalWidth > 0');
+    expect(artSrc).not.toContain('opacity={currentLoaded ? 1 : 0}');
+  });
 });
