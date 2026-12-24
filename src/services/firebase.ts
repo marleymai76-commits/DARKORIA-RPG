@@ -60,9 +60,19 @@ import {
 } from './currencySync';
 import { getCombinedHeroCombatStats, normalizeEconomyState } from './storage';
 
-import { getCanonicalAppUrl, isStandalonePwa, OFFICIAL_APP_HOST } from '../config/appConfig';
+import { getCanonicalAppUrl, OFFICIAL_APP_HOST } from '../config/appConfig';
 
-const app = initializeApp(firebaseConfig);
+// No domínio oficial, o handler de autenticação é servido pelo próprio
+// domínio (proxy /__/auth/* no vercel.json/netlify.toml). Com authDomain
+// cross-domain (firebaseapp.com), o signInWithRedirect quebra no Chrome
+// Android com armazenamento particionado ("falta do estado inicial").
+// Nos demais domínios (localhost, AI Studio), mantém o authDomain padrão.
+const isOfficialHost =
+  typeof window !== 'undefined' &&
+  window.location?.hostname?.toLowerCase() === OFFICIAL_APP_HOST;
+const app = initializeApp(
+  isOfficialHost ? { ...firebaseConfig, authDomain: OFFICIAL_APP_HOST } : firebaseConfig
+);
 const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
 
 function createFirestoreInstance() {
@@ -342,16 +352,15 @@ function getAuthErrorCode(err: unknown): string {
 
 /**
  * Autenticação Google compatível com desktop, Android Chrome e PWA standalone.
- * - Em modo standalone (app instalado na tela inicial), usa signInWithRedirect.
- * - Nos demais casos, tenta signInWithPopup e faz fallback automático para
- *   signInWithRedirect se o navegador bloquear pop-up ou não suportar o modo.
+ * - Tenta signInWithPopup primeiro em todos os casos (inclusive mobile e
+ *   PWA standalone): o redirect cross-domain quebra com armazenamento
+ *   particionado no Chrome Android.
+ * - Só cai para signInWithRedirect se o pop-up for bloqueado ou não
+ *   suportado; no domínio oficial o handler é same-domain (proxy
+ *   /__/auth/*), então o redirect também funciona.
  * Retorna `null` quando um redirecionamento OAuth foi iniciado.
  */
 export async function signInWithGoogle(): Promise<User | null> {
-  if (isStandalonePwa()) {
-    await signInWithRedirect(auth, googleProvider);
-    return null;
-  }
   try {
     const result = await signInWithPopup(auth, googleProvider);
     const cred = GoogleAuthProvider.credentialFromResult(result);

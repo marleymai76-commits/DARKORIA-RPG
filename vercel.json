@@ -5,6 +5,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/__/auth/:path*",
+      "destination": "https://gen-lang-client-0378587013.firebaseapp.com/__/auth/:path*"
+    },
+    {
       "source": "/((?!assets/|manifest\\.webmanifest|robots\\.txt|favicon\\.ico|sw\\.js).*)",
       "destination": "/index.html"
     }
