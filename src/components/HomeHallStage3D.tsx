@@ -933,7 +933,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
 
     const faceFillLight = new THREE.PointLight(0xffe4d0, 0.58, 3.6, 1.7);
     faceFillLight.position.set(0.12, 1.56, 1.54);
-    faceFillLight.visible = allowFullPointLights;
+    faceFillLight.visible = allowAccentPointLight; // V4: preenchimento frontal sempre (armadura escura legível)
     scene.add(faceFillLight);
 
     // Molten orange-crimson underglow radiating upward from the floor rune circle
@@ -2079,8 +2079,9 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
               : showcaseStage === 'ancestral'
                 ? 1.08
                 : 1.2;
-      // Reference composition: the dragon towers behind the hero (head well above
-      // the hero, wings spread across the hall), perched on the cathedral steps.
+      // Reference composition (Kael art, user 2026-12-24): the dragon lies
+      // awake on the floor behind and to the LEFT of the hero, body gathered,
+      // neck raised, wings folded — hero free at center-right on the circle.
       const targetVisualScale =
         showcaseStage === 'filhote'
           ? 1.83
@@ -2106,9 +2107,11 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.hiddenDragonOverlays = hiddenOverlays;
 
       const anchor = new THREE.Group();
-      anchor.position.set(0.0, 0.62, -3.45);
-      anchor.rotation.set(0.0, 0.0, 0.0);
-      anchor.scale.setScalar((targetVisualScale * 1.07) / stageTierScale);
+      anchor.position.set(-1.72, 0.02, -3.85);
+      anchor.rotation.set(0.0, 0.32, 0.0);
+      const lyingScale = (targetVisualScale * 0.74) / stageTierScale;
+      // Squash Y so the body rests gathered on the floor (lying, not standing)
+      anchor.scale.set(lyingScale, lyingScale * 0.76, lyingScale);
       anchor.visible = true;
       dragonRig.root.position.set(0, 0, 0);
       dragonRig.setShowcaseAction?.('sanctuary');

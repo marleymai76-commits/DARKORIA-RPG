@@ -154,6 +154,8 @@ export function attachGlbDragonSupport(
   let currentAction: THREE.AnimationAction | null = null;
   let wingL1: THREE.Object3D | null = null;
   let wingR1: THREE.Object3D | null = null;
+  let neck1: THREE.Object3D | null = null;
+  let dragonHead: THREE.Object3D | null = null;
   const glbMats: THREE.Material[] = [];
 
   const transitionToSlot = (slot: DragonGlbClipSlot, timeScale = 1, fadeDur = 0.16) => {
@@ -294,6 +296,8 @@ export function attachGlbDragonSupport(
 
         wingL1 = findDragonBone(cloned, /^WingL1$/);
         wingR1 = findDragonBone(cloned, /^WingR1$/);
+        neck1 = findDragonBone(cloned, /^Neck1$/);
+        dragonHead = findDragonBone(cloned, /^Head$/);
         glbAnchor = anchor;
         glbModel = cloned;
         glbSaddleSocket = saddleSocket;
@@ -373,17 +377,19 @@ export function attachGlbDragonSupport(
       transitionToSlot(slot, companion.mountBoost ? 1.28 : 1.0, 0.16);
       mixer.update(safeDt);
 
-      // Lobby 'sanctuary' pose (reference): wings spread wide and swept back so the
-      // tips frame the hero inside the hall instead of cropping off-screen, tips
-      // raised. The sanctuary/idle clips animate WingL1/WingR1 every frame, so this
-      // additive delta is applied on top of the clip pose and never accumulates.
+      // Lobby 'sanctuary' pose (Kael reference, user 2026-12-24): dragon lying
+      // awake behind-left of the hero — wings FOLDED back/down along the body,
+      // neck raised and head alert facing forward. Clips animate these bones
+      // every frame, so deltas are additive on the clip pose, never accumulate.
       if (showcaseAction === 'sanctuary' && currentAction && wingL1 && wingR1) {
-        const sweep = 0.5; // rad, tips swept back
-        const raise = 0.1; // rad, tips raised
-        wingL1.rotateY(sweep);
-        wingL1.rotateZ(raise);
-        wingR1.rotateY(-sweep);
-        wingR1.rotateZ(-raise);
+        const fold = 1.18; // rad, wings swept fully back against the body
+        const droop = -0.52; // rad, wing tips lowered (folded, not spread)
+        wingL1.rotateY(fold);
+        wingL1.rotateZ(droop);
+        wingR1.rotateY(-fold);
+        wingR1.rotateZ(-droop);
+        if (neck1) neck1.rotateX(-0.38); // neck raised
+        if (dragonHead) dragonHead.rotateX(0.30); // head level, alert, forward
       }
 
       const isAirborne = phase === 'flying' || phase === 'gliding';
@@ -414,6 +420,8 @@ export function attachGlbDragonSupport(
       glbModel = null;
       wingL1 = null;
       wingR1 = null;
+      neck1 = null;
+      dragonHead = null;
       glbSaddleSocket = null;
       actions = {};
       if (!baseRigDisposed) {
