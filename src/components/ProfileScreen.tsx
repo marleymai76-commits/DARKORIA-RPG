@@ -37,7 +37,8 @@ import {
   TITLE_MAP,
 } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { isAdminUser, resendVerificationEmail } from '../services/firebase';
+import { resendVerificationEmail } from '../services/firebase';
+import { useIsAdminVerified } from '../hooks/useIsAdminVerified';
 import { getAccountXpForLevel } from '../services/storage';
 import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
 import { DEFAULT_PREMIUM_PRODUCTS, RELIC_SETS } from '../data/premiumEconomy';
@@ -104,6 +105,7 @@ export function ProfileScreen({
   onBack,
 }: ProfileScreenProps) {
   const [editing, setEditing] = useState(false);
+  const isAdmin = useIsAdminVerified(firebaseUser);
   const [draftName, setDraftName] = useState(profile.playerName);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
@@ -485,13 +487,13 @@ export function ProfileScreen({
                   )}
                   <span>
                     {firebaseUser.emailVerified
-                      ? isAdminUser(firebaseUser)
+                      ? isAdmin
                         ? 'Conta Administradora · Cloud Save Ativo'
                         : 'Conta Vinculada · Cloud Save Ativo'
                       : 'Conta Conectada · Aguardando Confirmação de E-mail'}
                   </span>
                 </div>
-                {isAdminUser(firebaseUser) && (
+                {isAdmin && (
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                     <span>Privilégio de Administrador Oficial ativo no Firestore</span>

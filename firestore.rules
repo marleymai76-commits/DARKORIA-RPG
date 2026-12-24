@@ -16,10 +16,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Admin sem e-mail hardcoded nas regras: custom claim `admin` do
+    // Firebase Auth ou documento admins/{uid} criado manualmente no
+    // console (ver docs/SEGURANCA-ECONOMIA.md). No servidor Node, a
+    // lista equivalente é a env DARKORIA_ADMIN_EMAILS.
     function isAdmin() {
       return isVerifiedUser()
         && (
-          request.auth.token.email == 'marleymai76@gmail.com'
+          ('admin' in request.auth.token && request.auth.token.admin == true)
           || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         );
     }
@@ -41,6 +45,122 @@ service cloud.firestore {
     }
 
     // --- Validation Blueprints (Anti-Update-Gap: used on both create & update) ---
+
+    // --- Interior do perfil (mitigação anti-cheat de economia) ---
+    // Tetos generosos de propósito: barram valores absurdos e tipos
+    // errados via SDK sem quebrar save legítimo (inclusive presente de
+    // admin e progresso offline longo). Economia 100% autoritativa
+    // continua sendo o servidor Node; isto é a rede de segurança.
+    function optBoundedNumber(data, key, maxValue) {
+      return !(key in data)
+        || (data.get(key, null) is number && data.get(key, null) >= 0 && data.get(key, null) <= maxValue);
+    }
+
+    function optBoundedInt(data, key, minValue, maxValue) {
+      return !(key in data)
+        || (data.get(key, null) is int && data.get(key, null) >= minValue && data.get(key, null) <= maxValue);
+    }
+
+    function optBoundedList(data, key, maxSize) {
+      return !(key in data)
+        || (data.get(key, null) is list && data.get(key, null).size() <= maxSize);
+    }
+
+    function optBoundedMap(data, key, maxKeys) {
+      return !(key in data)
+        || (data.get(key, null) is map && data.get(key, null).keys().size() <= maxKeys);
+    }
+
+    function optBoundedString(data, key, maxSize) {
+      return !(key in data)
+        || (data.get(key, null) is string && data.get(key, null).size() <= maxSize);
+    }
+
+    function isValidProfileEconomy(eco) {
+      return eco is map
+        && eco.keys().size() <= 24
+        && optBoundedNumber(eco, 'coins', 100000000)
+        && optBoundedNumber(eco, 'crystals', 1000000)
+        && optBoundedMap(eco, 'bag', 300)
+        && optBoundedList(eco, 'unlockedRecipes', 200)
+        && optBoundedList(eco, 'marketHistory', 60)
+        && optBoundedList(eco, 'buybackBuffer', 30)
+        && optBoundedInt(eco, 'maxEquipmentSlots', 0, 1000)
+        && optBoundedInt(eco, 'dailyRewardStreak', 0, 10000)
+        && optBoundedMap(eco, 'stockPurchasesToday', 100);
+    }
+
+    function isValidProfileStats(stats) {
+      return stats is map
+        && stats.keys().size() <= 24
+        && optBoundedInt(stats, 'matchesPlayed', 0, 1000000)
+        && optBoundedInt(stats, 'matchesWon', 0, 1000000)
+        && optBoundedInt(stats, 'totalKills', 0, 100000000)
+        && optBoundedInt(stats, 'bossesDefeated', 0, 1000000)
+        && optBoundedInt(stats, 'highestLevel', 0, 999)
+        && optBoundedNumber(stats, 'totalDamageDealt', 1000000000000000)
+        && optBoundedInt(stats, 'bestSurvivalSec', 0, 10000000)
+        && optBoundedInt(stats, 'bestSurvivalKills', 0, 100000000);
+    }
+
+    function isValidProfileData(p) {
+      return p is map
+        && p.keys().size() <= 40
+        && optBoundedInt(p, 'schemaVersion', 1, 100)
+        && optBoundedString(p, 'playerId', 128)
+        && optBoundedString(p, 'playerName', 40)
+        && optBoundedInt(p, 'accountLevel', 1, 999)
+        && optBoundedNumber(p, 'accountXp', 1000000000000)
+        && optBoundedNumber(p, 'coins', 100000000)
+        && optBoundedNumber(p, 'crystals', 1000000)
+        && optBoundedNumber(p, 'diamonds', 1000000)
+        && optBoundedNumber(p, 'gems', 1000000)
+        && optBoundedString(p, 'selectedHeroId', 16)
+        && optBoundedString(p, 'selectedMapId', 32)
+        && optBoundedList(p, 'unlockedZaaps', 100)
+        && optBoundedList(p, 'discoveredMaps', 100)
+        && optBoundedList(p, 'unlockedHeroes', 16)
+        && optBoundedMap(p, 'heroLevels', 16)
+        && optBoundedMap(p, 'heroXp', 16)
+        && optBoundedMap(p, 'skillTrees', 16)
+        && optBoundedList(p, 'inventory', 240)
+        && optBoundedMap(p, 'equipped', 16)
+        && optBoundedList(p, 'missions', 60)
+        && optBoundedList(p, 'weeklyMissions', 60)
+        && optBoundedList(p, 'claimedAchievements', 500)
+        && optBoundedList(p, 'matchHistory', 60)
+        && optBoundedList(p, 'deliveredOrderIds', 120)
+        && optBoundedInt(p, 'forgedAscensionsCount', 0, 100000)
+        && optBoundedMap(p, 'settings', 40)
+        && optBoundedMap(p, 'campaign', 40)
+        && optBoundedMap(p, 'battlePass', 40)
+        && optBoundedMap(p, 'premiumEconomy', 40)
+        && optBoundedMap(p, 'worldExploration', 40)
+        && optBoundedMap(p, 'season2', 40)
+        && (!('economy' in p) || isValidProfileEconomy(p.economy))
+        && (!('stats' in p) || isValidProfileStats(p.stats));
+    }
+
+    // Salto máximo de moedas/cristais numa única sincronização do dono.
+    // Generoso (sessão offline longa), mas impede "editar o save e virar
+    // milionário" num passo só; admin não passa por este limite.
+    function profileCurrencyJumpOk(incomingProfile, existingProfile) {
+      return (
+          !('coins' in incomingProfile)
+          || !('coins' in existingProfile)
+          || !(incomingProfile.coins is number)
+          || !(existingProfile.coins is number)
+          || incomingProfile.coins <= existingProfile.coins + 500000
+        )
+        && (
+          !('crystals' in incomingProfile)
+          || !('crystals' in existingProfile)
+          || !(incomingProfile.crystals is number)
+          || !(existingProfile.crystals is number)
+          || incomingProfile.crystals <= existingProfile.crystals + 5000
+        );
+    }
+
     function isValidUserAccount(data, userId) {
       return data.keys().hasAll([
           'uid',
@@ -83,8 +203,7 @@ service cloud.firestore {
         && data.guildId is string
         && data.guildId.size() <= 64
         && (data.guildId == '' || isValidId(data.guildId))
-        && data.profileData is map
-        && data.profileData.keys().size() <= 40
+        && isValidProfileData(data.profileData)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -450,6 +569,7 @@ service cloud.firestore {
             && incoming().accountLevel >= existing().accountLevel
             && incoming().accountLevel <= existing().accountLevel + 10
             && incoming().powerScore <= existing().powerScore + 500000
+            && profileCurrencyJumpOk(incoming().profileData, existing().profileData)
           )
         );
 
@@ -501,6 +621,10 @@ service cloud.firestore {
             && incoming().accountLevel >= existing().accountLevel
             && incoming().accountLevel <= existing().accountLevel + 10
             && incoming().powerScore <= existing().powerScore + 500000
+            && incoming().bossesDefeated >= existing().bossesDefeated
+            && incoming().bossesDefeated <= existing().bossesDefeated + 1000
+            && incoming().totalKills >= existing().totalKills
+            && incoming().totalKills <= existing().totalKills + 100000
             && incoming().dragonCount >= existing().dragonCount
             && incoming().dragonCount <= existing().dragonCount + 1
           )

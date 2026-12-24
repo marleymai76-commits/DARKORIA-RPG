@@ -135,6 +135,10 @@ import {
   saveReferralState,
 } from './services/referral';
 import {
+  claimReferralOnServer,
+  registerReferralCodeOnServer,
+} from './services/referralApi';
+import {
   checkIsAdminVerified,
   currentAuthUser,
   fetchPublicGuilds,
@@ -5649,6 +5653,21 @@ export default function App() {
     setProfile(fresh);
     setScreen('menu');
   };
+
+  // Convites validados no servidor: registra o próprio código e, se esta
+  // conta entrou pelo link de alguém, avisa o servidor para premiar quem
+  // convidou (uid novo/único, teto diário e anti-auto-convite lá).
+  // Sem servidor, as chamadas retornam false e nada trava.
+  useEffect(() => {
+    if (!firebaseUser?.emailVerified) return;
+    void registerReferralCodeOnServer(firebaseUser, profile.playerId);
+    const invitedBy = loadReferralState().invitedByCode;
+    if (invitedBy) {
+      void claimReferralOnServer(firebaseUser, invitedBy, profile.playerId);
+    }
+    // profile.playerId é estável por conta local
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseUser]);
 
   useEffect(() => {
     let active = true;

@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Coins, Copy, Gem, Share2, X } from 'lucide-react';
 import {
+  INVITER_COINS,
+  INVITER_CRYSTALS,
+  INVITER_DAILY_CAP,
   SHARE_DAILY_COINS,
   WELCOME_COINS,
   WELCOME_CRYSTALS,
@@ -99,8 +102,10 @@ export function InvitePanel({ playerId, onClose, onGrantReward }: InvitePanelPro
             Amigo novo pelo seu link ganha {WELCOME_COINS} de ouro + {WELCOME_CRYSTALS} cristais
           </li>
           <li className="text-amber-100/70">
-            Compartilhamentos feitos: {state.totalShares}. Bônus maior para quem convida
-            chega junto do servidor de convites, para ninguém farmar com contas falsas.
+            Compartilhamentos feitos: {state.totalShares}. Quando um amigo novo cria
+            conta verificada pelo seu link, você ganha {INVITER_COINS} de ouro +{' '}
+            {INVITER_CRYSTALS} cristais (validado no servidor, até {INVITER_DAILY_CAP}{' '}
+            convites premiados por dia). Entre logado para ativar seu código.
           </li>
         </ul>
 

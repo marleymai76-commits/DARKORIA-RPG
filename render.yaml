@@ -38,5 +38,7 @@ services:
       # Postgres (estado em JSON no disco efêmero, ver docs/SERVIDOR-RENDER.md).
       - key: DATABASE_URL
         sync: false
+      # OBRIGATORIO para o painel admin: e-mails verificados separados por
+      # virgula. Sem isto ninguem e admin por e-mail (fail closed).
       - key: DARKORIA_ADMIN_EMAILS
         sync: false

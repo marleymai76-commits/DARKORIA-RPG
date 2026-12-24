@@ -9,18 +9,20 @@
 // - Quem compartilha de verdade (Web Share concluído ou link copiado)
 //   ganha recompensa modesta 1x/dia (anti-farm por data local).
 //
-// Limite conhecido: sem backend, não dá para provar que um convidado novo
-// entrou pelo link de outra pessoa nem creditar o bônus maior a quem
-// convidou sem abrir farm (contas falsas). Para isso seria preciso um
-// servidor (ex.: Cloud Function/Firestore com regras) registrando
-// convite aceito por uid novo e creditando o dono do código com teto
-// diário. Até lá, o bônus de convite aceito fica documentado no painel
-// como "em breve" e nada é creditado de forma insegura.
+// Bônus de quem convida: validado no servidor (src/server/referralRoutes.ts)
+// com uid novo e único, anti-auto-convite e teto diário; o cliente avisa o
+// servidor via services/referralApi.ts e degrada sem ele (front estático ou
+// servidor dormindo = só as boas-vindas locais, como antes).
 
 export const REFERRAL_STORAGE_KEY = 'darkoria_referral_v1';
 export const SHARE_DAILY_COINS = 200;
 export const WELCOME_COINS = 500;
 export const WELCOME_CRYSTALS = 10;
+/** Bônus de quem convida, creditado pelo servidor após validar o convite. */
+export const INVITER_COINS = 1000;
+export const INVITER_CRYSTALS = 20;
+/** Teto de convites premiados por convidador por dia (servidor). */
+export const INVITER_DAILY_CAP = 5;
 export const GAME_URL = 'https://darkoria-rpg.vercel.app/';
 
 export interface ReferralState {

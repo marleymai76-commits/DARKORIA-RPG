@@ -32,8 +32,8 @@ import type {
   PremiumProductDefinition,
   PremiumTimedOffer,
 } from '../types/game.ts';
+import { isAdminEmail } from './adminAuth.ts';
 
-export const PRIMARY_PREMIUM_ADMIN_EMAIL = 'marleymai76@gmail.com';
 
 export interface WalletLike {
   playerId: string;
@@ -377,7 +377,7 @@ export function registerPremiumEconomyRoutes(
       return null;
     }
     const email = String(decoded.email ?? '').toLowerCase();
-    const isPrimary = email === PRIMARY_PREMIUM_ADMIN_EMAIL;
+    const isPrimary = isAdminEmail(email);
     const isAllowlisted = isPrimary ? true : await checkAdminFirestoreAllowlist(decoded.uid, token);
     if (!isAllowlisted) {
       res.status(403).json({ ok: false, error: 'admin_forbidden' });

@@ -12,9 +12,11 @@ import {
 import {
   type GooglePlayApiProductState,
   type GooglePlayVerifierAdapter,
-  PRIMARY_BILLING_ADMIN_EMAIL,
   registerPlayBillingRoutes,
 } from '../server/playBillingRoutes';
+
+// Admin de teste só pela env (sem e-mail hardcoded no código).
+process.env.DARKORIA_ADMIN_EMAILS = 'admin-teste@darkoria.example';
 
 const servers: http.Server[] = [];
 const tempDirs: string[] = [];
@@ -72,7 +74,7 @@ async function startTestServer(opts: {
       if (token === 'admin_token_000000000000000') {
         return {
           uid: 'uid_admin_1',
-          email: PRIMARY_BILLING_ADMIN_EMAIL,
+          email: 'admin-teste@darkoria.example',
           emailVerified: true,
         };
       }

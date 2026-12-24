@@ -30,12 +30,12 @@ describe('DARKORIA 12 Seasonal Events Manager', () => {
     let state = createInitialSeasonalEventsState(1000);
     expect(Object.values(state.events).every((e) => e.status === 'inactive')).toBe(true);
 
-    const a1 = activateSeasonalEvent(state, 'invasao_das_chamas', 'marleymai76@gmail.com', 1000);
+    const a1 = activateSeasonalEvent(state, 'invasao_das_chamas', 'admin-teste@darkoria.example', 1000);
     expect(a1.ok).toBe(true);
     state = a1.state;
     expect(state.events.invasao_das_chamas.endsAtMs).toBe(1000 + 30 * DAY_MS);
 
-    const a2 = activateSeasonalEvent(state, 'a_grande_nevasca', 'marleymai76@gmail.com', 2000);
+    const a2 = activateSeasonalEvent(state, 'a_grande_nevasca', 'admin-teste@darkoria.example', 2000);
     expect(a2.ok).toBe(true);
     state = a2.state;
     expect(state.events.invasao_das_chamas.status).toBe('active');
@@ -44,7 +44,7 @@ describe('DARKORIA 12 Seasonal Events Manager', () => {
 
   it('auto-expires after 30 days with EXPIRAÇÃO AUTOMÁTICA and preserves history', () => {
     let state = createInitialSeasonalEventsState(1000);
-    state = activateSeasonalEvent(state, 'chuva_de_estrelas', 'marleymai76@gmail.com', 1000).state;
+    state = activateSeasonalEvent(state, 'chuva_de_estrelas', 'admin-teste@darkoria.example', 1000).state;
 
     const expired = tickSeasonalEvents(state, 1000 + 30 * DAY_MS + 5000);
     expect(expired.events.chuva_de_estrelas.status).toBe('inactive');
@@ -54,14 +54,14 @@ describe('DARKORIA 12 Seasonal Events Manager', () => {
 
   it('renews active events by +30 days and allows manual deactivation with audit reason', () => {
     let state = createInitialSeasonalEventsState(1000);
-    state = activateSeasonalEvent(state, 'tesouros_perdidos', 'marleymai76@gmail.com', 1000).state;
+    state = activateSeasonalEvent(state, 'tesouros_perdidos', 'admin-teste@darkoria.example', 1000).state;
 
-    const renewed = renewSeasonalEvent(state, 'tesouros_perdidos', 'marleymai76@gmail.com', 2000, 30);
+    const renewed = renewSeasonalEvent(state, 'tesouros_perdidos', 'admin-teste@darkoria.example', 2000, 30);
     expect(renewed.ok).toBe(true);
     state = renewed.state;
     expect(state.events.tesouros_perdidos.endsAtMs).toBe(1000 + 60 * DAY_MS);
 
-    const off = deactivateSeasonalEvent(state, 'tesouros_perdidos', 'marleymai76@gmail.com', 3000, 'Manutenção');
+    const off = deactivateSeasonalEvent(state, 'tesouros_perdidos', 'admin-teste@darkoria.example', 3000, 'Manutenção');
     expect(off.ok).toBe(true);
     state = off.state;
     expect(state.events.tesouros_perdidos.status).toBe('inactive');
@@ -72,7 +72,7 @@ describe('DARKORIA 12 Seasonal Events Manager', () => {
   it('supports optional future scheduling without auto-activating unscheduled events', () => {
     let state = createInitialSeasonalEventsState(1000);
     const future = 1000 + 10 * DAY_MS;
-    state = scheduleSeasonalEvent(state, 'festival_dos_reinos', 'marleymai76@gmail.com', future, 30, 1000).state;
+    state = scheduleSeasonalEvent(state, 'festival_dos_reinos', 'admin-teste@darkoria.example', future, 30, 1000).state;
     expect(state.events.festival_dos_reinos.status).toBe('scheduled');
 
     const before = tickSeasonalEvents(state, future - 1000);
@@ -88,7 +88,7 @@ describe('DARKORIA 12 Seasonal Events Manager', () => {
     state = updateSeasonalEventConfig(
       state,
       'torneio_dos_campeoes',
-      'marleymai76@gmail.com',
+      'admin-teste@darkoria.example',
       { customDescription: 'Nova edição especial', durationDays: 15 },
       2000
     ).state;
