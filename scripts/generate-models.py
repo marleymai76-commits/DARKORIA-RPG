@@ -1480,18 +1480,24 @@ def hero_kael():
 
 
 def hero_lunara():
+    # Referência do usuário: elfa de cabelo roxo, armadura escura com
+    # roxo luminoso, gema no peito, capa roxa, orelhas élficas.
     m = build_humanoid(
         "lunara",
-        dict(skin="#EBC39E", primary="#1C2438", secondary="#232B4A",
-             accent="#5B7FB8", dark="#12172A", metal="#8FA3C4",
-             emissive="#6FD3FF", iris="#2E5E8C"),
-        bulk=0.88, cape="#141C33", hood="#1B2440", hair="#D8D4CC",
-        pauldrons=0.8)
+        dict(skin="#EBC39E", primary="#1E1626", secondary="#2A1B3D",
+             accent="#7B3FA8", dark="#120D1A", metal="#6E5A8C",
+             emissive="#C05CFF", iris="#7A3FD1"),
+        bulk=0.88, cape="#2A1440", hair="#6D28B8",
+        pauldrons=0.8, emblem=True)  # emblem = gema luminosa no peito
     _extra_mats(m)
     add_bow(m, m.find("weapon_l"))
-    head = m.find("Head")  # cabelo longo prateado
+    head = m.find("Head")  # cabelo longo roxo + orelhas élficas pontudas
     head.add("hair", xf(ellipsoid(0.095, 0.30, 0.045), t=(0, -0.10, -0.135),
                         rot=(5, 0, 0)))
+    for sd in (1, -1):
+        head.add("skin", xf(cone(0.022, 0.11, seg=8),
+                            t=(sd * 0.115, 0.135, -0.01),
+                            rot=(0, 0, -sd * 68)))
     spine2 = m.find("Spine2")  # aljava com flechas
     spine2.add("dark", xf(cyl(0.055, 0.065, 0.42, seg=8, cap_top=False),
                           t=(0.13, -0.05, -0.21), rot=(14, 0, -10)))
