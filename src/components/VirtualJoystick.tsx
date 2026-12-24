@@ -10,6 +10,28 @@ interface VirtualJoystickProps {
 }
 
 const MAX_RADIUS = 42;
+const RING_SIZE = 100;
+/** Folga mínima entre a borda do anel e a borda da tela/zona. */
+const EDGE_MARGIN = 12;
+
+/**
+ * Mantém o centro do joystick dentro da área segura: o anel inteiro
+ * (raio × escala + margem) nunca fica cortado na borda da tela,
+ * mesmo no modo dinâmico com o toque encostado na lateral.
+ */
+export function clampJoystickOrigin(
+  origin: { x: number; y: number },
+  zone: { width: number; height: number },
+  scale: number
+): { x: number; y: number } {
+  const half = (RING_SIZE / 2) * scale + EDGE_MARGIN;
+  const clampAxis = (value: number, size: number) =>
+    size <= half * 2 ? size / 2 : Math.max(half, Math.min(size - half, value));
+  return {
+    x: clampAxis(origin.x, zone.width),
+    y: clampAxis(origin.y, zone.height),
+  };
+}
 
 export function VirtualJoystick({
   mode,
@@ -56,18 +78,25 @@ export function VirtualJoystick({
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerIdRef.current = e.pointerId;
 
-    const fixedBaseX = side === 'right' ? rect.right - 74 : rect.left + 74;
+    const fixedBaseX = side === 'right' ? rect.right - 80 : rect.left + 80;
     const fixedBaseY = rect.bottom - 86;
     const base =
       mode === 'fixed'
         ? { x: fixedBaseX, y: fixedBaseY }
         : { x: e.clientX, y: e.clientY };
 
-    const localOrigin = { x: base.x - rect.left, y: base.y - rect.top };
+    const localOrigin = clampJoystickOrigin(
+      { x: base.x - rect.left, y: base.y - rect.top },
+      { width: rect.width, height: rect.height },
+      clampedScale
+    );
     originRef.current = localOrigin;
     setOrigin(localOrigin);
     setActive(true);
-    updateFromClient(e.clientX, e.clientY, base);
+    updateFromClient(e.clientX, e.clientY, {
+      x: rect.left + localOrigin.x,
+      y: rect.top + localOrigin.y,
+    });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -109,13 +138,13 @@ export function VirtualJoystick({
       <div
         className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150"
         style={{
-          width: 100,
-          height: 100,
+          width: RING_SIZE,
+          height: RING_SIZE,
           left: active
             ? origin.x
             : side === 'right'
-              ? 'calc(100% - (74px + env(safe-area-inset-right, 0px)))'
-              : 'calc(74px + env(safe-area-inset-left, 0px))',
+              ? 'calc(100% - (80px + env(safe-area-inset-right, 0px)))'
+              : 'calc(80px + env(safe-area-inset-left, 0px))',
           top: active ? origin.y : 'calc(100% - (86px + env(safe-area-inset-bottom, 0px)))',
           opacity: baseIdleOpacity,
           transform: `translate(-50%, -50%) scale(${clampedScale})`,
