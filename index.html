@@ -13,7 +13,8 @@
     <meta name="apple-mobile-web-app-title" content="DARKORIA" />
     <link rel="canonical" href="https://darkoria-rpg.vercel.app/" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/assets/images/darkoria_official_home_bg_1795430454058.jpg" />
+    <link rel="apple-touch-icon" href="/assets/images/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/images/icon-192.png" />
     <title>DARKORIA — RPG de Ação 3D Multiplayer</title>
     <meta
       name="description"
@@ -118,14 +119,6 @@
     </div>
     <script>
       (function () {
-        if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
-          navigator.serviceWorker.getRegistrations().then(function (regs) {
-            for (var i = 0; i < regs.length; i++) {
-              regs[i].unregister().catch(function () {});
-            }
-          }).catch(function () {});
-        }
-
         function showBootRecovery(reason) {
           if (window.__DARKORIA_MOUNTED__) return;
           var root = document.getElementById('root');

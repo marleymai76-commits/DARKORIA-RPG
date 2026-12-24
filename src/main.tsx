@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import './index.css';
 
 declare global {
@@ -10,13 +11,6 @@ declare global {
 }
 
 window.__DARKORIA_MOUNTED__ = true;
-
-if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
-  void navigator.serviceWorker
-    .getRegistrations()
-    .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
-    .catch(() => {});
-}
 
 window.addEventListener('vite:preloadError', () => {
   try {
@@ -36,6 +30,7 @@ if (rootElement) {
   createRoot(rootElement).render(
     <ErrorBoundary>
       <App />
+      <PwaInstallPrompt />
     </ErrorBoundary>
   );
 }
