@@ -28,6 +28,7 @@ import { registerMonetizationRoutes } from './src/server/monetizationRoutes.ts';
 import { registerPlayBillingRoutes } from './src/server/playBillingRoutes.ts';
 import { registerPremiumEconomyRoutes } from './src/server/premiumEconomyRoutes.ts';
 import { registerSeasonalEventsRoutes } from './src/server/seasonalEventsRoutes.ts';
+import { registerReferralRoutes } from './src/server/referralRoutes.ts';
 import type { SeasonalEventsBroadcastPayload } from './src/data/globalEventLocations.ts';
 import {
   BLACKSMITH_RECIPE_MAP,
@@ -836,7 +837,12 @@ async function fetchGoogleSecureTokenCerts(forceRefresh = false): Promise<Record
 
 async function verifyFirebaseIdToken(
   idToken: string
-): Promise<{ uid: string; email?: string; emailVerified?: boolean } | null> {
+): Promise<{
+  uid: string;
+  email?: string;
+  emailVerified?: boolean;
+  authTimeSec?: number;
+} | null> {
   if (typeof idToken !== 'string') return null;
   const parts = idToken.split('.');
   if (parts.length !== 3) return null;
@@ -873,6 +879,7 @@ async function verifyFirebaseIdToken(
       iat?: unknown;
       email?: unknown;
       email_verified?: unknown;
+      auth_time?: unknown;
     };
     const nowSec = Math.floor(Date.now() / 1000);
     if (
@@ -893,6 +900,8 @@ async function verifyFirebaseIdToken(
       uid: payload.sub,
       email: typeof payload.email === 'string' ? payload.email : undefined,
       emailVerified: Boolean(payload.email_verified),
+      authTimeSec:
+        typeof payload.auth_time === 'number' ? payload.auth_time : undefined,
     };
   } catch {
     return null;
@@ -1149,6 +1158,20 @@ async function startServer() {
   });
 
   adminController.mountRoutes(app);
+  registerReferralRoutes(app, {
+    verifyFirebaseIdToken,
+    creditInviter: ({ playerId, coins, crystals }) => {
+      if (!isValidPlayerId(playerId)) return null;
+      const wallet = getOrCreateEconomyWallet(playerId);
+      wallet.coins = Math.min(10_000_000, wallet.coins + Math.max(0, Math.round(coins)));
+      wallet.crystals = Math.min(
+        1_000_000,
+        wallet.crystals + Math.max(0, Math.round(crystals))
+      );
+      schedulePersistState();
+      return { coins: wallet.coins, crystals: wallet.crystals };
+    },
+  });
   registerMonetizationRoutes(app, { verifyFirebaseIdToken });
 
   let premiumEconomyController: ReturnType<typeof registerPremiumEconomyRoutes> | null = null;

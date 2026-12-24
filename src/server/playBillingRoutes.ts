@@ -9,8 +9,8 @@ import {
   type PlayBillingProductConfig,
   type PlayProductId,
 } from '../data/playBillingCatalog.ts';
+import { isAdminEmail } from './adminAuth.ts';
 
-export const PRIMARY_BILLING_ADMIN_EMAIL = 'marleymai76@gmail.com';
 
 export type PlayPurchaseStatus =
   | 'PURCHASED'
@@ -419,7 +419,7 @@ export function registerPlayBillingRoutes(app: Express, options: PlayBillingRout
   ): Promise<{ uid: string; email: string } | null> => {
     const user = await requireAuth(req, res);
     if (!user) return null;
-    if (user.email !== PRIMARY_BILLING_ADMIN_EMAIL || !user.emailVerified) {
+    if (!isAdminEmail(user.email) || !user.emailVerified) {
       res.status(403).json({
         ok: false,
         error: 'admin_only',

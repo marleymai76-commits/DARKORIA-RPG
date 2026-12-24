@@ -144,7 +144,7 @@ describe('DARKORIA Global Seasonal Events Sync & Visual Indicators', () => {
     seasonalHandle = registerSeasonalEventsRoutes(app, {
       verifyFirebaseIdToken: async (token) => {
         if (token === 'admin-token') {
-          return { uid: 'admin_1', email: 'marleymai76@gmail.com', admin: true };
+          return { uid: 'admin_1', email: 'admin-teste@darkoria.example', admin: true };
         }
         return null;
       },
@@ -508,7 +508,7 @@ describe('DARKORIA Global Seasonal Events Sync & Visual Indicators', () => {
     const seeded = activateSeasonalEvent(
       createInitialSeasonalEventsState(now),
       'invasao_das_chamas',
-      'marleymai76@gmail.com',
+      'admin-teste@darkoria.example',
       now,
       30
     ).state;

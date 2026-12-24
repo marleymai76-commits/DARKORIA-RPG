@@ -14,7 +14,8 @@ import {
 import { HERO_MAP } from '../data/heroes';
 import { getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { isAdminUser, resendVerificationEmail } from '../services/firebase';
+import { resendVerificationEmail } from '../services/firebase';
+import { useIsAdminVerified } from '../hooks/useIsAdminVerified';
 import { PlayerProfile } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
@@ -42,6 +43,7 @@ export function SplashScreen({
   authError = null,
 }: SplashScreenProps) {
   const [photoFailed, setPhotoFailed] = useState(false);
+  const isAdmin = useIsAdminVerified(firebaseUser);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
@@ -171,7 +173,7 @@ export function SplashScreen({
                     <Cloud className="w-3.5 h-3.5" />
                     <span>Conta sincronizada na nuvem</span>
                   </div>
-                  {isAdminUser(firebaseUser) && (
+                  {isAdmin && (
                     <div className="inline-flex items-center gap-1.5 text-xs text-amber-300 font-bold">
                       <ShieldCheck className="w-3.5 h-3.5" />
                       <span>Administrador de Darkoria</span>

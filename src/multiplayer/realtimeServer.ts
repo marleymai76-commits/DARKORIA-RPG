@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { createDefaultPubSubAdapter } from './pubsubAdapter.ts';
+import { filterChatText, isChatSpam } from '../services/chatFilter.ts';
 
 export function buildMapRoomKey(x: number, y: number): string {
   const cx = Math.max(-3, Math.min(3, Math.round(Number(x) || 0)));
@@ -152,6 +153,7 @@ interface ServerClient {
   mapMountAltitude?: number;
   status: 'lobby' | 'in_room' | 'in_match';
   lastChatAt: number;
+  lastChatText?: string;
   lastHitAt: number;
   lastPvpHitAt: number;
   lastDragonSkillAt: Record<DragonSkillSlot, number>;
@@ -759,9 +761,27 @@ export function attachRealtimeMultiplayerServer(
           return;
         }
         if (now - client.lastChatAt < 380) return;
-        const text = sanitizeText(msg.text, 180, '');
+        const rawText = sanitizeText(msg.text, 180, '');
+        if (!rawText) return;
+        const text = filterChatText(rawText).text;
         if (!text) return;
+        if (
+          isChatSpam(
+            client.lastChatText
+              ? { text: client.lastChatText, atMs: client.lastChatAt }
+              : null,
+            text,
+            now
+          )
+        ) {
+          sendJson(ws, {
+            type: 'error',
+            message: 'Mensagem repetida detectada. Aguarde um pouco para repetir.',
+          });
+          return;
+        }
         client.lastChatAt = now;
+        client.lastChatText = text;
         const channelRaw = typeof msg.channel === 'string' ? msg.channel : 'local';
         const channel: 'local' | 'global' | 'guild' =
           channelRaw === 'global' || channelRaw === 'guild' ? channelRaw : 'local';
@@ -906,9 +926,27 @@ export function attachRealtimeMultiplayerServer(
           sendJson(ws, { type: 'error', message: 'Aguarde um instante antes de enviar outra mensagem.' });
           return;
         }
-        const text = sanitizeText(msg.text, 220);
+        const rawText = sanitizeText(msg.text, 220);
+        if (!rawText) return;
+        const text = filterChatText(rawText).text;
         if (!text) return;
+        if (
+          isChatSpam(
+            client.lastChatText
+              ? { text: client.lastChatText, atMs: client.lastChatAt }
+              : null,
+            text,
+            now
+          )
+        ) {
+          sendJson(ws, {
+            type: 'error',
+            message: 'Mensagem repetida detectada. Aguarde um pouco para repetir.',
+          });
+          return;
+        }
         client.lastChatAt = now;
+        client.lastChatText = text;
 
         const channel: 'global' | 'room' = msg.channel === 'room' && client.roomId ? 'room' : 'global';
         const chatMsg: ChatMessage = {

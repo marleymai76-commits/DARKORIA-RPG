@@ -5,8 +5,8 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import type { RealtimeAdminSnapshot } from '../multiplayer/realtimeServer.ts';
+import { hasAdminEmailsConfigured, isAdminEmail } from './adminAuth.ts';
 
-export const PRIMARY_ADMIN_EMAIL = 'marleymai76@gmail.com';
 
 export interface AdminAuditEntry {
   id: string;
@@ -91,13 +91,13 @@ const EXCLUDED_NAMES: ReadonlySet<string> = new Set([
   'dist',
   'build',
   '.data',
-  'Jps@45250505',
   '.darkoria_admin_state.json',
   '.darkoria_server_state.json',
   'darkoria-server-state.json',
   'darkoria-premium-economy.json',
   'play_billing_ledger.json',
   'seasonal-events.json',
+  'referral-state.json',
   'session.secret',
 ]);
 
@@ -141,6 +141,12 @@ function formatDateTag(d = new Date()): string {
 }
 
 export function createAdminController(deps: AdminRouteDeps) {
+  if (!hasAdminEmailsConfigured()) {
+    console.warn(
+      '[admin] DARKORIA_ADMIN_EMAILS nao configurada: nenhum e-mail e admin ' +
+        '(apenas documento admins/{uid} no Firestore). Configure no host para usar o painel.'
+    );
+  }
   const stateFilePath = path.resolve(deps.projectRoot, '.darkoria_admin_state.json');
   const adminDocCache = new Map<string, { allowed: boolean; expiresAt: number }>();
 
@@ -185,7 +191,7 @@ export function createAdminController(deps: AdminRouteDeps) {
     const entry: AdminAuditEntry = {
       id: `log_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
       timestamp: new Date().toISOString(),
-      adminEmail: sanitize(admin.email, 120, PRIMARY_ADMIN_EMAIL),
+      adminEmail: sanitize(admin.email, 120, 'admin'),
       adminUid: sanitize(admin.uid, 128),
       action: sanitize(action, 80, 'UNKNOWN'),
       target: sanitize(target, 120, '-'),
@@ -258,12 +264,9 @@ export function createAdminController(deps: AdminRouteDeps) {
     }
 
     const normalizedEmail = decoded.email.trim().toLowerCase();
-    const extraAdminEmails = (process.env.DARKORIA_ADMIN_EMAILS ?? '')
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    let authorized =
-      normalizedEmail === PRIMARY_ADMIN_EMAIL || extraAdminEmails.includes(normalizedEmail);
+    // Admin só por DARKORIA_ADMIN_EMAILS (sem env = ninguém por e-mail)
+    // ou pelo documento admins/{uid} no Firestore.
+    let authorized = isAdminEmail(normalizedEmail);
     if (!authorized) {
       authorized = await checkFirestoreAdminDoc(decoded.uid, token);
     }
