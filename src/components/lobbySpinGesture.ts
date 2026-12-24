@@ -46,6 +46,13 @@ export const SPIN_TAP_MAX_MOVE_PX = 10;
 export const SPIN_TAP_MAX_DURATION_MS = 300;
 /** Abaixo disto a posição conta como frontal (dica/botão somem). */
 export const SPIN_FRONTAL_EPSILON = 0.04;
+/**
+ * Botão "Voltar à arte" só aparece visivelmente fora da frontal: com
+ * epsilon pequeno ele surgia já na arte frontal (relato 2026-12-24).
+ */
+export const SPIN_RETURN_BUTTON_THRESHOLD = 0.35;
+/** Inércia terminando perto da frontal encaixa nela em vez de parar torto. */
+export const SPIN_SNAP_TO_FRONTAL = 0.12;
 
 export function clampAnglePosition(position: number): number {
   return Math.min(MAX_ANGLE_POSITION, Math.max(MIN_ANGLE_POSITION, position));

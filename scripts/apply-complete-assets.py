@@ -123,6 +123,14 @@ runpy.run_path(
     os.path.join("scripts", "generate-pwa-icons.py"), run_name="__main__"
 )
 
+# 5b. Variantes leves das artes do lobby p/ celular (lobby_*_m.webp, 640px):
+# metade do peso/bitmap das cenas 864x1536, para a troca de herói e o giro
+# não travarem em aparelho fraco. O código cai para a arte cheia se a
+# variante ainda não existir.
+runpy.run_path(
+    os.path.join("scripts", "generate-lobby-mobile-art.py"), run_name="__main__"
+)
+
 # 6. Verificações finais (falha alto)
 # >= 24: as artes do lobby (lobby_*.webp) também moram nesta pasta.
 webps = [n for n in os.listdir(images_dir) if n.endswith(".webp")]

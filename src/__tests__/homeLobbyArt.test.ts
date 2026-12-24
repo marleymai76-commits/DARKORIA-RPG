@@ -3,10 +3,12 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   getLobbyArtAngleUrl,
+  getLobbyArtMobileUrl,
   getLobbyArtUrl,
   getNextLobbyArtHeroId,
   LOBBY_ART_URLS,
   resolveLobbyEmberCount,
+  shouldUseLobbyMobileArt,
 } from '../components/HomeLobbyArt';
 import { HEROES } from '../data/heroes';
 import type { HeroId } from '../types/game';
@@ -112,5 +114,30 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     // complete/naturalWidth no ref e nunca esconder a frontal atrás disso.
     expect(artSrc).toContain('img.complete && img.naturalWidth > 0');
     expect(artSrc).not.toContain('opacity={currentLoaded ? 1 : 0}');
+  });
+
+  it('variante leve do celular: _m.webp em tela estreita, cheia no preset alto', () => {
+    expect(getLobbyArtMobileUrl('/assets/images/lobby_lunara.webp')).toBe(
+      '/assets/images/lobby_lunara_m.webp'
+    );
+    expect(getLobbyArtMobileUrl('/assets/images/lobby_lunara_e1.webp')).toBe(
+      '/assets/images/lobby_lunara_e1_m.webp'
+    );
+    expect(shouldUseLobbyMobileArt(390, 'auto')).toBe(true);
+    expect(shouldUseLobbyMobileArt(390, 'mobile_eco')).toBe(true);
+    expect(shouldUseLobbyMobileArt(390, 'high')).toBe(false);
+    expect(shouldUseLobbyMobileArt(1280, 'auto')).toBe(false);
+    const artSrc = fs.readFileSync(
+      path.resolve('src/components/HomeLobbyArt.tsx'),
+      'utf8'
+    );
+    // Pré-carga não compete com a seleção; botão só fora da frontal.
+    expect(artSrc).toContain('1600');
+    const stageSrc = fs.readFileSync(
+      path.resolve('src/components/LobbySpinArtStage.tsx'),
+      'utf8'
+    );
+    expect(stageSrc).toContain('SPIN_RETURN_BUTTON_THRESHOLD');
+    expect(stageSrc).toContain('setPreloadAngles(false)');
   });
 });
