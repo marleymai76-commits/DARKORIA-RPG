@@ -2558,7 +2558,7 @@ export function GameplayScreen({
             <div className="rounded-md bg-[#0B0714]/55 border border-amber-400/25 px-1.5 py-0.5 text-right shadow-sm">
               <div className="flex items-baseline justify-end gap-1 leading-none">
                 <span
-                  className={`font-display text-[11px] sm:text-sm font-black tracking-tight ${
+                  className={`font-display text-[10px] sm:text-[12px] font-black tracking-tight ${
                     hud.combo.count >= 50
                       ? 'text-fuchsia-300'
                       : hud.combo.count >= 30
@@ -2570,7 +2570,7 @@ export function GameplayScreen({
                 >
                   {hud.combo.count}X
                 </span>
-                <span className="font-display text-[8px] font-bold tracking-wide text-amber-200/85 uppercase whitespace-nowrap">
+                <span className="font-display text-[7.5px] font-bold tracking-wide text-amber-200/85 uppercase whitespace-nowrap">
                   {hud.combo.tierLabel}
                 </span>
               </div>

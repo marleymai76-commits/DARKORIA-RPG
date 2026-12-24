@@ -198,11 +198,11 @@ export const TopCombatHeader = memo(function TopCombatHeader({
           {/* Hero Name + HP + XP Bars */}
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline justify-between gap-1 mb-0.5 sm:mb-1 leading-tight">
-              <span className="hidden min-[360px]:block font-display text-[10px] sm:text-[13px] font-bold text-amber-100 tracking-wide truncate leading-tight">
+              <span className="hidden min-[360px]:block font-display text-[9.5px] sm:text-[11.5px] font-bold text-amber-100 tracking-wide truncate leading-tight">
                 {heroName}
               </span>
               <span
-                className={`font-mono-num text-[9.5px] sm:text-[11px] font-semibold shrink-0 leading-tight ${
+                className={`font-mono-num text-[9px] sm:text-[10px] font-semibold shrink-0 leading-tight ${
                   isLowHp ? 'text-red-300' : 'text-slate-200'
                 }`}
               >
@@ -254,7 +254,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
                   )}
                 </div>
               </div>
-              <span className="hidden sm:inline font-mono-num text-[9px] sm:text-[10px] text-sky-200/90 shrink-0">
+              <span className="hidden sm:inline font-mono-num text-[8.5px] sm:text-[9px] text-sky-200/90 shrink-0">
                 {xp}/{xpToNext}
               </span>
             </div>
@@ -283,7 +283,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
                 <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
               )}
               <span
-                className={`font-mono-num text-[10px] sm:text-xs font-bold tracking-tight leading-none whitespace-nowrap ${
+                className={`font-mono-num text-[9.5px] sm:text-[11px] font-bold tracking-tight leading-none whitespace-nowrap ${
                   openWorldIsSafeZone ? 'text-emerald-200' : 'text-amber-100'
                 }`}
               >
@@ -299,7 +299,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
 
             <div className="flex items-center gap-1 sm:gap-1.5" title="Jogadores neste quadrante">
               <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
-              <span className="font-mono-num text-[10.5px] sm:text-sm font-bold text-sky-100 leading-none whitespace-nowrap">
+              <span className="font-mono-num text-[10px] sm:text-[12px] font-bold text-sky-100 leading-none whitespace-nowrap">
                 {Math.max(1, openWorldPlayersInMap ?? 1)}
               </span>
             </div>
@@ -308,7 +308,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
           <>
             {isSurvival && (
               <>
-                <span className="font-display text-[9px] sm:text-xs font-extrabold tracking-wider text-orange-300 whitespace-nowrap">
+                <span className="font-display text-[8.5px] sm:text-[11px] font-extrabold tracking-wider text-orange-300 whitespace-nowrap">
                   O{survivalWave ?? 1}
                 </span>
                 <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
@@ -321,7 +321,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
                 }`}
               />
               <span
-                className={`font-mono-num text-[10.5px] sm:text-sm font-bold tracking-tight leading-none whitespace-nowrap ${
+                className={`font-mono-num text-[10px] sm:text-[12px] font-bold tracking-tight leading-none whitespace-nowrap ${
                   isFinalSeconds ? 'text-red-200' : 'text-amber-100'
                 }`}
               >
@@ -333,7 +333,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
 
             <div className="flex items-center gap-1 sm:gap-1.5">
               <Skull className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
-              <span className="font-mono-num text-[10.5px] sm:text-sm font-bold text-slate-100 leading-none whitespace-nowrap">
+              <span className="font-mono-num text-[10px] sm:text-[12px] font-bold text-slate-100 leading-none whitespace-nowrap">
                 {kills}
               </span>
             </div>
@@ -345,7 +345,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
             <span className="w-px h-3.5 sm:h-4 bg-purple-400/25 shrink-0" aria-hidden="true" />
             <div className="flex items-center gap-0.5 text-amber-300">
               <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className="font-mono-num text-[10px] sm:text-xs font-bold leading-none whitespace-nowrap">
+              <span className="font-mono-num text-[9.5px] sm:text-[10px] font-bold leading-none whitespace-nowrap">
                 {shieldActiveSec.toFixed(0)}s
               </span>
             </div>
@@ -358,7 +358,7 @@ export const TopCombatHeader = memo(function TopCombatHeader({
         <div className="pointer-events-auto shrink-0 flex items-center gap-1.5">
           {showFpsCounter && (
             <div
-              className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[11px] font-bold leading-none whitespace-nowrap ${
+              className={`hidden sm:block darkoria-panel px-2 py-1 rounded-lg border font-mono-num text-[10px] font-bold leading-none whitespace-nowrap ${
                 fps >= 48
                   ? 'border-emerald-400/50 text-emerald-300'
                   : fps >= 26
@@ -540,7 +540,7 @@ export const BossAndRaidBanner = memo(function BossAndRaidBanner({
                         : 'text-amber-400'
                   }`}
                 />
-                <span className="font-display text-[10px] sm:text-xs font-bold text-red-100 truncate">
+                <span className="font-display text-[9.5px] sm:text-[11px] font-bold text-red-100 truncate">
                   {bossActive.name}
                 </span>
                 <span
@@ -846,7 +846,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
         <div className="darkoria-panel rounded-lg border border-amber-400/35 bg-black/35 px-1.5 py-0.5 max-w-[205px] sm:max-w-[300px] flex flex-col gap-0.5">
           <div className="flex items-center gap-1 min-w-0">
             <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-            <span className="font-display text-[10px] font-bold text-amber-100 truncate leading-tight">
+            <span className="font-display text-[9px] font-bold text-amber-100 truncate leading-tight">
               {campaignStage.objectiveCompleted
                 ? `${campaignStage.stageName} ✓`
                 : `${campaignStage.objectiveLabel} (${campaignStage.objectiveProgress}/${campaignStage.objectiveTarget})`}
@@ -890,7 +890,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
       ) : expedition ? (
         <div className="darkoria-panel rounded-lg border border-amber-500/25 bg-black/35 px-1.5 py-0.5 max-w-[205px] sm:max-w-[300px] flex items-center gap-1.5">
           <Compass className="w-3 h-3 text-amber-400 shrink-0" />
-          <span className="font-display text-[10px] font-bold text-amber-100 truncate">
+          <span className="font-display text-[9px] font-bold text-amber-100 truncate">
             {expedition.eggCollectedThisMatch
               ? `${expedition.eggName} Recuperado!`
               : expedition.eggManifested
@@ -905,7 +905,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
           </span>
         </div>
       ) : isSurvival || chestsTotal > 0 ? (
-        <div className="darkoria-panel rounded-lg border border-amber-500/25 bg-black/35 px-1.5 py-0.5 max-w-[190px] sm:max-w-[300px] flex items-center gap-1.5 text-[10px] text-amber-100">
+        <div className="darkoria-panel rounded-lg border border-amber-500/25 bg-black/35 px-1.5 py-0.5 max-w-[190px] sm:max-w-[300px] flex items-center gap-1.5 text-[9px] text-amber-100">
           {isSurvival ? (
             <>
               <Flame className="w-3 h-3 text-orange-400 shrink-0" />
@@ -998,7 +998,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
                   onTriggerDragonCommand();
                 }
               }}
-              className={`darkoria-panel rounded-md border bg-black/35 px-1.5 py-0.5 text-[9px] sm:text-[10px] flex items-center gap-1 leading-tight transition-all ${
+              className={`darkoria-panel rounded-md border bg-black/35 px-1.5 py-0.5 text-[9px] sm:text-[9px] flex items-center gap-1 leading-tight transition-all ${
                 hasActiveTimedDragonBuff
                   ? 'opacity-100 cursor-pointer shadow-[0_0_10px_rgba(251,191,36,0.3)]'
                   : companion.commandReady
@@ -1630,7 +1630,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
           }
         >
           <BasicAttackIcon className="w-6 h-6 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
-          <span className="font-display text-[9px] font-extrabold tracking-wider text-amber-50 leading-none mt-0.5">
+          <span className="font-display text-[8px] font-extrabold tracking-wider text-amber-50 leading-none mt-0.5">
             {basicStep === 3 ? 'FINAL!' : isTwoHand ? 'ATQ/MIRA' : 'ATAQUE'}
           </span>
           {ultimateSkill && (
