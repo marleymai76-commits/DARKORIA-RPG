@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HEROES, HERO_MAP } from '../data/heroes';
 import type { GameSettings, HeroId } from '../types/game';
+import {
+  angleBlendWeights,
+  LOBBY_ART_ANGLE_KEYS,
+  type LobbyArtAngleKey,
+} from './lobbySpinGesture';
 
 /**
  * Arte pintada do lobby, uma cena por herói.
@@ -15,7 +20,15 @@ import type { GameSettings, HeroId } from '../types/game';
  *
  * As artes são referenciadas por URL pública (string), nunca por import:
  * o build não quebra enquanto os arquivos ainda não existem — nesse caso o
- * `onError` avisa o MainMenu, que cai para a cena 3D atual (HomeHallStage3D).
+ * `onError` avisa o MainMenu, que mostra o fundo gótico (sem cena 3D no
+ * lobby; o 3D continua em gameplay).
+ *
+ * Giro com arte: além da frontal, cada herói tem a mesma cena em
+ * três-quartos e perfil dos dois lados, para o arrasto girar o personagem
+ * sem sair da arte pintada:
+ *   lobby_<heroi>_e1.webp (3/4 esquerda)  lobby_<heroi>_e2.webp (perfil esq.)
+ *   lobby_<heroi>_d1.webp (3/4 direita)   lobby_<heroi>_d2.webp (perfil dir.)
+ * Ângulo ausente/falho degrada para a frontal, sem quebrar o lobby.
  */
 export const LOBBY_ART_URLS: Record<HeroId, string> = {
   kael: '/assets/images/lobby_kael.webp',
@@ -26,6 +39,24 @@ export const LOBBY_ART_URLS: Record<HeroId, string> = {
 };
 
 const FALLBACK_HERO_ID: HeroId = 'kael';
+
+/** Sufixo de arquivo de cada ângulo (frontal = arquivo base, sem sufixo). */
+const ANGLE_FILE_SUFFIX: Record<LobbyArtAngleKey, string> = {
+  e2: '_e2',
+  e1: '_e1',
+  frontal: '',
+  d1: '_d1',
+  d2: '_d2',
+};
+
+/** URL da arte de um ângulo do herói (frontal = `getLobbyArtUrl`). */
+export function getLobbyArtAngleUrl(
+  heroId: HeroId,
+  angle: LobbyArtAngleKey
+): string {
+  const base = getLobbyArtUrl(heroId);
+  return base.replace(/\.webp$/, `${ANGLE_FILE_SUFFIX[angle]}.webp`);
+}
 
 /** URL da arte do herói; ids desconhecidos caem para a arte padrão. */
 export function getLobbyArtUrl(heroId: HeroId): string {
@@ -81,8 +112,11 @@ const EMBER_FIELD: EmberSpec[] = Array.from({ length: 18 }, (_, i) => ({
 }));
 
 interface ArtLayerProps {
-  heroId: HeroId;
-  visible: boolean;
+  url: string;
+  /** Opacidade da camada (crossfade entre heróis/ângulos). */
+  opacity: number;
+  /** Parallax horizontal leve (px) conforme o giro. */
+  parallaxPx?: number;
   onLoad?: () => void;
   onError?: () => void;
 }
@@ -95,12 +129,17 @@ interface ArtLayerProps {
  * isso a arte entra inteira (contain) sobre um preenchimento desfocado
  * dela mesma, que cobre as laterais.
  */
-function ArtLayer({ heroId, visible, onLoad, onError }: ArtLayerProps) {
-  const url = getLobbyArtUrl(heroId);
+function ArtLayer({ url, opacity, parallaxPx = 0, onLoad, onError }: ArtLayerProps) {
   return (
     <div
-      className="absolute inset-0 transition-opacity duration-700 ease-out"
-      style={{ opacity: visible ? 1 : 0 }}
+      className="absolute inset-0"
+      style={{
+        opacity,
+        transform:
+          parallaxPx !== 0
+            ? `translateX(${parallaxPx}px) scale(1.03)`
+            : undefined,
+      }}
     >
       {/* Preenchimento lateral desfocado (só paisagem/desktop) */}
       <img
@@ -129,15 +168,64 @@ function ArtLayer({ heroId, visible, onLoad, onError }: ArtLayerProps) {
 export interface HomeLobbyArtProps {
   heroId: HeroId;
   performanceMode: GameSettings['performanceMode'];
-  /** Chamado quando a arte do herói falha ao carregar (ex.: arquivo ausente). */
+  /**
+   * Posição contínua do giro com arte: -2 perfil esquerda, -1 três-quartos
+   * esquerda, 0 frontal, 1 três-quartos direita, 2 perfil direita.
+   */
+  anglePosition?: number;
+  /**
+   * Pré-carregar os ângulos do herói selecionado. O MainMenu só liga no
+   * primeiro arrasto, para não pesar o carregamento inicial do lobby.
+   */
+  preloadAngles?: boolean;
+  /** Chamado quando a arte frontal falha ao carregar (ex.: arquivo ausente). */
   onArtError?: (heroId: HeroId) => void;
 }
 
-export function HomeLobbyArt({ heroId, performanceMode, onArtError }: HomeLobbyArtProps) {
+export function HomeLobbyArt({
+  heroId,
+  performanceMode,
+  anglePosition = 0,
+  preloadAngles = false,
+  onArtError,
+}: HomeLobbyArtProps) {
   // Última arte que terminou de carregar: fica por baixo durante a troca de
   // herói para o crossfade não piscar o fundo vazio.
   const [loadedHeroId, setLoadedHeroId] = useState<HeroId | null>(null);
   const currentLoaded = loadedHeroId === heroId;
+  // Ângulos já carregados/falhos por herói: ângulo que ainda não carregou
+  // ou falhou não entra no crossfade — a frontal segue visível por baixo.
+  const [loadedAngles, setLoadedAngles] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [failedAngles, setFailedAngles] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const angleLoadStartedRef = useRef<Set<string>>(new Set());
+
+  // Pré-carrega os 4 ângulos do herói selecionado sob demanda (primeiro
+  // arrasto). Respeita economia de dados; falha só marca o ângulo como
+  // indisponível e o giro degrada para a frontal naquele lado.
+  useEffect(() => {
+    if (!preloadAngles || typeof window === 'undefined') return;
+    const saveData = (
+      navigator as Navigator & { connection?: { saveData?: boolean } }
+    ).connection?.saveData;
+    if (saveData) return;
+    for (const angle of LOBBY_ART_ANGLE_KEYS) {
+      if (angle === 'frontal') continue;
+      const key = `${heroId}:${angle}`;
+      if (angleLoadStartedRef.current.has(key)) continue;
+      angleLoadStartedRef.current.add(key);
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () =>
+        setLoadedAngles((prev) => new Set(prev).add(key));
+      img.onerror = () =>
+        setFailedAngles((prev) => new Set(prev).add(key));
+      img.src = getLobbyArtAngleUrl(heroId, angle);
+    }
+  }, [preloadAngles, heroId]);
 
   // Pré-carrega a arte do próximo herói depois que a atual já apareceu,
   // sem competir com ela nem bloquear a UI. Respeita o modo economia de
@@ -175,15 +263,36 @@ export function HomeLobbyArt({ heroId, performanceMode, onArtError }: HomeLobbyA
       />
 
       {loadedHeroId && loadedHeroId !== heroId && (
-        <ArtLayer heroId={loadedHeroId} visible />
+        <ArtLayer url={getLobbyArtUrl(loadedHeroId)} opacity={1} />
       )}
+      {/* Frontal: base do giro, sempre por baixo dos ângulos. */}
       <ArtLayer
         key={heroId}
-        heroId={heroId}
-        visible={currentLoaded}
+        url={getLobbyArtUrl(heroId)}
+        opacity={currentLoaded ? 1 : 0}
+        parallaxPx={anglePosition * -6}
         onLoad={() => setLoadedHeroId(heroId)}
         onError={() => onArtError?.(heroId)}
       />
+      {/* Ângulos do giro: crossfade entre vizinhos conforme a posição.
+          Só entram os já carregados; o resto degrada para a frontal. */}
+      {currentLoaded &&
+        LOBBY_ART_ANGLE_KEYS.filter((angle) => angle !== 'frontal').map(
+          (angle) => {
+            const key = `${heroId}:${angle}`;
+            if (!loadedAngles.has(key) || failedAngles.has(key)) return null;
+            const weight = angleBlendWeights(anglePosition)[angle] ?? 0;
+            if (weight <= 0) return null;
+            return (
+              <ArtLayer
+                key={key}
+                url={getLobbyArtAngleUrl(heroId, angle)}
+                opacity={weight}
+                parallaxPx={anglePosition * -6}
+              />
+            );
+          }
+        )}
 
       {/* Brasas leves (CSS; desligadas em mobile_eco e reduced-motion) */}
       {embers.length > 0 && (

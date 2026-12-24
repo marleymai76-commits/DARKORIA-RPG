@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  getLobbyArtAngleUrl,
   getLobbyArtUrl,
   getNextLobbyArtHeroId,
   LOBBY_ART_URLS,
@@ -62,21 +63,29 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     expect(resolveLobbyEmberCount('auto')).toBeGreaterThan(0);
   });
 
-  it('MainMenu usa a arte como padrão e mantém a cena 3D lazy só como fallback', () => {
+  it('ângulos do giro seguem lobby_<heroi>_<e1|e2|d1|d2>.webp', () => {
+    for (const hero of HEROES) {
+      expect(getLobbyArtAngleUrl(hero.id, 'frontal')).toBe(
+        `/assets/images/lobby_${hero.id}.webp`
+      );
+      for (const angle of ['e1', 'e2', 'd1', 'd2'] as const) {
+        expect(getLobbyArtAngleUrl(hero.id, angle)).toBe(
+          `/assets/images/lobby_${hero.id}_${angle}.webp`
+        );
+      }
+    }
+  });
+
+  it('MainMenu usa a arte com giro por ângulos, sem cena 3D no lobby', () => {
     const mainMenuSrc = fs.readFileSync(
       path.resolve('src/components/MainMenu.tsx'),
       'utf8'
     );
     expect(mainMenuSrc).toContain('<HomeLobbyArt');
     expect(mainMenuSrc).toContain('heroId={profile.selectedHeroId}');
-    expect(mainMenuSrc).toContain('onArtError={setLobbyArtFailedHeroId}');
-    expect(mainMenuSrc).toContain(
-      'lobbyArtFailedHeroId === profile.selectedHeroId'
-    );
-    // Fallback 3D continua em chunk lazy (Three.js fora do bundle inicial).
-    expect(mainMenuSrc).toContain("import('./HomeHallStage3D')");
-    expect(mainMenuSrc).not.toMatch(
-      /import\s*\{[^}]*HomeHallStage3D[^}]*\}\s*from/
-    );
+    expect(mainMenuSrc).toContain('anglePosition={anglePosition}');
+    expect(mainMenuSrc).toContain('preloadAngles={preloadAngles}');
+    // Sem entrada da cena 3D no lobby; o 3D continua em gameplay.
+    expect(mainMenuSrc).not.toContain('HomeHallStage3D');
   });
 });
