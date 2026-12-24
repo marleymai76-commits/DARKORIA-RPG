@@ -1,4 +1,4 @@
-`.github/workflows/gerar-assets.yml`
+.github/workflows/gerar-assets.yml`
 name: Gerar assets (WebP + modelos GLB)
 
 # Gera os binários do jogo a partir dos scripts versionados e commita o
