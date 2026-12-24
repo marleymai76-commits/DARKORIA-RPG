@@ -79,7 +79,7 @@ export function VirtualJoystick({
     pointerIdRef.current = e.pointerId;
 
     const fixedBaseX = side === 'right' ? rect.right - 80 : rect.left + 80;
-    const fixedBaseY = rect.bottom - 86;
+    const fixedBaseY = rect.bottom - 72;
     const base =
       mode === 'fixed'
         ? { x: fixedBaseX, y: fixedBaseY }
@@ -145,7 +145,7 @@ export function VirtualJoystick({
             : side === 'right'
               ? 'calc(100% - (80px + env(safe-area-inset-right, 0px)))'
               : 'calc(80px + env(safe-area-inset-left, 0px))',
-          top: active ? origin.y : 'calc(100% - (86px + env(safe-area-inset-bottom, 0px)))',
+          top: active ? origin.y : 'calc(100% - (72px + env(safe-area-inset-bottom, 0px)))',
           opacity: baseIdleOpacity,
           transform: `translate(-50%, -50%) scale(${clampedScale})`,
           background: active

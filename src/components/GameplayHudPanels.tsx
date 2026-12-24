@@ -1201,6 +1201,14 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
     active: false,
   });
   const [defending, setDefending] = useState(false);
+  // Layout de 4 botões: habilidade secundária alterna entre slots 2 e 3
+  // (toque dispara a exibida; toque longo troca). Suprema vai no ATQ.
+  const [altSlot, setAltSlot] = useState<2 | 3>(2);
+  const altLongPressRef = useRef<number | null>(null);
+  const altToggledRef = useRef(false);
+  const lastAttackTapRef = useRef(0);
+  const dodgeLongPressRef = useRef<number | null>(null);
+  const dodgeDefendedRef = useRef(false);
 
   const clampedScale =
     (isCompactLandscape ? 0.8 : isMobilePortrait ? 0.82 : 1) *
@@ -1262,139 +1270,28 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         position: 'fixed',
         [sideProp]: `max(14px, calc(${sideOffset}px + env(safe-area-inset-${sideProp}, 0px)))`,
         bottom: `max(22px, calc(${Math.max(18, bottomOffset)}px + env(safe-area-inset-bottom, 0px)))`,
-        width: '214px',
-        height: '226px',
+        width: '176px',
+        height: '176px',
         opacity: Math.max(0.78, clampedOpacity),
         transform: `scale(${clampedScale})`,
       }}
     >
-      {/* Ultimate (Suprema) Ornate Medallion — Top-Right Anchor of Balanced Arc */}
-      {ultimateSkill && (
-        <div
-          className="pointer-events-auto absolute"
-          style={{ right: '3px', bottom: isTwoHand ? '140px' : '134px' }}
-        >
-          <div className="relative flex items-center justify-center">
-            {ultimateReady && (
-              <>
-                <div
-                  className="pointer-events-none animate-darkoria-halo absolute -inset-2.5 rounded-full"
-                  style={{
-                    background: `radial-gradient(circle, ${ultimateSkill.color}66 0%, rgba(245, 158, 11, 0.25) 52%, transparent 76%)`,
-                  }}
-                  aria-hidden="true"
-                />
-                <svg
-                  className="pointer-events-none animate-darkoria-spin absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)]"
-                  viewBox="0 0 120 120"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="55"
-                    fill="none"
-                    stroke="#FDE68A"
-                    strokeOpacity="0.72"
-                    strokeWidth="2"
-                    strokeDasharray="12 8 3 8"
-                  />
-                </svg>
-              </>
-            )}
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                onTriggerSkill(4);
-              }}
-              disabled={!ultimateReady}
-              className={`relative z-10 w-[48px] h-[48px] rounded-full flex flex-col items-center justify-center border-2 transition-all active:scale-92 cursor-pointer overflow-hidden ${
-                ultimateReady
-                  ? 'border-amber-200 text-white opacity-100'
-                  : 'border-amber-500/25 bg-[#0E0A18]/45 text-slate-300/80 opacity-55'
-              }`}
-              style={
-                ultimateReady
-                  ? {
-                      background: `radial-gradient(circle at 30% 25%, #FDE68A 0%, ${ultimateSkill.color} 52%, #4C1D95 100%)`,
-                      boxShadow: `0 0 18px ${ultimateSkill.color}99, inset 0 2px 6px rgba(255,255,255,0.3)`,
-                    }
-                  : undefined
-              }
-              aria-label={`Suprema: ${ultimateSkill.name}`}
-            >
-              <svg
-                className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
-                viewBox="0 0 100 100"
-              >
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="44"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="5"
-                />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="44"
-                  fill="none"
-                  stroke={ultimateReady ? '#FEF08A' : ultimateSkill.color}
-                  strokeWidth="5"
-                  strokeDasharray={`${2 * Math.PI * 44}`}
-                  strokeDashoffset={`${2 * Math.PI * 44 * (1 - ultimateChargePct / 100)}`}
-                  strokeLinecap="round"
-                />
-              </svg>
-              {ultimateReady ? (
-                <div className="relative z-10 flex flex-col items-center">
-                  <Crown className="w-4 h-4 text-amber-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] mb-0.5" />
-                  <span className="font-mono-num text-[10px] font-extrabold text-amber-50 leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-                    100%
-                  </span>
-                </div>
-              ) : (
-                <div className="relative z-10 flex flex-col items-center">
-                  <Crown className="w-3.5 h-3.5 text-amber-300/55 mb-0.5" />
-                  <span className="font-mono-num text-[11px] font-bold text-amber-200 leading-none">
-                    {ultimateSkill.cooldown > 0.1
-                      ? `${ultimateSkill.cooldown.toFixed(0)}s`
-                      : `${ultimateChargePct}%`}
-                  </span>
-                </div>
-              )}
-            </button>
-            <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 w-4 h-4 rounded bg-[#0A0812] border border-amber-400/55 items-center justify-center font-mono-num text-[9px] font-bold text-amber-200">
-              4
-            </span>
-          </div>
-        </div>
-      )}
-
+      {/* Habilidades em arco limpo (layout de 4 botões) */}
       {/* Active Skills 1, 2, 3 + Ultimate Crown in Concentric Radial Arc around Primary Attack */}
       {([
         {
           skill: skill1,
           slot: 1 as const,
-          right: isTwoHand ? 136 : 126,
-          bottom: isTwoHand ? 56 : 52,
+          right: 92,
+          bottom: 62,
           keyHint: '1',
         },
         {
-          skill: skill2,
-          slot: 2 as const,
-          right: isTwoHand ? 106 : 99,
-          bottom: isTwoHand ? 101 : 95,
-          keyHint: '2',
-        },
-        {
-          skill: skill3,
-          slot: 3 as const,
-          right: isTwoHand ? 60 : 55,
-          bottom: isTwoHand ? 130 : 122,
-          keyHint: '3',
+          skill: altSlot === 2 ? skill2 : skill3,
+          slot: altSlot,
+          right: 34,
+          bottom: 104,
+          keyHint: altSlot === 2 ? '2' : '3',
         },
       ]).map(({ skill, slot, right, bottom, keyHint }) => {
         if (!skill) return null;
@@ -1403,7 +1300,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
           ? 100
           : Math.max(0, Math.min(100, (1 - skill.cooldown / Math.max(0.1, skill.maxCooldown)) * 100));
         const IconComp = getSkillIcon(slot);
-        const sizeClass = slot === 3 ? 'w-[44px] h-[44px]' : 'w-[42px] h-[42px]';
+        const sizeClass = 'w-[48px] h-[48px]';
 
         return (
           <div
@@ -1416,9 +1313,24 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                 type="button"
                 onPointerDown={(e) => {
                   e.preventDefault();
-                  onTriggerSkill(slot);
+                  if (slot === altSlot) {
+                    altToggledRef.current = false;
+                    altLongPressRef.current = window.setTimeout(() => {
+                      altToggledRef.current = true;
+                      setAltSlot((prev) => (prev === 2 ? 3 : 2));
+                    }, 350);
+                  }
                 }}
-                disabled={!isReady}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  if (altLongPressRef.current) window.clearTimeout(altLongPressRef.current);
+                  if (slot === altSlot && altToggledRef.current) return;
+                  if (isReady) onTriggerSkill(slot);
+                }}
+                onPointerCancel={() => {
+                  if (altLongPressRef.current) window.clearTimeout(altLongPressRef.current);
+                }}
+                aria-disabled={!isReady}
                 className={`relative ${sizeClass} rounded-full flex items-center justify-center transition-transform active:scale-92 cursor-pointer overflow-hidden ${
                   isReady
                     ? 'text-white'
@@ -1437,7 +1349,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                         boxShadow: '0 4px 12px rgba(0, 0, 0, 0.7)',
                       }
                 }
-                aria-label={`Habilidade ${slot}: ${skill.name}`}
+                aria-label={slot === altSlot ? `Habilidade ${slot}: ${skill.name} (toque longo alterna entre 2 e 3)` : `Habilidade ${slot}: ${skill.name}`}
               >
                 <svg
                   className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
@@ -1483,6 +1395,11 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               <span className="hidden md:flex pointer-events-none absolute -top-1 -left-1 z-20 w-4 h-4 rounded bg-[#0A0812] border border-purple-400/50 items-center justify-center font-mono-num text-[9px] font-bold text-slate-200">
                 {keyHint}
               </span>
+              {slot === altSlot && (
+                <span className="pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-20 px-1 rounded bg-[#0A0812]/95 border border-purple-400/55 font-mono-num text-[8px] font-bold text-purple-200" aria-hidden="true">
+                  {altSlot === 2 ? '2·3' : '3·2'}
+                </span>
+              )}
             </div>
           </div>
         );
@@ -1491,18 +1408,42 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
       {/* Tactical Dodge / Esquiva Button — Cleanly Left of Basic Attack */}
       <div
         className="pointer-events-auto absolute"
-        style={{ right: '88px', bottom: '10px' }}
+        style={{ right: '86px', bottom: '6px' }}
       >
         <div className="relative">
           <button
             type="button"
             onPointerDown={(e) => {
               e.preventDefault();
-              onTriggerDodge();
+              dodgeDefendedRef.current = false;
+              if (showDefend) {
+                dodgeLongPressRef.current = window.setTimeout(() => {
+                  dodgeDefendedRef.current = true;
+                  setDefending(true);
+                  onTriggerDefendStart?.();
+                }, 300);
+              }
             }}
-            disabled={!dodgeReady}
-            className={`relative w-[42px] h-[42px] rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
-              dodge.active
+            onPointerUp={(e) => {
+              e.preventDefault();
+              if (dodgeLongPressRef.current) window.clearTimeout(dodgeLongPressRef.current);
+              if (dodgeDefendedRef.current) {
+                setDefending(false);
+                onTriggerDefendEnd?.();
+              } else if (dodgeReady) {
+                onTriggerDodge();
+              }
+            }}
+            onPointerCancel={() => {
+              if (dodgeLongPressRef.current) window.clearTimeout(dodgeLongPressRef.current);
+              if (dodgeDefendedRef.current) {
+                setDefending(false);
+                onTriggerDefendEnd?.();
+              }
+            }}
+            aria-disabled={!dodgeReady && !showDefend}
+            className={`relative w-[48px] h-[48px] rounded-full flex items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer overflow-hidden ${
+              dodge.active || defending
                 ? 'border-cyan-200 bg-cyan-500/80 text-white shadow-[0_0_14px_rgba(56,189,248,0.85)]'
                 : dodgeReady
                   ? 'border-sky-300/85 text-sky-50'
@@ -1516,7 +1457,7 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
                   }
                 : undefined
             }
-            aria-label="Esquiva tática"
+            aria-label={showDefend ? "Esquiva tática (segurar para defender)" : "Esquiva tática"}
           >
             <svg
               className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
@@ -1585,57 +1526,6 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
         </div>
       </div>
 
-      {/* Optional Defense / Guard Button — Shown in Two-Hand mode for Kael & Theron */}
-      {showDefend && (
-        <div
-          className="pointer-events-auto absolute"
-          style={{ right: '150px', bottom: '8px' }}
-        >
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDefending(true);
-              onTriggerDefendStart?.();
-            }}
-            onPointerUp={(e) => {
-              e.preventDefault();
-              setDefending(false);
-              onTriggerDefendEnd?.();
-            }}
-            onPointerCancel={() => {
-              setDefending(false);
-              onTriggerDefendEnd?.();
-            }}
-            onLostPointerCapture={() => {
-              setDefending(false);
-              onTriggerDefendEnd?.();
-            }}
-            className={`touch-none relative w-[44px] h-[44px] rounded-full flex flex-col items-center justify-center border-2 transition-transform active:scale-92 cursor-pointer ${
-              defending
-                ? 'border-amber-200 bg-sky-500/85 text-white shadow-[0_0_16px_rgba(147,197,253,0.85)]'
-                : 'border-sky-300/75 text-sky-100'
-            }`}
-            style={
-              !defending
-                ? {
-                    border: '1.5px solid rgba(212, 175, 55, 0.65)',
-                    background: 'rgba(10, 8, 16, 0.78)',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.85)',
-                  }
-                : undefined
-            }
-            aria-label="Segurar para defender"
-          >
-            <Shield className="w-4 h-4 text-sky-100" />
-            <span className="font-display text-[7px] font-bold tracking-wider leading-none mt-0.5">
-              DEF
-            </span>
-          </button>
-        </div>
-      )}
-
       {/* Basic Attack Button — Primary Bottom-Right Thumb Anchor (drag in Two-Hand mode to aim 360°) */}
       <div
         className="pointer-events-auto absolute"
@@ -1651,6 +1541,14 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
           type="button"
           onPointerDown={(e) => {
             e.preventDefault();
+            // Suprema no próprio ATQ: toque duplo quando 100% dispara o slot 4.
+            const now = performance.now();
+            if (ultimateReady && now - lastAttackTapRef.current < 350) {
+              lastAttackTapRef.current = 0;
+              onTriggerSkill(4);
+              return;
+            }
+            lastAttackTapRef.current = now;
             if (isTwoHand && onAimVectorChange) {
               e.currentTarget.setPointerCapture(e.pointerId);
               aimPointerIdRef.current = e.pointerId;
@@ -1724,7 +1622,9 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
               : undefined,
           }}
           aria-label={
-            isTwoHand
+            ultimateReady
+              ? 'Ataque básico (toque duplo para a Suprema)'
+              : isTwoHand
               ? 'Ataque básico (segure ou arraste para mirar em 360°)'
               : 'Ataque básico (segurar para combo de 3 golpes)'
           }
@@ -1733,6 +1633,12 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
           <span className="font-display text-[9px] font-extrabold tracking-wider text-amber-50 leading-none mt-0.5">
             {basicStep === 3 ? 'FINAL!' : isTwoHand ? 'ATQ/MIRA' : 'ATAQUE'}
           </span>
+          {ultimateSkill && (
+            <span className={`absolute -top-1.5 -left-1.5 z-20 flex items-center gap-0.5 px-1 py-0.5 rounded-full border font-mono-num text-[8px] font-extrabold ${ultimateReady ? 'bg-amber-400 text-[#1A0E2E] border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.9)]' : 'bg-[#0A0812]/90 text-amber-200 border-amber-500/50'}`} aria-hidden="true">
+              <Crown className="w-2.5 h-2.5" />
+              {ultimateReady ? '2×' : `${ultimateChargePct}%`}
+            </span>
+          )}
           <div className="flex items-center gap-1 mt-1" aria-hidden="true">
             {[1, 2, 3].map((step) => (
               <span
