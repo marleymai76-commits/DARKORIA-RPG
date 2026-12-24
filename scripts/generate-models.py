@@ -37,6 +37,14 @@ Uso:
 Os previews PNG (projeção ortográfica 3/4, painter's algorithm) vão para
 ../previews em relação à raiz do projeto (fora do repositório do jogo).
 Rodar de novo regenera arquivos byte a byte idênticos.
+
+Publicação: os .glb gerados NÃO são commitados manualmente. O workflow
+.github/workflows/gerar-assets.yml roda este script a cada push na main
+que toque scripts/generate-models.py (ou os demais geradores) e commita
+os binários resultantes. Merge de PR que só altera este script depende
+desse disparo para os modelos novos chegarem ao jogo publicado; se o
+workflow não disparar no merge, um push direto tocando este arquivo
+re-dispara a geração.
 """
 
 import argparse
