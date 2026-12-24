@@ -29,6 +29,34 @@ resgates e evolução validados no servidor.
 Sem as variáveis do passo 5, nada muda: o front segue estático como hoje,
 com as mensagens honestas de recurso online indisponível.
 
+## Se o serviço foi criado manualmente (Web Service, sem Blueprint)
+
+O `render.yaml` só é lido quando o serviço nasce pelo Blueprint. Se você
+criou **New → Web Service** na mão, cole estes comandos exatos em
+**Settings** do serviço no Render e salve:
+
+- **Runtime / Language:** `Node`
+- **Build Command:** `npm ci --include=dev`
+- **Start Command:** `./node_modules/.bin/tsx server.ts`
+- **Health Check Path:** `/healthz` (se o campo existir no plano)
+
+E em **Environment**, garanta: `NODE_ENV=production`, `NODE_VERSION=22`,
+`APP_URL=https://darkoria-rpg.vercel.app`,
+`CORS_ALLOWED_ORIGINS=https://darkoria-rpg.vercel.app,https://site-darkoria.vercel.app`
+e `ALLOW_PAYMENT_SIMULATION=false`. Não precisa definir `PORT` (o Render
+injeta) nem `DATABASE_URL` no primeiro deploy.
+
+Depois de salvar, use **Manual Deploy → Clear build cache & deploy**
+(ou **Deploy latest commit**) para o Render pegar o código novo sem o
+`bun.lock`.
+
+> Erro já visto (2026-12-24): `dependencies in package.json changed since
+> bun.lock was saved: esbuild was removed` + `Build failed`. Causa: um
+> `bun.lock` antigo fazia o Render detectar **Bun** e instalar com
+> `--frozen-lockfile`. O lockfile oficial do projeto é o
+> `package-lock.json` (npm); o `bun.lock` foi removido e entrou no
+> `.gitignore` para não voltar.
+
 ## Variáveis de ambiente
 
 Já vêm do `render.yaml` (não precisa mexer): `NODE_ENV=production`,

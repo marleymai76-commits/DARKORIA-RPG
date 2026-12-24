@@ -2,6 +2,9 @@
 # Uso: Render Dashboard > New > Blueprint > selecionar este repositório.
 # O front continua na Vercel (darkoria-rpg.vercel.app); este serviço é só a API.
 # Guia completo: docs/SERVIDOR-RENDER.md
+# Serviço manual (Web Service, sem Blueprint): Settings > Build Command
+# "npm ci --include=dev" e Start Command "./node_modules/.bin/tsx server.ts".
+# Nunca usar Bun: o lockfile oficial é package-lock.json (npm).
 services:
   - type: web
     name: darkoria-servidor

@@ -19,3 +19,7 @@ session.secret
 .mode_fix_backup/
 .world_*_backup/
 .aistudio/
+# Lockfile oficial é package-lock.json (npm). bun.lock antigo fazia o
+# Render detectar Bun e falhar com --frozen-lockfile.
+bun.lock
+bun.lockb
