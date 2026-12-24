@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aplica os assets gerados (WebP + GLB) ao código do DARKORIA.
+"""Aplica os assets gerados (WebP + GLB + ícones PWA) ao DARKORIA.
 
 Deve rodar DEPOIS de:
   python3 scripts/generate-models.py
@@ -7,15 +7,13 @@ Deve rodar DEPOIS de:
 
 Faz, de forma idempotente:
   - troca referências .jpg -> .webp em heroes.ts, dragons.ts e
-    HomeHallStage3D.tsx (o fundo do lobby passa a ser servido de
-    public/assets/images/, como as demais imagens);
-  - instala o manifest de modelos com os .glb ativos
-    (scripts/assets-manifest.json -> public/models/manifest.json);
+    HomeHallStage3D.tsx;
+  - instala o manifest de modelos com os .glb ativos;
   - atualiza o teste que afirmava que nenhum GLB estava disponível;
-  - remove os JPGs substituídos (mantém só o fundo oficial, usado como
-    ícone/OG image em index.html);
-  - verifica que existem 24 .webp e 26 .glb e que toda imagem
-    referenciada existe; falha alto se algo faltar.
+  - remove os JPGs substituídos (mantém só o fundo oficial, OG image);
+  - gera os ícones PWA (scripts/generate-pwa-icons.py) em
+    public/assets/images/, pasta que o workflow gerar-assets commita;
+  - verifica WebP/GLB/ícones e referências; falha alto se algo faltar.
 
 Rodar de novo após aplicado não muda nada (idempotente).
 """
@@ -23,6 +21,7 @@ Rodar de novo após aplicado não muda nada (idempotente).
 import json
 import os
 import re
+import runpy
 import shutil
 import sys
 
@@ -33,6 +32,7 @@ OFFICIAL_JPG = "darkoria_official_home_bg_1795430454058.jpg"
 LOBBY_JPG = os.path.join(
     "src", "assets", "images", "darkoria_lobby_clean_bg_1797958429542.jpg"
 )
+PWA_ICONS = ("icon-192.png", "icon-512.png", "icon-maskable-512.png")
 
 
 def fail(msg):
@@ -78,9 +78,7 @@ replace_in(
 )
 
 # 2. Manifest de modelos com os GLBs ativos
-shutil.copyfile(
-    "scripts/assets-manifest.json", "public/models/manifest.json"
-)
+shutil.copyfile("scripts/assets-manifest.json", "public/models/manifest.json")
 print("instalado: public/models/manifest.json")
 
 # 3. Teste que afirmava GLB indisponível
@@ -96,7 +94,7 @@ replace_in(
     ],
 )
 
-# 4. Remove JPGs substituídos (mantém o fundo oficial p/ ícone/OG)
+# 4. Remove JPGs substituídos (mantém o fundo oficial p/ OG image)
 images_dir = os.path.join("public", "assets", "images")
 for name in sorted(os.listdir(images_dir)):
     if name.lower().endswith(".jpg") and name != OFFICIAL_JPG:
@@ -114,17 +112,26 @@ if os.path.isfile(LOBBY_JPG):
         fail("WebP do fundo do lobby ausente; não removo o JPG de src/")
     os.remove(LOBBY_JPG)
     print(f"removido: {LOBBY_JPG}")
-    # limpa diretórios vazios src/assets/images e src/assets
     for d in (os.path.dirname(LOBBY_JPG), os.path.join("src", "assets")):
         try:
             os.rmdir(d)
         except OSError:
             pass
 
-# 5. Verificações finais (falha alto)
+# 5. Ícones PWA a partir da arte do lobby (sem upload manual)
+runpy.run_path(
+    os.path.join("scripts", "generate-pwa-icons.py"), run_name="__main__"
+)
+
+# 6. Verificações finais (falha alto)
+# >= 24: as artes do lobby (lobby_*.webp) também moram nesta pasta.
 webps = [n for n in os.listdir(images_dir) if n.endswith(".webp")]
-if len(webps) != 24:
-    fail(f"esperava 24 imagens .webp, encontrei {len(webps)}")
+if len(webps) < 24:
+    fail(f"esperava ao menos 24 imagens .webp, encontrei {len(webps)}")
+
+for icon in PWA_ICONS:
+    if not os.path.isfile(os.path.join(images_dir, icon)):
+        fail(f"ícone PWA ausente: {icon}")
 
 glbs = []
 for base, _dirs, files in os.walk(os.path.join("public", "models")):
@@ -147,13 +154,11 @@ for path in (
 
 with open("public/models/manifest.json", encoding="utf-8") as fh:
     manifest = json.load(fh)
-available = [
-    k for k, v in manifest["assets"].items() if v.get("available")
-]
+available = [k for k, v in manifest["assets"].items() if v.get("available")]
 if len(available) != 26:
     fail(f"manifest com {len(available)} assets disponíveis, esperava 26")
 
 print(
-    f"OK: {len(webps)} WebP, {len(glbs)} GLB, "
+    f"OK: {len(webps)} WebP, {len(glbs)} GLB, {len(PWA_ICONS)} ícones PWA, "
     f"{len(available)} assets ativos no manifest."
 )
