@@ -948,13 +948,15 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
     Mesmos nós, sockets, alturas e animações da V1.
     """
     m = Model(name)
-    b = bulk
+    b = min(1.30, bulk * 1.10)  # V4: silhueta heroica, sem membros finos
     m.mat("skin", pal["skin"], tex="skin")
-    m.mat("primary", pal["primary"], tex="metal")
-    m.mat("secondary", pal["secondary"], tex="leather")
-    m.mat("accent", pal["accent"], tex="metal")
-    m.mat("dark", pal["dark"], tex="leather")
-    m.mat("metal", pal["metal"], tex="metal")
+    # V4: metalness moderado + roughness menor p/ a armadura escura
+    # não virar silhueta preta na iluminação avermelhada do lobby.
+    m.mat("primary", pal["primary"], tex="metal", rough=0.42, metal=0.55)
+    m.mat("secondary", pal["secondary"], tex="leather", rough=0.58, metal=0.18)
+    m.mat("accent", pal["accent"], tex="metal", rough=0.38, metal=0.6)
+    m.mat("dark", pal["dark"], tex="leather", rough=0.62, metal=0.12)
+    m.mat("metal", pal["metal"], tex="metal", rough=0.32, metal=0.75)
     m.mat("emissive", pal["emissive"], tex="crystal",
           emissive=pal["emissive"])
     m.mat("eye_white", "#F5F0E8", rough=0.18)
@@ -1008,13 +1010,19 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
 
     # --- tronco: cintura estreita, peito largo, peitoral arredondado ------
     spine = hips.add_child(Node("Spine", t=(0, 0.14, 0)))
-    spine.add("primary", ecyl(0.155 * b, 0.105, 0.175 * b, 0.115, 0.22))
+    spine.add("secondary", xf(ecyl(0.158 * b, 0.106, 0.172 * b, 0.112, 0.34), t=(0, -0.12, 0)))
     spine2 = spine.add_child(Node("Spine2", t=(0, 0.20, 0)))
-    spine2.add("primary", xf(ecyl(0.160 * b, 0.108, 0.195 * b, 0.122, 0.34),
+    spine2.add("primary", xf(ecyl(0.166 * b, 0.110, 0.202 * b, 0.126, 0.34),
                              t=(0, -0.04, 0)))
+    # couraça frontal contínua (V4): peito largo afunilando p/ cintura,
+    # sem faixas horizontais que liam como costelas no lobby.
+    spine2.add("primary", xf(ellipsoid(0.162 * b, 0.235, 0.072),
+                             t=(0, 0.10, 0.062)))
     for s in (1, -1):                                          # peitorais
-        spine2.add("primary", xf(ellipsoid(0.085 * b, 0.085, 0.028),
-                                 t=(s * 0.080 * b, 0.17, 0.095)))
+        spine2.add("primary", xf(ellipsoid(0.092 * b, 0.095, 0.045),
+                                 t=(s * 0.082 * b, 0.185, 0.098)))
+    spine2.add("accent", xf(ellipsoid(0.016, 0.20, 0.020),
+                            t=(0, 0.08, 0.128)))              # crista central
     spine2.add("dark", xf(ecyl(0.185 * b, 0.118, 0.205 * b, 0.128, 0.05,
                                cap_bottom=False), t=(0, 0.26, 0)))  # gola
     spine2.add("emissive", xf(ecyl(0.207 * b, 0.130, 0.207 * b, 0.130, 0.012,
@@ -1022,9 +1030,9 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
                               t=(0, 0.295, 0)))  # fio luminoso da gola
     spine2.add("dark", xf(ellipsoid(0.16 * b, 0.05, 0.10),
                           t=(0, 0.315, -0.01)))               # trapézio
-    for i in range(3):  # placas do abdômen
-        spine.add("primary", xf(ellipsoid(0.105 * b, 0.032, 0.030),
-                                t=(0, 0.045 + 0.062 * i, 0.095)))
+    # abdômen liso sob a couraça (sem placas segmentadas)
+    spine.add("primary", xf(ellipsoid(0.135 * b, 0.13, 0.055),
+                            t=(0, 0.10, 0.062)))
     if emblem:
         spine2.add("emissive", xf(ellipsoid(0.022, 0.045, 0.014),
                                   t=(0, 0.15, 0.135)))
@@ -1051,50 +1059,55 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
 
     # --- cabeça e rosto -----------------------------------------------------
     head = spine2.add_child(Node("Head", t=(0, 0.34, 0)))
-    head.add("skin", xf(cyl(0.052, 0.058, 0.13, seg=8), t=(0, -0.06, 0)))
-    head.add("skin", xf(ellipsoid(0.108, 0.135, 0.115), t=(0, 0.13, 0.005)))
-    head.add("skin", xf(ellipsoid(0.082, 0.075, 0.085), t=(0, 0.05, 0.03)))
-    head.add("skin", xf(ellipsoid(0.055, 0.045, 0.05), t=(0, 0.005, 0.055)))
+    head.add("skin", xf(cyl(0.064, 0.070, 0.15, seg=10), t=(0, -0.06, 0)))
+    head.add("skin", xf(ellipsoid(0.126, 0.152, 0.132), t=(0, 0.14, 0.005)))
+    head.add("skin", xf(ellipsoid(0.096, 0.086, 0.098), t=(0, 0.055, 0.032)))
+    head.add("skin", xf(ellipsoid(0.064, 0.052, 0.058), t=(0, 0.008, 0.062)))
     # nariz com ponte, ponta e narinas
-    head.add("skin", xf(ellipsoid(0.013, 0.038, 0.022), t=(0, 0.122, 0.102),
+    head.add("skin", xf(ellipsoid(0.013, 0.038, 0.022), t=(0, 0.132, 0.118),
                         rot=(18, 0, 0)))
-    head.add("skin", xf(ellipsoid(0.019, 0.015, 0.018), t=(0, 0.084, 0.116)))
+    head.add("skin", xf(ellipsoid(0.019, 0.015, 0.018), t=(0, 0.090, 0.134)))
     for s in (1, -1):
         head.add("skin", xf(ellipsoid(0.026, 0.018, 0.016),
-                            t=(s * 0.058, 0.098, 0.078)))     # maçãs do rosto
+                            t=(s * 0.068, 0.105, 0.090)))     # maçãs do rosto
         head.add("skin", xf(ellipsoid(0.028, 0.042, 0.028),
-                            t=(s * 0.072, 0.03, 0.028)))      # mandíbula
+                            t=(s * 0.084, 0.035, 0.032)))      # mandíbula
         # olho: branco, íris, pupila e brilho
         head.add("eye_white", xf(ellipsoid(0.018, 0.012, 0.011),
-                                 t=(s * 0.042, 0.150, 0.105)))
+                                 t=(s * 0.049, 0.162, 0.122)))
         head.add("iris", xf(ellipsoid(0.009, 0.009, 0.007),
-                            t=(s * 0.042, 0.150, 0.116)))
+                            t=(s * 0.049, 0.162, 0.134)))
         head.add("dark", xf(ellipsoid(0.0055, 0.0055, 0.005),
-                            t=(s * 0.042, 0.150, 0.122)))
+                            t=(s * 0.049, 0.162, 0.141)))
         head.add("eye_white", xf(sphere(0.0035, 14, 10),
-                                 t=(s * 0.038, 0.157, 0.124)))
+                                 t=(s * 0.045, 0.170, 0.143)))
         # pálpebra superior e sobrancelha volumétrica
         head.add("skin", xf(ellipsoid(0.024, 0.008, 0.012),
-                            t=(s * 0.042, 0.164, 0.104), rot=(0, s * 10, 0)))
+                            t=(s * 0.049, 0.177, 0.121), rot=(0, s * 10, 0)))
         head.add("dark", xf(ellipsoid(0.026, 0.007, 0.010),
-                            t=(s * 0.044, 0.182, 0.106),
+                            t=(s * 0.051, 0.197, 0.123),
                             rot=(0, s * 12, -s * 10)))
         head.add("skin", xf(ellipsoid(0.016, 0.034, 0.026),
-                            t=(s * 0.107, 0.125, 0.0)))        # orelhas
+                            t=(s * 0.124, 0.135, 0.0)))        # orelhas
         head.add("skin", xf(ellipsoid(0.008, 0.018, 0.012),
-                            t=(s * 0.114, 0.125, 0.004)))
+                            t=(s * 0.132, 0.135, 0.004)))
     # lábios
-    head.add("lips", xf(ellipsoid(0.026, 0.008, 0.012), t=(0, 0.058, 0.104)))
-    head.add("lips", xf(ellipsoid(0.022, 0.009, 0.012), t=(0, 0.044, 0.102)))
+    head.add("lips", xf(ellipsoid(0.026, 0.008, 0.012), t=(0, 0.064, 0.121)))
+    head.add("lips", xf(ellipsoid(0.022, 0.009, 0.012), t=(0, 0.049, 0.119)))
     head.add_child(Node("helm", t=(0, 0.14, 0)))
     if hair:  # calota atrás/topo + mechas laterais, rosto livre
-        head.add("hair", xf(ellipsoid(0.114, 0.115, 0.117),
-                            t=(0, 0.185, -0.042)))
+        head.add("hair", xf(ellipsoid(0.133, 0.132, 0.135),
+                            t=(0, 0.20, -0.048)))
         for s in (1, -1):
-            head.add("hair", xf(ellipsoid(0.028, 0.085, 0.045),
-                                t=(s * 0.104, 0.13, -0.025)))
-        head.add("hair", xf(ellipsoid(0.10, 0.045, 0.05),
-                            t=(0, 0.245, 0.045)))              # franja
+            head.add("hair", xf(ellipsoid(0.036, 0.13, 0.055),
+                                t=(s * 0.122, 0.10, -0.02)))
+            # mecha longa caindo sobre o ombro/peito (visível de frente)
+            head.add("hair", tube(
+                [(s * 0.115, 0.22, 0.03), (s * 0.135, 0.02, 0.055),
+                 (s * 0.125, -0.22, 0.075), (s * 0.105, -0.40, 0.085)],
+                [0.034, 0.038, 0.030, 0.014], seg=8))
+        head.add("hair", xf(ellipsoid(0.115, 0.052, 0.058),
+                            t=(0, 0.268, 0.052)))              # franja
         for i in range(9):  # mechas volumétricas sobre a calota
             a = -1.15 + 0.29 * i
             pts = [(0.085 * math.sin(a), 0.265, 0.055 * math.cos(a) - 0.01),
@@ -1126,14 +1139,13 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
     # --- braços: ombro em camadas, bíceps, antebraço com braçal -----------
     for side, s in (("Left", 1), ("Right", -1)):
         arm = spine2.add_child(Node(f"{side}Arm",
-                                    t=(s * 0.225 * b, 0.235, 0),
+                                    t=(s * 0.242 * b, 0.235, 0),
                                     rot=(-3, 0, s * 8)))
-        arm.add("primary", limb(0.074 * b, 0.054 * b, 0.30))
-        arm.add("primary", xf(ellipsoid(0.075 * b, 0.11, 0.075 * b),
-                              t=(s * 0.012, -0.11, 0.01)))    # bíceps
+        arm.add("primary", limb(0.092 * b, 0.066 * b, 0.30))
+        arm.add("primary", xf(ellipsoid(0.088 * b, 0.13, 0.088 * b),
+                              t=(s * 0.012, -0.12, 0.01)))    # bíceps
         pauldron_mat = "metal" if pauldrons > 1.15 else "primary"
-        for i, (dy, sc) in enumerate(((0.035, 1.0), (-0.035, 0.88),
-                                      (-0.095, 0.74))):
+        for i, (dy, sc) in enumerate(((0.035, 1.0), (-0.030, 0.90))):
             arm.add(pauldron_mat if i == 0 else "secondary",
                     xf(ellipsoid(0.088 * b * pauldrons * sc,
                                   0.062 * pauldrons * sc,
@@ -1143,16 +1155,16 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
                                t=(s * 0.085 * b * pauldrons, 0.055, 0.055)))
         fore = arm.add_child(Node(f"{side}ForeArm", t=(0, -0.30, 0),
                                   rot=(-8, 0, 0)))
-        fore.add("primary", xf(sphere(0.052 * b, 14, 10), t=(0, -0.01, 0)))
-        fore.add("primary", limb(0.058 * b, 0.044 * b, 0.27))
-        fore.add("metal", xf(ecyl(0.050 * b, 0.050 * b, 0.060 * b,
-                                  0.060 * b, 0.16, cap_bottom=False),
+        fore.add("primary", xf(sphere(0.064 * b, 14, 10), t=(0, -0.01, 0)))
+        fore.add("primary", limb(0.072 * b, 0.052 * b, 0.27))
+        fore.add("metal", xf(ecyl(0.058 * b, 0.058 * b, 0.070 * b,
+                                  0.070 * b, 0.16, cap_bottom=False),
                              t=(0, -0.25, 0), rot=(180, 0, 0)))  # braçal
         fore.add("accent", xf(cyl(0.054 * b, 0.054 * b, 0.025, seg=8,
                                   cap_top=False, cap_bottom=False),
                               t=(0, -0.245, 0)))
         hand = fore.add_child(Node(f"{side}Hand", t=(0, -0.27, 0)))
-        hand.add("skin", xf(ellipsoid(0.040, 0.065, 0.032),
+        hand.add("skin", xf(ellipsoid(0.047, 0.075, 0.038),
                             t=(0, -0.045, 0.005)))
         for fi in range(4):                                    # dedos
             hand.add("skin", xf(cyl(0.0095, 0.008, 0.055, seg=8),
@@ -1169,14 +1181,14 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
     # --- pernas: coxa musculosa, joelho, canela, bota com ponta -----------
     for side, s in (("Left", 1), ("Right", -1)):
         thigh = hips.add_child(Node(f"{side}UpLeg", t=(s * 0.105 * b, -0.06, 0)))
-        thigh.add("primary", limb(0.100 * b, 0.066 * b, 0.44))
-        thigh.add("primary", xf(ellipsoid(0.082 * b, 0.17, 0.088 * b),
+        thigh.add("primary", limb(0.118 * b, 0.078 * b, 0.44))
+        thigh.add("primary", xf(ellipsoid(0.098 * b, 0.19, 0.102 * b),
                                   t=(0, -0.16, 0.02)))
         shin = thigh.add_child(Node(f"{side}Leg", t=(0, -0.44, 0)))
         shin.add("primary", xf(ellipsoid(0.058 * b, 0.058, 0.045),
                                t=(0, -0.015, 0.032)))          # joelheira
-        shin.add("dark", limb(0.070 * b, 0.048 * b, 0.37))
-        shin.add("dark", xf(ellipsoid(0.058 * b, 0.12, 0.065),
+        shin.add("dark", limb(0.084 * b, 0.056 * b, 0.37))
+        shin.add("dark", xf(ellipsoid(0.070 * b, 0.14, 0.078),
                             t=(0, -0.13, -0.02)))              # panturrilha
         shin.add("primary", xf(ellipsoid(0.052 * b, 0.14, 0.026),
                                t=(0, -0.19, 0.048)))          # greva
@@ -1401,14 +1413,14 @@ def add_bow(m, sock):
     pts, radii = [], []
     for i in range(13):
         t = -1 + 2 * i / 12
-        pts.append((0, 0.78 * t, 0.20 * (1 - t * t) - 0.20))
-        radii.append(0.013 + 0.011 * (1 - abs(t)))
+        pts.append((0, 0.92 * t, 0.24 * (1 - t * t) - 0.24))
+        radii.append(0.017 + 0.014 * (1 - abs(t)))
     sock.add("wood", tube(pts, radii, seg=8))
-    sock.add("accent", tube([(0, -0.78, -0.20), (0, 0.78, -0.20)],
+    sock.add("emissive", tube([(0, -0.92, -0.24), (0, 0.92, -0.24)],
                             [0.0035, 0.0035], seg=8))  # corda
     sock.add("dark", xf(cyl(0.024, 0.024, 0.14, seg=8), t=(0, -0.07, 0)))
     for s in (1, -1):  # pontas reforçadas
-        sock.add("emissive", xf(sphere(0.020, 14, 10), t=(0, s * 0.78, -0.20)))
+        sock.add("emissive", xf(sphere(0.026, 14, 10), t=(0, s * 0.92, -0.24)))
 
 
 def add_shield(m, sock, w=0.48, h=0.64, round_=False):
@@ -1432,10 +1444,10 @@ def add_shield(m, sock, w=0.48, h=0.64, round_=False):
 
 def add_circlet(m, helm, r=0.132):
     _extra_mats(m)
-    pts = [(r * math.sin(2 * math.pi * i / 16), 0.055,
+    pts = [(r * math.sin(2 * math.pi * i / 16), 0.085,
             r * math.cos(2 * math.pi * i / 16)) for i in range(17)]
-    helm.add("gold", tube(pts, [0.014] * 17, seg=8, cap_ends=False))
-    helm.add("emissive", xf(sphere(0.026, 14, 10), t=(0, 0.055, r)))
+    helm.add("gold", tube(pts, [0.008] * 17, seg=8, cap_ends=False))
+    helm.add("emissive", xf(sphere(0.020, 14, 10), t=(0, 0.085, r)))
 
 
 # --------------------------------------------------------------------------
@@ -1445,7 +1457,7 @@ def add_circlet(m, helm, r=0.132):
 def hero_kael():
     m = build_humanoid(
         "kael",
-        dict(skin="#D9A67C", primary="#1B1B20", secondary="#2A1418",
+        dict(skin="#D9A67C", primary="#33333D", secondary="#452028",
              accent="#8F1D22", dark="#101013", metal="#3A3A42",
              emissive="#FF2A1E", iris="#7A1610", glow_eyes=True),
         bulk=1.02, cape="#17171C", hair="#17120E", skirt=True,
@@ -1484,19 +1496,20 @@ def hero_lunara():
     # roxo luminoso, gema no peito, capa roxa, orelhas élficas.
     m = build_humanoid(
         "lunara",
-        dict(skin="#EBC39E", primary="#1E1626", secondary="#2A1B3D",
-             accent="#7B3FA8", dark="#120D1A", metal="#6E5A8C",
+        dict(skin="#EBC39E", primary="#3A2A52", secondary="#4A2F6B",
+             accent="#9B5BD6", dark="#241838", metal="#9A86BC",
              emissive="#C05CFF", iris="#7A3FD1"),
-        bulk=0.88, cape="#2A1440", hair="#6D28B8",
-        pauldrons=0.8, emblem=True)  # emblem = gema luminosa no peito
+        bulk=0.95, cape="#3D1E5E", hair="#6D28B8",
+        pauldrons=1.0, emblem=True)  # emblem = gema luminosa no peito
     _extra_mats(m)
-    add_bow(m, m.find("weapon_l"))
+    bow_sock = m.find("weapon_l"); bow_sock.rot = (0, 78, 0)
+    add_bow(m, bow_sock)
     head = m.find("Head")  # cabelo longo roxo + orelhas élficas pontudas
-    head.add("hair", xf(ellipsoid(0.095, 0.30, 0.045), t=(0, -0.10, -0.135),
+    head.add("hair", xf(ellipsoid(0.115, 0.38, 0.055), t=(0, -0.16, -0.150),
                         rot=(5, 0, 0)))
     for sd in (1, -1):
-        head.add("skin", xf(cone(0.022, 0.11, seg=8),
-                            t=(sd * 0.115, 0.135, -0.01),
+        head.add("skin", xf(cone(0.026, 0.14, seg=8),
+                            t=(sd * 0.135, 0.150, -0.01),
                             rot=(0, 0, -sd * 68)))
     spine2 = m.find("Spine2")  # aljava com flechas
     spine2.add("dark", xf(cyl(0.055, 0.065, 0.42, seg=8, cap_top=False),
@@ -1507,14 +1520,20 @@ def hero_lunara():
         spine2.add("emissive", xf(cone(0.022, 0.07, seg=8),
                                   t=(0.13 + dx, 0.42, -0.285),
                                   rot=(14, 0, -10)))
-    add_circlet(m, m.find("helm"), r=0.126)
+    hips = m.find("Hips")  # tabardo frontal roxo com runas (referência)
+    hips.add("secondary", xf(tbox(0.055, 0.016, 0.085, 0.016, 0.44),
+                             t=(0, -0.44, 0.140), rot=(4, 0, 0)))
+    for i in range(3):
+        hips.add("emissive", xf(ellipsoid(0.016, 0.026, 0.008),
+                                t=(0, -0.16 - 0.15 * i, 0.150)))
+    add_circlet(m, m.find("helm"), r=0.145)
     return m
 
 
 def hero_morvan():
     m = build_humanoid(
         "morvan",
-        dict(skin="#CFA87F", primary="#221631", secondary="#2E1B45",
+        dict(skin="#CFA87F", primary="#3A2854", secondary="#4A2F6B",
              accent="#6D3FA8", dark="#160D24", metal="#7E6AA8",
              emissive="#B46CFF", glow_eyes=True, iris="#7A3FD1"),
         bulk=0.95, hood="#241538", robe="#2E1B45", pauldrons=0.9,
@@ -1538,7 +1557,7 @@ def hero_ryker():
     # Referência: assassino de preto e carmesim, adagas com brilho vermelho.
     m = build_humanoid(
         "ryker",
-        dict(skin="#BE8459", primary="#1A1518", secondary="#3D1220",
+        dict(skin="#BE8459", primary="#322A30", secondary="#5A1E30",
              accent="#8F1D2E", dark="#0F0C0E", metal="#5E565E",
              emissive="#FF2A3C", glow_eyes=True, iris="#8C2A14"),
         bulk=0.86, hood="#1E1A18", pauldrons=0.75)
@@ -1562,7 +1581,7 @@ def hero_theron():
     # Referência: paladino de armadura preta e dourada, capa vinho, escudo dourado.
     m = build_humanoid(
         "theron",
-        dict(skin="#A9744A", primary="#1E1B22", secondary="#4A1420",
+        dict(skin="#A9744A", primary="#38323F", secondary="#66202F",
              accent="#A87F2F", dark="#141218", metal="#B08A3E",
              emissive="#FFD97A", iris="#5A3A14"),
         bulk=1.28, cape="#5A1622", skirt=True, pauldrons=1.28, emblem=True)
@@ -2500,15 +2519,15 @@ def render_preview(path, w, h, azimuth=-32, elevation=16, focus=None):
     fill /= np.linalg.norm(fill)
     rim = np.array([-cam[0], 0.55, -cam[2]])
     rim /= np.linalg.norm(rim)
-    shade = (0.34
+    shade = (0.20
              + 0.78 * np.clip(normals @ key, 0, 1) ** 1.15
              + 0.24 * np.clip(normals @ fill, 0, 1)
              + 0.34 * np.clip(normals @ rim, 0, 1) ** 2)
     # fundo em gradiente neutro quente (salão) + vinheta leve
     grad = np.linspace(0, 1, H)[:, None]
     bg = np.zeros((H, W, 3), np.uint8)
-    top = np.array([26, 24, 30], float)
-    bottom = np.array([52, 44, 42], float)
+    top = np.array([18, 8, 14], float)   # V4: fundo do lobby (escuro/vermelho)
+    bottom = np.array([46, 20, 22], float)
     bg[:] = (top[None, None, :] * (1 - grad[..., None])
              + bottom[None, None, :] * grad[..., None]).astype(np.uint8)
     img = Image.fromarray(bg)
@@ -2566,7 +2585,7 @@ def render_preview(path, w, h, azimuth=-32, elevation=16, focus=None):
             nrm[flip] *= -1
         nrm /= np.maximum(np.linalg.norm(nrm, axis=-1, keepdims=True),
                           1e-12)
-        sh = (0.34 + 0.78 * np.clip(nrm @ key, 0, 1) ** 1.15
+        sh = (0.20 + 0.78 * np.clip(nrm @ key, 0, 1) ** 1.15
               + 0.24 * np.clip(nrm @ fill, 0, 1)
               + 0.34 * np.clip(nrm @ rim, 0, 1) ** 2)
         col = np.tile(colors[i], (y1 - y0 + 1, x1 - x0 + 1, 1))
@@ -2681,17 +2700,20 @@ def main():
                      for st in ("adulto", "ancestral") for s in DRAGONS]
         sheets = [
             make_sheet(heroes, 5, 380, 540, previews_dir / "heroes.png",
-                       -24, 14),
+                       0, 5),  # frontal, como no lobby
             make_sheet(dragons, 5, 520, 430, previews_dir / "dragoes.png",
                        -38, 20),
             make_sheet(npcs, 6, 330, 480, previews_dir / "npcs.png",
-                       -24, 14),
+                       0, 5),
             make_sheet(variantes, 5, 520, 410,
                        previews_dir / "dragoes-variantes.png", -38, 20),
         ]
         kael = models_dir / "heroes/kael.glb"
-        sheets.append(render_preview(kael, 760, 980, -18, 10))
+        sheets.append(render_preview(kael, 760, 980, 0, 5))
         sheets[-1].save(previews_dir / "kael.png")
+        lunara = models_dir / "heroes/lunara.glb"
+        render_preview(lunara, 760, 1100, 0, 5).save(
+            previews_dir / "lunara-lobby.png")
         sheets.append(render_preview(kael, 760, 760, -14, 8,
                                      focus=((0, 1.55, 0), 0.42)))
         sheets[-1].save(previews_dir / "kael-close.png")
