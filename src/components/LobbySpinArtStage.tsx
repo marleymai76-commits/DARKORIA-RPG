@@ -11,6 +11,8 @@ import {
   SPIN_FRONTAL_EPSILON,
   SPIN_IDLE_RETURN_MS,
   SPIN_PX_PER_ANGLE,
+  SPIN_RETURN_BUTTON_THRESHOLD,
+  SPIN_SNAP_TO_FRONTAL,
   stepAngleInertia,
   stepReturnToFrontal,
   type TapSample,
@@ -165,7 +167,11 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         spinAnimRef.current = requestAnimationFrame(tick);
       } else {
         spinAnimRef.current = null;
-        noteSpinInteract();
+        if (Math.abs(anglePositionRef.current) <= SPIN_SNAP_TO_FRONTAL) {
+          returnToFrontal();
+        } else {
+          noteSpinInteract();
+        }
       }
     };
     spinAnimRef.current = requestAnimationFrame(tick);
@@ -193,6 +199,9 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
     spinGestureRef.current = null;
     spinDraggingRef.current = false;
     setIsDragging(false);
+    // Não herdar a pré-carga acelerada do herói anterior: ela competia
+    // com a frontal do novo herói e travava a seleção.
+    setPreloadAngles(false);
     angleVelocityRef.current = 0;
     lastTapRef.current = null;
     setAngle(0);
@@ -343,7 +352,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
           Arraste para girar
         </button>
       )}
-      {Math.abs(anglePosition) > SPIN_FRONTAL_EPSILON && (
+      {Math.abs(anglePosition) > SPIN_RETURN_BUTTON_THRESHOLD && (
         <button
           type="button"
           onClick={returnToFrontal}

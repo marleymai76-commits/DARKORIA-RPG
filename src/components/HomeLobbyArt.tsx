@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { HEROES, HERO_MAP } from '../data/heroes';
 import type { GameSettings, HeroId } from '../types/game';
 import {
@@ -63,6 +63,24 @@ export function getLobbyArtUrl(heroId: HeroId): string {
   return LOBBY_ART_URLS[heroId] ?? LOBBY_ART_URLS[FALLBACK_HERO_ID];
 }
 
+/**
+ * Variante leve p/ celular (640px, gerada por
+ * scripts/generate-lobby-mobile-art.py no workflow): ~90 KB e ~2,8 MB de
+ * bitmap contra ~185 KB / ~5,1 MB da cena 864x1536. Mesma arte; se a
+ * variante ainda não existir, a camada cai para a arte cheia no onError.
+ */
+export function getLobbyArtMobileUrl(url: string): string {
+  return url.replace(/\.webp$/, '_m.webp');
+}
+
+/** Celular/tela estreita usa a variante leve (preset alto mantém a cheia). */
+export function shouldUseLobbyMobileArt(
+  viewportWidth: number,
+  performanceMode: GameSettings['performanceMode']
+): boolean {
+  return viewportWidth <= 700 && performanceMode !== 'high';
+}
+
 /** Próximo herói na ordem do elenco (para pré-carregar a arte seguinte). */
 export function getNextLobbyArtHeroId(heroId: HeroId): HeroId {
   const idx = HEROES.findIndex((h) => h.id === heroId);
@@ -83,12 +101,12 @@ export function resolveLobbyEmberCount(
     case 'mobile_eco':
       return 0;
     case 'balanced':
-      return 6;
+      return 4;
     case 'high':
-      return 12;
+      return 8;
     case 'auto':
     default:
-      return 8;
+      return 5;
   }
 }
 
@@ -117,44 +135,55 @@ interface ArtLayerProps {
   opacity: number;
   /** Parallax horizontal leve (px) conforme o giro. */
   parallaxPx?: number;
+  /** Variante leve 640px no celular (cai para a cheia se ela faltar). */
+  useMobileArt?: boolean;
+  isLandscape?: boolean;
+  /** Só a frontal compete por banda/decodificação; ângulos são baixos. */
+  priority?: 'high' | 'low';
   onLoad?: () => void;
   onError?: () => void;
 }
 
 /**
  * Uma camada de arte. Em retrato a cena cobre a tela (object-fit: cover,
- * ancorada em 50%/40% para preservar cabeça do herói e círculo de
- * invocação em telas mais quadradas). Em paisagem/desktop, cover de uma
- * arte 9:16 mostraria só ~32% da altura e cortaria cabeça/círculo; por
- * isso a arte entra inteira (contain) sobre um preenchimento desfocado
- * dela mesma, que cobre as laterais.
+ * ancorada em 50%/40%). Em paisagem/desktop a arte entra inteira
+ * (contain) sobre um preenchimento desfocado dela mesma.
+ * Memoizada: o giro re-renderiza o palco a cada quadro, mas camadas com
+ * as mesmas props não precisam redesenhar.
  */
-function ArtLayer({ url, opacity, parallaxPx = 0, onLoad, onError }: ArtLayerProps) {
-  // O preenchimento desfocado só existe em paisagem: em retrato (celular)
-  // ele nem é montado, para não decodificar/compor uma segunda imagem
-  // fullscreen à toa durante o giro.
-  const [isLandscape, setIsLandscape] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      window.matchMedia('(orientation: landscape)').matches
-  );
-  useEffect(() => {
-    const mq = window.matchMedia('(orientation: landscape)');
-    const onChange = () => setIsLandscape(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
+const ArtLayer = memo(function ArtLayer({
+  url,
+  opacity,
+  parallaxPx = 0,
+  useMobileArt = false,
+  isLandscape = false,
+  priority = 'low',
+  onLoad,
+  onError,
+}: ArtLayerProps) {
+  // Variante leve primeiro; se ainda não foi gerada (workflow), volta
+  // para a arte cheia uma única vez, sem piscar fundo vazio.
+  const [fellBack, setFellBack] = useState(false);
+  const src = useMobileArt && !fellBack ? getLobbyArtMobileUrl(url) : url;
   // Regressão 2026-12-24 (lobby roxo vazio): com o service worker, a arte
   // pode vir do cache e terminar de carregar ANTES de o React ligar o
-  // onLoad — o evento se perde, `loadedHeroId` nunca marca e a frontal
-  // ficava em opacity 0 para sempre. Conferir `complete` no ref fecha a
-  // corrida; a frontal também não é mais escondida atrás do onLoad.
+  // onLoad. Conferir `complete` no ref fecha a corrida.
   const imgRef = useRef<HTMLImageElement | null>(null);
+  useEffect(() => {
+    setFellBack(false);
+  }, [url, useMobileArt]);
   useEffect(() => {
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) onLoad?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  }, [src]);
+  const handleError = () => {
+    if (useMobileArt && !fellBack) {
+      setFellBack(true);
+      return;
+    }
+    onError?.();
+  };
   return (
     <div
       className="absolute inset-0"
@@ -166,29 +195,30 @@ function ArtLayer({ url, opacity, parallaxPx = 0, onLoad, onError }: ArtLayerPro
     >
       {isLandscape && (
         <img
-          src={url}
+          src={src}
           alt=""
           aria-hidden="true"
           draggable={false}
           decoding="async"
+          onError={handleError}
           className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-60 blur-2xl brightness-[0.55] saturate-[0.85]"
         />
       )}
       <img
         ref={imgRef}
-        src={url}
+        src={src}
         alt=""
         aria-hidden="true"
         draggable={false}
         decoding="async"
-        fetchPriority="high"
+        fetchPriority={priority}
         onLoad={onLoad}
-        onError={onError}
+        onError={handleError}
         className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
       />
     </div>
   );
-}
+});
 
 export interface HomeLobbyArtProps {
   heroId: HeroId;
@@ -230,6 +260,26 @@ export function HomeLobbyArt({
     () => new Set()
   );
   const angleLoadStartedRef = useRef<Set<string>>(new Set());
+  // Um único listener de orientação/variante para todas as camadas
+  // (antes cada ArtLayer registrava o seu matchMedia).
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    landscape:
+      typeof window !== 'undefined' &&
+      window.matchMedia('(orientation: landscape)').matches,
+  }));
+  useEffect(() => {
+    const onResize = () =>
+      setViewport({
+        width: window.innerWidth,
+        landscape: window.matchMedia('(orientation: landscape)').matches,
+      });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const useMobileArt = shouldUseLobbyMobileArt(viewport.width, performanceMode);
+  const artUrl = (url: string) =>
+    useMobileArt ? getLobbyArtMobileUrl(url) : url;
 
   // Pré-carrega e PRÉ-DECODIFICA os 4 ângulos do herói selecionado.
   // Antes isso só começava no primeiro arrasto: baixar+decodificar 4
@@ -258,7 +308,7 @@ export function HomeLobbyArt({
       angleLoadStartedRef.current.add(key);
       const img = new Image();
       img.decoding = 'async';
-      img.src = getLobbyArtAngleUrl(heroId, angle);
+      img.src = artUrl(getLobbyArtAngleUrl(heroId, angle));
       const done = () => {
         if (cancelled) return;
         setLoadedAngles((prev) => new Set(prev).add(key));
@@ -266,6 +316,20 @@ export function HomeLobbyArt({
       };
       const fail = () => {
         if (cancelled) return;
+        // Variante leve ainda não gerada: tenta a arte cheia uma vez.
+        const full = getLobbyArtAngleUrl(heroId, angle);
+        if (img.src !== new URL(full, window.location.href).href) {
+          img.src = full;
+          if (typeof img.decode === 'function') {
+            img.decode().then(done, () => {
+              if (!cancelled) {
+                setFailedAngles((prev) => new Set(prev).add(key));
+                schedule();
+              }
+            });
+            return;
+          }
+        }
         setFailedAngles((prev) => new Set(prev).add(key));
         schedule();
       };
@@ -276,21 +340,31 @@ export function HomeLobbyArt({
         img.onerror = fail;
       }
     };
+    let first = true;
     const schedule = () => {
       if (cancelled || queue.length === 0) return;
       if (preloadAngles) {
         loadNext();
-      } else if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(loadNext, { timeout: 2500 });
-      } else {
-        window.setTimeout(loadNext, 350);
+        return;
       }
+      // Espera a seleção assentar: pré-carga competindo com a troca de
+      // herói era o travamento relatado nas seleções (2026-12-24).
+      const delay = first ? 1600 : 500;
+      first = false;
+      window.setTimeout(() => {
+        if (cancelled) return;
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(loadNext, { timeout: 4000 });
+        } else {
+          loadNext();
+        }
+      }, delay);
     };
     schedule();
     return () => {
       cancelled = true;
     };
-  }, [currentLoaded, preloadAngles, heroId, performanceMode]);
+  }, [currentLoaded, preloadAngles, heroId, performanceMode, useMobileArt]);
 
   // Pré-carrega a arte do próximo herói depois que a atual já apareceu,
   // sem competir com ela nem bloquear a UI. Respeita o modo economia de
@@ -301,10 +375,15 @@ export function HomeLobbyArt({
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection?.saveData;
     if (saveData) return;
-    const next = new Image();
-    next.decoding = 'async';
-    next.src = getLobbyArtUrl(getNextLobbyArtHeroId(heroId));
-  }, [currentLoaded, heroId]);
+    const timer = window.setTimeout(() => {
+      const next = new Image();
+      next.decoding = 'async';
+      next.src = artUrl(getLobbyArtUrl(getNextLobbyArtHeroId(heroId)));
+      next.decode?.().catch(() => undefined);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentLoaded, heroId, useMobileArt]);
 
   const embers = useMemo(
     () => EMBER_FIELD.slice(0, resolveLobbyEmberCount(performanceMode)),
@@ -328,13 +407,21 @@ export function HomeLobbyArt({
       />
 
       {loadedHeroId && loadedHeroId !== heroId && (
-        <ArtLayer url={getLobbyArtUrl(loadedHeroId)} opacity={1} />
+        <ArtLayer
+          url={getLobbyArtUrl(loadedHeroId)}
+          opacity={1}
+          useMobileArt={useMobileArt}
+          isLandscape={viewport.landscape}
+        />
       )}
       {/* Frontal: base do giro, sempre por baixo dos ângulos. */}
       <ArtLayer
         key={heroId}
         url={getLobbyArtUrl(heroId)}
         opacity={1}
+        priority="high"
+        useMobileArt={useMobileArt}
+        isLandscape={viewport.landscape}
         parallaxPx={anglePosition * -6}
         onLoad={() => setLoadedHeroId(heroId)}
         onError={() => onArtError?.(heroId)}
@@ -355,6 +442,8 @@ export function HomeLobbyArt({
                 key={key}
                 url={getLobbyArtAngleUrl(heroId, angle)}
                 opacity={weight}
+                useMobileArt={useMobileArt}
+                isLandscape={viewport.landscape}
                 parallaxPx={anglePosition * -6}
               />
             );
@@ -379,7 +468,7 @@ export function HomeLobbyArt({
                   width: `${ember.size}px`,
                   height: `${ember.size}px`,
                   backgroundColor: color,
-                  boxShadow: `0 0 ${ember.size * 3.5}px ${color}`,
+                  opacity: 0.85,
                   animationDelay: ember.delay,
                   animationDuration: ember.duration,
                 }}
@@ -389,20 +478,12 @@ export function HomeLobbyArt({
         </div>
       )}
 
-      {/* Scrims para legibilidade da UI (topo/rodapé) sem cobrir o herói */}
+      {/* Scrim+vinheta num div só (menos composição fullscreen) */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(180deg, rgba(6, 4, 12, 0.72) 0%, rgba(10, 7, 20, 0.18) 24%, rgba(10, 7, 20, 0.10) 52%, rgba(6, 4, 12, 0.78) 86%, rgba(5, 3, 10, 0.95) 100%)',
-        }}
-      />
-      {/* Vinheta lateral/radial */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 88% 70% at 50% 44%, transparent 36%, rgba(5, 3, 10, 0.55) 100%)',
+            'radial-gradient(ellipse 88% 70% at 50% 44%, transparent 36%, rgba(5, 3, 10, 0.55) 100%), linear-gradient(180deg, rgba(6, 4, 12, 0.72) 0%, rgba(10, 7, 20, 0.18) 24%, rgba(10, 7, 20, 0.10) 52%, rgba(6, 4, 12, 0.78) 86%, rgba(5, 3, 10, 0.95) 100%)',
         }}
       />
     </div>
