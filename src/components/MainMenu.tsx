@@ -53,6 +53,7 @@ import { getCombinedHeroCombatStats } from '../services/storage';
 import {
   DragonId,
   GameSettings,
+  HeroId,
   PlayerProfile,
   PremiumCategoryId,
   ScreenId,
@@ -60,10 +61,13 @@ import {
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
+import { HomeLobbyArt } from './HomeLobbyArt';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
 
-// O salão 3D (Three.js) é o pedaço mais pesado do menu: carrega em chunk
-// próprio, com o backdrop 2D da splash como fallback enquanto baixa.
+// O fundo padrão do lobby é a arte pintada do herói selecionado
+// (HomeLobbyArt). O salão 3D (Three.js) é o pedaço mais pesado do menu e
+// só entra como fallback se a arte falhar ao carregar: continua em chunk
+// próprio (lazy), com o backdrop 2D da splash enquanto baixa.
 const HomeHallStage3D = lazy(() =>
   import('./HomeHallStage3D').then((m) => ({ default: m.HomeHallStage3D }))
 );
@@ -121,6 +125,9 @@ export function MainMenu({
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
+  // Herói cuja arte pintada falhou ao carregar: só ele cai para a cena 3D;
+  // trocar de herói tenta a arte do novo herói normalmente.
+  const [lobbyArtFailedHeroId, setLobbyArtFailedHeroId] = useState<HeroId | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus());
 
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
@@ -658,17 +665,27 @@ export function MainMenu({
 
   return (
     <div className="relative h-dvh w-full max-w-[100vw] overflow-hidden box-border text-slate-100">
-      {/* FULL-VIEWPORT 3D GOTHIC HALL (Hero Center + Colossal Dragon Rearing Behind + Rune Pillars & Gargoyles) */}
-      <Suspense fallback={<HomeSceneBackdrop />}>
-        <HomeHallStage3D
+      {/* Fundo do lobby: arte pintada do herói selecionado (corpo inteiro
+          sobre o círculo de invocação, dragão atrás). Se a arte falhar ao
+          carregar (arquivo ainda não publicado), cai para o salão 3D. */}
+      {lobbyArtFailedHeroId === profile.selectedHeroId ? (
+        <Suspense fallback={<HomeSceneBackdrop />}>
+          <HomeHallStage3D
+            heroId={profile.selectedHeroId}
+            activeDragonId={activeDragonId}
+            activeDragonLevel={activeDragonProgress?.level ?? 1}
+            previewEggId={previewEggId}
+            equippedLoadout={equippedLoadout}
+            settings={profile.settings}
+          />
+        </Suspense>
+      ) : (
+        <HomeLobbyArt
           heroId={profile.selectedHeroId}
-          activeDragonId={activeDragonId}
-          activeDragonLevel={activeDragonProgress?.level ?? 1}
-          previewEggId={previewEggId}
-          equippedLoadout={equippedLoadout}
-          settings={profile.settings}
+          performanceMode={profile.settings.performanceMode}
+          onArtError={setLobbyArtFailedHeroId}
         />
-      </Suspense>
+      )}
 
       <div className="hud-root">
       {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}
