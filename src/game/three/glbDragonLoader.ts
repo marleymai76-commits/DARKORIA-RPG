@@ -152,6 +152,8 @@ export function attachGlbDragonSupport(
   let hasExactClip: Partial<Record<DragonGlbClipSlot, boolean>> = {};
   let currentSlot: DragonGlbClipSlot | null = null;
   let currentAction: THREE.AnimationAction | null = null;
+  let wingL1: THREE.Object3D | null = null;
+  let wingR1: THREE.Object3D | null = null;
   const glbMats: THREE.Material[] = [];
 
   const transitionToSlot = (slot: DragonGlbClipSlot, timeScale = 1, fadeDur = 0.16) => {
@@ -290,6 +292,8 @@ export function attachGlbDragonSupport(
         }
         baseRig.root.add(anchor);
 
+        wingL1 = findDragonBone(cloned, /^WingL1$/);
+        wingR1 = findDragonBone(cloned, /^WingR1$/);
         glbAnchor = anchor;
         glbModel = cloned;
         glbSaddleSocket = saddleSocket;
@@ -369,6 +373,19 @@ export function attachGlbDragonSupport(
       transitionToSlot(slot, companion.mountBoost ? 1.28 : 1.0, 0.16);
       mixer.update(safeDt);
 
+      // Lobby 'sanctuary' pose (reference): wings spread wide and swept back so the
+      // tips frame the hero inside the hall instead of cropping off-screen, tips
+      // raised. The sanctuary/idle clips animate WingL1/WingR1 every frame, so this
+      // additive delta is applied on top of the clip pose and never accumulates.
+      if (showcaseAction === 'sanctuary' && currentAction && wingL1 && wingR1) {
+        const sweep = 0.5; // rad, tips swept back
+        const raise = 0.1; // rad, tips raised
+        wingL1.rotateY(sweep);
+        wingL1.rotateZ(raise);
+        wingR1.rotateY(-sweep);
+        wingR1.rotateZ(-raise);
+      }
+
       const isAirborne = phase === 'flying' || phase === 'gliding';
       const hasLobbyMotionClip = Boolean(hasExactClip.sanctuary || hasExactClip.idle);
       const hoverY = isAirborne
@@ -395,6 +412,8 @@ export function attachGlbDragonSupport(
       glbMats.length = 0;
       glbAnchor = null;
       glbModel = null;
+      wingL1 = null;
+      wingR1 = null;
       glbSaddleSocket = null;
       actions = {};
       if (!baseRigDisposed) {

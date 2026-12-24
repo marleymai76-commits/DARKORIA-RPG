@@ -833,21 +833,21 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       if (isNarrowPortrait) {
         // Vertical phone: frame centered hero + rearing great dragon behind cleanly between header & dock
         camera.fov = 45;
-        baseCamPos.set(0.0, 1.32, 7.05);
-        baseLookAt.set(0.0, 1.18, -0.35);
+        baseCamPos.set(0.0, 1.42, 7.35);
+        baseLookAt.set(0.0, 1.34, -0.35);
       } else if (isSquareTablet) {
         camera.fov = 42;
-        baseCamPos.set(0.02, 1.28, 6.45);
-        baseLookAt.set(0.02, 1.12, -0.35);
+        baseCamPos.set(0.02, 1.38, 6.85);
+        baseLookAt.set(0.02, 1.28, -0.35);
       } else if (isCompactPhoneLandscape) {
         // Horizontal phone: heroic wide shot displaying cathedral columns, great dragon & hero
         camera.fov = 43;
-        baseCamPos.set(0.04, 1.32, 6.25);
-        baseLookAt.set(0.04, 1.2, -0.45);
+        baseCamPos.set(0.04, 1.4, 6.6);
+        baseLookAt.set(0.04, 1.34, -0.45);
       } else {
         camera.fov = 43;
-        baseCamPos.set(0.04, 1.38, 6.65);
-        baseLookAt.set(0.04, 1.28, -0.45);
+        baseCamPos.set(0.04, 1.46, 7.0);
+        baseLookAt.set(0.04, 1.4, -0.45);
       }
       camera.position.copy(baseCamPos);
       camera.lookAt(baseLookAt);
@@ -894,7 +894,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     };
 
     // --- Bimodal Cinematic Lighting: Balanced Cool Blue & Warm Ember Rim Lights without blown-out frontal fill ---
-    const hemiLight = new THREE.HemisphereLight(0x8fb3e8, 0x220a10, 0.68);
+    const hemiLight = new THREE.HemisphereLight(0x9a7bff, 0x2a0a12, 0.62);
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight(0xedf4ff, 1.42);
@@ -924,17 +924,17 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     syncSize();
 
     // Cool blue side fill giving metallic armor & mist cinematic separation
-    const coolFillLight = new THREE.DirectionalLight(0x60a5fa, 1.28);
+    const coolFillLight = new THREE.DirectionalLight(0x8b5cf6, 1.05);
     coolFillLight.position.set(-4.4, 2.5, 1.8);
     scene.add(coolFillLight);
 
     // Deep crimson cathedral portal rim lighting hero & dragon silhouette
-    const rimLight = new THREE.DirectionalLight(0xdc2626, 2.5);
+    const rimLight = new THREE.DirectionalLight(0xdc2626, 2.9);
     rimLight.position.set(0.0, 3.8, -5.2);
     scene.add(rimLight);
 
     // Cool arcane-blue portal rim light carving crisp edge highlights on dragon wings & horns
-    const portalBlueRimLight = new THREE.DirectionalLight(0x38bdf8, 2.25);
+    const portalBlueRimLight = new THREE.DirectionalLight(0xa855f7, 2.4);
     portalBlueRimLight.position.set(-2.9, 3.3, -4.3);
     portalBlueRimLight.visible = resolvedInitQuality !== 'mobile_eco';
     scene.add(portalBlueRimLight);
@@ -971,7 +971,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     scene.add(brazierLightR);
 
     const portalLight = new THREE.PointLight(0xb91c1c, 4.2, 16, 1.35);
-    portalLight.position.set(0, 3.4, -4.8);
+    portalLight.position.set(0, 3.8, -6.6);
     portalLight.visible = allowFullPointLights;
     scene.add(portalLight);
 
@@ -1105,7 +1105,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     sanctuaryGroup.add(hallFloor);
 
     // Glowing Crimson Arcane Rune Circle directly beneath Hero + Soft Floor Glow & Boot Contact Shadow
-    const runeCircleGeo = trackGeo(new THREE.PlaneGeometry(2.65, 2.65));
+    const runeCircleGeo = trackGeo(new THREE.PlaneGeometry(3.1, 3.1));
     runeCircleGeo.rotateX(-Math.PI / 2);
     const runeCircleMat = trackMat(
       new THREE.MeshBasicMaterial({
@@ -1125,7 +1125,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     runeCircleMesh.renderOrder = 2;
     sanctuaryGroup.add(runeCircleMesh);
 
-    const innerRingGeo = trackGeo(new THREE.TorusGeometry(0.92, 0.018, 8, 48));
+    const innerRingGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.018, 8, 56));
     innerRingGeo.rotateX(Math.PI / 2);
     const innerRingMat = trackMat(
       new THREE.MeshBasicMaterial({
@@ -1141,7 +1141,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     innerRing.renderOrder = 2;
     sanctuaryGroup.add(innerRing);
 
-    const outerGlowGeo = trackGeo(new THREE.PlaneGeometry(3.85, 3.85));
+    const outerGlowGeo = trackGeo(new THREE.PlaneGeometry(4.3, 4.3));
     outerGlowGeo.rotateX(-Math.PI / 2);
     const outerGlowMat = trackMat(
       new THREE.MeshBasicMaterial({
@@ -1153,6 +1153,22 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         depthWrite: false,
       })
     );
+    const outerRingGeo = trackGeo(new THREE.TorusGeometry(1.48, 0.014, 8, 64));
+    outerRingGeo.rotateX(Math.PI / 2);
+    const outerRingMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff3d1e,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+    outerRing.position.set(0, 0.012, 0.28);
+    outerRing.renderOrder = 2;
+    sanctuaryGroup.add(outerRing);
+
     const outerGlow = new THREE.Mesh(outerGlowGeo, outerGlowMat);
     outerGlow.position.set(0, 0.004, 0.28);
     outerGlow.renderOrder = 1;
@@ -1184,6 +1200,35 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     daisMesh.position.set(0, -0.02, 0.28);
     daisMesh.receiveShadow = true;
     sanctuaryGroup.add(daisMesh);
+
+    // --- 1b. Cathedral steps behind the hero: the great dragon perches on the top tier ---
+    const stepEdgeMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff4b24,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const stepTiers = [
+      { w: 6.4, top: 0.21, zFront: -1.15, zBack: -1.75 },
+      { w: 5.6, top: 0.42, zFront: -1.75, zBack: -2.35 },
+      { w: 4.9, top: 0.62, zFront: -2.35, zBack: -5.1 },
+    ];
+    for (const tier of stepTiers) {
+      const depth = tier.zFront - tier.zBack;
+      const stepGeo = trackGeo(new THREE.BoxGeometry(tier.w, tier.top, depth));
+      const step = new THREE.Mesh(stepGeo, carvedStoneMat);
+      step.position.set(0, tier.top / 2 - 0.02, tier.zBack + depth / 2);
+      step.receiveShadow = true;
+      sanctuaryGroup.add(step);
+      const edgeGeo = trackGeo(new THREE.BoxGeometry(tier.w, 0.022, 0.022));
+      const edge = new THREE.Mesh(edgeGeo, stepEdgeMat);
+      edge.position.set(0, tier.top - 0.01, tier.zFront + 0.005);
+      edge.renderOrder = 2;
+      sanctuaryGroup.add(edge);
+    }
 
     // --- 2. Gothic Cathedral Colonnade, Glowing Rune Pillars & Perched Gargoyles ---
     const pillarRuneTex = createPillarRuneTexture();
@@ -1278,27 +1323,27 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     // Back Sanctuary Wall + Monumental Deep-Crimson Vignetted Stained-Glass Cathedral Arch behind Dragon
     const backWallGeo = trackGeo(new THREE.BoxGeometry(18, 11, 0.7));
     const backWall = new THREE.Mesh(backWallGeo, darkStoneMat);
-    backWall.position.set(0, 5.2, -6.15);
+    backWall.position.set(0, 5.2, -8.3);
     backWall.receiveShadow = true;
     sanctuaryGroup.add(backWall);
 
     const portalFrameGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.22, 10, 28));
     const portalFrame = new THREE.Mesh(portalFrameGeo, forgedIronMat);
-    portalFrame.position.set(0, 3.2, -5.65);
-    portalFrame.scale.set(0.95, 1.38, 1);
+    portalFrame.position.set(0, 3.6, -7.75);
+    portalFrame.scale.set(1.1, 1.6, 1);
     sanctuaryGroup.add(portalFrame);
 
     const portalGlowGeo = trackGeo(new THREE.CircleGeometry(2.22, 24));
     const portalGlow = new THREE.Mesh(portalGlowGeo, stainedGlassMat);
-    portalGlow.position.set(0, 3.2, -5.72);
-    portalGlow.scale.set(0.93, 1.36, 1);
+    portalGlow.position.set(0, 3.6, -7.82);
+    portalGlow.scale.set(1.08, 1.58, 1);
     sanctuaryGroup.add(portalGlow);
 
     // Gothic iron lancet mullions across the crimson stained-glass arch
     const mullionGeo = trackGeo(new THREE.BoxGeometry(0.1, 5.6, 0.12));
     for (const mx of [-0.92, 0, 0.92]) {
       const m = new THREE.Mesh(mullionGeo, forgedIronMat);
-      m.position.set(mx, 3.2, -5.56);
+      m.position.set(mx * 1.15, 3.6, -7.66);
       sanctuaryGroup.add(m);
     }
 
@@ -1574,7 +1619,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       })
     );
     const dragonPortalMist = new THREE.Mesh(mistVeilGeo, dragonPortalMistMat);
-    dragonPortalMist.position.set(0, 2.25, -3.5);
+    dragonPortalMist.position.set(0, 2.4, -5.4);
     scene.add(dragonPortalMist);
 
     // Side creeping floor mist planes (left cool arcane blue, right warm crimson ember)
@@ -1838,11 +1883,12 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
         const flickerB = Math.cos(elapsedSec * 6.2) * 0.26 + Math.sin(elapsedSec * 12.1) * 0.12;
         brazierLightL.intensity = 2.9 + flickerA;
         brazierLightR.intensity = 2.9 + flickerB;
-        portalLight.intensity = 4.0 + Math.sin(elapsedSec * 1.9) * 0.45;
+        portalLight.intensity = 4.6 + Math.sin(elapsedSec * 1.9) * 0.5;
         runeGlowLight.intensity = 3.8 + Math.sin(elapsedSec * 2.6) * 0.6;
         runeCircleMesh.rotation.y = elapsedSec * 0.2;
         runeCircleMat.opacity = 0.78 + Math.sin(elapsedSec * 2.6) * 0.14;
         innerRingMat.opacity = 0.84 + Math.sin(elapsedSec * 3.1) * 0.14;
+        outerRingMat.opacity = 0.72 + Math.sin(elapsedSec * 2.6 + 1.1) * 0.18;
 
         for (let i = 0; i < brazierFlames.length; i++) {
           const fl = brazierFlames[i];
@@ -2056,16 +2102,18 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
               : showcaseStage === 'ancestral'
                 ? 1.08
                 : 1.2;
+      // Reference composition: the dragon towers behind the hero (head well above
+      // the hero, wings spread across the hall), perched on the cathedral steps.
       const targetVisualScale =
         showcaseStage === 'filhote'
-          ? 1.42
+          ? 1.83
           : showcaseStage === 'jovem'
-            ? 1.48
+            ? 1.91
             : showcaseStage === 'adulto'
-              ? 1.54
+              ? 1.99
               : showcaseStage === 'ancestral'
-                ? 1.58
-                : 1.64;
+                ? 2.04
+                : 2.12;
 
       const hiddenOverlays: THREE.Object3D[] = [];
       dragonRig.root.traverse((obj) => {
@@ -2081,7 +2129,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       rt.hiddenDragonOverlays = hiddenOverlays;
 
       const anchor = new THREE.Group();
-      anchor.position.set(0.0, -0.04, -2.56);
+      anchor.position.set(0.0, 0.62, -3.45);
       anchor.rotation.set(0.0, 0.0, 0.0);
       anchor.scale.setScalar((targetVisualScale * 1.07) / stageTierScale);
       anchor.visible = true;

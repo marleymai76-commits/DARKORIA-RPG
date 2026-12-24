@@ -1537,11 +1537,12 @@ def hero_morvan():
 
 
 def hero_ryker():
+    # Referência: assassino de preto e carmesim, adagas com brilho vermelho.
     m = build_humanoid(
         "ryker",
-        dict(skin="#BE8459", primary="#1E1A18", secondary="#2B2320",
-             accent="#7A2A20", dark="#100E0D", metal="#6E6259",
-             emissive="#FF5A3C", glow_eyes=True, iris="#8C2A14"),
+        dict(skin="#BE8459", primary="#1A1518", secondary="#3D1220",
+             accent="#8F1D2E", dark="#0F0C0E", metal="#5E565E",
+             emissive="#FF2A3C", glow_eyes=True, iris="#8C2A14"),
         bulk=0.86, hood="#1E1A18", pauldrons=0.75)
     head = m.find("Head")  # máscara
     head.add("dark", xf(box(0.165, 0.105, 0.11), t=(0, 0.065, 0.055)))
@@ -1560,16 +1561,17 @@ def hero_ryker():
 
 
 def hero_theron():
+    # Referência: paladino de armadura preta e dourada, capa vinho, escudo dourado.
     m = build_humanoid(
         "theron",
-        dict(skin="#A9744A", primary="#2A241A", secondary="#1E3325",
-             accent="#A87F2F", dark="#1C1A16", metal="#B08A3E",
+        dict(skin="#A9744A", primary="#1E1B22", secondary="#4A1420",
+             accent="#A87F2F", dark="#141218", metal="#B08A3E",
              emissive="#FFD97A", iris="#5A3A14"),
-        bulk=1.28, cape="#16281C", skirt=True, pauldrons=1.28, emblem=True)
+        bulk=1.28, cape="#5A1622", skirt=True, pauldrons=1.28, emblem=True)
     _extra_mats(m)
     add_sword(m, m.find("weapon_r"), blade_h=1.05, blade_w=0.068)
     add_shield(m, m.find("shield_l"), w=0.54, h=0.72)
-    helm = m.find("helm")  # elmo dourado com chifres e crista verde
+    helm = m.find("helm")  # elmo dourado com chifres e crista vinho
     helm.add("metal", xf(sphere(0.148, 14, 10), t=(0, 0.035, -0.01),
                          scale=(0.98, 0.92, 1.02)))
     helm.add("metal", xf(box(0.045, 0.13, 0.03), t=(0, -0.045, 0.125)))
