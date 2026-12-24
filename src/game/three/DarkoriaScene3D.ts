@@ -51,7 +51,7 @@ import {
   computeResponsiveDpr,
 } from './adaptiveQuality';
 import { VfxManager3D } from './vfx3d';
-import { isSoftwareWebGL } from './webglCapability';
+import { isSoftwareWebGL, resolvePerformancePreset } from './webglCapability';
 import { WorldTransitions3D } from './worldTransitions3d';
 import { buildMapLandmarks3D, MapLandmarks3DHandle } from './mapLandmarks3d';
 import { isSeason2TileId } from '../../data/season2World';
@@ -257,7 +257,8 @@ export class DarkoriaScene3D {
       this.unsubMonitor = this.integrityMonitor.subscribe(options.onIntegrityChange);
     }
 
-    const quality = engine.settings.performanceMode;
+    // 'auto' é resolvido para o tier concreto do hardware; a cena trabalha só com presets concretos
+    const quality = resolvePerformancePreset(engine.settings.performanceMode);
     this.quality = quality;
     this.resolutionScale = engine.settings.resolutionScale ?? 1.0;
     this.isMobileDevice =
@@ -918,7 +919,7 @@ export class DarkoriaScene3D {
   public applyLiveSettings(settings: GameSettings): void {
     if (this.disposed) return;
     try {
-      this.quality = settings.performanceMode;
+      this.quality = resolvePerformancePreset(settings.performanceMode);
       this.resolutionScale = settings.resolutionScale ?? 1.0;
       this.userBloomEnabled = settings.bloomEnabled ?? true;
       this.userShadowsEnabled = settings.shadowsEnabled ?? true;

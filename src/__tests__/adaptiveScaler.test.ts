@@ -134,7 +134,8 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
       quality: 'balanced',
       isSoftwareGl: false,
     });
-    expect(throttledMobile).toBe(1.3);
+    // 2 * 0.65 = 1.3, mas o teto do preset 'balanced' é 1.25 (maxRecommendedDpr)
+    expect(throttledMobile).toBe(1.25);
 
     const floorDpr = computeResponsiveDpr({
       devicePixelRatio: 1,
