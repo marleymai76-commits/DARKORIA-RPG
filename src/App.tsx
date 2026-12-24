@@ -1,29 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { AdventureJournalScreen, type JournalTab } from './components/AdventureJournalScreen';
-import { AncientTreasuresScreen } from './components/AncientTreasuresScreen';
-import { BattlePassScreen } from './components/BattlePassScreen';
-import { CampaignScreen } from './components/CampaignScreen';
-import { CharacterSelectScreen } from './components/CharacterSelectScreen';
-import { DiamondMarketModal, type DiamondMarketSectionTab } from './components/DiamondMarketModal';
-import { GameplayScreen } from './components/GameplayScreen';
+import type { JournalTab } from './components/AdventureJournalScreen';
+import type { DiamondMarketSectionTab } from './components/DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './components/GlobalActiveEventsIndicator';
 import { GlobalWorldEventAlert } from './components/GlobalWorldEventAlert';
-import { GoogleDriveBackupModal } from './components/GoogleDriveBackupModal';
-import { InventoryScreen } from './components/InventoryScreen';
 import { LoginModal } from './components/LoginModal';
 import { MainMenu } from './components/MainMenu';
-import { MapSelectScreen } from './components/MapSelectScreen';
-import { MatchResultScreen } from './components/MatchResultScreen';
-import { MissionsScreen } from './components/MissionsScreen';
-import { MultiplayerScreen } from './components/MultiplayerScreen';
-import { MyDragonsScreen, TrainDragonResult } from './components/MyDragonsScreen';
-import { ProfileScreen } from './components/ProfileScreen';
+import type { TrainDragonResult } from './components/MyDragonsScreen';
 import { SeasonalEventDetailsModal } from './components/SeasonalEventDetailsModal';
-import { SettingsModal } from './components/SettingsModal';
-import { ShopScreen, MarketActionFeedback } from './components/ShopScreen';
+import type { MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
-import { WorldMapScreen } from './components/WorldMapScreen';
+import { ScreenLoadingFallback } from './components/ScreenLoadingFallback';
 import {
   getDefaultDiscoveredMaps,
   getDefaultUnlockedZaaps,
@@ -143,7 +130,6 @@ import { EconomyApiResult, economyApiService } from './services/economyApi';
 import { premiumEconomyApi } from './services/premiumEconomyApi';
 import { useGlobalSeasonalEvents } from './services/globalEventsSync';
 import { multiplayerService } from './services/multiplayer';
-import { AdminCommandCenter } from './components/AdminCommandCenter';
 import {
   auth,
   checkIsAdminVerified,
@@ -196,6 +182,83 @@ import {
   WorldNpcRole,
 } from './types/game';
 import { ActiveMultiplayerMatch } from './types/multiplayer';
+
+// Code-splitting por tela: só splash + menu entram no chunk inicial.
+// As demais telas e os modais pesados baixam sob demanda, na primeira
+// navegação/abertura (ver <Suspense> no render).
+const AdventureJournalScreen = lazy(() =>
+  import('./components/AdventureJournalScreen').then((m) => ({
+    default: m.AdventureJournalScreen,
+  }))
+);
+const AncientTreasuresScreen = lazy(() =>
+  import('./components/AncientTreasuresScreen').then((m) => ({
+    default: m.AncientTreasuresScreen,
+  }))
+);
+const BattlePassScreen = lazy(() =>
+  import('./components/BattlePassScreen').then((m) => ({ default: m.BattlePassScreen }))
+);
+const CampaignScreen = lazy(() =>
+  import('./components/CampaignScreen').then((m) => ({ default: m.CampaignScreen }))
+);
+const CharacterSelectScreen = lazy(() =>
+  import('./components/CharacterSelectScreen').then((m) => ({
+    default: m.CharacterSelectScreen,
+  }))
+);
+const DiamondMarketModal = lazy(() =>
+  import('./components/DiamondMarketModal').then((m) => ({
+    default: m.DiamondMarketModal,
+  }))
+);
+const GameplayScreen = lazy(() =>
+  import('./components/GameplayScreen').then((m) => ({ default: m.GameplayScreen }))
+);
+const GoogleDriveBackupModal = lazy(() =>
+  import('./components/GoogleDriveBackupModal').then((m) => ({
+    default: m.GoogleDriveBackupModal,
+  }))
+);
+const InventoryScreen = lazy(() =>
+  import('./components/InventoryScreen').then((m) => ({ default: m.InventoryScreen }))
+);
+const MapSelectScreen = lazy(() =>
+  import('./components/MapSelectScreen').then((m) => ({ default: m.MapSelectScreen }))
+);
+const MatchResultScreen = lazy(() =>
+  import('./components/MatchResultScreen').then((m) => ({
+    default: m.MatchResultScreen,
+  }))
+);
+const MissionsScreen = lazy(() =>
+  import('./components/MissionsScreen').then((m) => ({ default: m.MissionsScreen }))
+);
+const MultiplayerScreen = lazy(() =>
+  import('./components/MultiplayerScreen').then((m) => ({
+    default: m.MultiplayerScreen,
+  }))
+);
+const MyDragonsScreen = lazy(() =>
+  import('./components/MyDragonsScreen').then((m) => ({ default: m.MyDragonsScreen }))
+);
+const ProfileScreen = lazy(() =>
+  import('./components/ProfileScreen').then((m) => ({ default: m.ProfileScreen }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const ShopScreen = lazy(() =>
+  import('./components/ShopScreen').then((m) => ({ default: m.ShopScreen }))
+);
+const WorldMapScreen = lazy(() =>
+  import('./components/WorldMapScreen').then((m) => ({ default: m.WorldMapScreen }))
+);
+const AdminCommandCenter = lazy(() =>
+  import('./components/AdminCommandCenter').then((m) => ({
+    default: m.AdminCommandCenter,
+  }))
+);
 
 export default function App() {
   const [profile, setProfile] = useState<PlayerProfile>(() =>
@@ -5602,6 +5665,7 @@ export default function App() {
         />
       )}
 
+      <Suspense fallback={<ScreenLoadingFallback />}>
       {screen === 'campaign' && (
         <CampaignScreen
           profile={profile}
@@ -6026,18 +6090,24 @@ export default function App() {
         />
       )}
 
+      </Suspense>
+
       <LoginModal
         open={loginModalOpen}
         onAuthenticated={(user, heroName) => handleCompleteAuth(user, heroName, false)}
         onClose={() => setLoginModalOpen(false)}
       />
 
-      <GoogleDriveBackupModal
-        open={googleDriveOpen}
-        profile={profile}
-        onRestoreBackup={handleApplyCloudProfile}
-        onClose={() => setGoogleDriveOpen(false)}
-      />
+      {googleDriveOpen && (
+        <Suspense fallback={<ScreenLoadingFallback overlay />}>
+          <GoogleDriveBackupModal
+            open={googleDriveOpen}
+            profile={profile}
+            onRestoreBackup={handleApplyCloudProfile}
+            onClose={() => setGoogleDriveOpen(false)}
+          />
+        </Suspense>
+      )}
 
       <TipsAndEventsToast
         notice={activeNotice}
@@ -6058,29 +6128,37 @@ export default function App() {
       />
 
       {settingsOpen && (
-        <SettingsModal
-          settings={profile.settings}
-          onUpdateSettings={handleUpdateSettings}
-          onResetSave={handleResetSave}
-          onClose={() => setSettingsOpen(false)}
-        />
+        <Suspense fallback={<ScreenLoadingFallback overlay />}>
+          <SettingsModal
+            settings={profile.settings}
+            onUpdateSettings={handleUpdateSettings}
+            onResetSave={handleResetSave}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
       )}
 
       {isAdminVerified && adminModalOpen && (
-        <AdminCommandCenter
-          firebaseUser={firebaseUser}
-          onClose={() => setAdminModalOpen(false)}
-        />
+        <Suspense fallback={<ScreenLoadingFallback overlay />}>
+          <AdminCommandCenter
+            firebaseUser={firebaseUser}
+            onClose={() => setAdminModalOpen(false)}
+          />
+        </Suspense>
       )}
 
-      <DiamondMarketModal
-        open={diamondMarketOpen}
-        profile={profile}
-        initialSection={diamondMarketSection}
-        initialCategory={diamondMarketCategory}
-        onSyncBalancesAndState={handleSyncPremiumEconomy}
-        onClose={() => setDiamondMarketOpen(false)}
-      />
+      {diamondMarketOpen && (
+        <Suspense fallback={<ScreenLoadingFallback overlay />}>
+          <DiamondMarketModal
+            open={diamondMarketOpen}
+            profile={profile}
+            initialSection={diamondMarketSection}
+            initialCategory={diamondMarketCategory}
+            onSyncBalancesAndState={handleSyncPremiumEconomy}
+            onClose={() => setDiamondMarketOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Secondary Screens (Menu renders it docked cleanly above footer modes) */}
       {(() => {
