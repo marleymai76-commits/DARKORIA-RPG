@@ -28,7 +28,7 @@ import {
 } from '../game/three/webglCapability';
 import { DragonId, GameSettings, HeroId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
-import darkoriaCleanLobbyBg from '../assets/images/darkoria_lobby_clean_bg_1797958429542.jpg';
+const darkoriaCleanLobbyBg = '/assets/images/darkoria_lobby_clean_bg_1797958429542.webp';
 
 export interface HomeHallStage3DProps {
   heroId: HeroId;
@@ -2204,7 +2204,7 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
               src={
                 fallbackImgStage === 0
                   ? darkoriaCleanLobbyBg
-                  : '/assets/images/darkoria_official_home_bg_1795430454058.jpg'
+                  : '/assets/images/darkoria_official_home_bg_1795430454058.webp'
               }
               alt={`Catedral de Darkoria — ${hero.name}${
                 displayDragonDef ? ` e ${displayDragonDef.dragonName}` : ''

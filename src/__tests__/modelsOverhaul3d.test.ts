@@ -520,7 +520,7 @@ describe('DARKORIA Reformulação 3D — Suite Completa de Anatomia, PBR, LOD & 
     expect(parsed.assets).toHaveProperty('hero:kael');
     expect(parsed.assets).toHaveProperty('dragon:ignar');
     expect(parsed.assets).toHaveProperty('npc:forja');
-    expect(parsed.assets['hero:kael'].available).toBe(false);
+    expect(parsed.assets['hero:kael'].available).toBe(true); // GLBs low-poly gerados e incluidos (scripts/generate-models.py)
 
     const summary = getManifestSummary();
     expect(summary.totalSlots).toBeGreaterThanOrEqual(60);
