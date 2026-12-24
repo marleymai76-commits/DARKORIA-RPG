@@ -129,14 +129,20 @@ describe('DARKORIA — girar o personagem no lobby com arte em ângulos', () => 
     // A cena 3D não entra mais no lobby (3D continua em gameplay).
     expect(src).not.toContain('HomeHallStage3D');
     expect(src).not.toContain('spinPhase');
-    // Arte recebe a posição do giro e só pré-carrega ângulos sob demanda.
-    expect(src).toContain('anglePosition={anglePosition}');
-    expect(src).toContain('preloadAngles={preloadAngles}');
-    expect(src).toContain('setPreloadAngles(true)');
+    // Palco isolado (LobbySpinArtStage): giro não re-renderiza o menu.
+    expect(src).toContain('<LobbySpinArtStage');
+    expect(src).not.toContain('anglePosition');
+    const stage = fs.readFileSync(
+      path.resolve('src/components/LobbySpinArtStage.tsx'),
+      'utf8'
+    );
+    expect(stage).toContain('anglePosition={anglePosition}');
+    expect(stage).toContain('preloadAngles={preloadAngles}');
+    expect(stage).toContain('setPreloadAngles(true)');
     // Gesto restrito à área central; dica e botão de volta à frontal.
-    expect(src).toContain('data-lobby-spin-zone');
-    expect(src).toContain('Arraste para girar');
-    expect(src).toContain('Voltar à arte');
-    expect(src).toContain('returnToFrontal');
+    expect(stage).toContain('data-lobby-spin-zone');
+    expect(stage).toContain('Arraste para girar');
+    expect(stage).toContain('Voltar à arte');
+    expect(stage).toContain('returnToFrontal');
   });
 });
