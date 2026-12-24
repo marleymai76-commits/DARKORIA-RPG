@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Backpack,
@@ -64,30 +64,24 @@ import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeLobbyArt } from './HomeLobbyArt';
-import { HomeSceneBackdrop } from './HomeSceneBackdrop';
 import {
-  applySpinDragDelta,
-  createLobbySpinState,
+  applyAngleDragDelta,
   isCleanTap,
   isDoubleTap,
   isHorizontalSpinDrag,
-  nextLobbySpinPhase,
-  shouldReturnToArt,
-  SPIN_CROSSFADE_MS,
+  shouldReturnToFrontal,
+  SPIN_FRONTAL_EPSILON,
   SPIN_IDLE_RETURN_MS,
-  type LobbySpinPhase,
-  type LobbySpinState,
+  SPIN_PX_PER_ANGLE,
+  stepAngleInertia,
+  stepReturnToFrontal,
   type TapSample,
 } from './lobbySpinGesture';
 
-// O fundo padrão do lobby é a arte pintada do herói selecionado
-// (HomeLobbyArt). O salão 3D (Three.js) é o pedaço mais pesado do menu e
-// só entra (chunk lazy) em dois casos: fallback se a arte falhar ao
-// carregar, ou quando o jogador arrasta o personagem para girar — aí a
-// cena 3D assume com crossfade e volta para a arte ao ficar ociosa.
-const HomeHallStage3D = lazy(() =>
-  import('./HomeHallStage3D').then((m) => ({ default: m.HomeHallStage3D }))
-);
+// O fundo do lobby é a arte pintada do herói selecionado (HomeLobbyArt).
+// Girar o personagem arrastando desliza entre ângulos da mesma arte
+// (três-quartos/perfil dos dois lados) — sem cena 3D no lobby; o 3D
+// continua em gameplay. Ver lobbySpinGesture.ts.
 
 interface MainMenuProps {
   profile: PlayerProfile;
@@ -142,25 +136,26 @@ export function MainMenu({
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
-  // Herói cuja arte pintada falhou ao carregar: só ele cai para a cena 3D;
-  // trocar de herói tenta a arte do novo herói normalmente.
-  const [lobbyArtFailedHeroId, setLobbyArtFailedHeroId] = useState<HeroId | null>(null);
-
-  // --- Girar o personagem (híbrido arte pintada ↔ cena 3D) ---
-  // Padrão: arte frontal leve. Arrastar horizontalmente sobre o herói
-  // monta a cena 3D (lazy) já girando conforme o dedo/mouse; soltar e
-  // ficar ocioso, toque duplo ou o botão "Voltar à arte" fazem crossfade
-  // de volta e desmontam o WebGL. Ver lobbySpinGesture.ts.
-  const [spinPhase, setSpinPhase] = useState<LobbySpinPhase>('art');
+  // --- Girar o personagem com arte pintada em vários ângulos ---
+  // Posição contínua: -2 perfil esquerda, -1 três-quartos esquerda,
+  // 0 frontal, 1 três-quartos direita, 2 perfil direita. Arrastar
+  // horizontalmente sobre o herói desliza entre os ângulos (crossfade no
+  // HomeLobbyArt); soltar tem inércia curta; ocioso, toque duplo ou o
+  // botão animam de volta à frontal. Ângulos só pré-carregam no primeiro
+  // arrasto, para não pesar a abertura do lobby.
+  const [anglePosition, setAnglePosition] = useState(0);
   const [hasSpunHero, setHasSpunHero] = useState(false);
-  const spinPhaseRef = useRef<LobbySpinPhase>('art');
-  spinPhaseRef.current = spinPhase;
-  const spinStateRef = useRef<LobbySpinState>(createLobbySpinState());
+  const [preloadAngles, setPreloadAngles] = useState(false);
+  const anglePositionRef = useRef(0);
+  const angleVelocityRef = useRef(0); // ângulos/s, para a inércia
+  const spinDraggingRef = useRef(false);
+  const spinAnimRef = useRef<number | null>(null);
   const spinGestureRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
     lastX: number;
+    lastAtMs: number;
     startedAt: number;
     movedPx: number;
     active: boolean;
@@ -168,44 +163,60 @@ export function MainMenu({
   const lastTapRef = useRef<TapSample | null>(null);
   const lastSpinInteractRef = useRef(0);
   const spinIdleTimerRef = useRef<number | null>(null);
-  const spinReturnTimerRef = useRef<number | null>(null);
 
-  const clearSpinTimer = (timerRef: { current: number | null }) => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+  const setAngle = (position: number) => {
+    anglePositionRef.current = position;
+    setAnglePosition(position);
+  };
+
+  const stopSpinAnim = () => {
+    if (spinAnimRef.current !== null) {
+      cancelAnimationFrame(spinAnimRef.current);
+      spinAnimRef.current = null;
     }
   };
 
-  const startReturnToArt = () => {
-    if (spinPhaseRef.current === 'art') return;
-    clearSpinTimer(spinIdleTimerRef);
-    setSpinPhase((phase) => nextLobbySpinPhase(phase, 'idle-timeout'));
-    clearSpinTimer(spinReturnTimerRef);
-    spinReturnTimerRef.current = window.setTimeout(() => {
-      spinReturnTimerRef.current = null;
-      setSpinPhase((phase) => nextLobbySpinPhase(phase, 'return-finished'));
-      // Próximo giro começa frontal, como a arte.
-      spinStateRef.current = createLobbySpinState();
-    }, SPIN_CROSSFADE_MS + 60);
+  const clearSpinIdleTimer = () => {
+    if (spinIdleTimerRef.current !== null) {
+      window.clearTimeout(spinIdleTimerRef.current);
+      spinIdleTimerRef.current = null;
+    }
+  };
+
+  // Retorno animado à frontal (ocioso, toque duplo ou botão).
+  const returnToFrontal = () => {
+    clearSpinIdleTimer();
+    stopSpinAnim();
+    angleVelocityRef.current = 0;
+    let lastTs = performance.now();
+    const tick = (ts: number) => {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      const step = stepReturnToFrontal(anglePositionRef.current, dt);
+      setAngle(step.position);
+      spinAnimRef.current = step.done ? null : requestAnimationFrame(tick);
+    };
+    spinAnimRef.current = requestAnimationFrame(tick);
   };
 
   const scheduleSpinIdleReturn = () => {
-    clearSpinTimer(spinIdleTimerRef);
+    clearSpinIdleTimer();
     const elapsed = Date.now() - lastSpinInteractRef.current;
     const delay = Math.max(300, SPIN_IDLE_RETURN_MS - elapsed);
     spinIdleTimerRef.current = window.setTimeout(() => {
       spinIdleTimerRef.current = null;
       if (
-        shouldReturnToArt({
-          phase: spinPhaseRef.current,
-          isDragging: spinStateRef.current.isDragging,
+        shouldReturnToFrontal({
+          anglePosition: anglePositionRef.current,
+          isDragging: spinDraggingRef.current,
           lastInteractionAtMs: lastSpinInteractRef.current,
           nowMs: Date.now(),
         })
       ) {
-        startReturnToArt();
-      } else if (spinPhaseRef.current === 'spinning') {
+        returnToFrontal();
+      } else if (
+        Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON
+      ) {
         scheduleSpinIdleReturn();
       }
     }, delay);
@@ -213,56 +224,84 @@ export function MainMenu({
 
   const noteSpinInteract = () => {
     lastSpinInteractRef.current = Date.now();
-    if (spinPhaseRef.current === 'spinning') scheduleSpinIdleReturn();
+    scheduleSpinIdleReturn();
   };
 
-  const enterSpinMode = (initialDragPx: number) => {
-    clearSpinTimer(spinReturnTimerRef);
-    if (spinPhaseRef.current === 'art') {
-      spinStateRef.current = createLobbySpinState();
-      if (initialDragPx !== 0) {
-        applySpinDragDelta(spinStateRef.current, initialDragPx);
+  // Inércia curta ao soltar o arrasto, depois agenda o retorno ocioso.
+  const startAngleInertia = () => {
+    stopSpinAnim();
+    let lastTs = performance.now();
+    const tick = (ts: number) => {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      const step = stepAngleInertia(
+        anglePositionRef.current,
+        angleVelocityRef.current,
+        dt
+      );
+      angleVelocityRef.current = step.velocityPerSec;
+      setAngle(step.position);
+      if (step.moving && !spinDraggingRef.current) {
+        spinAnimRef.current = requestAnimationFrame(tick);
+      } else {
+        spinAnimRef.current = null;
+        noteSpinInteract();
       }
-    }
-    spinStateRef.current.isDragging = true;
+    };
+    spinAnimRef.current = requestAnimationFrame(tick);
+  };
+
+  const beginAngleDrag = (initialDragPx: number) => {
+    stopSpinAnim();
+    clearSpinIdleTimer();
     setHasSpunHero(true);
-    setSpinPhase((phase) => nextLobbySpinPhase(phase, 'horizontal-drag'));
+    setPreloadAngles(true);
+    spinDraggingRef.current = true;
+    angleVelocityRef.current = 0;
+    if (initialDragPx !== 0) {
+      setAngle(applyAngleDragDelta(anglePositionRef.current, initialDragPx));
+    }
     lastSpinInteractRef.current = Date.now();
-    scheduleSpinIdleReturn();
   };
 
   // Trocar de herói volta para a arte frontal do novo herói.
   useEffect(() => {
-    clearSpinTimer(spinIdleTimerRef);
-    clearSpinTimer(spinReturnTimerRef);
-    spinStateRef.current = createLobbySpinState();
+    stopSpinAnim();
+    clearSpinIdleTimer();
     spinGestureRef.current = null;
+    spinDraggingRef.current = false;
+    angleVelocityRef.current = 0;
     lastTapRef.current = null;
-    setSpinPhase((phase) => nextLobbySpinPhase(phase, 'hero-changed'));
+    setAngle(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.selectedHeroId]);
 
   useEffect(
     () => () => {
-      clearSpinTimer(spinIdleTimerRef);
-      clearSpinTimer(spinReturnTimerRef);
+      stopSpinAnim();
+      clearSpinIdleTimer();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
   const handleSpinPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (spinGestureRef.current) return; // um dedo por vez
+    stopSpinAnim();
     spinGestureRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
+      lastAtMs: Date.now(),
       startedAt: Date.now(),
       movedPx: 0,
-      active: spinPhaseRef.current === 'spinning',
+      active: Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON,
     };
-    if (spinPhaseRef.current === 'spinning') {
-      spinStateRef.current.isDragging = true;
-      spinStateRef.current.angularVelocity = 0;
+    if (spinGestureRef.current.active) {
+      spinDraggingRef.current = true;
+      angleVelocityRef.current = 0;
+      setPreloadAngles(true);
       noteSpinInteract();
     }
     try {
@@ -278,17 +317,25 @@ export function MainMenu({
     const dxTotal = e.clientX - gesture.startX;
     const dyTotal = e.clientY - gesture.startY;
     const dxStep = e.clientX - gesture.lastX;
+    const now = Date.now();
+    const dtSec = Math.max(1, now - gesture.lastAtMs) / 1000;
     gesture.movedPx += Math.abs(dxStep);
     gesture.lastX = e.clientX;
+    gesture.lastAtMs = now;
 
     if (!gesture.active) {
       if (!isHorizontalSpinDrag(dxTotal, dyTotal)) return;
       gesture.active = true;
-      enterSpinMode(dxTotal);
+      beginAngleDrag(dxTotal);
       return;
     }
     if (dxStep !== 0) {
-      applySpinDragDelta(spinStateRef.current, dxStep);
+      setAngle(applyAngleDragDelta(anglePositionRef.current, dxStep));
+      // Velocidade instantânea (ângulos/s) para a inércia ao soltar.
+      angleVelocityRef.current = Math.min(
+        4,
+        Math.max(-4, dxStep / SPIN_PX_PER_ANGLE / dtSec)
+      );
       noteSpinInteract();
     }
   };
@@ -297,7 +344,8 @@ export function MainMenu({
     const gesture = spinGestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     spinGestureRef.current = null;
-    spinStateRef.current.isDragging = false;
+    const wasDragging = spinDraggingRef.current;
+    spinDraggingRef.current = false;
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -310,17 +358,21 @@ export function MainMenu({
       const tap: TapSample = { atMs: Date.now(), x: e.clientX, y: e.clientY };
       if (isDoubleTap(lastTapRef.current, tap)) {
         lastTapRef.current = null;
-        if (spinPhaseRef.current === 'art') {
-          enterSpinMode(0);
-          spinStateRef.current.isDragging = false;
-        } else {
-          startReturnToArt();
+        // Toque duplo volta à frontal (a arte principal).
+        if (Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON) {
+          returnToFrontal();
         }
         return;
       }
       lastTapRef.current = tap;
     }
-    if (spinPhaseRef.current === 'spinning') noteSpinInteract();
+    if (wasDragging && gesture.active) {
+      if (Math.abs(angleVelocityRef.current) > 0.05) {
+        startAngleInertia();
+      } else {
+        noteSpinInteract();
+      }
+    }
   };
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus());
 
@@ -402,14 +454,6 @@ export function MainMenu({
   const activeDragonStage = activeDragonProgress
     ? getDragonEvolutionStage(activeDragonProgress.level)
     : null;
-
-  const previewEggId: DragonId | null = useMemo(() => {
-    if (activeDragonId) return null;
-    const incubating = DRAGON_EGGS.find((d) => profile.campaign.eggs[d.id].isIncubating);
-    if (incubating) return incubating.id;
-    const found = DRAGON_EGGS.find((d) => profile.campaign.eggs[d.id].status !== 'not_found');
-    return found ? found.id : 'ignar';
-  }, [activeDragonId, profile.campaign.eggs]);
 
   const readyEggsCount = DRAGON_EGGS.filter((d) => {
     const e = profile.campaign.eggs[d.id];
@@ -860,106 +904,56 @@ export function MainMenu({
   return (
     <div className="relative h-dvh w-full max-w-[100vw] overflow-hidden box-border text-slate-100">
       {/* Fundo do lobby: arte pintada do herói selecionado (corpo inteiro
-          sobre o círculo de invocação, dragão atrás). Se a arte falhar ao
-          carregar (arquivo ainda não publicado), cai para o salão 3D. */}
-      {lobbyArtFailedHeroId === profile.selectedHeroId ? (
-        <Suspense fallback={<HomeSceneBackdrop />}>
-          <HomeHallStage3D
-            heroId={profile.selectedHeroId}
-            activeDragonId={activeDragonId}
-            activeDragonLevel={activeDragonProgress?.level ?? 1}
-            previewEggId={previewEggId}
-            equippedLoadout={equippedLoadout}
-            settings={profile.settings}
-            externalSpinRef={spinStateRef}
-            onSpinInteract={noteSpinInteract}
-          />
-        </Suspense>
-      ) : (
-        <>
-          {/* Arte pintada: padrão leve; some em crossfade ao girar. */}
-          <div
-            className="pointer-events-none transition-opacity ease-out"
-            style={{
-              opacity: spinPhase === 'spinning' ? 0 : 1,
-              transitionDuration: `${SPIN_CROSSFADE_MS}ms`,
-            }}
-            aria-hidden={spinPhase === 'spinning'}
-          >
-            <HomeLobbyArt
-              heroId={profile.selectedHeroId}
-              performanceMode={profile.settings.performanceMode}
-              onArtError={setLobbyArtFailedHeroId}
-            />
-          </div>
+          sobre o círculo de invocação, dragão atrás à esquerda). Girar
+          desliza entre ângulos da mesma arte — sem cena 3D no lobby. */}
+      <HomeLobbyArt
+        heroId={profile.selectedHeroId}
+        performanceMode={profile.settings.performanceMode}
+        anglePosition={anglePosition}
+        preloadAngles={preloadAngles}
+      />
 
-          {/* Cena 3D: só monta ao girar (lazy) e desmonta após o retorno
-              à arte, liberando o WebGL. Preset gráfico via settings. */}
-          {spinPhase !== 'art' && (
-            <div
-              className="transition-opacity ease-out"
-              style={{
-                opacity: spinPhase === 'spinning' ? 1 : 0,
-                transitionDuration: `${SPIN_CROSSFADE_MS}ms`,
-                pointerEvents: spinPhase === 'spinning' ? 'auto' : 'none',
-              }}
-              aria-hidden={spinPhase !== 'spinning'}
-            >
-              <Suspense fallback={<HomeSceneBackdrop />}>
-                <HomeHallStage3D
-                  heroId={profile.selectedHeroId}
-                  activeDragonId={activeDragonId}
-                  activeDragonLevel={activeDragonProgress?.level ?? 1}
-                  previewEggId={previewEggId}
-                  equippedLoadout={equippedLoadout}
-                  settings={profile.settings}
-                  externalSpinRef={spinStateRef}
-                  onSpinInteract={noteSpinInteract}
-                />
-              </Suspense>
-            </div>
-          )}
+      {/* Zona do gesto: só a área central do personagem, abaixo do HUD
+          (botões laterais/inferiores continuam clicáveis). pan-y deixa
+          o arrasto horizontal para nós sem travar gestos verticais. */}
+      <div
+        data-lobby-spin-zone=""
+        role="button"
+        aria-label={`Arraste para girar ${hero.name} na arte do lobby`}
+        onPointerDown={handleSpinPointerDown}
+        onPointerMove={handleSpinPointerMove}
+        onPointerUp={handleSpinPointerEnd}
+        onPointerCancel={handleSpinPointerEnd}
+        className="absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
+      />
 
-          {/* Zona do gesto: só a área central do personagem, abaixo do HUD
-              (botões laterais/inferiores continuam clicáveis). pan-y deixa
-              o arrasto horizontal para nós sem travar gestos verticais. */}
-          <div
-            data-lobby-spin-zone=""
-            role="button"
-            aria-label={`Arraste para girar ${hero.name} e ver o modelo 3D`}
-            onPointerDown={handleSpinPointerDown}
-            onPointerMove={handleSpinPointerMove}
-            onPointerUp={handleSpinPointerEnd}
-            onPointerCancel={handleSpinPointerEnd}
-            className="absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
-          />
-
-          {spinPhase === 'art' && !hasSpunHero && (
-            <button
-              type="button"
-              onClick={() => {
-                enterSpinMode(0);
-                spinStateRef.current.isDragging = false;
-              }}
-              className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
-              aria-label="Girar o personagem em 3D"
-            >
-              <Rotate3d className="h-3.5 w-3.5 text-amber-300" />
-              Arraste para girar
-            </button>
-          )}
-          {spinPhase === 'spinning' && (
-            <button
-              type="button"
-              onClick={startReturnToArt}
-              className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
-              aria-label="Voltar à arte pintada do lobby"
-            >
-              <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
-              Voltar à arte
-            </button>
-          )}
-        </>
+      {Math.abs(anglePosition) <= SPIN_FRONTAL_EPSILON && !hasSpunHero && (
+        <button
+          type="button"
+          onClick={() => {
+            setHasSpunHero(true);
+            setPreloadAngles(true);
+            stopSpinAnim();
+            angleVelocityRef.current = 1.6;
+            startAngleInertia();
+          }}
+          className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+          aria-label="Girar o personagem na arte do lobby"
+        >
+          <Rotate3d className="h-3.5 w-3.5 text-amber-300" />
+          Arraste para girar
+        </button>
+      )}
+      {Math.abs(anglePosition) > SPIN_FRONTAL_EPSILON && (
+        <button
+          type="button"
+          onClick={returnToFrontal}
+          className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+          aria-label="Voltar à arte frontal do lobby"
+        >
+          <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
+          Voltar à arte
+        </button>
       )}
 
       <div className="hud-root">
