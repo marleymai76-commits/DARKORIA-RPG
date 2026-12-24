@@ -9,7 +9,7 @@ interface VirtualJoystickProps {
   scale?: number;
 }
 
-const MAX_RADIUS = 48;
+const MAX_RADIUS = 42;
 
 export function VirtualJoystick({
   mode,
@@ -56,8 +56,8 @@ export function VirtualJoystick({
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerIdRef.current = e.pointerId;
 
-    const fixedBaseX = side === 'right' ? rect.right - 82 : rect.left + 82;
-    const fixedBaseY = rect.bottom - 94;
+    const fixedBaseX = side === 'right' ? rect.right - 74 : rect.left + 74;
+    const fixedBaseY = rect.bottom - 86;
     const base =
       mode === 'fixed'
         ? { x: fixedBaseX, y: fixedBaseY }
@@ -87,7 +87,7 @@ export function VirtualJoystick({
     onVectorChange(0, 0);
   };
 
-  const baseIdleOpacity = active ? 1 : Math.max(0.82, clampedOpacity);
+  const baseIdleOpacity = active ? 1 : Math.max(0.68, clampedOpacity - 0.14);
 
   return (
     <div
@@ -109,19 +109,19 @@ export function VirtualJoystick({
       <div
         className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-150"
         style={{
-          width: 116,
-          height: 116,
+          width: 100,
+          height: 100,
           left: active
             ? origin.x
             : side === 'right'
-              ? 'calc(100% - (82px + env(safe-area-inset-right, 0px)))'
-              : 'calc(82px + env(safe-area-inset-left, 0px))',
-          top: active ? origin.y : 'calc(100% - (94px + env(safe-area-inset-bottom, 0px)))',
+              ? 'calc(100% - (74px + env(safe-area-inset-right, 0px)))'
+              : 'calc(74px + env(safe-area-inset-left, 0px))',
+          top: active ? origin.y : 'calc(100% - (86px + env(safe-area-inset-bottom, 0px)))',
           opacity: baseIdleOpacity,
           transform: `translate(-50%, -50%) scale(${clampedScale})`,
           background: active
-            ? 'rgba(10, 8, 16, 0.86)'
-            : 'rgba(10, 8, 16, 0.78)',
+            ? 'rgba(10, 8, 16, 0.78)'
+            : 'rgba(10, 8, 16, 0.58)',
           boxShadow: active
             ? pegged
               ? '0 4px 14px rgba(0, 0, 0, 0.9), 0 0 22px rgba(251, 191, 36, 0.45), inset 0 2px 10px rgba(0, 0, 0, 0.75)'
@@ -136,14 +136,14 @@ export function VirtualJoystick({
       >
         {/* Ornate compass ticks & inner groove */}
         <svg
-          viewBox="0 0 116 116"
+          viewBox="0 0 100 100"
           className="absolute inset-0 w-full h-full pointer-events-none"
           aria-hidden="true"
         >
           <circle
-            cx="58"
-            cy="58"
-            r="46"
+            cx="50"
+            cy="50"
+            r="40"
             fill="none"
             stroke={active ? 'rgba(251, 191, 36, 0.28)' : 'rgba(192, 132, 252, 0.2)'}
             strokeWidth="1"
@@ -151,7 +151,7 @@ export function VirtualJoystick({
           />
           {/* Cardinal gold chevrons */}
           <path
-            d="M58 6 L61 12 L55 12 Z M58 110 L61 104 L55 104 Z M6 58 L12 61 L12 55 Z M110 58 L104 61 L104 55 Z"
+            d="M50 5 L53 11 L47 11 Z M50 95 L53 89 L47 89 Z M5 50 L11 53 L11 47 Z M95 50 L89 53 L89 47 Z"
             fill={active ? 'rgba(253, 224, 71, 0.85)' : 'rgba(217, 119, 6, 0.45)'}
           />
         </svg>
@@ -160,8 +160,8 @@ export function VirtualJoystick({
         <div
           className="absolute left-1/2 top-1/2 rounded-full flex items-center justify-center"
           style={{
-            width: 50,
-            height: 50,
+            width: 44,
+            height: 44,
             border: active
               ? '2px solid rgba(253, 224, 71, 0.95)'
               : '2px solid rgba(245, 158, 11, 0.75)',

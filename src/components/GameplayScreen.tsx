@@ -2145,14 +2145,14 @@ export function GameplayScreen({
       {/* 1. Left & Center Top Combat HUD — Reserves Safe Gutter for Unified Top-Right Column */}
       <div
         className={`pointer-events-none fixed inset-x-0 top-0 z-40 box-border flex flex-col ${
-          isCompactLandscape ? 'gap-2' : 'gap-2'
+          isCompactLandscape ? 'gap-1.5' : 'gap-1.5'
         }`}
         style={{
           paddingTop: isCompactLandscape
             ? 'max(6px, env(safe-area-inset-top, 0px))'
-            : 'max(12px, env(safe-area-inset-top, 0px))',
-          paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
-          paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
+            : 'max(8px, env(safe-area-inset-top, 0px))',
+          paddingLeft: 'max(8px, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(8px, env(safe-area-inset-right, 0px))',
         }}
       >
         {/* Row 1 (Left -> Center): Hero Portrait & Bars | Timer & Kills / Zone */}
@@ -2227,12 +2227,12 @@ export function GameplayScreen({
         {/* Below Row 1: Left Stack + Landscape Center (Guttered Away from Top-Right Stack) */}
         <div
           className={`w-full max-w-6xl mx-auto flex items-start justify-between gap-2 box-border ${
-            isCompactLandscape ? 'pr-[168px]' : 'pr-[104px] sm:pr-[112px]'
+            isCompactLandscape ? 'pr-[168px]' : 'pr-[76px] sm:pr-[112px]'
           }`}
         >
           {/* Single Left Vertical HUD Stack (Objective, Dragon, Pistas, Biome Hazard, Events, Combate Rúnico) */}
           <div
-            className={`pointer-events-none min-w-0 flex flex-col items-start gap-[6px] max-w-full ${
+            className={`pointer-events-none min-w-0 flex flex-col items-start gap-[4px] max-w-full ${
               isLandscape ? 'shrink-0 w-[192px] sm:w-[238px]' : 'flex-1'
             }`}
           >
@@ -2391,13 +2391,13 @@ export function GameplayScreen({
       {/* Unified Top-Right Column (Utility Buttons + Minimap + Combo + Compact Event Card) */}
       <div
         className={`pointer-events-none fixed z-[80] flex flex-col items-end ${
-          isMobilePortrait ? 'gap-1.5' : 'gap-2'
+          isMobilePortrait ? 'gap-1' : 'gap-2'
         }`}
         style={{
           top: isCompactLandscape
             ? 'max(6px, env(safe-area-inset-top, 0px))'
-            : 'max(12px, env(safe-area-inset-top, 0px))',
-          right: 'max(12px, env(safe-area-inset-right, 0px))',
+            : 'max(8px, env(safe-area-inset-top, 0px))',
+          right: 'max(8px, env(safe-area-inset-right, 0px))',
         }}
       >
         {/* Menu / Settings / Optional FPS / Desktop Zoom / Latency Dot */}
@@ -2531,12 +2531,12 @@ export function GameplayScreen({
             <button
               type="button"
               onClick={handleToggleTacticalMap}
-              className={`relative rounded-lg border border-amber-500/35 overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.68)] cursor-pointer transition-transform active:scale-95 ${
+              className={`relative rounded-lg border border-amber-500/30 overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.55)] cursor-pointer transition-transform active:scale-95 opacity-85 sm:opacity-100 ${
                 isCompactLandscape
-                  ? 'w-[58px] h-[58px]'
+                  ? 'w-[54px] h-[54px]'
                   : isLandscape
-                    ? 'w-[68px] h-[68px] md:w-[74px] md:h-[74px]'
-                    : 'w-[68px] h-[68px] sm:w-[74px] sm:h-[74px]'
+                    ? 'w-[62px] h-[62px] md:w-[74px] md:h-[74px]'
+                    : 'w-[56px] h-[56px] sm:w-[74px] sm:h-[74px]'
               }`}
               title="Toque para abrir o Mapa Mundial"
               aria-label="Minimapa — Toque para expandir o Mapa Mundial"
@@ -2545,7 +2545,7 @@ export function GameplayScreen({
             </button>
 
             {openWorldTile && (
-              <span className="pointer-events-none text-[10px] font-medium text-amber-100/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] truncate max-w-[74px] sm:max-w-[82px] text-right leading-none">
+              <span className="pointer-events-none hidden min-[390px]:block text-[9px] sm:text-[10px] font-medium text-amber-100/75 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] truncate max-w-[74px] sm:max-w-[82px] text-right leading-none">
                 {openWorldTile.name}
               </span>
             )}
@@ -2555,10 +2555,10 @@ export function GameplayScreen({
         {/* Discrete Slim Combo Badge Directly Beneath Minimap */}
         {hud.combo.count >= 2 && (
           <div className="pointer-events-none">
-            <div className="rounded-md bg-[#0B0714]/75 border border-amber-400/35 px-1.5 py-0.5 text-right shadow-sm">
+            <div className="rounded-md bg-[#0B0714]/55 border border-amber-400/25 px-1.5 py-0.5 text-right shadow-sm">
               <div className="flex items-baseline justify-end gap-1 leading-none">
                 <span
-                  className={`font-display text-xs sm:text-sm font-black tracking-tight ${
+                  className={`font-display text-[11px] sm:text-sm font-black tracking-tight ${
                     hud.combo.count >= 50
                       ? 'text-fuchsia-300'
                       : hud.combo.count >= 30
@@ -2574,7 +2574,7 @@ export function GameplayScreen({
                   {hud.combo.tierLabel}
                 </span>
               </div>
-              <div className="mt-0.5 h-0.5 w-14 sm:w-[70px] rounded-full bg-[#090611] overflow-hidden">
+              <div className="mt-0.5 h-0.5 w-11 sm:w-[70px] rounded-full bg-[#090611] overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-amber-500 to-yellow-200 transition-[width] duration-75"
                   style={{ width: `${Math.max(4, Math.min(100, hud.combo.timerPct))}%` }}
