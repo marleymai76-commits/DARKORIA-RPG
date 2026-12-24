@@ -20,6 +20,7 @@ import {
   Music,
   ScrollText,
   Settings,
+  Share2,
   Shield,
   ShieldCheck,
   ShoppingBag,
@@ -61,6 +62,7 @@ import {
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
+import { InvitePanel } from './InvitePanel';
 import { LobbySpinArtStage } from './LobbySpinArtStage';
 
 // O fundo do lobby é a arte pintada do herói selecionado
@@ -90,6 +92,8 @@ interface MainMenuProps {
   onOpenEventChronicles?: () => void;
   isAdmin?: boolean;
   onOpenAdmin?: () => void;
+  /** Credita recompensa de convite/compartilhamento (ouro/cristais). */
+  onGrantReward?: (coins: number, crystals: number) => void;
 }
 
 interface NotificationEntry {
@@ -119,7 +123,9 @@ export function MainMenu({
   onOpenEventChronicles,
   isAdmin = false,
   onOpenAdmin,
+  onGrantReward,
 }: MainMenuProps) {
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
@@ -1479,6 +1485,25 @@ export function MainMenu({
         </div>
       </footer>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setInviteOpen(true)}
+        aria-label="Convide amigos e ganhe recompensas"
+        title="Convide e ganhe"
+        className="darkoria-ref-glass-btn darkoria-ref-rim-gold absolute right-3 top-[38%] z-30 flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 text-[11px] font-bold text-amber-100 cursor-pointer"
+      >
+        <Share2 className="w-4 h-4 shrink-0 text-amber-300" />
+        Convide e ganhe
+      </button>
+
+      {inviteOpen && (
+        <InvitePanel
+          playerId={firebaseUser?.uid ?? profile.playerId}
+          onClose={() => setInviteOpen(false)}
+          onGrantReward={(coins, crystals) => onGrantReward?.(coins, crystals)}
+        />
+      )}
     </div>
   );
 }

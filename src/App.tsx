@@ -131,6 +131,13 @@ import { premiumEconomyApi } from './services/premiumEconomyApi';
 import { useGlobalSeasonalEvents } from './services/globalEventsSync';
 import { multiplayerService } from './services/multiplayer';
 import {
+  claimWelcome,
+  loadReferralState,
+  parseRefCode,
+  registerInvite,
+  saveReferralState,
+} from './services/referral';
+import {
   auth,
   checkIsAdminVerified,
   fetchPublicGuilds,
@@ -265,6 +272,29 @@ export default function App() {
   const [profile, setProfile] = useState<PlayerProfile>(() =>
     playerRepository.loadProfile()
   );
+
+  const handleGrantReward = (coins: number, crystals: number) => {
+    if (coins <= 0 && crystals <= 0) return;
+    setProfile((prev) => ({
+      ...prev,
+      coins: prev.coins + Math.max(0, coins),
+      crystals: prev.crystals + Math.max(0, crystals),
+    }));
+  };
+
+  // Convite (?ref=): registra quem convidou e paga boas-vindas uma vez.
+  useEffect(() => {
+    const ref = parseRefCode(window.location.search);
+    if (!ref) return;
+    const registered = registerInvite(loadReferralState(), ref, profile.playerId);
+    const welcome = claimWelcome(registered);
+    saveReferralState(welcome.state);
+    if (welcome.coins > 0 || welcome.crystals > 0) {
+      handleGrantReward(welcome.coins, welcome.crystals);
+    }
+    // só na abertura do jogo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [screen, setScreen] = useState<ScreenId>('splash');
   const [inventoryInitialSlot, setInventoryInitialSlot] = useState<EquipmentSlot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -5668,6 +5698,7 @@ export default function App() {
           onOpenAdmin={() => {
             if (isAdminVerified) setAdminModalOpen(true);
           }}
+          onGrantReward={handleGrantReward}
         />
       )}
 
