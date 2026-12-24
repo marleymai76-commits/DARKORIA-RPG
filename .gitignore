@@ -7,7 +7,6 @@ coverage/
 .env*
 !.env.example
 .data/
-Jps@45250505/
 .darkoria_admin_state.json
 darkoria-server-state.json
 darkoria-premium-economy.json
@@ -19,3 +18,4 @@ session.secret
 .security_backup*/
 .mode_fix_backup/
 .world_*_backup/
+.aistudio/

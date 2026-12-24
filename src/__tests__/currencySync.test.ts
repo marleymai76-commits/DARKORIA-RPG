@@ -1,5 +1,8 @@
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAdminController, PRIMARY_ADMIN_EMAIL } from '../server/adminRoutes.ts';
 import {
@@ -24,6 +27,9 @@ function startEphemeralServer(app: express.Express): Promise<{
         close: () =>
           new Promise<void>((resClose) => {
             server.close(() => resClose());
+            // fetch (undici) mantém sockets keep-alive abertos; sem isto,
+            // server.close() pode esperar as conexões ociosas expirarem.
+            server.closeAllConnections();
           }),
       });
     });
@@ -117,8 +123,11 @@ describe('Reactive Diamond & Currency Sync', () => {
 
     const app = express();
     app.use(express.json());
+    // projectRoot temporário: o controller grava .darkoria_admin_state.json
+    // nele, e o teste não deve sujar a raiz do repositório.
+    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'darkoria-currency-sync-'));
     const ctrl = createAdminController({
-      projectRoot: process.cwd(),
+      projectRoot,
       firebaseProjectId: 'test-proj',
       firestoreDatabaseId: '(default)',
       verifyFirebaseIdToken: async (token) => {
@@ -192,6 +201,11 @@ describe('Reactive Diamond & Currency Sync', () => {
       expect(ledger.get('hunter_test123')).toEqual({ coins: 4500, crystals: 1250 });
     } finally {
       await srv.close();
+      fs.rmSync(projectRoot, { recursive: true, force: true });
     }
-  });
+    // Timeout maior só neste teste: ele sobe um servidor HTTP local e faz
+    // 3 fetch reais; sob a carga da suíte completa (29 arquivos em
+    // paralelo, vários testes 3D pesados) o padrão de 5s do Vitest
+    // estourava por contenção de CPU, embora isolado ele passe em ~0,5s.
+  }, 30_000);
 });
