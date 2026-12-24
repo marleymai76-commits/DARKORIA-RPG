@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Backpack,
@@ -46,7 +46,7 @@ import {
   getEquippedTitle,
 } from '../data/progression';
 import { evaluateSeason2Unlock, SEASON2_LOCK_MESSAGE } from '../data/season2Progression';
-import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
+import { resolveHeroVisualLoadout } from '../data/heroVisualLoadout';
 import { audioEngine } from '../services/audio';
 import { CloudSyncStatus, getCloudSyncStatus, subscribeCloudSyncStatus } from '../services/firebase';
 import { getCombinedHeroCombatStats } from '../services/storage';
@@ -60,7 +60,13 @@ import {
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
-import { HomeHallStage3D } from './HomeHallStage3D';
+import { HomeSceneBackdrop } from './HomeSceneBackdrop';
+
+// O salão 3D (Three.js) é o pedaço mais pesado do menu: carrega em chunk
+// próprio, com o backdrop 2D da splash como fallback enquanto baixa.
+const HomeHallStage3D = lazy(() =>
+  import('./HomeHallStage3D').then((m) => ({ default: m.HomeHallStage3D }))
+);
 
 interface MainMenuProps {
   profile: PlayerProfile;
@@ -653,14 +659,16 @@ export function MainMenu({
   return (
     <div className="relative h-dvh w-full max-w-[100vw] overflow-hidden box-border text-slate-100">
       {/* FULL-VIEWPORT 3D GOTHIC HALL (Hero Center + Colossal Dragon Rearing Behind + Rune Pillars & Gargoyles) */}
-      <HomeHallStage3D
-        heroId={profile.selectedHeroId}
-        activeDragonId={activeDragonId}
-        activeDragonLevel={activeDragonProgress?.level ?? 1}
-        previewEggId={previewEggId}
-        equippedLoadout={equippedLoadout}
-        settings={profile.settings}
-      />
+      <Suspense fallback={<HomeSceneBackdrop />}>
+        <HomeHallStage3D
+          heroId={profile.selectedHeroId}
+          activeDragonId={activeDragonId}
+          activeDragonLevel={activeDragonProgress?.level ?? 1}
+          previewEggId={previewEggId}
+          equippedLoadout={equippedLoadout}
+          settings={profile.settings}
+        />
+      </Suspense>
 
       <div className="hud-root">
       {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}
