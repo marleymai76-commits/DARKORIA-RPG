@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { isIosDevice, isStandaloneDisplay, shouldOfferInstall } from '../components/pwaInstall';
 
 describe('PWA instalável', () => {
@@ -27,5 +29,24 @@ describe('PWA instalável', () => {
     expect(
       shouldOfferInstall({ standalone: false, hasInstallPrompt: false, isIos: true, dismissed: false })
     ).toBe(true);
+  });
+});
+
+describe('Orientação da tela', () => {
+  it('manifest permite girar (em pé e deitado), sem travar em retrato', () => {
+    const manifest = JSON.parse(
+      readFileSync(path.resolve('public/manifest.webmanifest'), 'utf8')
+    );
+    expect(manifest.orientation).toBe('any');
+    expect(manifest.display).toBe('standalone');
+  });
+
+  it('ícone do botão mostra a orientação atual, não o destino', () => {
+    const src = readFileSync(
+      path.resolve('src/components/GameplayScreen.tsx'),
+      'utf8'
+    );
+    expect(src).toContain("isLandscape ? 'rotate-90' : 'rotate-0'");
+    expect(src).toContain('Tela em pé — toque para jogar deitado');
   });
 });
