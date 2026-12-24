@@ -839,8 +839,30 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
   onTriggerDragonCommand,
   onTriggerDragonSkill,
 }: StageObjectiveAndBuffsPanelProps) {
+  const [showTutorial, setShowTutorial] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      !window.localStorage.getItem('darkoria-tutorial-controles-v1')
+  );
   return (
     <>
+      {showTutorial && (
+        <div className="darkoria-panel max-w-[260px] rounded-lg border border-amber-400/50 bg-black/70 px-2 py-1.5 text-[10px] leading-snug text-amber-50">
+          <strong>Como jogar:</strong> arraste à esquerda para mover · ATQ/MIRA ataca ·
+          esquiva desvia · toque duplo no ATQ usa a Suprema · segure a habilidade 2·3
+          para trocar.
+          <button
+            type="button"
+            className="ml-2 underline font-bold cursor-pointer"
+            onClick={() => {
+              window.localStorage.setItem('darkoria-tutorial-controles-v1', '1');
+              setShowTutorial(false);
+            }}
+          >
+            Entendi
+          </button>
+        </div>
+      )}
       {/* Compact Objective / Stage Line + Micro Badges */}
       {campaignStage ? (
         <div className="darkoria-panel rounded-lg border border-amber-400/35 bg-black/35 px-1.5 py-0.5 max-w-[205px] sm:max-w-[300px] flex flex-col gap-0.5">
@@ -919,7 +941,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
             <>
               <PackageOpen className="w-3 h-3 text-amber-400 shrink-0" />
               <span className="font-semibold truncate">
-                Baús {chestsOpened}/{chestsTotal}
+                Objetivo: sobreviva e derrote o chefe · Baús {chestsOpened}/{chestsTotal}
               </span>
             </>
           )}

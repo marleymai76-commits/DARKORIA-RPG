@@ -494,7 +494,7 @@ export function getFirebaseAuthErrorMessage(err: unknown): string {
       typeof window !== 'undefined' && window.location?.hostname
         ? window.location.hostname
         : OFFICIAL_APP_HOST;
-    return `Domínio não autorizado no Firebase Auth (${currentHost}). Adicione "${OFFICIAL_APP_HOST}" em Firebase Console > Authentication > Settings > Authorized domains.`;
+    return 'Este endereço ainda não está liberado para login. Abra o jogo pelo link oficial ou jogue como convidado.';
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Login com Google cancelado.';
@@ -509,7 +509,7 @@ export function getFirebaseAuthErrorMessage(err: unknown): string {
     return 'Armazenamento do navegador bloqueado. Habilite cookies/dados do site para entrar com Google.';
   }
   if (code === 'auth/operation-not-allowed') {
-    return 'O provedor E-mail/Senha ainda não foi ativado no Firebase Console. Use "Continuar com Google" ou habilite Email/Password em Authentication > Sign-in method.';
+    return 'Login com e-mail e senha em breve. Use "Continuar com Google" ou jogue como convidado.';
   }
   if (code === 'auth/network-request-failed' || msg.includes('network')) {
     return 'Sem conexão com a internet. Verifique sua rede e tente novamente.';

@@ -2062,6 +2062,13 @@ export function GameplayScreen({
   }, [onExitToMultiplayer]);
 
   const handleExitToMenuClick = useCallback(() => {
+    if (
+      !window.confirm(
+        'Sair agora? O progresso desta partida será perdido.'
+      )
+    ) {
+      return;
+    }
     audioEngine.playUiClick();
     if (activeMultiplayerMatch) {
       multiplayerService.leaveRoom();

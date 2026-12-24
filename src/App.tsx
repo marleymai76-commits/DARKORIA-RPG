@@ -2423,7 +2423,7 @@ export default function App() {
               ? 'Essência Elemental insuficiente validada no servidor.'
               : res.error === 'dragon_max_level_reached'
                 ? `Dragão já atingiu o nível máximo (${MAX_DRAGON_LEVEL}).`
-                : 'Sem conexão com o servidor para evoluir seu dragão.',
+                : 'Recurso online em breve: evoluir seu dragão ainda não está disponível nesta versão.',
         };
       }
 
@@ -2540,7 +2540,7 @@ export default function App() {
               ? 'Ouro ou Essência insuficientes validados no servidor.'
               : res.error === 'max_training_rank_reached'
                 ? 'Este atributo já atingiu o nível máximo.'
-                : 'Sem conexão com o servidor para treinar este atributo.',
+                : 'Recurso online em breve: treinar este atributo ainda não está disponível nesta versão.',
         };
       }
 
@@ -2897,7 +2897,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para aprimorar equipamentos.'
+            ? 'Recurso online em breve: aprimorar equipamentos ainda não está disponível nesta versão.'
             : apiRes.error === 'max_level_reached'
               ? `Equipamento já atingiu o Nível Máximo (${MAX_EQUIPMENT_LEVEL}).`
               : apiRes.error === 'insufficient_funds'
@@ -3202,7 +3202,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para comprar no Mercado.'
+            ? 'Recurso online em breve: comprar no Mercado ainda não está disponível nesta versão.'
             : apiRes.error === 'insufficient_funds'
               ? 'Saldo insuficiente validado pelo servidor.'
               : apiRes.error === 'duplicate_transaction'
@@ -3340,7 +3340,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para vender itens.'
+            ? 'Recurso online em breve: vender itens ainda não está disponível nesta versão.'
             : 'Venda bloqueada pelo servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -3438,7 +3438,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para vender itens.'
+            ? 'Recurso online em breve: vender itens ainda não está disponível nesta versão.'
             : 'Venda bloqueada pelo servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -3532,7 +3532,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para recomprar itens.'
+            ? 'Recurso online em breve: recomprar itens ainda não está disponível nesta versão.'
             : apiRes.error === 'insufficient_funds'
               ? 'Ouro insuficiente validado pelo servidor.'
               : 'Não foi possível concluir a recompra no servidor.',
@@ -3635,7 +3635,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para forjar equipamentos.'
+            ? 'Recurso online em breve: forjar equipamentos ainda não está disponível nesta versão.'
             : apiRes.error === 'recipe_locked'
               ? 'Receita bloqueada no servidor.'
               : 'Não foi possível validar a forja no servidor.',
@@ -3733,7 +3733,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para combinar materiais.'
+            ? 'Recurso online em breve: combinar materiais ainda não está disponível nesta versão.'
             : 'Não foi possível validar a combinação na Forja de Torin.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -3850,7 +3850,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para encantar equipamentos.'
+            ? 'Recurso online em breve: encantar equipamentos ainda não está disponível nesta versão.'
             : 'Não foi possível validar o encantamento no servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -3946,7 +3946,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para resgatar a recompensa diária.'
+            ? 'Recurso online em breve: resgatar a recompensa diária ainda não está disponível nesta versão.'
             : 'Recompensa diária já resgatada hoje no servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -4075,7 +4075,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para usar itens da mochila.'
+            ? 'Recurso online em breve: usar itens da mochila ainda não está disponível nesta versão.'
             : apiRes.error === 'recipe_already_unlocked'
               ? 'Esta receita já está desbloqueada no Ferreiro.'
               : apiRes.error === 'no_active_egg_or_dragon'
@@ -4441,7 +4441,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para ativar o Passe Dracônico.'
+            ? 'Recurso online em breve: ativar o Passe Dracônico ainda não está disponível nesta versão.'
             : apiRes.error === 'battle_pass_already_premium'
               ? 'O Passe Dracônico já está ativo nesta temporada.'
               : 'Saldo de Cristais insuficiente no servidor para ativar o Passe.',
@@ -4505,7 +4505,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Sem conexão com o servidor. Conecte-se para avançar o Passe.'
+            ? 'Recurso online em breve: avançar o Passe ainda não está disponível nesta versão.'
             : 'Não foi possível avançar o nível do Passe no servidor.',
         };
       }
@@ -5554,7 +5554,17 @@ export default function App() {
         }
 
         if (cloud?.profileData) {
-          handleApplyCloudProfile(cloud.profileData);
+          const local = latestProfileRef.current;
+          const localHasProgress =
+            local.stats.matchesPlayed > 0 || local.accountLevel > 1;
+          const cloudMatches = Number(cloud.profileData.stats?.matchesPlayed ?? 0);
+          const useCloud =
+            !localHasProgress ||
+            cloudMatches >= local.stats.matchesPlayed ||
+            window.confirm(
+              'Encontramos um progresso na nuvem diferente do deste aparelho. Usar o da nuvem? Cancelar mantém o progresso local.'
+            );
+          if (useCloud) handleApplyCloudProfile(cloud.profileData);
         } else {
           const base = latestProfileRef.current;
           const nextProfile =

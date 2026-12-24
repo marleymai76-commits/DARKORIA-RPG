@@ -1100,7 +1100,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
                         onClick={() => void handleCheckoutPack(pack)}
                         className="min-h-[44px] w-full rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-[#051018] text-xs font-black cursor-pointer flex items-center justify-center gap-2"
                       >
-                        <span>{pack.priceLabel}</span>
+                        <span>Em breve</span>
                         <span>•</span>
                         <span>
                           {providerStatus.realCheckoutAvailable
