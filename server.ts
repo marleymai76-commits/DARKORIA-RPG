@@ -9,6 +9,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { closeDatabasePool, pingDatabase } from './src/server/db/pool.ts';
 import {
+  flushAuthoritativeStateSave,
+  getDatabasePersistenceStatus,
+  loadAuthoritativeState,
+  runDatabaseMigrations,
+  scheduleAuthoritativeStateSave,
+} from './src/server/db/authoritativeStateStore.ts';
+import {
   CAMPAIGN_REGION_TO_EGG,
   CLUES_REQUIRED_FOR_SANCTUM,
   COLYSEUS_PROTOCOL_VERSION,
@@ -370,19 +377,30 @@ function serializeServerStateSnapshot() {
   };
 }
 
+function getStorageEngine(): string {
+  const persistence = getDatabasePersistenceStatus();
+  if (persistence.migrated) return 'postgres';
+  if (persistence.configured) return 'postgres_unavailable_json_fallback';
+  return 'json_fallback';
+}
+
 function flushPersistStateSync(): void {
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
+  const snapshot = serializeServerStateSnapshot();
   try {
     fs.mkdirSync(DARKORIA_DATA_DIR, { recursive: true });
     const tmpFile = `${SERVER_STATE_FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(serializeServerStateSnapshot()), { mode: 0o600 });
+    fs.writeFileSync(tmpFile, JSON.stringify(snapshot), { mode: 0o600 });
     fs.renameSync(tmpFile, SERVER_STATE_FILE);
   } catch (err) {
     console.error('[server] Failed to persist server state to disk:', err);
   }
+  // Com DATABASE_URL + migração OK, o mesmo snapshot vai para o Postgres
+  // (fonte da verdade entre reinícios). Sem banco, é no-op (fallback JSON).
+  scheduleAuthoritativeStateSave(snapshot);
 }
 
 function schedulePersistState(): void {
@@ -394,13 +412,23 @@ function schedulePersistState(): void {
   persistTimer.unref();
 }
 
-function loadServerStateSync(): void {
-  if (lastLoadedState) return;
-  lastLoadedState = true;
+/**
+ * Aplica um snapshot de estado autoritativo (vindo do JSON local ou do
+ * Postgres) substituindo os ledgers em memória. Retorna false se o
+ * snapshot for inválido.
+ */
+function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
+  if (!raw || typeof raw !== 'object') return false;
   try {
-    if (!fs.existsSync(SERVER_STATE_FILE)) return;
-    const raw = JSON.parse(fs.readFileSync(SERVER_STATE_FILE, 'utf8')) as Record<string, unknown>;
-    if (!raw || typeof raw !== 'object') return;
+    accountIdentityBindings.clear();
+    accountEggLedger.clear();
+    accountIncubationLedger.clear();
+    accountDragonLedger.clear();
+    accountCampaignLedger.clear();
+    accountEconomyLedger.clear();
+    accountProgressionLedger.clear();
+    // Idempotência nunca é apagada ao aplicar snapshot: as chaves do
+    // snapshot são unidas às já conhecidas (anti-replay entre JSON/Postgres).
 
     if (raw.identityBindings && typeof raw.identityBindings === 'object') {
       for (const [k, v] of Object.entries(raw.identityBindings as Record<string, unknown>)) {
@@ -543,6 +571,20 @@ function loadServerStateSync(): void {
         }
       }
     }
+    return true;
+  } catch (err) {
+    console.error('[server] Failed to apply persisted server state:', err);
+    return false;
+  }
+}
+
+function loadServerStateSync(): void {
+  if (lastLoadedState) return;
+  lastLoadedState = true;
+  try {
+    if (!fs.existsSync(SERVER_STATE_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SERVER_STATE_FILE, 'utf8')) as Record<string, unknown>;
+    applyServerStateSnapshot(raw);
   } catch (err) {
     console.error('[server] Failed to load persisted server state:', err);
   }
@@ -993,6 +1035,22 @@ function getSafeColyseusEndpoint(): string | null {
 async function startServer() {
   loadServerStateSync();
 
+  // Banco de dados (opcional): com DATABASE_URL, roda migrações idempotentes
+  // e o Postgres vira a fonte da verdade do estado autoritativo. Banco vazio
+  // recebe o estado atual (JSON) como seed. Sem DATABASE_URL ou com erro de
+  // migração, segue o fallback atual (memória + JSON efêmero) e o /healthz
+  // expõe o problema. Guia: docs/BANCO-DE-DADOS.md
+  const dbPersistence = await runDatabaseMigrations();
+  if (dbPersistence.configured && dbPersistence.migrated) {
+    const pgState = await loadAuthoritativeState();
+    if (pgState && applyServerStateSnapshot(pgState)) {
+      console.log('[postgres] Estado autoritativo carregado do banco de dados.');
+    } else {
+      scheduleAuthoritativeStateSave(serializeServerStateSnapshot());
+      console.log('[postgres] Banco vazio: estado atual gravado como ponto de partida.');
+    }
+  }
+
   const app = express();
   const httpServer = http.createServer(app);
   let banCheckFn: (playerId: string) => { banned: boolean; reason?: string } | null = () => null;
@@ -1136,12 +1194,16 @@ async function startServer() {
   // Health & readiness probe for free-tier Node hosts and uptime monitors (zero secrets / zero PII)
   app.get('/healthz', async (_req, res) => {
     const dbStatus = await pingDatabase();
-    res.status(dbStatus.configured && !dbStatus.connected ? 503 : 200).json({
-      ok: !dbStatus.configured || dbStatus.connected,
+    const persistence = getDatabasePersistenceStatus();
+    const dbOk =
+      !dbStatus.configured || (dbStatus.connected && !persistence.migrationError);
+    res.status(dbOk ? 200 : 503).json({
+      ok: dbOk,
       service: 'darkoria-backend',
       uptimeSec: Math.floor(process.uptime()),
       nodeVersion: process.version,
       postgres: dbStatus,
+      persistence,
       multiplayer: realtimeServer.getStats(),
     });
   });
@@ -1666,7 +1728,7 @@ async function startServer() {
       ok: true,
       playerId,
       protocolVersion: COLYSEUS_PROTOCOL_VERSION,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       eggs,
       dragons,
       serverTime: Date.now(),
@@ -1720,7 +1782,7 @@ async function startServer() {
 
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       eggId,
       incubationProgress: record.incubationProgress,
       incubationRequired: record.incubationRequired,
@@ -1850,7 +1912,7 @@ async function startServer() {
 
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       eggId,
       source,
       appliedDelta: nextProgress - baseProgress,
@@ -1923,7 +1985,7 @@ async function startServer() {
 
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       eggId,
       status: 'hatched',
       hatchedAt: existingDragon?.hatchedAt ?? now,
@@ -2020,7 +2082,7 @@ async function startServer() {
 
       res.json({
         ok: true,
-        storageEngine: 'colyseus_api_postgres_ready',
+        storageEngine: getStorageEngine(),
         playerId,
         dragonId,
         oldLevel: currentState.level,
@@ -2056,7 +2118,7 @@ async function startServer() {
 
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       playerId,
       dragonId,
       level: finalLevel,
@@ -2187,7 +2249,7 @@ async function startServer() {
 
       res.json({
         ok: true,
-        storageEngine: 'colyseus_api_postgres_ready',
+        storageEngine: getStorageEngine(),
         playerId,
         dragonId,
         attribute: attrKey,
@@ -2237,7 +2299,7 @@ async function startServer() {
 
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       playerId,
       dragonId,
       attribute: attrKey,
@@ -2346,7 +2408,7 @@ async function startServer() {
     const wallet = getOrCreateEconomyWallet(playerId);
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       playerId,
       balances: serializeWalletBalances(wallet),
       bag: wallet.bag,
@@ -2406,7 +2468,7 @@ async function startServer() {
 
     res.json({
       ok: true,
-      storageEngine: 'colyseus_api_postgres_ready',
+      storageEngine: getStorageEngine(),
       hydratedSeed: wasNewWallet,
       serverBalances: serializeWalletBalances(wallet),
       bag: wallet.bag,
@@ -4953,6 +5015,7 @@ async function startServer() {
     shuttingDown = true;
     console.log(`[server] Received ${signal}, shutting down cleanly...`);
     flushPersistStateSync();
+    await flushAuthoritativeStateSave();
     try {
       realtimeServer.close();
     } catch {

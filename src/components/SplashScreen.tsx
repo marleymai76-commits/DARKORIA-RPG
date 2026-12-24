@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -14,7 +14,7 @@ import {
 import { HERO_MAP } from '../data/heroes';
 import { getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { resendVerificationEmail } from '../services/firebase';
+import { resendVerificationEmail } from '../services/firebaseLazy';
 import { useIsAdminVerified } from '../hooks/useIsAdminVerified';
 import { PlayerProfile } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';

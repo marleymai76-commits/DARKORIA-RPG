@@ -635,4 +635,33 @@ describe('DARKORIA — Economia Premium & Utilidade dos Diamantes', () => {
     expect(normalized.premiumEconomy?.unlockedLoadoutPresets).toBe(2);
     expect(normalized.economy?.maxEquipmentSlots).toBeGreaterThanOrEqual(120);
   });
+
+  it('comportamento honesto atual: sem monetizacao real configurada, checkout de pacote falha fechado e simulacao e bloqueada em producao', async () => {
+    // Sem PSP e sem Google Play configurados: nenhum diamante e creditado.
+    const srv = await startPremiumServer({ initialCrystals: 0 });
+    for (const provider of ['external_psp', 'google_play']) {
+      const res = await fetch(`${srv.baseUrl}/api/premium-economy/packs/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: 'player_honesto_1', packId: 'pack_inicial', provider }),
+      });
+      expect(res.status).toBe(503);
+    }
+    expect(srv.getOrCreateWallet('player_honesto_1').crystals).toBe(0);
+
+    // Simulacao de pagamento nunca aprova em producao (trava no servidor).
+    const monetizationSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/server/monetizationRoutes.ts'),
+      'utf8'
+    );
+    expect(monetizationSrc).toContain("process.env.NODE_ENV !== 'production'");
+    expect(monetizationSrc).toContain('simulation_disabled_in_production');
+
+    // Gateway padrao do cliente recusa BRL para jogador comum (sem cobranca falsa).
+    const gatewaySrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/services/paymentGateway.ts'),
+      'utf8'
+    );
+    expect(gatewaySrc).toContain('Gateway de pagamento real ainda não configurado');
+  });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { checkIsAdminVerified } from '../services/firebase';
+import { checkIsAdminVerified } from '../services/firebaseLazy';
 
 /**
  * Admin não é mais decidido por e-mail hardcoded no cliente: quem confirma
