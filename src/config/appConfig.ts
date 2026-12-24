@@ -1,5 +1,5 @@
-export const OFFICIAL_APP_URL = 'https://darkoria-rpg.netlify.app';
-export const OFFICIAL_APP_HOST = 'darkoria-rpg.netlify.app';
+export const OFFICIAL_APP_URL = 'https://darkoria-rpg.vercel.app';
+export const OFFICIAL_APP_HOST = 'darkoria-rpg.vercel.app';
 
 /**
  * Retorna a URL oficial de produção para links de compartilhamento, convites,

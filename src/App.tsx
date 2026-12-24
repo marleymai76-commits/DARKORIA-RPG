@@ -135,6 +135,7 @@ import {
   checkIsAdminVerified,
   fetchPublicGuilds,
   loadCloudProfile,
+  getFirebaseAuthErrorMessage,
   resolveGoogleRedirectResult,
   signOutUser,
   subscribeAuthState,
@@ -277,6 +278,7 @@ export default function App() {
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminAnnouncement, setAdminAnnouncement] = useState<AdminAnnouncement | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [, setAuthReloadTick] = useState(0);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [activeGuildId, setActiveGuildId] = useState<string>('');
@@ -935,7 +937,10 @@ export default function App() {
     const authFallbackTimer = window.setTimeout(() => {
       setAuthReady(true);
     }, 1800);
-    void resolveGoogleRedirectResult().catch(() => null);
+    void resolveGoogleRedirectResult().catch((err) => {
+      // Mostrar o motivo na tela de login em vez de voltar em silêncio (loop).
+      setAuthError(getFirebaseAuthErrorMessage(err));
+    });
     const unsub = subscribeAuthState((user) => {
       window.clearTimeout(authFallbackTimer);
       invalidateServerSession(latestProfileRef.current.playerId);
@@ -5625,6 +5630,7 @@ export default function App() {
           onAuthenticated={(user, heroName) => handleCompleteAuth(user, heroName, true)}
           onSignOut={handleSignOutAccount}
           onRefreshVerification={handleRefreshEmailVerification}
+          authError={authError}
         />
       )}
 

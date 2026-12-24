@@ -28,6 +28,7 @@ interface SplashScreenProps {
   onAuthenticated: (user: User, heroName?: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onRefreshVerification: () => Promise<boolean>;
+  authError?: string | null;
 }
 
 export function SplashScreen({
@@ -38,6 +39,7 @@ export function SplashScreen({
   onAuthenticated,
   onSignOut,
   onRefreshVerification,
+  authError = null,
 }: SplashScreenProps) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
@@ -248,6 +250,7 @@ export function SplashScreen({
               mode="splash"
               onAuthenticated={onAuthenticated}
               onContinueAsGuest={onEnter}
+              initialError={authError}
             />
           </div>
         )}

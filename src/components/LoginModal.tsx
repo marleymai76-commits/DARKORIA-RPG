@@ -28,6 +28,7 @@ export interface LoginAuthPanelProps {
   onAuthenticated: (user: User, heroName?: string) => Promise<void> | void;
   onContinueAsGuest?: () => void;
   onClose?: () => void;
+  initialError?: string | null;
 }
 
 type AuthTab = 'login' | 'register';
@@ -60,6 +61,7 @@ export function LoginAuthPanel({
   onAuthenticated,
   onContinueAsGuest,
   onClose,
+  initialError = null,
 }: LoginAuthPanelProps) {
   const [tab, setTab] = useState<AuthTab>('login');
   const [heroName, setHeroName] = useState('');
@@ -67,7 +69,7 @@ export function LoginAuthPanel({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busyAction, setBusyAction] = useState<'google' | 'email' | 'reset' | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
