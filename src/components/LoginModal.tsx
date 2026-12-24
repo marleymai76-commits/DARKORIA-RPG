@@ -21,7 +21,7 @@ import {
   resetPasswordWithEmail,
   signInWithEmail,
   signInWithGoogle,
-} from '../services/firebase';
+} from '../services/firebaseLazy';
 
 export interface LoginAuthPanelProps {
   mode?: 'splash' | 'link';

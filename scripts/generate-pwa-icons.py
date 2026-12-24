@@ -11,6 +11,12 @@ já commita na main):
 
 Idempotente e determinístico: mesma fonte -> mesmos arquivos.
 Requer Pillow (já instalado pelo workflow gerar-assets).
+
+Performance mobile: os PNGs são quantizados para 256 cores (paleta
+adaptativa). A arte é ilustração com gradientes suaves; a 192/512px a
+perda é imperceptível e o icon-512 cai de ~474 KB para ~185 KB
+(icon-192 ~74 KB -> ~33 KB, maskable ~319 KB -> ~126 KB), o que
+acelera a instalação do PWA e o download do manifest/ícones.
 """
 
 import os
@@ -37,6 +43,16 @@ def center_square(image):
     return image.crop((left, top, left + side, top + side))
 
 
+def save_quantized(image, out):
+    # Paleta de 256 cores: ~60% menor que o PNG truecolor, sem perda
+    # visível no tamanho do ícone.
+    from PIL import Image
+
+    image.quantize(colors=256, method=Image.MEDIANCUT).save(
+        out, "PNG", optimize=True
+    )
+
+
 def main():
     try:
         from PIL import Image
@@ -54,7 +70,7 @@ def main():
     for size in (192, 512):
         icon = art.resize((size, size), Image.LANCZOS)
         out = os.path.join(IMAGES_DIR, f"icon-{size}.png")
-        icon.save(out, "PNG", optimize=True)
+        save_quantized(icon, out)
         print(f"gerado: {out} (fonte: {source})")
 
     # Maskable: arte dentro da zona segura central (~80%), fundo escuro.
@@ -62,7 +78,7 @@ def main():
     inner = art.resize((410, 410), Image.LANCZOS)
     canvas.paste(inner, (51, 51))
     out = os.path.join(IMAGES_DIR, "icon-maskable-512.png")
-    canvas.save(out, "PNG", optimize=True)
+    save_quantized(canvas, out)
     print(f"gerado: {out} (fonte: {source})")
 
 

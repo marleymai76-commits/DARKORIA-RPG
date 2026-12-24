@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -14,7 +14,7 @@ import {
 import { HERO_MAP } from '../data/heroes';
 import { getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { isAdminUser, resendVerificationEmail } from '../services/firebase';
+import { isAdminUser, resendVerificationEmail } from '../services/firebaseLazy';
 import { PlayerProfile } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
@@ -45,6 +45,24 @@ export function SplashScreen({
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  // Firebase é lazy (chunk separado): o selo de admin resolve async.
+  useEffect(() => {
+    let active = true;
+    if (!firebaseUser) {
+      setIsAdmin(false);
+      return;
+    }
+    void isAdminUser(firebaseUser)
+      .then((ok) => {
+        if (active) setIsAdmin(ok);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser]);
 
   const hero = HERO_MAP[profile.selectedHeroId];
   const equippedTitle = getEquippedTitle(profile);
@@ -171,7 +189,7 @@ export function SplashScreen({
                     <Cloud className="w-3.5 h-3.5" />
                     <span>Conta sincronizada na nuvem</span>
                   </div>
-                  {isAdminUser(firebaseUser) && (
+                  {isAdmin && (
                     <div className="inline-flex items-center gap-1.5 text-xs text-amber-300 font-bold">
                       <ShieldCheck className="w-3.5 h-3.5" />
                       <span>Administrador de Darkoria</span>

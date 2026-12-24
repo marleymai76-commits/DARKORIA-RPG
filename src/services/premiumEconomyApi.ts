@@ -19,7 +19,7 @@ import {
   isRetryableSessionAuthError,
 } from './clientAuth';
 import type { ServerWalletBalances } from './economyApi';
-import { auth } from './firebase';
+import { loadFirebase } from './firebaseLazy';
 
 export interface PremiumProviderStatus {
   googlePlayConfigured: boolean;
@@ -162,6 +162,7 @@ async function fetchWithAdminAuth(
   url: string,
   init?: RequestInit
 ): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  const { auth } = await loadFirebase();
   const token = await auth.currentUser?.getIdToken();
   if (!token) {
     return { ok: false, status: 401, data: { error: 'admin_auth_required' } };
