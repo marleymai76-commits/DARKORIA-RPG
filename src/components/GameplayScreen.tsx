@@ -644,8 +644,8 @@ export function GameplayScreen({
     }
     setRotateToast(
       targetOrientation === 'landscape'
-        ? 'Gire o telefone para a horizontal (ou jogue na vertical normalmente).'
-        : 'Gire o telefone para a vertical (ou jogue na horizontal normalmente).'
+        ? 'Vire o celular deitado e confira se a rotação automática está ligada.'
+        : 'Vire o celular em pé e confira se a rotação automática está ligada.'
     );
     if (rotateToastTimerRef.current) {
       window.clearTimeout(rotateToastTimerRef.current);
@@ -2458,12 +2458,12 @@ export function GameplayScreen({
                   ? 'w-8 h-8'
                   : 'w-9 h-9 sm:w-10 sm:h-10'
               }`}
-              title={isLandscape ? 'Alternar para Vertical' : 'Alternar para Horizontal'}
-              aria-label={isLandscape ? 'Alternar tela para vertical' : 'Alternar tela para horizontal'}
+              title={isLandscape ? 'Tela deitada — toque para jogar em pé' : 'Tela em pé — toque para jogar deitado'}
+              aria-label={isLandscape ? 'Tela deitada, toque para jogar em pé' : 'Tela em pé, toque para jogar deitado'}
             >
               <Smartphone
                 className={`w-4 h-4 transition-transform duration-200 ${
-                  isLandscape ? 'rotate-0' : 'rotate-90'
+                  isLandscape ? 'rotate-90' : 'rotate-0'
                 }`}
               />
             </button>
