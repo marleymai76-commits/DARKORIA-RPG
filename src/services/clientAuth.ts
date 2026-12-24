@@ -1,5 +1,5 @@
 import { apiUrl } from '../config/apiConfig';
-import { auth } from './firebase';
+import { loadFirebase } from './firebaseLazy';
 
 export interface ServerAuthSession {
   playerId: string;
@@ -35,6 +35,7 @@ export function invalidateServerSession(playerId?: string): void {
 const AUTH_READY_TIMEOUT_MS = 1500;
 
 async function waitForAuthReady(): Promise<void> {
+  const { auth } = await loadFirebase();
   const readyFn = (auth as { authStateReady?: () => Promise<void> }).authStateReady;
   if (typeof readyFn !== 'function') {
     return;
@@ -66,6 +67,7 @@ export async function ensureServerSession(
 
   await waitForAuthReady();
 
+  const { auth } = await loadFirebase();
   const currentUser = auth.currentUser;
   const currentUid = currentUser?.uid ?? null;
 

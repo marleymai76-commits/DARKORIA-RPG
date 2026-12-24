@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { trackTelemetryError } from '../services/telemetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -25,6 +26,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   public componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Darkoria ErrorBoundary:', error, info.componentStack);
+    // Crash reporting mínimo (sem dados pessoais; desligado sem configuração).
+    trackTelemetryError(error, 'error_boundary');
   }
 
   private handleReload = () => {

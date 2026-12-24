@@ -291,4 +291,29 @@ describe('Google Play Billing oficial — catálogo, backend e segurança', () =
     expect(restoreJson.owned.length).toBe(1);
     expect(restoreJson.owned[0].productId).toBe('darkoria_cosmetic_hero');
   });
+
+  it('comportamento honesto atual: catalogo sem preco inventado, recompensa zerada ate o admin configurar e loja em breve', () => {
+    const catalog = createDefaultPlayBillingCatalog();
+    // Nenhum preco em R$ no catalogo Play: preco real so vem da Google Play.
+    for (const product of catalog) {
+      expect(product).not.toHaveProperty('priceBrl');
+      expect(product).not.toHaveProperty('priceLabel');
+      expect(product.title).not.toContain('R$');
+      expect(product.description).not.toContain('R$');
+    }
+    // Recompensas comecam zeradas: nada e prometido antes da configuracao.
+    const consumables = catalog.filter((p) => p.kind === 'consumable');
+    expect(consumables.every((p) => p.crystalsAmount === 0 && p.goldAmount === 0)).toBe(true);
+
+    // Loja comunica em breve e nao exibe preco em R$ como se cobrasse hoje.
+    const shopSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ShopScreen.tsx'), 'utf8');
+    expect(shopSrc).toContain("'Em breve'");
+    expect(shopSrc).toContain("chest.priceLabel.startsWith('R$') ? 'Em breve' : chest.priceLabel");
+    const diamondSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/DiamondMarketModal.tsx'),
+      'utf8'
+    );
+    expect(diamondSrc).toContain('Nenhuma compra real é cobrada nem simulada');
+    expect(diamondSrc).toContain('Checkout Indisponível na Web');
+  });
 });

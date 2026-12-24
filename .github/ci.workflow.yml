@@ -1,0 +1,50 @@
+name: CI (lint, testes e build)
+
+# ATENCAO - passo manual necessario para ativar:
+# Este arquivo esta em .github/ci.workflow.yml porque a integracao usada
+# para abrir PRs nao consegue criar arquivos dentro de .github/workflows/.
+# Para o CI passar a rodar, o dono do repositorio precisa renomear/mover
+# este arquivo para .github/workflows/ci.yml (pela interface do GitHub:
+# abrir o arquivo, editar, trocar o caminho no topo e commitar na main).
+# Depois disso, todo push na main e todo pull request rodam lint, testes
+# e build automaticamente. Nenhum segredo e necessario.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    name: Lint, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Instalar dependencias (npm ci)
+        run: npm ci
+
+      - name: Lint (tsc --noEmit)
+        run: npm run lint
+
+      - name: Testes (vitest run)
+        run: npm test
+
+      - name: Build (vite build)
+        run: npm run build

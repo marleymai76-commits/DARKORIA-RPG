@@ -49,7 +49,8 @@ import {
 import { evaluateSeason2Unlock, SEASON2_LOCK_MESSAGE } from '../data/season2Progression';
 import { resolveHeroVisualLoadout } from '../data/heroVisualLoadout';
 import { audioEngine } from '../services/audio';
-import { CloudSyncStatus, getCloudSyncStatus, subscribeCloudSyncStatus } from '../services/firebase';
+import type { CloudSyncStatus } from '../services/firebaseLazy';
+import { subscribeCloudSyncStatus } from '../services/firebaseLazy';
 import { getCombinedHeroCombatStats } from '../services/storage';
 import {
   DragonId,
@@ -129,13 +130,22 @@ export function MainMenu({
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
-  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus());
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('local');
 
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
   const notifPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    return subscribeCloudSyncStatus(setCloudStatus);
+    let unsub: (() => void) | null = null;
+    let cancelled = false;
+    void subscribeCloudSyncStatus(setCloudStatus).then((fn) => {
+      if (cancelled) fn();
+      else unsub = fn;
+    });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, []);
 
   useEffect(() => {
