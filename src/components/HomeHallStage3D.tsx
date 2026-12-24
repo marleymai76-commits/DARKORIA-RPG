@@ -28,6 +28,7 @@ import {
 } from '../game/three/webglCapability';
 import { DragonId, GameSettings, HeroId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
+import type { LobbySpinState } from './lobbySpinGesture';
 const darkoriaCleanLobbyBg = '/assets/images/darkoria_lobby_clean_bg_1797958429542.webp';
 
 export interface HomeHallStage3DProps {
@@ -41,6 +42,16 @@ export interface HomeHallStage3DProps {
     'performanceMode' | 'targetFps' | 'resolutionScale' | 'shadowsEnabled' | 'bloomEnabled'
   >;
   className?: string;
+  /**
+   * Rotação controlada de fora (gesto "girar" do lobby híbrido arte↔3D):
+   * quando presente, o turntable segue este estado (arrasto + inércia),
+   * permitindo que o gesto comece sobre a arte pintada e continue sem
+   * interrupção quando a cena 3D monta. Sem ele, vale o arrasto interno.
+   */
+  externalSpinRef?: React.RefObject<LobbySpinState | null>;
+  /** Avisado a cada interação de giro (down/move/up) — ex.: resetar o
+   *  temporizador de retorno automático para a arte pintada. */
+  onSpinInteract?: () => void;
 }
 
 type QualityTier = 'high' | 'balanced' | 'mobile_eco';
@@ -603,6 +614,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
   equippedLoadout = null,
   settings,
   className = '',
+  externalSpinRef,
+  onSpinInteract,
 }) => {
   const hero = HERO_MAP[heroId];
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -628,8 +641,9 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
   settingsRef.current = settings;
 
   const stageStateRef = useRef({
-    yaw: 0.04,
-    targetYaw: 0.04,
+    // Com rotação externa, já nasce no ângulo do gesto (sem "pulo" frontal).
+    yaw: externalSpinRef?.current?.targetYaw ?? 0.04,
+    targetYaw: externalSpinRef?.current?.targetYaw ?? 0.04,
     angularVelocity: 0,
     parallaxX: 0,
     parallaxY: 0,
@@ -648,6 +662,10 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
   const dragPointerIdRef = useRef<number | null>(null);
   const lastDragXRef = useRef<number>(0);
   const dragMovedPxRef = useRef<number>(0);
+
+  // Estado de giro vigente: o externo (gesto do lobby) ou o interno.
+  const getSpinState = (): LobbySpinState =>
+    externalSpinRef?.current ?? stageStateRef.current;
 
   interface HallRuntime {
     renderer: THREE.WebGLRenderer;
@@ -1753,14 +1771,19 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
           }
         }
 
-        if (!st.isDragging && Math.abs(st.angularVelocity) > 0.002) {
-          st.targetYaw += st.angularVelocity * rawDt;
-          st.angularVelocity *= Math.pow(0.08, rawDt);
-        } else if (!st.isDragging) {
-          st.angularVelocity = 0;
+        const spin = externalSpinRef?.current ?? st;
+        if (!spin.isDragging && Math.abs(spin.angularVelocity) > 0.002) {
+          spin.targetYaw = clamp(
+            spin.targetYaw + spin.angularVelocity * rawDt,
+            -Math.PI * 0.85,
+            Math.PI * 0.85
+          );
+          spin.angularVelocity *= Math.pow(0.08, rawDt);
+        } else if (!spin.isDragging) {
+          spin.angularVelocity = 0;
         }
 
-        const yawDiff = normalizeAngleDiff(st.targetYaw, st.yaw);
+        const yawDiff = normalizeAngleDiff(spin.targetYaw, st.yaw);
         st.yaw += yawDiff * Math.min(1, rawDt * 10);
         actorTurntable.rotation.y = st.yaw;
 
@@ -2120,8 +2143,9 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
       dragPointerIdRef.current = e.pointerId;
       lastDragXRef.current = e.clientX;
       dragMovedPxRef.current = 0;
-      stageStateRef.current.isDragging = true;
-      stageStateRef.current.angularVelocity = 0;
+      getSpinState().isDragging = true;
+      getSpinState().angularVelocity = 0;
+      onSpinInteract?.();
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -2147,12 +2171,14 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     lastDragXRef.current = e.clientX;
     dragMovedPxRef.current += Math.abs(dx);
     const deltaRad = dx * 0.012;
-    stageStateRef.current.targetYaw = clamp(
-      stageStateRef.current.targetYaw + deltaRad,
+    const spin = getSpinState();
+    spin.targetYaw = clamp(
+      spin.targetYaw + deltaRad,
       -Math.PI * 0.85,
       Math.PI * 0.85
     );
-    stageStateRef.current.angularVelocity = clamp(deltaRad * 26, -6, 6);
+    spin.angularVelocity = clamp(deltaRad * 26, -6, 6);
+    onSpinInteract?.();
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2166,7 +2192,8 @@ export const HomeHallStage3D: React.FC<HomeHallStage3DProps> = ({
     }
     if (dragPointerIdRef.current === e.pointerId) {
       dragPointerIdRef.current = null;
-      stageStateRef.current.isDragging = false;
+      getSpinState().isDragging = false;
+      onSpinInteract?.();
       if (dragMovedPxRef.current < 8 && runtimeRef.current) {
         stageStateRef.current.action = 'attack';
         stageStateRef.current.actionTimer = 1.4;

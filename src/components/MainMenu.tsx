@@ -14,10 +14,12 @@ import {
   Gem,
   Globe,
   HardDrive,
+  Image as ImageIcon,
   Lock,
   LogIn,
   Map as MapIcon,
   Music,
+  Rotate3d,
   ScrollText,
   Settings,
   Shield,
@@ -63,11 +65,26 @@ import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeLobbyArt } from './HomeLobbyArt';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
+import {
+  applySpinDragDelta,
+  createLobbySpinState,
+  isCleanTap,
+  isDoubleTap,
+  isHorizontalSpinDrag,
+  nextLobbySpinPhase,
+  shouldReturnToArt,
+  SPIN_CROSSFADE_MS,
+  SPIN_IDLE_RETURN_MS,
+  type LobbySpinPhase,
+  type LobbySpinState,
+  type TapSample,
+} from './lobbySpinGesture';
 
 // O fundo padrão do lobby é a arte pintada do herói selecionado
 // (HomeLobbyArt). O salão 3D (Three.js) é o pedaço mais pesado do menu e
-// só entra como fallback se a arte falhar ao carregar: continua em chunk
-// próprio (lazy), com o backdrop 2D da splash enquanto baixa.
+// só entra (chunk lazy) em dois casos: fallback se a arte falhar ao
+// carregar, ou quando o jogador arrasta o personagem para girar — aí a
+// cena 3D assume com crossfade e volta para a arte ao ficar ociosa.
 const HomeHallStage3D = lazy(() =>
   import('./HomeHallStage3D').then((m) => ({ default: m.HomeHallStage3D }))
 );
@@ -128,6 +145,183 @@ export function MainMenu({
   // Herói cuja arte pintada falhou ao carregar: só ele cai para a cena 3D;
   // trocar de herói tenta a arte do novo herói normalmente.
   const [lobbyArtFailedHeroId, setLobbyArtFailedHeroId] = useState<HeroId | null>(null);
+
+  // --- Girar o personagem (híbrido arte pintada ↔ cena 3D) ---
+  // Padrão: arte frontal leve. Arrastar horizontalmente sobre o herói
+  // monta a cena 3D (lazy) já girando conforme o dedo/mouse; soltar e
+  // ficar ocioso, toque duplo ou o botão "Voltar à arte" fazem crossfade
+  // de volta e desmontam o WebGL. Ver lobbySpinGesture.ts.
+  const [spinPhase, setSpinPhase] = useState<LobbySpinPhase>('art');
+  const [hasSpunHero, setHasSpunHero] = useState(false);
+  const spinPhaseRef = useRef<LobbySpinPhase>('art');
+  spinPhaseRef.current = spinPhase;
+  const spinStateRef = useRef<LobbySpinState>(createLobbySpinState());
+  const spinGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    startedAt: number;
+    movedPx: number;
+    active: boolean;
+  } | null>(null);
+  const lastTapRef = useRef<TapSample | null>(null);
+  const lastSpinInteractRef = useRef(0);
+  const spinIdleTimerRef = useRef<number | null>(null);
+  const spinReturnTimerRef = useRef<number | null>(null);
+
+  const clearSpinTimer = (timerRef: { current: number | null }) => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const startReturnToArt = () => {
+    if (spinPhaseRef.current === 'art') return;
+    clearSpinTimer(spinIdleTimerRef);
+    setSpinPhase((phase) => nextLobbySpinPhase(phase, 'idle-timeout'));
+    clearSpinTimer(spinReturnTimerRef);
+    spinReturnTimerRef.current = window.setTimeout(() => {
+      spinReturnTimerRef.current = null;
+      setSpinPhase((phase) => nextLobbySpinPhase(phase, 'return-finished'));
+      // Próximo giro começa frontal, como a arte.
+      spinStateRef.current = createLobbySpinState();
+    }, SPIN_CROSSFADE_MS + 60);
+  };
+
+  const scheduleSpinIdleReturn = () => {
+    clearSpinTimer(spinIdleTimerRef);
+    const elapsed = Date.now() - lastSpinInteractRef.current;
+    const delay = Math.max(300, SPIN_IDLE_RETURN_MS - elapsed);
+    spinIdleTimerRef.current = window.setTimeout(() => {
+      spinIdleTimerRef.current = null;
+      if (
+        shouldReturnToArt({
+          phase: spinPhaseRef.current,
+          isDragging: spinStateRef.current.isDragging,
+          lastInteractionAtMs: lastSpinInteractRef.current,
+          nowMs: Date.now(),
+        })
+      ) {
+        startReturnToArt();
+      } else if (spinPhaseRef.current === 'spinning') {
+        scheduleSpinIdleReturn();
+      }
+    }, delay);
+  };
+
+  const noteSpinInteract = () => {
+    lastSpinInteractRef.current = Date.now();
+    if (spinPhaseRef.current === 'spinning') scheduleSpinIdleReturn();
+  };
+
+  const enterSpinMode = (initialDragPx: number) => {
+    clearSpinTimer(spinReturnTimerRef);
+    if (spinPhaseRef.current === 'art') {
+      spinStateRef.current = createLobbySpinState();
+      if (initialDragPx !== 0) {
+        applySpinDragDelta(spinStateRef.current, initialDragPx);
+      }
+    }
+    spinStateRef.current.isDragging = true;
+    setHasSpunHero(true);
+    setSpinPhase((phase) => nextLobbySpinPhase(phase, 'horizontal-drag'));
+    lastSpinInteractRef.current = Date.now();
+    scheduleSpinIdleReturn();
+  };
+
+  // Trocar de herói volta para a arte frontal do novo herói.
+  useEffect(() => {
+    clearSpinTimer(spinIdleTimerRef);
+    clearSpinTimer(spinReturnTimerRef);
+    spinStateRef.current = createLobbySpinState();
+    spinGestureRef.current = null;
+    lastTapRef.current = null;
+    setSpinPhase((phase) => nextLobbySpinPhase(phase, 'hero-changed'));
+  }, [profile.selectedHeroId]);
+
+  useEffect(
+    () => () => {
+      clearSpinTimer(spinIdleTimerRef);
+      clearSpinTimer(spinReturnTimerRef);
+    },
+    []
+  );
+
+  const handleSpinPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (spinGestureRef.current) return; // um dedo por vez
+    spinGestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      startedAt: Date.now(),
+      movedPx: 0,
+      active: spinPhaseRef.current === 'spinning',
+    };
+    if (spinPhaseRef.current === 'spinning') {
+      spinStateRef.current.isDragging = true;
+      spinStateRef.current.angularVelocity = 0;
+      noteSpinInteract();
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSpinPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const gesture = spinGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    const dxTotal = e.clientX - gesture.startX;
+    const dyTotal = e.clientY - gesture.startY;
+    const dxStep = e.clientX - gesture.lastX;
+    gesture.movedPx += Math.abs(dxStep);
+    gesture.lastX = e.clientX;
+
+    if (!gesture.active) {
+      if (!isHorizontalSpinDrag(dxTotal, dyTotal)) return;
+      gesture.active = true;
+      enterSpinMode(dxTotal);
+      return;
+    }
+    if (dxStep !== 0) {
+      applySpinDragDelta(spinStateRef.current, dxStep);
+      noteSpinInteract();
+    }
+  };
+
+  const handleSpinPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const gesture = spinGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    spinGestureRef.current = null;
+    spinStateRef.current.isDragging = false;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (isCleanTap(gesture.movedPx, Date.now() - gesture.startedAt)) {
+      const tap: TapSample = { atMs: Date.now(), x: e.clientX, y: e.clientY };
+      if (isDoubleTap(lastTapRef.current, tap)) {
+        lastTapRef.current = null;
+        if (spinPhaseRef.current === 'art') {
+          enterSpinMode(0);
+          spinStateRef.current.isDragging = false;
+        } else {
+          startReturnToArt();
+        }
+        return;
+      }
+      lastTapRef.current = tap;
+    }
+    if (spinPhaseRef.current === 'spinning') noteSpinInteract();
+  };
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus());
 
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
@@ -677,14 +871,95 @@ export function MainMenu({
             previewEggId={previewEggId}
             equippedLoadout={equippedLoadout}
             settings={profile.settings}
+            externalSpinRef={spinStateRef}
+            onSpinInteract={noteSpinInteract}
           />
         </Suspense>
       ) : (
-        <HomeLobbyArt
-          heroId={profile.selectedHeroId}
-          performanceMode={profile.settings.performanceMode}
-          onArtError={setLobbyArtFailedHeroId}
-        />
+        <>
+          {/* Arte pintada: padrão leve; some em crossfade ao girar. */}
+          <div
+            className="pointer-events-none transition-opacity ease-out"
+            style={{
+              opacity: spinPhase === 'spinning' ? 0 : 1,
+              transitionDuration: `${SPIN_CROSSFADE_MS}ms`,
+            }}
+            aria-hidden={spinPhase === 'spinning'}
+          >
+            <HomeLobbyArt
+              heroId={profile.selectedHeroId}
+              performanceMode={profile.settings.performanceMode}
+              onArtError={setLobbyArtFailedHeroId}
+            />
+          </div>
+
+          {/* Cena 3D: só monta ao girar (lazy) e desmonta após o retorno
+              à arte, liberando o WebGL. Preset gráfico via settings. */}
+          {spinPhase !== 'art' && (
+            <div
+              className="transition-opacity ease-out"
+              style={{
+                opacity: spinPhase === 'spinning' ? 1 : 0,
+                transitionDuration: `${SPIN_CROSSFADE_MS}ms`,
+                pointerEvents: spinPhase === 'spinning' ? 'auto' : 'none',
+              }}
+              aria-hidden={spinPhase !== 'spinning'}
+            >
+              <Suspense fallback={<HomeSceneBackdrop />}>
+                <HomeHallStage3D
+                  heroId={profile.selectedHeroId}
+                  activeDragonId={activeDragonId}
+                  activeDragonLevel={activeDragonProgress?.level ?? 1}
+                  previewEggId={previewEggId}
+                  equippedLoadout={equippedLoadout}
+                  settings={profile.settings}
+                  externalSpinRef={spinStateRef}
+                  onSpinInteract={noteSpinInteract}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {/* Zona do gesto: só a área central do personagem, abaixo do HUD
+              (botões laterais/inferiores continuam clicáveis). pan-y deixa
+              o arrasto horizontal para nós sem travar gestos verticais. */}
+          <div
+            data-lobby-spin-zone=""
+            role="button"
+            aria-label={`Arraste para girar ${hero.name} e ver o modelo 3D`}
+            onPointerDown={handleSpinPointerDown}
+            onPointerMove={handleSpinPointerMove}
+            onPointerUp={handleSpinPointerEnd}
+            onPointerCancel={handleSpinPointerEnd}
+            className="absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
+          />
+
+          {spinPhase === 'art' && !hasSpunHero && (
+            <button
+              type="button"
+              onClick={() => {
+                enterSpinMode(0);
+                spinStateRef.current.isDragging = false;
+              }}
+              className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+              aria-label="Girar o personagem em 3D"
+            >
+              <Rotate3d className="h-3.5 w-3.5 text-amber-300" />
+              Arraste para girar
+            </button>
+          )}
+          {spinPhase === 'spinning' && (
+            <button
+              type="button"
+              onClick={startReturnToArt}
+              className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+              aria-label="Voltar à arte pintada do lobby"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
+              Voltar à arte
+            </button>
+          )}
+        </>
       )}
 
       <div className="hud-root">
