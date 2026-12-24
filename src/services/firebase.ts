@@ -386,8 +386,9 @@ export async function resolveGoogleRedirectResult(): Promise<User | null> {
     }
     return result.user;
   } catch (err) {
-    console.warn('Google redirect result warning:', err);
-    return null;
+    // Não engolir o erro: sem isso o retorno do Google falha em silêncio
+    // (ex.: auth/unauthorized-domain) e a tela volta ao login em loop.
+    throw err;
   }
 }
 
