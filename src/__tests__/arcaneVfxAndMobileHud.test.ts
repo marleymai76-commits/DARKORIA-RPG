@@ -82,7 +82,7 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
 
     // Mount badge lifted above bottom-left joystick when locked in portrait, while unlocked MONTAR/VOAR stays above right combat arc
     expect(hudPanelsSrc).toContain(
-      '`max(166px, calc(${Math.max(158, portraitLockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
+      '`max(148px, calc(${Math.max(140, portraitLockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
     );
     expect(hudPanelsSrc).toContain(
       '`max(${portraitUnlockedBottomBase}px, calc(${Math.max(198, portraitUnlockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
@@ -90,10 +90,10 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     expect(gameplayScreenSrc).toContain('isPortrait={!isLandscape}');
 
     // Balanced concentric combat arc around primary FINAL! button
-    expect(hudPanelsSrc).toContain('right: isTwoHand ? 144 : 132');
-    expect(hudPanelsSrc).toContain('right: isTwoHand ? 113 : 104');
-    expect(hudPanelsSrc).toContain('right: isTwoHand ? 65 : 59');
-    expect(hudPanelsSrc).toContain("style={{ right: '3px', bottom: isTwoHand ? '152px' : '144px' }}");
+    expect(hudPanelsSrc).toContain('right: isTwoHand ? 136 : 126');
+    expect(hudPanelsSrc).toContain('right: isTwoHand ? 106 : 99');
+    expect(hudPanelsSrc).toContain('right: isTwoHand ? 60 : 55');
+    expect(hudPanelsSrc).toContain("style={{ right: '3px', bottom: isTwoHand ? '140px' : '134px' }}");
   });
 
   it('renders Aetherion with metallic gold scales, glowing wing-edge emissive map, and distinct stage growth scale', () => {
@@ -104,5 +104,26 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     expect(dragonsSrc).toContain('membraneEmissive');
     expect(dragonsSrc).toContain('emissiveMap: maps.membraneEmissive');
     expect(dragonsSrc).toContain('tier === 1 ? 0.56 : tier === 2 ? 0.74 : tier === 3 ? 1.0 : tier === 4 ? 1.16 : 1.34');
+  });
+
+  it('keeps battle center free: compact top, icon-only dragon skills, smaller translucent minimap/joystick', () => {
+    const hudPanelsSrc = readSrc('src/components/GameplayHudPanels.tsx');
+    const gameplayScreenSrc = readSrc('src/components/GameplayScreen.tsx');
+    const joystickSrc = readSrc('src/components/VirtualJoystick.tsx');
+
+    // Dragon skill chips show only dot + cooldown on mobile; name stays accessible
+    expect(hudPanelsSrc).toContain('hidden sm:inline whitespace-nowrap');
+    expect(hudPanelsSrc).toContain('aria-label={`${sk.name}');
+    // Smaller action arc / primary button, still thumb-sized
+    expect(hudPanelsSrc).toContain('w-[68px] h-[68px]');
+    expect(hudPanelsSrc).toContain('isMobilePortrait ? 0.82');
+    // Minimap smaller and translucent in portrait, combo discreet
+    expect(gameplayScreenSrc).toContain('w-[56px] h-[56px] sm:w-[74px] sm:h-[74px]');
+    expect(gameplayScreenSrc).toContain('opacity-85 sm:opacity-100');
+    expect(gameplayScreenSrc).toContain('bg-[#0B0714]/55');
+    // Joystick ring/knob smaller and lighter when idle; touch zone unchanged
+    expect(joystickSrc).toContain('width: 100');
+    expect(joystickSrc).toContain('const MAX_RADIUS = 42');
+    expect(joystickSrc).toContain('h-[54%]');
   });
 });
