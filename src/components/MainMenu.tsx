@@ -161,6 +161,7 @@ export function MainMenu({
   }, [audioPanelOpen, notificationsOpen]);
 
   const hero = HERO_MAP[profile.selectedHeroId];
+  const isNewPlayer = (profile.stats?.matchesPlayed ?? 0) === 0;
   const map = MAP_LOOKUP[profile.selectedMapId];
   const equippedTitle = getEquippedTitle(profile);
 
@@ -408,10 +409,6 @@ export function MainMenu({
     audioEngine.playEpicStart();
     if (isLegendComplete && onStartFinalChallenge) {
       onStartFinalChallenge();
-      return;
-    }
-    if (onStartOpenWorld) {
-      onStartOpenWorld();
       return;
     }
     onNavigate('campaign');
@@ -1024,7 +1021,7 @@ export function MainMenu({
                 aria-label={item.ariaLabel}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
-                <span className="hidden md:inline font-display text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
+                <span className="font-display text-[7px] md:text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
@@ -1061,7 +1058,7 @@ export function MainMenu({
             aria-expanded={summaryDrawerOpen}
           >
             <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
-            <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
+            <span className="font-display text-[7px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
               {combatPower} POD
             </span>
           </button>
@@ -1075,7 +1072,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].ariaLabel}
           >
             <Users className="w-5 h-5 shrink-0 text-purple-300" />
-            <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
+            <span className="font-display text-[7px] lg:text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
               {LOBBY_I18N_PT_PT['lobby.right.multiplayer'].label}
             </span>
           </button>
@@ -1106,7 +1103,7 @@ export function MainMenu({
                     />
                   )}
                 </span>
-                <span className="hidden lg:inline font-display text-[11px] font-bold tracking-wider whitespace-nowrap">
+                <span className="font-display text-[7px] lg:text-[11px] font-bold tracking-wider whitespace-nowrap">
                   {s2Access.unlocked
                     ? `T2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
                     : `T2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
@@ -1124,7 +1121,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.dragons'].ariaLabel}
           >
             <Flame className="w-5 h-5 shrink-0 text-orange-400" />
-            <span className="hidden lg:inline font-mono-num text-[11px] font-bold text-orange-100 whitespace-nowrap">
+            <span className="font-mono-num text-[7px] lg:text-[11px] font-bold text-orange-100 whitespace-nowrap">
               {dragonsHatchedCount}/5
             </span>
           </button>
@@ -1269,6 +1266,24 @@ export function MainMenu({
               <span>Backup Google Drive</span>
             </button>
           )}
+        </div>
+      )}
+
+      {isNewPlayer && (
+        <div className="relative z-30 mx-auto w-full max-w-md px-3 pb-2 pointer-events-auto">
+          <button type="button" onClick={() => { audioEngine.playEpicStart(); onNavigate('campaign'); }}
+            className="darkoria-btn-press w-full min-h-[52px] rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-[#1c1003] font-display font-extrabold text-sm shadow-lg cursor-pointer">
+            Começar a aventura — Capítulo 1
+          </button>
+          <p className="mt-1 text-center text-[11px] text-slate-300">Primeira missão guiada: aprenda a mover, atacar e usar a Suprema.</p>
+        </div>
+      )}
+      {!firebaseUser && (profile.stats?.matchesPlayed ?? 0) > 0 && (
+        <div className="relative z-30 mx-auto w-full max-w-md px-3 pb-2 pointer-events-auto">
+          <button type="button" onClick={onOpenLogin}
+            className="w-full min-h-[40px] rounded-xl bg-[#140F22]/95 border border-amber-400/50 text-amber-100 text-xs font-bold cursor-pointer">
+            Vincule sua conta para não perder seu progresso
+          </button>
         </div>
       )}
 
@@ -1485,6 +1500,12 @@ export function MainMenu({
         </div>
       </footer>
       </div>
+
+      <nav aria-label="Links legais" className="absolute bottom-1 left-2 z-30 flex gap-2 text-[10px] text-slate-400">
+        <a className="underline" href="https://site-darkoria.vercel.app/termos" target="_blank" rel="noreferrer">Termos</a>
+        <a className="underline" href="https://site-darkoria.vercel.app/privacidade" target="_blank" rel="noreferrer">Privacidade</a>
+        <a className="underline" href="https://site-darkoria.vercel.app/" target="_blank" rel="noreferrer">Suporte</a>
+      </nav>
 
       <button
         type="button"

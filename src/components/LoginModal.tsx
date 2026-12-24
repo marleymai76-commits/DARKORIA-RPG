@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
@@ -75,6 +75,26 @@ export function LoginAuthPanel({
 
   const isBusy = busyAction !== null;
 
+  // Erro do retorno do Google pode chegar depois da montagem: mostrar sempre.
+  useEffect(() => {
+    if (initialError) setErrorMsg(initialError);
+  }, [initialError]);
+
+  const withTimeout = async <T,>(promise: Promise<T>): Promise<T> => {
+    let timer: number | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(
+        () => reject(new Error('O login demorou demais. Tente de novo ou jogue como convidado.')),
+        20000
+      );
+    });
+    try {
+      return await Promise.race([promise, timeout]);
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
+  };
+
   const extractFirebaseErrorCode = (err: unknown): string | null => {
     if (typeof err === 'object' && err !== null && 'code' in err) {
       const code = String((err as { code?: unknown }).code ?? '').trim();
@@ -90,7 +110,7 @@ export function LoginAuthPanel({
     setInfoMsg(null);
     setBusyAction('google');
     try {
-      const user = await signInWithGoogle();
+      const user = await withTimeout(signInWithGoogle());
       if (!user) {
         setInfoMsg('Redirecionando para o login seguro do Google...');
         return;
@@ -131,8 +151,8 @@ export function LoginAuthPanel({
     try {
       const user =
         tab === 'login'
-          ? await signInWithEmail(cleanEmail, password)
-          : await registerWithEmail(cleanEmail, password, cleanHero);
+          ? await withTimeout(signInWithEmail(cleanEmail, password))
+          : await withTimeout(registerWithEmail(cleanEmail, password, cleanHero));
       await onAuthenticated(user, tab === 'register' ? cleanHero : undefined);
     } catch (err) {
       setErrorMsg(getFirebaseAuthErrorMessage(err));
@@ -210,6 +230,8 @@ export function LoginAuthPanel({
         <span>{busyAction === 'google' ? 'Conectando com Google...' : 'Continuar com Google'}</span>
       </button>
 
+      {/* E-mail/senha ainda não ativado no provedor: seção oculta até o lançamento. */}
+      {false && (<>
       {/* Subtle Divider */}
       <div className="my-4 flex items-center gap-3 text-[11px] text-slate-400">
         <span className="flex-1 h-px bg-amber-400/20" />
@@ -272,11 +294,6 @@ export function LoginAuthPanel({
           <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1 space-y-1">
             <span className="block">{errorMsg}</span>
-            {errorCode && (
-              <span className="block font-mono text-[11px] text-red-300/90 break-all">
-                Código: {errorCode}
-              </span>
-            )}
           </div>
         </div>
       )}
@@ -405,12 +422,14 @@ export function LoginAuthPanel({
         </button>
       </form>
 
+      </>)}
+      <p className="mt-3 text-center text-[11px] text-slate-400">Login com e-mail e senha em breve.</p>
+
       {/* Secondary Guest Option (only on SplashScreen) */}
       {onContinueAsGuest && (
         <div className="mt-4 pt-3.5 border-t border-white/10 space-y-2">
           <button
             type="button"
-            disabled={isBusy}
             onClick={() => {
               audioEngine.playUiClick();
               onContinueAsGuest();
@@ -427,6 +446,13 @@ export function LoginAuthPanel({
           </p>
         </div>
       )}
+      <p className="mt-4 text-center text-[11px] text-slate-500">
+        Ao jogar, você concorda com os{' '}
+        <a className="underline" href="https://site-darkoria.vercel.app/termos" target="_blank" rel="noreferrer">Termos</a>{' '}
+        e a{' '}
+        <a className="underline" href="https://site-darkoria.vercel.app/privacidade" target="_blank" rel="noreferrer">Privacidade</a>
+        {' '}· Suporte no site oficial.
+      </p>
     </div>
   );
 }

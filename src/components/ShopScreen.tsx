@@ -860,7 +860,7 @@ export function ShopScreen({
                       onClick={() => handleBuyStoreSku(starterPkg.sku)}
                       className="min-h-[46px] px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display text-sm font-black tracking-wide cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                     >
-                      {monetization.starterPackPurchased ? 'Adquirido ✓' : starterPkg.priceLabel}
+                      {monetization.starterPackPurchased ? 'Adquirido ✓' : 'Em breve'}
                     </button>
                   </div>
                 </div>
@@ -922,7 +922,7 @@ export function ShopScreen({
                             onClick={() => handleBuyStoreSku(pkg.sku)}
                             className="w-full min-h-[42px] rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-45 text-[#08121E] font-display text-xs sm:text-sm font-black cursor-pointer disabled:cursor-not-allowed"
                           >
-                            {pkg.priceLabel}
+                            {'Em breve'}
                           </button>
                         </div>
                       </div>
@@ -1045,7 +1045,7 @@ export function ShopScreen({
                             <h3 className={`font-display text-sm font-bold ${rm.textClass}`}>
                               {chest.name}
                             </h3>
-                            <p className="text-[11px] text-slate-400">{chest.priceLabel}</p>
+                            <p className="text-[11px] text-slate-400">{chest.priceLabel.startsWith('R$') ? 'Em breve' : chest.priceLabel}</p>
                           </div>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-slate-200">
                             Mín. {RARITY_META[chest.guaranteedMinimumRarity].label}
