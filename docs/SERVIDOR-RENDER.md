@@ -68,7 +68,7 @@ Opcionais, para preencher depois em **Environment** no painel do Render:
 
 | Variável | Para quê |
 | --- | --- |
-| `DATABASE_URL` | Postgres (ex.: Supabase) para persistência de verdade. Vazia = estado em JSON local (efêmero). Se preencher errado, o `/healthz` responde 503 e o deploy é marcado como falho — corrigir ou apagar a variável. |
+| `DATABASE_URL` | Postgres grátis (Neon ou Supabase) para persistência de verdade do estado autoritativo (saldo/inventário/resgates/evolução/loja). Vazia = estado em JSON local (efêmero). Passo a passo em [BANCO-DE-DADOS.md](BANCO-DE-DADOS.md). Se preencher errado, o `/healthz` responde 503 e o deploy é marcado como falho — corrigir ou apagar a variável. |
 | `DARKORIA_ADMIN_EMAILS` | E-mails admin extras, separados por vírgula. |
 | `DATABASE_SSL` | Só `false` para Postgres local sem SSL. |
 | `DARKORIA_PSP_WEBHOOK_SECRET`, `GOOGLE_PLAY_*` | Monetização real (futuro; sem isso, compras reais seguem desligadas). |
@@ -81,12 +81,14 @@ commitar valor real no repositório.
 - **Dorme após ~15 min sem uso** e leva cerca de 1 minuto para acordar na
   próxima visita. Jogador pode ver espera/erro na primeira chamada.
 - **Disco efêmero**: arquivos gravados pelo servidor somem a cada
-  reinício/deploy. Hoje o estado autoritativo (carteiras, ledgers de
-  ovos/dragões/campanha, eventos sazonais, monetização) vive em JSON em
-  `.data/` (`DARKORIA_DATA_DIR`) e em memória — **vai resetar** quando o
-  serviço dormir/reiniciar. Serve para testar multiplayer e economia;
-  para valer com jogadores, ligar `DATABASE_URL` (Postgres) e migrar a
-  persistência, ou pagar um plano com disco persistente.
+  reinício/deploy. Sem `DATABASE_URL`, o estado autoritativo principal
+  (saldo/inventário/loja, resgates, evolução, campanha, ovos) vive em JSON
+  em `.data/` (`DARKORIA_DATA_DIR`) e em memória — **vai resetar** quando o
+  serviço dormir/reiniciar. Ligando um Postgres grátis via `DATABASE_URL`
+  (ver [BANCO-DE-DADOS.md](BANCO-DE-DADOS.md)), esse estado passa a viver
+  no banco e sobrevive a reinícios; as migrações rodam sozinhas na
+  inicialização. Ledgers separados (monetização, Play Billing, economia
+  premium, eventos sazonais, admin) ainda são JSON local.
 - **512 MB de RAM / CPU compartilhada**: suficiente para teste e poucos
   jogadores simultâneos; multiplayer pesado pede plano pago.
 - Sem `DATABASE_URL`, o `/healthz` responde `ok` mesmo assim
@@ -112,6 +114,6 @@ commitar valor real no repositório.
 - WebSocket: `ws` no mesmo servidor HTTP, caminho `/ws/multiplayer`. ✅
 - Firebase: só verificação de ID token (certificados públicos do Google);
   nenhuma chave de serviço necessária para subir. ✅
-- Postgres: opcional via `DATABASE_URL`; sem ele, JSON/memória. ⚠️ efêmero
+- Postgres: opcional via `DATABASE_URL` (Neon/Supabase grátis); com ele, migrações idempotentes na inicialização e estado autoritativo no banco; sem ele, JSON/memória efêmero. Ver `docs/BANCO-DE-DADOS.md`.
 - Front: `VITE_API_BASE_URL`/`VITE_API_URL` + `VITE_WS_URL` em
   `src/config/apiConfig.ts`, com fallback same-origin. ✅
