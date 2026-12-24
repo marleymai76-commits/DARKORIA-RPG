@@ -14,12 +14,10 @@ import {
   Gem,
   Globe,
   HardDrive,
-  Image as ImageIcon,
   Lock,
   LogIn,
   Map as MapIcon,
   Music,
-  Rotate3d,
   ScrollText,
   Settings,
   Shield,
@@ -63,22 +61,11 @@ import {
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
-import { HomeLobbyArt } from './HomeLobbyArt';
-import {
-  applyAngleDragDelta,
-  isCleanTap,
-  isDoubleTap,
-  isHorizontalSpinDrag,
-  shouldReturnToFrontal,
-  SPIN_FRONTAL_EPSILON,
-  SPIN_IDLE_RETURN_MS,
-  SPIN_PX_PER_ANGLE,
-  stepAngleInertia,
-  stepReturnToFrontal,
-  type TapSample,
-} from './lobbySpinGesture';
+import { LobbySpinArtStage } from './LobbySpinArtStage';
 
-// O fundo do lobby é a arte pintada do herói selecionado (HomeLobbyArt).
+// O fundo do lobby é a arte pintada do herói selecionado
+// (LobbySpinArtStage/HomeLobbyArt, isolado para o giro não re-renderizar
+// o menu inteiro a cada movimento do dedo).
 // Girar o personagem arrastando desliza entre ângulos da mesma arte
 // (três-quartos/perfil dos dois lados) — sem cena 3D no lobby; o 3D
 // continua em gameplay. Ver lobbySpinGesture.ts.
@@ -136,244 +123,6 @@ export function MainMenu({
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
-  // --- Girar o personagem com arte pintada em vários ângulos ---
-  // Posição contínua: -2 perfil esquerda, -1 três-quartos esquerda,
-  // 0 frontal, 1 três-quartos direita, 2 perfil direita. Arrastar
-  // horizontalmente sobre o herói desliza entre os ângulos (crossfade no
-  // HomeLobbyArt); soltar tem inércia curta; ocioso, toque duplo ou o
-  // botão animam de volta à frontal. Ângulos só pré-carregam no primeiro
-  // arrasto, para não pesar a abertura do lobby.
-  const [anglePosition, setAnglePosition] = useState(0);
-  const [hasSpunHero, setHasSpunHero] = useState(false);
-  const [preloadAngles, setPreloadAngles] = useState(false);
-  const anglePositionRef = useRef(0);
-  const angleVelocityRef = useRef(0); // ângulos/s, para a inércia
-  const spinDraggingRef = useRef(false);
-  const spinAnimRef = useRef<number | null>(null);
-  const spinGestureRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    lastX: number;
-    lastAtMs: number;
-    startedAt: number;
-    movedPx: number;
-    active: boolean;
-  } | null>(null);
-  const lastTapRef = useRef<TapSample | null>(null);
-  const lastSpinInteractRef = useRef(0);
-  const spinIdleTimerRef = useRef<number | null>(null);
-
-  const setAngle = (position: number) => {
-    anglePositionRef.current = position;
-    setAnglePosition(position);
-  };
-
-  const stopSpinAnim = () => {
-    if (spinAnimRef.current !== null) {
-      cancelAnimationFrame(spinAnimRef.current);
-      spinAnimRef.current = null;
-    }
-  };
-
-  const clearSpinIdleTimer = () => {
-    if (spinIdleTimerRef.current !== null) {
-      window.clearTimeout(spinIdleTimerRef.current);
-      spinIdleTimerRef.current = null;
-    }
-  };
-
-  // Retorno animado à frontal (ocioso, toque duplo ou botão).
-  const returnToFrontal = () => {
-    clearSpinIdleTimer();
-    stopSpinAnim();
-    angleVelocityRef.current = 0;
-    let lastTs = performance.now();
-    const tick = (ts: number) => {
-      const dt = Math.min(0.05, (ts - lastTs) / 1000);
-      lastTs = ts;
-      const step = stepReturnToFrontal(anglePositionRef.current, dt);
-      setAngle(step.position);
-      spinAnimRef.current = step.done ? null : requestAnimationFrame(tick);
-    };
-    spinAnimRef.current = requestAnimationFrame(tick);
-  };
-
-  const scheduleSpinIdleReturn = () => {
-    clearSpinIdleTimer();
-    const elapsed = Date.now() - lastSpinInteractRef.current;
-    const delay = Math.max(300, SPIN_IDLE_RETURN_MS - elapsed);
-    spinIdleTimerRef.current = window.setTimeout(() => {
-      spinIdleTimerRef.current = null;
-      if (
-        shouldReturnToFrontal({
-          anglePosition: anglePositionRef.current,
-          isDragging: spinDraggingRef.current,
-          lastInteractionAtMs: lastSpinInteractRef.current,
-          nowMs: Date.now(),
-        })
-      ) {
-        returnToFrontal();
-      } else if (
-        Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON
-      ) {
-        scheduleSpinIdleReturn();
-      }
-    }, delay);
-  };
-
-  const noteSpinInteract = () => {
-    lastSpinInteractRef.current = Date.now();
-    scheduleSpinIdleReturn();
-  };
-
-  // Inércia curta ao soltar o arrasto, depois agenda o retorno ocioso.
-  const startAngleInertia = () => {
-    stopSpinAnim();
-    let lastTs = performance.now();
-    const tick = (ts: number) => {
-      const dt = Math.min(0.05, (ts - lastTs) / 1000);
-      lastTs = ts;
-      const step = stepAngleInertia(
-        anglePositionRef.current,
-        angleVelocityRef.current,
-        dt
-      );
-      angleVelocityRef.current = step.velocityPerSec;
-      setAngle(step.position);
-      if (step.moving && !spinDraggingRef.current) {
-        spinAnimRef.current = requestAnimationFrame(tick);
-      } else {
-        spinAnimRef.current = null;
-        noteSpinInteract();
-      }
-    };
-    spinAnimRef.current = requestAnimationFrame(tick);
-  };
-
-  const beginAngleDrag = (initialDragPx: number) => {
-    stopSpinAnim();
-    clearSpinIdleTimer();
-    setHasSpunHero(true);
-    setPreloadAngles(true);
-    spinDraggingRef.current = true;
-    angleVelocityRef.current = 0;
-    if (initialDragPx !== 0) {
-      setAngle(applyAngleDragDelta(anglePositionRef.current, initialDragPx));
-    }
-    lastSpinInteractRef.current = Date.now();
-  };
-
-  // Trocar de herói volta para a arte frontal do novo herói.
-  useEffect(() => {
-    stopSpinAnim();
-    clearSpinIdleTimer();
-    spinGestureRef.current = null;
-    spinDraggingRef.current = false;
-    angleVelocityRef.current = 0;
-    lastTapRef.current = null;
-    setAngle(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile.selectedHeroId]);
-
-  useEffect(
-    () => () => {
-      stopSpinAnim();
-      clearSpinIdleTimer();
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
-  );
-
-  const handleSpinPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (spinGestureRef.current) return; // um dedo por vez
-    stopSpinAnim();
-    spinGestureRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      lastX: e.clientX,
-      lastAtMs: Date.now(),
-      startedAt: Date.now(),
-      movedPx: 0,
-      active: Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON,
-    };
-    if (spinGestureRef.current.active) {
-      spinDraggingRef.current = true;
-      angleVelocityRef.current = 0;
-      setPreloadAngles(true);
-      noteSpinInteract();
-    }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleSpinPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const gesture = spinGestureRef.current;
-    if (!gesture || gesture.pointerId !== e.pointerId) return;
-    const dxTotal = e.clientX - gesture.startX;
-    const dyTotal = e.clientY - gesture.startY;
-    const dxStep = e.clientX - gesture.lastX;
-    const now = Date.now();
-    const dtSec = Math.max(1, now - gesture.lastAtMs) / 1000;
-    gesture.movedPx += Math.abs(dxStep);
-    gesture.lastX = e.clientX;
-    gesture.lastAtMs = now;
-
-    if (!gesture.active) {
-      if (!isHorizontalSpinDrag(dxTotal, dyTotal)) return;
-      gesture.active = true;
-      beginAngleDrag(dxTotal);
-      return;
-    }
-    if (dxStep !== 0) {
-      setAngle(applyAngleDragDelta(anglePositionRef.current, dxStep));
-      // Velocidade instantânea (ângulos/s) para a inércia ao soltar.
-      angleVelocityRef.current = Math.min(
-        4,
-        Math.max(-4, dxStep / SPIN_PX_PER_ANGLE / dtSec)
-      );
-      noteSpinInteract();
-    }
-  };
-
-  const handleSpinPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    const gesture = spinGestureRef.current;
-    if (!gesture || gesture.pointerId !== e.pointerId) return;
-    spinGestureRef.current = null;
-    const wasDragging = spinDraggingRef.current;
-    spinDraggingRef.current = false;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-
-    if (isCleanTap(gesture.movedPx, Date.now() - gesture.startedAt)) {
-      const tap: TapSample = { atMs: Date.now(), x: e.clientX, y: e.clientY };
-      if (isDoubleTap(lastTapRef.current, tap)) {
-        lastTapRef.current = null;
-        // Toque duplo volta à frontal (a arte principal).
-        if (Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON) {
-          returnToFrontal();
-        }
-        return;
-      }
-      lastTapRef.current = tap;
-    }
-    if (wasDragging && gesture.active) {
-      if (Math.abs(angleVelocityRef.current) > 0.05) {
-        startAngleInertia();
-      } else {
-        noteSpinInteract();
-      }
-    }
-  };
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => getCloudSyncStatus());
 
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
@@ -906,55 +655,11 @@ export function MainMenu({
       {/* Fundo do lobby: arte pintada do herói selecionado (corpo inteiro
           sobre o círculo de invocação, dragão atrás à esquerda). Girar
           desliza entre ângulos da mesma arte — sem cena 3D no lobby. */}
-      <HomeLobbyArt
+      <LobbySpinArtStage
         heroId={profile.selectedHeroId}
+        heroName={hero.name}
         performanceMode={profile.settings.performanceMode}
-        anglePosition={anglePosition}
-        preloadAngles={preloadAngles}
       />
-
-      {/* Zona do gesto: só a área central do personagem, abaixo do HUD
-          (botões laterais/inferiores continuam clicáveis). pan-y deixa
-          o arrasto horizontal para nós sem travar gestos verticais. */}
-      <div
-        data-lobby-spin-zone=""
-        role="button"
-        aria-label={`Arraste para girar ${hero.name} na arte do lobby`}
-        onPointerDown={handleSpinPointerDown}
-        onPointerMove={handleSpinPointerMove}
-        onPointerUp={handleSpinPointerEnd}
-        onPointerCancel={handleSpinPointerEnd}
-        className="absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
-      />
-
-      {Math.abs(anglePosition) <= SPIN_FRONTAL_EPSILON && !hasSpunHero && (
-        <button
-          type="button"
-          onClick={() => {
-            setHasSpunHero(true);
-            setPreloadAngles(true);
-            stopSpinAnim();
-            angleVelocityRef.current = 1.6;
-            startAngleInertia();
-          }}
-          className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
-          aria-label="Girar o personagem na arte do lobby"
-        >
-          <Rotate3d className="h-3.5 w-3.5 text-amber-300" />
-          Arraste para girar
-        </button>
-      )}
-      {Math.abs(anglePosition) > SPIN_FRONTAL_EPSILON && (
-        <button
-          type="button"
-          onClick={returnToFrontal}
-          className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
-          aria-label="Voltar à arte frontal do lobby"
-        >
-          <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
-          Voltar à arte
-        </button>
-      )}
 
       <div className="hud-root">
       {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}

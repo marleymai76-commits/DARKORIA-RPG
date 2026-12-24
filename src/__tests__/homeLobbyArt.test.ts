@@ -81,10 +81,24 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
       path.resolve('src/components/MainMenu.tsx'),
       'utf8'
     );
-    expect(mainMenuSrc).toContain('<HomeLobbyArt');
+    // Palco isolado: o giro não re-renderiza o MainMenu inteiro.
+    expect(mainMenuSrc).toContain('<LobbySpinArtStage');
     expect(mainMenuSrc).toContain('heroId={profile.selectedHeroId}');
-    expect(mainMenuSrc).toContain('anglePosition={anglePosition}');
-    expect(mainMenuSrc).toContain('preloadAngles={preloadAngles}');
+    expect(mainMenuSrc).not.toContain('anglePosition');
+    const stageSrc = fs.readFileSync(
+      path.resolve('src/components/LobbySpinArtStage.tsx'),
+      'utf8'
+    );
+    expect(stageSrc).toContain('<HomeLobbyArt');
+    expect(stageSrc).toContain('anglePosition={anglePosition}');
+    expect(stageSrc).toContain('preloadAngles={preloadAngles}');
+    // Ângulos pré-decodificados em idle, fora do caminho do gesto.
+    const artSrc = fs.readFileSync(
+      path.resolve('src/components/HomeLobbyArt.tsx'),
+      'utf8'
+    );
+    expect(artSrc).toContain('requestIdleCallback');
+    expect(artSrc).toContain('img.decode()');
     // Sem entrada da cena 3D no lobby; o 3D continua em gameplay.
     expect(mainMenuSrc).not.toContain('HomeHallStage3D');
   });

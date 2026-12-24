@@ -83,12 +83,12 @@ export function resolveLobbyEmberCount(
     case 'mobile_eco':
       return 0;
     case 'balanced':
-      return 10;
+      return 6;
     case 'high':
-      return 18;
+      return 12;
     case 'auto':
     default:
-      return 14;
+      return 8;
   }
 }
 
@@ -130,26 +130,42 @@ interface ArtLayerProps {
  * dela mesma, que cobre as laterais.
  */
 function ArtLayer({ url, opacity, parallaxPx = 0, onLoad, onError }: ArtLayerProps) {
+  // O preenchimento desfocado só existe em paisagem: em retrato (celular)
+  // ele nem é montado, para não decodificar/compor uma segunda imagem
+  // fullscreen à toa durante o giro.
+  const [isLandscape, setIsLandscape] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(orientation: landscape)').matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(orientation: landscape)');
+    const onChange = () => setIsLandscape(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   return (
     <div
-      className="absolute inset-0"
+      className="absolute inset-0 [contain:paint]"
       style={{
         opacity,
-        transform:
-          parallaxPx !== 0
-            ? `translateX(${parallaxPx}px) scale(1.03)`
-            : undefined,
+        visibility: opacity <= 0 ? 'hidden' : 'visible',
+        // Transform sempre presente (GPU): crossfade/parallax só mexem em
+        // opacity/transform, sem repaint da imagem.
+        transform: `translate3d(${parallaxPx}px, 0, 0) scale(1.03)`,
+        willChange: 'opacity, transform',
       }}
     >
-      {/* Preenchimento lateral desfocado (só paisagem/desktop) */}
-      <img
-        src={url}
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-        decoding="async"
-        className="absolute inset-0 hidden h-full w-full scale-110 object-cover object-center opacity-60 blur-2xl brightness-[0.55] saturate-[0.85] landscape:block"
-      />
+      {isLandscape && (
+        <img
+          src={url}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-60 blur-2xl brightness-[0.55] saturate-[0.85]"
+        />
+      )}
       <img
         src={url}
         alt=""
@@ -178,6 +194,8 @@ export interface HomeLobbyArtProps {
    * primeiro arrasto, para não pesar o carregamento inicial do lobby.
    */
   preloadAngles?: boolean;
+  /** Arrastando agora: pausa as brasas para o gesto ficar leve. */
+  spinning?: boolean;
   /** Chamado quando a arte frontal falha ao carregar (ex.: arquivo ausente). */
   onArtError?: (heroId: HeroId) => void;
 }
@@ -187,6 +205,7 @@ export function HomeLobbyArt({
   performanceMode,
   anglePosition = 0,
   preloadAngles = false,
+  spinning = false,
   onArtError,
 }: HomeLobbyArtProps) {
   // Última arte que terminou de carregar: fica por baixo durante a troca de
@@ -203,29 +222,66 @@ export function HomeLobbyArt({
   );
   const angleLoadStartedRef = useRef<Set<string>>(new Set());
 
-  // Pré-carrega os 4 ângulos do herói selecionado sob demanda (primeiro
-  // arrasto). Respeita economia de dados; falha só marca o ângulo como
-  // indisponível e o giro degrada para a frontal naquele lado.
+  // Pré-carrega e PRÉ-DECODIFICA os 4 ângulos do herói selecionado.
+  // Antes isso só começava no primeiro arrasto: baixar+decodificar 4
+  // imagens 864x1536 competia com o gesto e travava o giro no celular.
+  // Agora, depois que a frontal aparece, os ângulos entram um a um em
+  // tempo ocioso (requestIdleCallback) com img.decode(), fora do caminho
+  // do dedo. `preloadAngles` (primeiro arrasto/botão) acelera sem esperar
+  // o idle. Respeita economia de dados e o preset eco.
   useEffect(() => {
-    if (!preloadAngles || typeof window === 'undefined') return;
+    if (!currentLoaded || typeof window === 'undefined') return;
+    if (performanceMode === 'mobile_eco' && !preloadAngles) return;
     const saveData = (
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection?.saveData;
-    if (saveData) return;
-    for (const angle of LOBBY_ART_ANGLE_KEYS) {
-      if (angle === 'frontal') continue;
+    if (saveData && !preloadAngles) return;
+    let cancelled = false;
+    // Vizinhos da frontal primeiro (são os primeiros do giro).
+    const queue = (['e1', 'd1', 'e2', 'd2'] as LobbyArtAngleKey[]).filter(
+      (angle) => !angleLoadStartedRef.current.has(`${heroId}:${angle}`)
+    );
+    const loadNext = () => {
+      if (cancelled) return;
+      const angle = queue.shift();
+      if (!angle) return;
       const key = `${heroId}:${angle}`;
-      if (angleLoadStartedRef.current.has(key)) continue;
       angleLoadStartedRef.current.add(key);
       const img = new Image();
       img.decoding = 'async';
-      img.onload = () =>
-        setLoadedAngles((prev) => new Set(prev).add(key));
-      img.onerror = () =>
-        setFailedAngles((prev) => new Set(prev).add(key));
       img.src = getLobbyArtAngleUrl(heroId, angle);
-    }
-  }, [preloadAngles, heroId]);
+      const done = () => {
+        if (cancelled) return;
+        setLoadedAngles((prev) => new Set(prev).add(key));
+        schedule();
+      };
+      const fail = () => {
+        if (cancelled) return;
+        setFailedAngles((prev) => new Set(prev).add(key));
+        schedule();
+      };
+      if (typeof img.decode === 'function') {
+        img.decode().then(done, fail);
+      } else {
+        img.onload = done;
+        img.onerror = fail;
+      }
+    };
+    const schedule = () => {
+      if (cancelled || queue.length === 0) return;
+      if (preloadAngles) {
+        loadNext();
+      } else if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(loadNext, { timeout: 2500 });
+      } else {
+        window.setTimeout(loadNext, 350);
+      }
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLoaded, preloadAngles, heroId, performanceMode]);
 
   // Pré-carrega a arte do próximo herói depois que a atual já apareceu,
   // sem competir com ela nem bloquear a UI. Respeita o modo economia de
@@ -282,7 +338,9 @@ export function HomeLobbyArt({
             const key = `${heroId}:${angle}`;
             if (!loadedAngles.has(key) || failedAngles.has(key)) return null;
             const weight = angleBlendWeights(anglePosition)[angle] ?? 0;
-            if (weight <= 0) return null;
+            // Camada fica montada (opacity 0 fora do crossfade): montar/
+            // desmontar imagem fullscreen no meio do arrasto causava
+            // repaint e travamento ao cruzar de um ângulo para outro.
             return (
               <ArtLayer
                 key={key}
@@ -296,7 +354,10 @@ export function HomeLobbyArt({
 
       {/* Brasas leves (CSS; desligadas em mobile_eco e reduced-motion) */}
       {embers.length > 0 && (
-        <div className="absolute inset-0 overflow-hidden">
+        <div
+          className="absolute inset-0 overflow-hidden"
+          style={spinning ? { visibility: 'hidden' } : undefined}
+        >
           {embers.map((ember, idx) => {
             const color = ember.warm ? '#F59E0B' : accent;
             return (
