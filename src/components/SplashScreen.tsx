@@ -14,7 +14,8 @@ import {
 import { HERO_MAP } from '../data/heroes';
 import { getEquippedTitle } from '../data/progression';
 import { audioEngine } from '../services/audio';
-import { isAdminUser, resendVerificationEmail } from '../services/firebaseLazy';
+import { resendVerificationEmail } from '../services/firebaseLazy';
+import { useIsAdminVerified } from '../hooks/useIsAdminVerified';
 import { PlayerProfile } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { HomeSceneBackdrop } from './HomeSceneBackdrop';
@@ -42,27 +43,10 @@ export function SplashScreen({
   authError = null,
 }: SplashScreenProps) {
   const [photoFailed, setPhotoFailed] = useState(false);
+  const isAdmin = useIsAdminVerified(firebaseUser);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  // Firebase é lazy (chunk separado): o selo de admin resolve async.
-  useEffect(() => {
-    let active = true;
-    if (!firebaseUser) {
-      setIsAdmin(false);
-      return;
-    }
-    void isAdminUser(firebaseUser)
-      .then((ok) => {
-        if (active) setIsAdmin(ok);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [firebaseUser]);
 
   const hero = HERO_MAP[profile.selectedHeroId];
   const equippedTitle = getEquippedTitle(profile);

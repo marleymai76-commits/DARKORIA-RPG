@@ -41,7 +41,6 @@ import {
   fetchGuildMembers,
   fetchPublicGuilds,
   fetchWorldBossHistory,
-  isAdminUser,
   joinGuild,
   leaveGuild,
   loadCloudProfile,
@@ -52,6 +51,7 @@ import {
   updateGuildDescription,
 } from '../services/firebase';
 import { multiplayerService, RealtimeSnapshot } from '../services/multiplayer';
+import { useIsAdminVerified } from '../hooks/useIsAdminVerified';
 import { CampaignDifficulty, MapId, PlayerProfile } from '../types/game';
 import {
   ActiveMultiplayerMatch,
@@ -146,7 +146,7 @@ export function MultiplayerScreen({
 
   const powerScore = useMemo(() => computeHunterPowerScore(profile), [profile]);
   const equippedTitle = useMemo(() => getEquippedTitle(profile), [profile]);
-  const isAdmin = useMemo(() => isAdminUser(firebaseUser), [firebaseUser]);
+  const isAdmin = useIsAdminVerified(firebaseUser);
   const currentRoom = useMemo(
     () => rtSnap.rooms.find((r) => r.roomId === rtSnap.currentRoomId) ?? null,
     [rtSnap.rooms, rtSnap.currentRoomId]

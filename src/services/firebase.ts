@@ -61,6 +61,7 @@ import {
 import { getCombinedHeroCombatStats, normalizeEconomyState } from './storage';
 
 import { getCanonicalAppUrl, OFFICIAL_APP_HOST } from '../config/appConfig';
+import { apiUrl, isBackendConfigured } from '../config/apiConfig';
 
 // No domínio oficial, o handler de autenticação é servido pelo próprio
 // domínio (proxy /__/auth/* no vercel.json/netlify.toml). Com authDomain
@@ -1440,11 +1441,14 @@ export async function fetchWorldBossHistory(
   }
 }
 
-export const ADMIN_EMAIL = 'marleymai76@gmail.com';
-
-export function isAdminUser(user: User | null): boolean {
-  if (!user || !user.emailVerified || !user.email) return false;
-  return user.email.trim().toLowerCase() === ADMIN_EMAIL;
+/**
+ * @deprecated Admin não é decidido no cliente por e-mail hardcoded.
+ * Use checkIsAdminVerified (servidor DARKORIA_ADMIN_EMAILS ou documento
+ * admins/{uid}). Mantido retornando false para não conceder nada por
+ * engano em chamadas antigas — fail closed.
+ */
+export function isAdminUser(_user: User | null): boolean {
+  return false;
 }
 
 export async function adminDeleteLeaderboardEntry(uid: string): Promise<void> {
@@ -1467,7 +1471,26 @@ export async function adminDeleteWorldBossHistory(entryId: string): Promise<void
 
 export async function checkIsAdminVerified(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified || !user.email) return false;
-  if (isAdminUser(user)) return true;
+  // 1) Servidor é a autoridade: ele confere DARKORIA_ADMIN_EMAILS.
+  if (isBackendConfigured()) {
+    try {
+      const idToken = await user.getIdToken();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(apiUrl('/api/admin/me'), {
+          headers: { Authorization: `Bearer ${idToken}` },
+          signal: controller.signal,
+        });
+        if (res.ok) return true;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // servidor dormindo/offline: cai para o documento no Firestore
+    }
+  }
+  // 2) Documento admins/{uid} criado manualmente no Firebase.
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
     return snap.exists();

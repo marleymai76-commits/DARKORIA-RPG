@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
+import { isAdminEmail } from './adminAuth.ts';
 import {
   DEFAULT_EVENT_DURATION_DAYS,
   SEASONAL_EVENTS_CATALOG,
@@ -22,7 +23,6 @@ import {
 
 export type { SeasonalEventsBroadcastPayload };
 
-const PRIMARY_ADMIN_EMAIL = 'marleymai76@gmail.com';
 const LEGACY_STORE_FILE_PATH = path.resolve(process.cwd(), '.data', 'seasonal-events.json');
 function resolveDefaultStoreFilePath(): string {
   const dataDir = process.env.DARKORIA_DATA_DIR?.trim();
@@ -236,7 +236,7 @@ export function registerSeasonalEventsRoutes(
       return null;
     }
     const email = (decoded.email || '').toLowerCase();
-    const isPrimary = email === PRIMARY_ADMIN_EMAIL && decoded.emailVerified === true;
+    const isPrimary = isAdminEmail(email) && decoded.emailVerified === true;
     const isExplicitAdmin = Boolean(decoded.admin) || isPrimary || (await checkFirestoreAdminDoc(decoded.uid, token));
     if (!isExplicitAdmin) {
       res.status(403).json({ error: 'Acesso restrito a administradores autorizados.' });

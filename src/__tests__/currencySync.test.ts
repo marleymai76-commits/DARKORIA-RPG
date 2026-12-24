@@ -4,7 +4,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAdminController, PRIMARY_ADMIN_EMAIL } from '../server/adminRoutes.ts';
+import { createAdminController } from '../server/adminRoutes.ts';
+
+const TEST_ADMIN_EMAIL = 'admin-teste@darkoria.example';
+process.env.DARKORIA_ADMIN_EMAILS = TEST_ADMIN_EMAIL;
 import {
   extractRemoteCoinBalance,
   extractRemoteDiamondBalance,
@@ -132,7 +135,7 @@ describe('Reactive Diamond & Currency Sync', () => {
       firestoreDatabaseId: '(default)',
       verifyFirebaseIdToken: async (token) => {
         if (token === 'admin_token') {
-          return { uid: 'uid_admin', email: PRIMARY_ADMIN_EMAIL, emailVerified: true };
+          return { uid: 'uid_admin', email: TEST_ADMIN_EMAIL, emailVerified: true };
         }
         if (token === 'player_token') {
           return { uid: 'uid_player', email: 'player@example.com', emailVerified: true };

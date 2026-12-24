@@ -21,6 +21,7 @@ import {
 } from '../types/multiplayer';
 import { apiUrl, getWebSocketUrl } from '../config/apiConfig';
 import { ensureServerSession, getAuthHeaders } from './clientAuth';
+import { filterChatText } from './chatFilter';
 
 /**
  * Authoritative multiplayer client service (REST Expedition Validation + Live WebSocket Real-Time Engine).
@@ -1009,7 +1010,7 @@ class DarkoriaMultiplayerService {
   // --- Client Actions ---
 
   public sendChatMessage(channel: 'global' | 'room', text: string): void {
-    const clean = text.trim().slice(0, 220);
+    const clean = filterChatText(text.trim().slice(0, 220)).text;
     if (!clean) return;
     this.send({ type: 'chat_send', channel, text: clean });
   }
@@ -1143,7 +1144,7 @@ class DarkoriaMultiplayerService {
   }
 
   public sendWorldChat(channel: 'local' | 'global' | 'guild', text: string): void {
-    const clean = text.trim().slice(0, 180);
+    const clean = filterChatText(text.trim().slice(0, 180)).text;
     if (!clean) return;
     this.send({ type: 'world_chat', channel, text: clean });
   }
