@@ -1051,7 +1051,8 @@ async function startServer() {
   banCheckFn = adminController.isPlayerBanned;
   muteCheckFn = adminController.isPlayerMuted;
 
-  const PORT = process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000;
+  // Hosts como o Render injetam PORT; respeitar sempre, com fallback local.
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Security headers & CORS allowlist for split hosting (Vercel Hobby / Netlify + standalone Node backend)
   app.disable('x-powered-by');
@@ -1073,6 +1074,9 @@ async function startServer() {
   if (process.env.APP_URL?.trim()) {
     configuredOrigins.add(process.env.APP_URL.trim().replace(/\/+$/, ''));
   }
+  // Origens oficiais sempre permitidas (jogo + site), mesmo sem env configurada.
+  configuredOrigins.add('https://darkoria-rpg.vercel.app');
+  configuredOrigins.add('https://site-darkoria.vercel.app');
 
   app.use(
     cors({

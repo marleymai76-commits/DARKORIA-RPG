@@ -3,8 +3,10 @@
  * - Frontend static SPA (Vercel Hobby / Netlify)
  * - Standalone Node.js + Express + WebSocket backend
  *
- * When VITE_API_BASE_URL / VITE_WS_URL are not set (e.g. local dev or same-origin server),
- * requests seamlessly use relative /api/* paths and same-origin /ws/multiplayer.
+ * When VITE_API_BASE_URL (alias: VITE_API_URL) / VITE_WS_URL are not set
+ * (e.g. local dev or same-origin server), requests seamlessly use relative
+ * /api/* paths and same-origin /ws/multiplayer. Production split hosting:
+ * front on Vercel, backend on Render — see docs/SERVIDOR-RENDER.md.
  */
 
 function stripTrailingSlash(url: string): string {
@@ -18,9 +20,19 @@ function readEnv(key: string): string {
 }
 
 export function getApiBaseUrl(): string {
-  const configured = readEnv('VITE_API_BASE_URL');
+  const configured = readEnv('VITE_API_BASE_URL') || readEnv('VITE_API_URL');
   if (!configured) return '';
   return stripTrailingSlash(configured);
+}
+
+/**
+ * True when a standalone backend URL is configured at build time
+ * (VITE_API_BASE_URL/VITE_API_URL or VITE_WS_URL). UI can use this to show
+ * real online features instead of "em breve" notices; when false, the
+ * static front keeps its current honest offline behaviour.
+ */
+export function isBackendConfigured(): boolean {
+  return Boolean(getApiBaseUrl() || readEnv('VITE_WS_URL'));
 }
 
 /**

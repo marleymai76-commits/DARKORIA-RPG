@@ -1,0 +1,39 @@
+# DARKORIA — servidor Node (API + WebSocket) no plano grátis do Render.
+# Uso: Render Dashboard > New > Blueprint > selecionar este repositório.
+# O front continua na Vercel (darkoria-rpg.vercel.app); este serviço é só a API.
+# Guia completo: docs/SERVIDOR-RENDER.md
+services:
+  - type: web
+    name: darkoria-servidor
+    runtime: node
+    plan: free
+    region: virginia
+    branch: main
+    # tsx (devDependency) roda o server.ts; por isso --include=dev.
+    # Sem `vite build`: o front é servido pela Vercel, aqui é só API/WS.
+    buildCommand: npm ci --include=dev
+    startCommand: ./node_modules/.bin/tsx server.ts
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: APP_URL
+        value: https://darkoria-rpg.vercel.app
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://darkoria-rpg.vercel.app,https://site-darkoria.vercel.app
+      # Simulação de pagamento NUNCA ligada em produção.
+      - key: ALLOW_PAYMENT_SIMULATION
+        value: "false"
+      # Gerado pelo Render; mantém sessões válidas entre reinícios.
+      - key: DARKORIA_SESSION_SECRET
+        generateValue: true
+      # Opcionais — preencher depois no painel do Render (Environment).
+      # Deixar DATABASE_URL vazio no primeiro deploy: o servidor sobe sem
+      # Postgres (estado em JSON no disco efêmero, ver docs/SERVIDOR-RENDER.md).
+      - key: DATABASE_URL
+        sync: false
+      - key: DARKORIA_ADMIN_EMAILS
+        sync: false
