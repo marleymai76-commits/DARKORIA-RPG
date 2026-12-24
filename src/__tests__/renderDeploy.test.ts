@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { apiUrl, getWebSocketUrl, isBackendConfigured } from '../config/apiConfig';
 
@@ -45,5 +45,20 @@ describe('Servidor no Render (plano grátis)', () => {
     expect(doc).toContain('VITE_API_BASE_URL');
     expect(doc).toContain('efêmero');
     expect(doc).toContain('/healthz');
+  });
+
+  it('sem bun.lock: Render detecta npm (package-lock.json é o oficial)', () => {
+    expect(existsSync('bun.lock')).toBe(false);
+    expect(existsSync('bun.lockb')).toBe(false);
+    expect(existsSync('package-lock.json')).toBe(true);
+    expect(read('.gitignore')).toContain('bun.lock');
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.scripts.start).toBe('tsx server.ts');
+    const yaml = read('render.yaml');
+    expect(yaml).toContain('buildCommand: npm ci --include=dev');
+    expect(yaml).toContain('startCommand: ./node_modules/.bin/tsx server.ts');
+    const doc = read('docs/SERVIDOR-RENDER.md');
+    expect(doc).toContain('npm ci --include=dev');
+    expect(doc).toContain('./node_modules/.bin/tsx server.ts');
   });
 });
