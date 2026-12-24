@@ -2040,7 +2040,7 @@ export const PauseOverlayModal = memo(function PauseOverlayModal({
 }: PauseOverlayModalProps) {
   return (
     <div className="fixed inset-0 z-[100] bg-black/82 flex items-center justify-center p-4">
-      <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-sm border border-amber-500/35 rounded-2xl p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]">
+      <div className="animate-darkoria-modal-in darkoria-modal-card darkoria-panel relative w-full max-w-sm border border-amber-500/35 rounded-2xl p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]">
         <div
           className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/65 to-transparent"
           aria-hidden="true"

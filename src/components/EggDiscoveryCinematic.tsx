@@ -42,7 +42,7 @@ export function EggDiscoveryCinematic({
   return (
     <div className="fixed inset-0 z-[105] bg-black/94 flex items-center justify-center p-4 overflow-y-auto">
       <div
-        className="animate-darkoria-modal-in relative w-full max-w-lg rounded-2xl border-2 bg-[#0B0814] overflow-hidden shadow-2xl"
+        className="animate-darkoria-modal-in darkoria-modal-card relative w-full max-w-lg rounded-2xl border-2 bg-[#0B0814] overflow-hidden shadow-2xl"
         style={{
           borderColor: def.primaryColor,
           boxShadow: `0 0 70px ${def.primaryColor}55`,

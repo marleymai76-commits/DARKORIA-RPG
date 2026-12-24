@@ -59,7 +59,7 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-[75] bg-black/88 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="animate-darkoria-modal-in w-full max-w-xl my-auto rounded-2xl bg-[#131020] border border-purple-500/35 p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div className="animate-darkoria-modal-in darkoria-modal-card w-full max-w-xl my-auto rounded-2xl bg-[#131020] border border-purple-500/35 p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">
             <Sliders className="w-5 h-5 text-amber-400" />
