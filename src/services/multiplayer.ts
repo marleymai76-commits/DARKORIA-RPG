@@ -312,7 +312,7 @@ class DarkoriaMultiplayerService {
     try {
       const authHeaders = await getAuthHeaders(playerId);
       const res = await fetch(
-        `/api/multiplayer/account/${encodeURIComponent(playerId)}/eggs`,
+        apiUrl(`/api/multiplayer/account/${encodeURIComponent(playerId)}/eggs`),
         {
           headers: {
             Authorization: `Bearer ${this.authToken}`,
