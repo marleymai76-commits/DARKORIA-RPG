@@ -5,9 +5,7 @@ import type { DiamondMarketSectionTab } from './components/DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './components/GlobalActiveEventsIndicator';
 import { GlobalWorldEventAlert } from './components/GlobalWorldEventAlert';
 import { LoginModal } from './components/LoginModal';
-import { MainMenu } from './components/MainMenu';
 import type { TrainDragonResult } from './components/MyDragonsScreen';
-import { SeasonalEventDetailsModal } from './components/SeasonalEventDetailsModal';
 import type { MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { ScreenLoadingFallback } from './components/ScreenLoadingFallback';
@@ -20,7 +18,6 @@ import {
   getWorldTileByCoords,
 } from './data/worldMap';
 import { Crown, Sparkles, X } from 'lucide-react';
-import { Season2LockModal } from './components/Season2LockModal';
 import {
   evaluateSeason2Unlock,
   SEASON2_UNLOCK_NOTIFICATION_BODY,
@@ -138,8 +135,8 @@ import {
   saveReferralState,
 } from './services/referral';
 import {
-  auth,
   checkIsAdminVerified,
+  currentAuthUser,
   fetchPublicGuilds,
   loadCloudProfile,
   getFirebaseAuthErrorMessage,
@@ -148,7 +145,7 @@ import {
   subscribeAuthState,
   subscribeUserCloudProfile,
   syncCloudProfile,
-} from './services/firebase';
+} from './services/firebaseLazy';
 import type { AdminAnnouncement } from './services/multiplayer';
 import {
   appendJournalEntryUnique,
@@ -261,6 +258,19 @@ const ShopScreen = lazy(() =>
 );
 const WorldMapScreen = lazy(() =>
   import('./components/WorldMapScreen').then((m) => ({ default: m.WorldMapScreen }))
+);
+const MainMenu = lazy(() =>
+  import('./components/MainMenu').then((m) => ({ default: m.MainMenu }))
+);
+const SeasonalEventDetailsModal = lazy(() =>
+  import('./components/SeasonalEventDetailsModal').then((m) => ({
+    default: m.SeasonalEventDetailsModal,
+  }))
+);
+const Season2LockModal = lazy(() =>
+  import('./components/Season2LockModal').then((m) => ({
+    default: m.Season2LockModal,
+  }))
 );
 const AdminCommandCenter = lazy(() =>
   import('./components/AdminCommandCenter').then((m) => ({
@@ -498,7 +508,9 @@ export default function App() {
     const uid = firebaseUser.uid;
     let firstSnapshot = true;
 
-    const unsubscribe = subscribeUserCloudProfile(
+    let unsubscribe: (() => void) | null = null;
+    let cancelled = false;
+    void subscribeUserCloudProfile(
       uid,
       (cloud) => {
         if (cloud.guildId !== activeGuildIdRef.current) {
@@ -573,10 +585,14 @@ export default function App() {
       (error) => {
         console.warn('Firestore user profile real-time sync warning:', error);
       }
-    );
+    ).then((unsub) => {
+      if (cancelled) unsub();
+      else unsubscribe = unsub;
+    });
 
     return () => {
-      unsubscribe();
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
 
@@ -971,7 +987,9 @@ export default function App() {
       // Mostrar o motivo na tela de login em vez de voltar em silêncio (loop).
       setAuthError(getFirebaseAuthErrorMessage(err));
     });
-    const unsub = subscribeAuthState((user) => {
+    let unsub: (() => void) | null = null;
+    let cancelled = false;
+    void subscribeAuthState((user) => {
       window.clearTimeout(authFallbackTimer);
       invalidateServerSession(latestProfileRef.current.playerId);
       setFirebaseUser(user);
@@ -1010,8 +1028,14 @@ export default function App() {
           // Non-fatal; user can still play locally
         }
       })();
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unsub = fn;
     });
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, []);
 
   // Mobile Android / Play Store Lifecycle: pause BGM when minimized, auto-reconnect WebSocket on resume
@@ -4637,7 +4661,7 @@ export default function App() {
     nextProfile: PlayerProfile,
     fallbackReason?: string
   ): Promise<{ synced: boolean; errorCode?: string; errorMessage?: string }> => {
-    const activeUser = auth.currentUser;
+    const activeUser = currentAuthUser();
     if (!activeUser || !activeUser.uid || !activeUser.emailVerified) {
       markPendingBattlePassSync(
         nextProfile.playerId,
@@ -4740,7 +4764,7 @@ export default function App() {
           level: safeLevel,
           track,
           playerId: profile.playerId,
-          uid: auth.currentUser?.uid ?? null,
+          uid: currentAuthUser()?.uid ?? null,
         };
         if (isRecoverableEndpointFallback) {
           console.warn('[BattlePass] Endpoint indisponível ao resgatar recompensa individual; usando fallback:', logPayload);
@@ -5041,7 +5065,7 @@ export default function App() {
           bpLevel: bp.level,
           bpBonusLevel: bp.bonusLevel ?? 0,
           playerId: profile.playerId,
-          uid: auth.currentUser?.uid ?? null,
+          uid: currentAuthUser()?.uid ?? null,
         };
         if (isRecoverableEndpointFallback) {
           console.warn('[BattlePass] Endpoint indisponível ao abrir Baú Dracônico Bónus; usando fallback:', logPayload);
@@ -5263,7 +5287,7 @@ export default function App() {
           offline: Boolean(apiRes.offline),
           persistenceStatus: apiRes.persistenceStatus,
           playerId: profile.playerId,
-          uid: auth.currentUser?.uid ?? null,
+          uid: currentAuthUser()?.uid ?? null,
           bpLevel: bp.level,
           bpBonusLevel: bp.bonusLevel ?? 0,
           totalPending,
@@ -5448,7 +5472,7 @@ export default function App() {
         code: tech.code,
         message: tech.message,
         playerId: profile.playerId,
-        uid: auth.currentUser?.uid ?? null,
+        uid: currentAuthUser()?.uid ?? null,
         bpLevel: bp.level,
         bpBonusLevel: bp.bonusLevel ?? 0,
         error: err,
@@ -5607,14 +5631,14 @@ export default function App() {
   };
 
   const handleRefreshEmailVerification = async (): Promise<boolean> => {
-    const current = auth.currentUser;
+    const current = currentAuthUser();
     if (!current) return false;
     await current.reload();
     await current.getIdToken(true);
     setAuthReloadTick((t) => t + 1);
-    setFirebaseUser(auth.currentUser);
-    if (auth.currentUser?.emailVerified) {
-      await handleCompleteAuth(auth.currentUser, undefined, false);
+    setFirebaseUser(current);
+    if (current.emailVerified) {
+      await handleCompleteAuth(current, undefined, false);
       return true;
     }
     return false;
@@ -5675,6 +5699,7 @@ export default function App() {
       )}
 
       {screen === 'menu' && (
+        <Suspense fallback={<ScreenLoadingFallback />}>
         <MainMenu
           profile={profile}
           firebaseUser={firebaseUser}
@@ -5710,6 +5735,7 @@ export default function App() {
           }}
           onGrantReward={handleGrantReward}
         />
+        </Suspense>
       )}
 
       <Suspense fallback={<ScreenLoadingFallback />}>
@@ -6263,6 +6289,8 @@ export default function App() {
       })()}
 
       {/* Global Seasonal Event Details Modal */}
+      {selectedSeasonalEvent && (
+      <Suspense fallback={null}>
       <SeasonalEventDetailsModal
         event={selectedSeasonalEvent}
         serverNowMs={seasonalServerNowMs}
@@ -6311,8 +6339,12 @@ export default function App() {
           setScreen('journal');
         }}
       />
+      </Suspense>
+      )}
 
       {/* Season 2 Sequential Progression Lock Modal */}
+      {season2LockModalOpen && (
+      <Suspense fallback={null}>
       <Season2LockModal
         open={season2LockModalOpen}
         access={
@@ -6329,6 +6361,8 @@ export default function App() {
           setScreen('campaign');
         }}
       />
+      </Suspense>
+      )}
 
       {/* Special Notification when Season 2 is Officially Unlocked */}
       {season2UnlockBannerOpen && (

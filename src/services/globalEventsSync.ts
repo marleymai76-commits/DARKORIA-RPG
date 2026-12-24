@@ -10,7 +10,7 @@ import {
   tickSeasonalEvents,
 } from '../data/seasonalEventsCatalog.ts';
 import { apiUrl } from '../config/apiConfig';
-import { subscribeSeasonalEventsFromFirestore } from './firebase.ts';
+import { subscribeSeasonalEventsFromFirestore } from './firebaseLazy.ts';
 import { multiplayerService } from './multiplayer.ts';
 
 export interface GlobalSeasonalEventsState {
@@ -277,13 +277,18 @@ class GlobalSeasonalEventsSyncStore {
       });
     }
     if (!this.firestoreUnsubscribe && typeof window !== 'undefined') {
-      try {
-        this.firestoreUnsubscribe = subscribeSeasonalEventsFromFirestore((firestoreState) => {
-          this.applyStateSnapshot(firestoreState, Date.now(), 'snapshot', null);
+      // Firebase lazy: assina quando o chunk chegar (sem bloquear a splash).
+      this.firestoreUnsubscribe = () => {};
+      subscribeSeasonalEventsFromFirestore((firestoreState) => {
+        this.applyStateSnapshot(firestoreState, Date.now(), 'snapshot', null);
+      })
+        .then((unsub) => {
+          this.firestoreUnsubscribe = unsub;
+        })
+        .catch(() => {
+          // Ignore in offline/non-browser environments
+          this.firestoreUnsubscribe = null;
         });
-      } catch {
-        // Ignore in offline/non-browser environments
-      }
     }
     if (!this.bootstrapPromise) {
       this.bootstrapPromise = this.refreshFromServer().finally(() => {
