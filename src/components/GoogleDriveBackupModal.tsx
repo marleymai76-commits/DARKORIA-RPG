@@ -211,7 +211,7 @@ export function GoogleDriveBackupModal({
       aria-modal="true"
       aria-label="Backup no Google Drive"
     >
-      <div className="animate-darkoria-modal-in darkoria-panel relative w-full max-w-xl rounded-2xl border border-amber-400/50 p-5 sm:p-6 shadow-[0_24px_65px_rgba(0,0,0,0.9)] space-y-4 my-auto">
+      <div className="animate-darkoria-modal-in darkoria-modal-card darkoria-panel relative w-full max-w-xl rounded-2xl border border-amber-400/50 p-5 sm:p-6 shadow-[0_24px_65px_rgba(0,0,0,0.9)] space-y-4 my-auto">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-sky-300">

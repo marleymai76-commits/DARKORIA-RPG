@@ -447,7 +447,7 @@ export function LoginModal({ open, onAuthenticated, onClose }: LoginModalProps) 
       aria-modal="true"
       aria-label="Vincular conta ou fazer login em Darkoria"
     >
-      <div className="animate-darkoria-modal-in w-full max-w-md my-auto">
+      <div className="animate-darkoria-modal-in darkoria-modal-card w-full max-w-md my-auto">
         <LoginAuthPanel mode="link" onAuthenticated={onAuthenticated} onClose={onClose} />
       </div>
     </div>

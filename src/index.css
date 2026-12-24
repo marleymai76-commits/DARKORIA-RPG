@@ -1004,3 +1004,33 @@
 
 
 
+
+/* Escala visual geral (revisão 2026-12-24): celular em pé e deitado.
+   Tailwind usa rem para fonte/espaçamento/larguras max-w-*, então ajustar a
+   fonte-raiz por altura da tela encolhe modais, menus e textos de forma
+   consistente. Alvos de toque em px (min-h-[44px] etc.) não encolhem. */
+@media (orientation: portrait) and (max-width: 480px) {
+  html { font-size: 14.5px; }
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  html { font-size: 13.5px; }
+}
+/* Paisagem de celular: altura curta é o limite — sem isto os breakpoints
+   sm:/md: (por largura) inflam fonte e caixa, como no modal de missão. */
+@media (orientation: landscape) and (max-height: 540px) {
+  html { font-size: clamp(11px, 2.9dvh, 13.5px); }
+}
+@media (orientation: landscape) and (max-height: 400px) {
+  html { font-size: clamp(10.5px, 2.7dvh, 12px); }
+}
+
+/* Teto de altura para diálogos: nunca estouram a tela; rolam por dentro. */
+.darkoria-modal-card {
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .darkoria-modal-card { max-height: calc(100dvh - 1rem); }
+}

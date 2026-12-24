@@ -3155,7 +3155,7 @@ export function GameplayScreen({
       {/* Regional 3D NPC Dialogue & Side-Quest Modal */}
       {npcModalOpen && hud.openWorld.npc && (
         <div className="fixed inset-0 z-[100] bg-black/84 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="darkoria-panel relative w-full max-w-md border border-emerald-400/50 rounded-2xl p-5 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85),0_0_32px_rgba(16,185,129,0.2)]">
+          <div className="darkoria-panel darkoria-modal-card relative w-full max-w-[min(26rem,94vw)] border border-emerald-400/50 rounded-2xl p-4 sm:p-5 shadow-[0_20px_60px_rgba(0,0,0,0.85),0_0_32px_rgba(16,185,129,0.2)]">
             <div
               className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-emerald-300/75 to-transparent"
               aria-hidden="true"
@@ -3166,7 +3166,7 @@ export function GameplayScreen({
                   <MessageSquare className="w-3.5 h-3.5" />
                   <span>{hud.openWorld.npc.title}</span>
                 </div>
-                <h2 className="font-display text-2xl font-bold text-amber-100 mt-0.5">
+                <h2 className="font-display text-xl font-bold text-amber-100 mt-0.5">
                   {hud.openWorld.npc.name}
                 </h2>
               </div>
@@ -3180,7 +3180,7 @@ export function GameplayScreen({
               </button>
             </div>
 
-            <p className="mt-3 text-sm font-medium text-emerald-100/95 italic leading-relaxed">
+            <p className="mt-2.5 text-[13px] font-medium text-emerald-100/95 italic leading-relaxed">
               “{hud.openWorld.npc.greeting}”
             </p>
             <p className="mt-2 text-xs text-slate-300 leading-relaxed">
@@ -3188,7 +3188,7 @@ export function GameplayScreen({
             </p>
 
             {/* Side-Quest Card */}
-            <div className="mt-4 rounded-xl border border-amber-400/35 bg-[#120D1F] p-3.5">
+            <div className="mt-3 rounded-xl border border-amber-400/35 bg-[#120D1F] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold uppercase tracking-wider">
                   <ScrollText className="w-3.5 h-3.5" />
@@ -3225,12 +3225,12 @@ export function GameplayScreen({
               </div>
             </div>
 
-            <div className="mt-5 flex items-center gap-2.5">
+            <div className="mt-4 flex items-center gap-2.5">
               {hud.openWorld.npc.quest.status === 'available' ? (
                 <button
                   type="button"
                   onClick={handleAcceptNpcQuest}
-                  className="flex-1 min-h-[46px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 text-[#071510] font-display font-extrabold text-sm tracking-wide cursor-pointer"
+                  className="flex-1 min-h-[44px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 text-[#071510] font-display font-extrabold text-sm tracking-wide cursor-pointer"
                 >
                   ACEITAR MISSÃO
                 </button>
@@ -3238,7 +3238,7 @@ export function GameplayScreen({
                 <button
                   type="button"
                   onClick={handleCloseNpcDialogue}
-                  className="flex-1 min-h-[46px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-sm tracking-wide cursor-pointer"
+                  className="flex-1 min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-sm tracking-wide cursor-pointer"
                 >
                   CONTINUAR CAÇADA
                 </button>
@@ -3247,7 +3247,7 @@ export function GameplayScreen({
                 <button
                   type="button"
                   onClick={handleCloseNpcDialogue}
-                  className="px-4 min-h-[46px] rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-white/10 text-slate-200 text-xs font-semibold cursor-pointer"
+                  className="px-4 min-h-[44px] rounded-xl bg-[#221B36] hover:bg-[#2E2448] border border-white/10 text-slate-200 text-xs font-semibold cursor-pointer"
                 >
                   Depois
                 </button>
@@ -3611,7 +3611,7 @@ export function GameplayScreen({
       {/* PvP Arena Match Result Modal */}
       {activeMultiplayerMatch?.mode === 'pvp_arena' && pvpResult && (
         <div className="fixed inset-0 z-[100] bg-black/84 flex items-center justify-center p-4">
-          <div className="animate-darkoria-modal-in darkoria-panel w-full max-w-sm rounded-2xl border border-amber-400/55 p-6 text-center space-y-4 shadow-2xl">
+          <div className="animate-darkoria-modal-in darkoria-modal-card darkoria-panel w-full max-w-sm rounded-2xl border border-amber-400/55 p-6 text-center space-y-4 shadow-2xl">
             <Crown className="w-12 h-12 mx-auto text-amber-400" />
             <h2 className="font-display text-2xl font-bold text-amber-100">
               {pvpResult.winnerClientId === rtSnap.clientId
@@ -3633,7 +3633,7 @@ export function GameplayScreen({
                   onExitToMenu();
                 }
               }}
-              className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-[#0B0812] font-display font-extrabold text-sm tracking-wide cursor-pointer"
+              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-[#0B0812] font-display font-extrabold text-sm tracking-wide cursor-pointer"
             >
               VOLTAR AO HUB MULTIPLAYER
             </button>
@@ -3663,7 +3663,7 @@ export function GameplayScreen({
           aria-modal="true"
           aria-labelledby="graphics-recovery-title"
         >
-          <div className="animate-darkoria-modal-in darkoria-panel w-full max-w-md rounded-2xl border border-rose-400/55 p-5 sm:p-6 shadow-[0_24px_65px_rgba(0,0,0,0.92)] space-y-4">
+          <div className="animate-darkoria-modal-in darkoria-modal-card darkoria-panel w-full max-w-md rounded-2xl border border-rose-400/55 p-5 sm:p-6 shadow-[0_24px_65px_rgba(0,0,0,0.92)] space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5 text-rose-300" />
