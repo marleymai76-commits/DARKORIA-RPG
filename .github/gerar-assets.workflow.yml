@@ -1,0 +1,74 @@
+name: Gerar assets (WebP + modelos GLB)
+
+# Gera os binários do jogo a partir dos scripts versionados e commita o
+# resultado na main num commit só (código + binários juntos, para a main
+# nunca referenciar arquivo inexistente):
+#   - scripts/generate-models.py       -> 26 modelos .glb + previews
+#   - scripts/convert-images-to-webp.py -> 24 imagens .webp
+#   - scripts/apply-complete-assets.py  -> referências, manifest, limpeza
+# Idempotente: rodar de novo sem mudanças não gera commit.
+# O push feito com o GITHUB_TOKEN não redispara workflows, e o guard de
+# ator abaixo é uma segunda trava contra loop.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/gerar-assets.yml"
+      - "scripts/generate-models.py"
+      - "scripts/convert-images-to-webp.py"
+      - "scripts/apply-complete-assets.py"
+      - "scripts/assets-manifest.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gerar-assets
+  cancel-in-progress: false
+
+jobs:
+  gerar-assets:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências dos geradores
+        run: pip install "Pillow==10.2.0" "numpy==1.26.4"
+
+      - name: Gerar modelos .glb
+        run: python3 scripts/generate-models.py
+
+      - name: Publicar previews dos modelos
+        run: |
+          mkdir -p docs/model-previews
+          cp ../previews/*.png docs/model-previews/
+
+      - name: Converter imagens para WebP
+        run: python3 scripts/convert-images-to-webp.py
+
+      - name: Aplicar assets ao código (referências, manifest, limpeza)
+        run: python3 scripts/apply-complete-assets.py
+
+      - name: Commitar resultado na main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A public/assets/images public/models docs/model-previews \
+            src/data/heroes.ts src/data/dragons.ts \
+            src/components/HomeHallStage3D.tsx \
+            src/__tests__/modelsOverhaul3d.test.ts src/assets
+          if git diff --cached --quiet; then
+            echo "Sem mudanças: assets já estavam aplicados."
+            exit 0
+          fi
+          git commit -m "assets: imagens WebP e modelos .glb gerados (versão completa)"
+          git push origin HEAD:main
