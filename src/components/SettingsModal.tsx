@@ -3,6 +3,7 @@ import { Bell, Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from
 import { MATCH_DURATION_OPTIONS } from '../data/maps';
 import { resolveNotificationPrefs } from '../data/tipsAndEvents';
 import { audioEngine } from '../services/audio';
+import { isTelemetryOptedOut, setTelemetryOptOut } from '../services/telemetry';
 import { GameSettings } from '../types/game';
 
 interface SettingsModalProps {
@@ -19,6 +20,9 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [telemetryOptedOut, setTelemetryOptedOutState] = useState<boolean>(() =>
+    isTelemetryOptedOut()
+  );
 
   const applyGraphicsPreset = (preset: 'auto' | 'high' | 'balanced' | 'mobile_eco') => {
     audioEngine.playUiClick();
@@ -837,6 +841,42 @@ export function SettingsModal({
               <span className="text-amber-200">G</span> Interagir (NPC / Portal) ·{' '}
               <span className="text-amber-200">M</span> Mapa Tático ·{' '}
               <span className="text-amber-200">Esc / P</span> Pausar.
+            </div>
+          </div>
+
+          {/* Privacidade / telemetria (opt-out) */}
+          <div className="rounded-xl bg-[#0D0B16] border border-purple-500/20 p-4 space-y-3">
+            <div className="text-xs font-display font-bold uppercase tracking-wider text-amber-300">
+              Privacidade
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="font-medium text-slate-200">
+                  Estatísticas anônimas e relatórios de erro
+                </div>
+                <div className="text-xs text-slate-400">
+                  Apenas eventos mínimos (abertura do jogo e erros), sem nome, e-mail ou
+                  identificação. Desligado enquanto o servidor de estatísticas não estiver
+                  configurado; você pode desativar aqui a qualquer momento.
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-pressed={!telemetryOptedOut}
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  const next = !telemetryOptedOut;
+                  setTelemetryOptOut(next);
+                  setTelemetryOptedOutState(next);
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer shrink-0 ${
+                  telemetryOptedOut
+                    ? 'bg-slate-700 text-slate-300'
+                    : 'bg-emerald-600 text-white'
+                }`}
+              >
+                {telemetryOptedOut ? 'Desativado' : 'Ativado'}
+              </button>
             </div>
           </div>
 

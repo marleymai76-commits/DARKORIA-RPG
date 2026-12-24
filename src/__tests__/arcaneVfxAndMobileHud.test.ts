@@ -89,11 +89,11 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     );
     expect(gameplayScreenSrc).toContain('isPortrait={!isLandscape}');
 
-    // Balanced concentric combat arc around primary FINAL! button
-    expect(hudPanelsSrc).toContain('right: isTwoHand ? 136 : 126');
-    expect(hudPanelsSrc).toContain('right: isTwoHand ? 106 : 99');
-    expect(hudPanelsSrc).toContain('right: isTwoHand ? 60 : 55');
-    expect(hudPanelsSrc).toContain("style={{ right: '3px', bottom: isTwoHand ? '140px' : '134px' }}");
+    // Arco de combate atual: 2 habilidades visiveis (toque longo alterna 2/3)
+    // em arco ao redor do ataque principal + esquiva a esquerda dele.
+    expect(hudPanelsSrc).toContain('right: 92');
+    expect(hudPanelsSrc).toContain('right: 34');
+    expect(hudPanelsSrc).toContain("style={{ right: '86px', bottom: '6px' }}");
   });
 
   it('renders Aetherion with metallic gold scales, glowing wing-edge emissive map, and distinct stage growth scale', () => {
@@ -122,7 +122,8 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     expect(gameplayScreenSrc).toContain('opacity-85 sm:opacity-100');
     expect(gameplayScreenSrc).toContain('bg-[#0B0714]/55');
     // Joystick ring/knob smaller and lighter when idle; touch zone unchanged
-    expect(joystickSrc).toContain('width: 100');
+    expect(joystickSrc).toContain('const RING_SIZE = 100');
+    expect(joystickSrc).toContain('width: RING_SIZE');
     expect(joystickSrc).toContain('const MAX_RADIUS = 42');
     expect(joystickSrc).toContain('h-[54%]');
   });

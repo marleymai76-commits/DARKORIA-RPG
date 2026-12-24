@@ -3,6 +3,7 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import './index.css';
+import { initTelemetry } from './services/telemetry';
 
 declare global {
   interface Window {
@@ -11,6 +12,9 @@ declare global {
 }
 
 window.__DARKORIA_MOUNTED__ = true;
+
+// Telemetria leve/privada: desligada sem VITE_TELEMETRY_ENDPOINT (ver services/telemetry.ts).
+initTelemetry();
 
 window.addEventListener('vite:preloadError', () => {
   try {
