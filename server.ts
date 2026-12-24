@@ -426,7 +426,8 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
     accountCampaignLedger.clear();
     accountEconomyLedger.clear();
     accountProgressionLedger.clear();
-    economyIdempotencyCache.clear();
+    // Idempotência nunca é apagada ao aplicar snapshot: as chaves do
+    // snapshot são unidas às já conhecidas (anti-replay entre JSON/Postgres).
 
     if (raw.identityBindings && typeof raw.identityBindings === 'object') {
       for (const [k, v] of Object.entries(raw.identityBindings as Record<string, unknown>)) {
