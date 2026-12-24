@@ -1,0 +1,865 @@
+{
+  "version": 1,
+  "pipeline": {
+    "format": "glb",
+    "compression": [
+      "draco",
+      "meshopt"
+    ],
+    "textures": [
+      "ktx2",
+      "webp"
+    ],
+    "lodLevels": [
+      "lod0",
+      "lod1",
+      "lod2"
+    ],
+    "conventions": {
+      "scale": "1 unidade = 1 metro (normalizado automaticamente para ~1.9-2.0m nos heróis e por estágio nos dragões)",
+      "orientation": "Frente voltada para +Z, eixo vertical +Y para cima, origem (0,0,0) na base dos pés",
+      "activation": "Modelos .glb low-poly gerados por scripts/generate-models.py ja incluidos e ativos (available=true). Estagios filhote/jovem/lendario usam o modelo base normalizado por altura; adulto/ancestral tem variantes proprias."
+    },
+    "status": "glb_procedural_lowpoly_gerados_localmente_2026-12-24"
+  },
+  "assets": {
+    "hero:lunara": {
+      "category": "hero",
+      "available": true,
+      "lod0": "./models/heroes/lunara.glb",
+      "fallbackUrls": [
+        "./models/heroes/lunara.glb"
+      ],
+      "requiredBones": [
+        "Hips",
+        "Spine2",
+        "Head",
+        "LeftHand",
+        "RightHand",
+        "LeftFoot",
+        "RightFoot"
+      ],
+      "sockets": [
+        "weapon_l",
+        "weapon_r",
+        "helm",
+        "cape",
+        "mount_seat"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "skill",
+        "defend",
+        "hit",
+        "victory",
+        "death"
+      ]
+    },
+    "hero:kael": {
+      "category": "hero",
+      "available": true,
+      "lod0": "./models/heroes/kael.glb",
+      "fallbackUrls": [
+        "./models/heroes/kael.glb"
+      ],
+      "requiredBones": [
+        "Hips",
+        "Spine2",
+        "Head",
+        "LeftHand",
+        "RightHand",
+        "LeftFoot",
+        "RightFoot"
+      ],
+      "sockets": [
+        "weapon_r",
+        "helm",
+        "cape",
+        "mount_seat"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "skill",
+        "defend",
+        "hit",
+        "victory",
+        "death"
+      ]
+    },
+    "hero:morvan": {
+      "category": "hero",
+      "available": true,
+      "lod0": "./models/heroes/morvan.glb",
+      "fallbackUrls": [
+        "./models/heroes/morvan.glb"
+      ],
+      "requiredBones": [
+        "Hips",
+        "Spine2",
+        "Head",
+        "LeftHand",
+        "RightHand",
+        "LeftFoot",
+        "RightFoot"
+      ],
+      "sockets": [
+        "weapon_r",
+        "helm",
+        "cape",
+        "mount_seat"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "skill",
+        "defend",
+        "hit",
+        "victory",
+        "death"
+      ]
+    },
+    "hero:ryker": {
+      "category": "hero",
+      "available": true,
+      "lod0": "./models/heroes/ryker.glb",
+      "fallbackUrls": [
+        "./models/heroes/ryker.glb"
+      ],
+      "requiredBones": [
+        "Hips",
+        "Spine2",
+        "Head",
+        "LeftHand",
+        "RightHand",
+        "LeftFoot",
+        "RightFoot"
+      ],
+      "sockets": [
+        "weapon_r",
+        "weapon_l",
+        "helm",
+        "cape",
+        "mount_seat"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "skill",
+        "defend",
+        "hit",
+        "victory",
+        "death"
+      ]
+    },
+    "hero:theron": {
+      "category": "hero",
+      "available": true,
+      "lod0": "./models/heroes/theron.glb",
+      "fallbackUrls": [
+        "./models/heroes/theron.glb"
+      ],
+      "requiredBones": [
+        "Hips",
+        "Spine2",
+        "Head",
+        "LeftHand",
+        "RightHand",
+        "LeftFoot",
+        "RightFoot"
+      ],
+      "sockets": [
+        "weapon_r",
+        "shield_l",
+        "helm",
+        "cape",
+        "mount_seat"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "run",
+        "attack",
+        "skill",
+        "defend",
+        "hit",
+        "victory",
+        "death"
+      ]
+    },
+    "dragon:noxar:adulto": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/noxar_adulto.glb",
+      "fallbackUrls": [
+        "./models/dragons/noxar_adulto.glb"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "sanctuary",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath"
+      ]
+    },
+    "dragon:noxar:ancestral": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/noxar_ancestral.glb",
+      "fallbackUrls": [
+        "./models/dragons/noxar_ancestral.glb"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "sanctuary",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath"
+      ]
+    },
+    "dragon:ignar:adulto": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/ignar_adulto.glb",
+      "fallbackUrls": [
+        "./models/dragons/ignar_adulto.glb"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "sanctuary",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath"
+      ]
+    },
+    "dragon:ignar:ancestral": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/ignar_ancestral.glb",
+      "fallbackUrls": [
+        "./models/dragons/ignar_ancestral.glb"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "sanctuary",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath"
+      ]
+    },
+    "dragon:ignar": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/ignar.glb",
+      "fallbackUrls": [
+        "./models/dragons/ignar.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:glacius": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/glacius.glb",
+      "fallbackUrls": [
+        "./models/dragons/glacius.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:sylvara": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/sylvara.glb",
+      "fallbackUrls": [
+        "./models/dragons/sylvara.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:noxar": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/noxar.glb",
+      "fallbackUrls": [
+        "./models/dragons/noxar.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:aetherion": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/aetherion.glb",
+      "fallbackUrls": [
+        "./models/dragons/aetherion.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "npc:forja": {
+      "category": "npc",
+      "available": true,
+      "lod0": "./models/npcs/forja.glb",
+      "fallbackUrls": [
+        "./models/npcs/forja.glb"
+      ]
+    },
+    "npc:mercador": {
+      "category": "npc",
+      "available": true,
+      "lod0": "./models/npcs/mercador.glb",
+      "fallbackUrls": [
+        "./models/npcs/mercador.glb"
+      ]
+    },
+    "npc:missoes": {
+      "category": "npc",
+      "available": true,
+      "lod0": "./models/npcs/missoes.glb",
+      "fallbackUrls": [
+        "./models/npcs/missoes.glb"
+      ]
+    },
+    "npc:zaap": {
+      "category": "npc",
+      "available": true,
+      "lod0": "./models/npcs/zaap.glb",
+      "fallbackUrls": [
+        "./models/npcs/zaap.glb"
+      ]
+    },
+    "npc:guia": {
+      "category": "npc",
+      "available": true,
+      "lod0": "./models/npcs/guia.glb",
+      "fallbackUrls": [
+        "./models/npcs/guia.glb"
+      ]
+    },
+    "npc:aliado": {
+      "category": "npc",
+      "available": true,
+      "lod0": "./models/npcs/aliado.glb",
+      "fallbackUrls": [
+        "./models/npcs/aliado.glb"
+      ]
+    },
+    "dragon:glacius:adulto": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/glacius_adulto.glb",
+      "fallbackUrls": [
+        "./models/dragons/glacius_adulto.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:glacius:ancestral": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/glacius_ancestral.glb",
+      "fallbackUrls": [
+        "./models/dragons/glacius_ancestral.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:sylvara:adulto": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/sylvara_adulto.glb",
+      "fallbackUrls": [
+        "./models/dragons/sylvara_adulto.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:sylvara:ancestral": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/sylvara_ancestral.glb",
+      "fallbackUrls": [
+        "./models/dragons/sylvara_ancestral.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:aetherion:adulto": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/aetherion_adulto.glb",
+      "fallbackUrls": [
+        "./models/dragons/aetherion_adulto.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    },
+    "dragon:aetherion:ancestral": {
+      "category": "dragon",
+      "available": true,
+      "lod0": "./models/dragons/aetherion_ancestral.glb",
+      "fallbackUrls": [
+        "./models/dragons/aetherion_ancestral.glb"
+      ],
+      "stages": [
+        "filhote",
+        "jovem",
+        "adulto",
+        "ancestral",
+        "lendario"
+      ],
+      "requiredBones": [
+        "Spine",
+        "Neck1",
+        "Head",
+        "Jaw",
+        "WingL1",
+        "WingR1",
+        "Tail1",
+        "FrontLegL",
+        "FrontLegR",
+        "HindLegL",
+        "HindLegR"
+      ],
+      "sockets": [
+        "dragonSaddleAnchor",
+        "breathEmitter"
+      ],
+      "animations": [
+        "idle",
+        "walk",
+        "fly",
+        "glide",
+        "takeoff",
+        "land",
+        "attack",
+        "breath",
+        "sanctuary"
+      ]
+    }
+  }
+}
