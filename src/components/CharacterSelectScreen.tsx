@@ -34,7 +34,9 @@ import {
   resolveHeroDragonSynergy,
 } from '../data/balancedHeroes';
 import {
+  getHeroEvolutionTier,
   getHeroUpgradeCost,
+  getHeroXpForLevel,
   HERO_MAP,
   HERO_MAX_LEVEL,
   HERO_RARITY_META,
@@ -150,6 +152,12 @@ export function CharacterSelectScreen({
     [inspectId, profile.campaign.activeDragonId]
   );
   const upgradeCost = getHeroUpgradeCost(heroLevel);
+  const heroTier = getHeroEvolutionTier(heroLevel);
+  const heroXpNow = profile.heroXp[inspectId] ?? 0;
+  const heroXpNext = getHeroXpForLevel(heroLevel);
+  const heroXpPct = isHeroMaxLevel
+    ? 100
+    : Math.min(100, Math.round((heroXpNow / Math.max(1, heroXpNext)) * 100));
   const visualLoadout = useMemo(
     () => resolveHeroVisualLoadout(profile.equipped, profile.inventory),
     [profile.equipped, profile.inventory]
@@ -378,6 +386,36 @@ export function CharacterSelectScreen({
                   <p className="text-sm text-slate-300 mt-2 leading-relaxed">
                     {inspected.description}
                   </p>
+                  {isUnlocked && (
+                    <div className="mt-3 text-left">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className="font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border"
+                          style={{ color: heroTier.color, borderColor: `${heroTier.color}66` }}
+                        >
+                          {heroTier.label}
+                        </span>
+                        <span className="text-slate-300">
+                          {isHeroMaxLevel
+                            ? 'Nível máximo alcançado'
+                            : `XP ${heroXpNow.toLocaleString('pt-BR')} / ${heroXpNext.toLocaleString('pt-BR')} para o Nv.${heroLevel + 1}` +
+                              (heroTier.nextLevel
+                                ? ` · próximo patamar no Nv.${heroTier.nextLevel}`
+                                : '')}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 w-full rounded-full bg-black/65 overflow-hidden">
+                        <div
+                          className="h-full transition-all duration-300"
+                          style={{ width: `${heroXpPct}%`, backgroundColor: heroTier.color }}
+                        />
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Jogue partidas para ganhar XP e subir de nível. O botão Evoluir abaixo é
+                        só um atalho com ouro.
+                      </p>
+                    </div>
+                  )}
                   {!isUnlocked && (
                     <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/50 border border-purple-400/30 text-[11px] font-semibold text-amber-200">
                       <Lock className="w-3 h-3 text-amber-300 shrink-0" />

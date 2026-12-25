@@ -998,6 +998,23 @@ export function createWeeklyMissions(): DailyMission[] {
       rewardCoins: 880,
       rewardCrystals: 50,
       rewardAccountXp: 600,
+      rewardEssence: 120,
+      rewardFragments: 3,
+      claimed: false,
+    },
+    {
+      id: 'w_elites_12',
+      title: 'Terror dos Elites',
+      description:
+        'Derrote 12 monstros Elite na semana. É deles que caem Pedra Rúnica, Cristal Mágico e fragmentos de dragão.',
+      type: 'elites',
+      target: 12,
+      progress: 0,
+      rewardCoins: 700,
+      rewardCrystals: 40,
+      rewardAccountXp: 520,
+      rewardEssence: 110,
+      rewardFragments: 2,
       claimed: false,
     },
     {

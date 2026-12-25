@@ -5,8 +5,8 @@ import { PlayerProfile } from '../types/game';
 
 interface MissionsScreenProps {
   profile: PlayerProfile;
-  onClaimMission: (missionId: string) => Promise<void> | void;
-  onClaimWeeklyMission: (missionId: string) => Promise<void> | void;
+  onClaimMission: (missionId: string) => Promise<boolean> | boolean;
+  onClaimWeeklyMission: (missionId: string) => Promise<boolean> | boolean;
   onOpenFreeDiamonds?: () => void;
   onBack: () => void;
 }
@@ -20,6 +20,7 @@ export function MissionsScreen({
 }: MissionsScreenProps) {
   const [tab, setTab] = useState<'daily' | 'weekly'>('daily');
   const [busyMissionId, setBusyMissionId] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
 
   const weeklyList = profile.weeklyMissions ?? [];
   const dailyClaimable = profile.missions.filter(
@@ -145,6 +146,34 @@ export function MissionsScreen({
           )}
         </div>
 
+        <section className="rounded-2xl border border-purple-500/30 bg-[#120F1D] p-4 text-sm text-slate-300 space-y-1.5">
+          <h2 className="font-display text-base font-bold text-amber-100">
+            Como evoluir em Darkoria
+          </h2>
+          <p>
+            <strong className="text-slate-100">Herói:</strong> jogue partidas — o XP vira nível
+            automaticamente (Novato → Veterano → Mestre → Lendário). Cada nível dá vida, dano,
+            crítico, armadura e 1 ponto de talento. Na tela Heróis dá para acelerar com ouro.
+          </p>
+          <p>
+            <strong className="text-slate-100">Dragão:</strong> leve-o para a batalha para ganhar
+            XP e evoluir Filhote → Jovem → Adulto → Ancestral → Lendário. Treine atributos em
+            Meus Dragões com Essência Elemental.
+          </p>
+          <p>
+            <strong className="text-slate-100">Onde caem os itens de evolução:</strong> elites
+            (brilho azul) sempre derrubam material; mini-chefes e chefes derrubam Pedra Rúnica,
+            Núcleo de Chefe, Fragmentos Ancestrais e fragmentos/núcleos de ritual dos dragões.
+            Baús da Campanha dão ouro, XP e cura.
+          </p>
+        </section>
+
+        {claimError && (
+          <p className="rounded-xl border border-red-500/40 bg-red-950/40 px-4 py-3 text-sm text-red-200">
+            {claimError}
+          </p>
+        )}
+
         <div className="space-y-3.5">
           {activeMissions.map((mission) => {
             const pct = Math.min(100, (mission.progress / Math.max(1, mission.target)) * 100);
@@ -197,6 +226,22 @@ export function MissionsScreen({
                     <span className="text-purple-300 font-mono-num">
                       +{mission.rewardAccountXp} XP
                     </span>
+                    {(mission.rewardEssence ?? 0) > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-emerald-300 font-mono-num">
+                          +{mission.rewardEssence} Essência
+                        </span>
+                      </>
+                    )}
+                    {(mission.rewardFragments ?? 0) > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-teal-300 font-mono-num">
+                          +{mission.rewardFragments} Frag. Ancestral
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -213,12 +258,17 @@ export function MissionsScreen({
                       onClick={async () => {
                         if (busyMissionId !== null) return;
                         setBusyMissionId(mission.id);
+                        setClaimError(null);
                         try {
                           audioEngine.playChestOpen();
-                          if (tab === 'daily') {
-                            await onClaimMission(mission.id);
-                          } else {
-                            await onClaimWeeklyMission(mission.id);
+                          const ok =
+                            tab === 'daily'
+                              ? await onClaimMission(mission.id)
+                              : await onClaimWeeklyMission(mission.id);
+                          if (!ok) {
+                            setClaimError(
+                              'Não foi possível resgatar agora: o servidor não respondeu (ele pode estar acordando). Espere alguns segundos e toque em Resgatar de novo — sua missão continua concluída.'
+                            );
                           }
                         } finally {
                           setBusyMissionId(null);

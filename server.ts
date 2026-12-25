@@ -3743,6 +3743,8 @@ async function startServer() {
       }
       prog.claimedDailyMissions[today] = [...claimedToday, missionDef.id];
       wallet.coins += missionDef.rewardCoins;
+      wallet.essences += Math.max(0, missionDef.rewardEssence ?? 0);
+      wallet.fragments += Math.max(0, missionDef.rewardFragments ?? 0);
       const beforeDailyM = wallet.crystals;
       wallet.crystals += missionDef.rewardCrystals;
       if (missionDef.rewardCrystals > 0) {
@@ -3781,6 +3783,8 @@ async function startServer() {
       }
       prog.claimedWeeklyMissions[weekKey] = [...claimedWeek, missionDef.id];
       wallet.coins += missionDef.rewardCoins;
+      wallet.essences += Math.max(0, missionDef.rewardEssence ?? 0);
+      wallet.fragments += Math.max(0, missionDef.rewardFragments ?? 0);
       const beforeWeeklyM = wallet.crystals;
       wallet.crystals += missionDef.rewardCrystals;
       if (missionDef.rewardCrystals > 0) {
@@ -4402,7 +4406,7 @@ async function startServer() {
     }
 
     // Sync active companion dragon XP gained from match
-    const drgXpGain = Math.max(0, Math.min(600, Math.round(Number(r.dragonXp) || 0)));
+    const drgXpGain = Math.max(0, Math.min(900, Math.round(Number(r.dragonXp) || 0)));
     if (drgXpGain > 0 && isValidDragonId(activeDragonId)) {
       const drgLedger = getOrCreateDragonLedger(playerId);
       const prevDrg = drgLedger.get(activeDragonId);

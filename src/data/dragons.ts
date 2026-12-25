@@ -956,7 +956,9 @@ export const DRAGON_SKILLS_MAP: Record<
 
 export function getDragonXpForLevel(level: number): number {
   const lv = Math.max(1, Math.min(MAX_DRAGON_LEVEL, Math.floor(level)));
-  return Math.round(100 + (lv - 1) * 48 + Math.pow(lv - 1, 2) * 14);
+  // Curva reorganizada: Adulto (21) em ~21 partidas boas, Ancestral (31)
+  // em ~61 e Lendário (41) em ~135 (treino acelera) — sem grind impossível.
+  return Math.round(70 + (lv - 1) * 20 + Math.pow(lv - 1, 2) * 3.5);
 }
 
 export function grantDragonXp(
