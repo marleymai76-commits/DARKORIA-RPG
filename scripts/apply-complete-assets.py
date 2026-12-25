@@ -137,7 +137,8 @@ run_script("generate-pwa-icons.py")
 # variante ainda não existir.
 run_script("generate-lobby-mobile-art.py")
 
-# 5c. Artes do giro 360° do lobby (12 ângulos/herói, 2026-12-25): viajam
+# 5c. Artes do giro 360° do lobby (12 ângulos/herói, 2026-12-25; lados
+# conferidos pelo mapeamento dos geradores): viajam
 # em base64 versionado (scripts/lobby-360/) e são decodificadas aqui,
 # para o workflow commitar os .webp sem upload manual.
 run_script("decode-lobby-360.py")
