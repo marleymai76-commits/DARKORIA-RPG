@@ -11,7 +11,8 @@ Faz, de forma idempotente:
   - instala o manifest de modelos com os .glb ativos;
   - atualiza o teste que afirmava que nenhum GLB estava disponível;
   - remove os JPGs substituídos (mantém só o fundo oficial, OG image);
-  - gera os ícones PWA (scripts/generate-pwa-icons.py) em
+  - gera os ícones PWA (scripts/generate-pwa-icons.py, arte do
+    dragão em scripts/icon-dragao.webp.b64 desde 2026-12-25) em
     public/assets/images/, pasta que o workflow gerar-assets commita;
   - verifica WebP/GLB/ícones e referências; falha alto se algo faltar.
 
@@ -128,7 +129,7 @@ if os.path.isfile(LOBBY_JPG):
         except OSError:
             pass
 
-# 5. Ícones PWA a partir da arte do lobby (sem upload manual)
+# 5. Ícones PWA a partir da arte do dragão (sem upload manual)
 run_script("generate-pwa-icons.py")
 
 # 5b. Variantes leves das artes do lobby p/ celular (lobby_*_m.webp, 640px):
