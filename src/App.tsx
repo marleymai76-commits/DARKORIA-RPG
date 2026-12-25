@@ -4383,11 +4383,11 @@ export default function App() {
     }
   };
 
-  const handleClaimMission = async (missionId: string) => {
+  const handleClaimMission = async (missionId: string): Promise<boolean> => {
     const mission = profile.missions.find((entry) => entry.id === missionId);
-    if (!mission || mission.claimed || mission.progress < mission.target) return;
+    if (!mission || mission.claimed || mission.progress < mission.target) return false;
     const claimKey = `mission_daily:${missionId}`;
-    if (inFlightClaimsRef.current.has(claimKey)) return;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
     inFlightClaimsRef.current.add(claimKey);
     try {
       const apiRes = await economyApiService.claimProgression({
@@ -4397,7 +4397,7 @@ export default function App() {
       });
       if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
         applyServerEconomySnapshot(apiRes);
-        return;
+        return false;
       }
       const balances = apiRes.serverBalances;
 
@@ -4411,23 +4411,33 @@ export default function App() {
           accountXp: xpRes.accountXp,
           coins: balances ? Math.max(0, balances.coins) : prev.coins + m.rewardCoins,
           crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + m.rewardCrystals,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + (m.rewardEssence ?? 0),
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + (m.rewardFragments ?? 0),
+          },
           missions: prev.missions.map((entry) =>
             entry.id === missionId ? { ...entry, claimed: true } : entry
           ),
         };
         return grantProfileBattlePassXp(updated, 65);
       });
+      return true;
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
     }
   };
 
-  const handleClaimWeeklyMission = async (missionId: string) => {
+  const handleClaimWeeklyMission = async (missionId: string): Promise<boolean> => {
     const weeklyList = profile.weeklyMissions ?? [];
     const mission = weeklyList.find((entry) => entry.id === missionId);
-    if (!mission || mission.claimed || mission.progress < mission.target) return;
+    if (!mission || mission.claimed || mission.progress < mission.target) return false;
     const claimKey = `mission_weekly:${missionId}`;
-    if (inFlightClaimsRef.current.has(claimKey)) return;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
     inFlightClaimsRef.current.add(claimKey);
     try {
       const apiRes = await economyApiService.claimProgression({
@@ -4437,7 +4447,7 @@ export default function App() {
       });
       if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
         applyServerEconomySnapshot(apiRes);
-        return;
+        return false;
       }
       const balances = apiRes.serverBalances;
 
@@ -4452,12 +4462,22 @@ export default function App() {
           accountXp: xpRes.accountXp,
           coins: balances ? Math.max(0, balances.coins) : prev.coins + m.rewardCoins,
           crystals: balances ? Math.max(0, balances.crystals) : prev.crystals + m.rewardCrystals,
+          campaign: {
+            ...prev.campaign,
+            elementalEssence: balances
+              ? Math.max(0, balances.essences)
+              : prev.campaign.elementalEssence + (m.rewardEssence ?? 0),
+            ancestralFragments: balances
+              ? Math.max(0, balances.fragments)
+              : (prev.campaign.ancestralFragments ?? 0) + (m.rewardFragments ?? 0),
+          },
           weeklyMissions: list.map((entry) =>
             entry.id === missionId ? { ...entry, claimed: true } : entry
           ),
         };
         return grantProfileBattlePassXp(updated, 140);
       });
+      return true;
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
     }

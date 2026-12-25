@@ -189,7 +189,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     locationClue:
       'Explore o Vulcão Perdido, derrote o Guardião Magmático e libere o ninho na Câmara da Forja Profunda.',
     goldCost: 5000,
-    materials: [{ itemId: 'drg_frag_ignar', qty: 15 }],
+    materials: [{ itemId: 'drg_frag_ignar', qty: 10 }],
     incubationDurationSec: 0,
     incubationLabel: 'Eclosão imediata ao concluir o ritual',
     bindingDuelRequired: false,
@@ -205,7 +205,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       'Adentre o Vale Congelado e revele o altar oculto na Cripta do Gelo Eterno para despertar o ovo cristalino.',
     goldCost: 15000,
     materials: [
-      { itemId: 'drg_frag_glacius', qty: 30 },
+      { itemId: 'drg_frag_glacius', qty: 18 },
       { itemId: 'drg_core_glacius', qty: 1 },
     ],
     incubationDurationSec: 15 * 60,
@@ -223,8 +223,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       'Ative os 3 totens antigos no bioma da Floresta Ancestral para revelar o Santuário da Árvore-Mãe.',
     goldCost: 20000,
     materials: [
-      { itemId: 'drg_frag_sylvara', qty: 35 },
-      { itemId: 'drg_core_sylvara', qty: 2 },
+      { itemId: 'drg_frag_sylvara', qty: 20 },
+      { itemId: 'drg_core_sylvara', qty: 1 },
     ],
     incubationDurationSec: 30 * 60,
     incubationLabel: '30 min de incubação',
@@ -241,8 +241,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       'Encontre ou invoque a Fenda Sombria (spawn raro/evento) na Floresta Sombria e prepare-se para o duelo contra a projeção de Noxar.',
     goldCost: 50000,
     materials: [
-      { itemId: 'drg_frag_noxar', qty: 60 },
-      { itemId: 'drg_core_noxar', qty: 3 },
+      { itemId: 'drg_frag_noxar', qty: 30 },
+      { itemId: 'drg_core_noxar', qty: 2 },
     ],
     incubationDurationSec: 60 * 60,
     incubationLabel: '60 min de incubação',
@@ -261,8 +261,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       'Após despertar pelo menos 3 dragões, ascenda ao Templo Celestial, reúna as Relíquias do Éter e derrote o Guardião Etéreo.',
     goldCost: 120000,
     materials: [
-      { itemId: 'drg_frag_aetherion', qty: 100 },
-      { itemId: 'drg_core_aetherion', qty: 5 },
+      { itemId: 'drg_frag_aetherion', qty: 45 },
+      { itemId: 'drg_core_aetherion', qty: 3 },
     ],
     incubationDurationSec: 120 * 60,
     incubationLabel: '120 min de incubação épica',
@@ -448,21 +448,21 @@ export function rollDragonRitualDrops(params: {
   // Probabilidade base por categoria de inimigo
   const baseFragChance =
     category === 'elite'
-      ? 0.28
+      ? 0.42
       : category === 'mini_chefe'
-        ? 0.55
+        ? 0.72
         : category === 'chefe_masmorra'
-          ? 0.85
-          : 0.95;
+          ? 0.9
+          : 0.97;
 
   const coreChance =
     category === 'elite'
-      ? 0.0
+      ? 0.04
       : category === 'mini_chefe'
-        ? 0.1
+        ? 0.2
         : category === 'chefe_masmorra'
-          ? 0.35
-          : 0.55;
+          ? 0.5
+          : 0.7;
 
   // Escolhe dragão alvo: se estiver em região de um dragão, favorece ele; senão sorteio ponderado pela raridade
   let targetDragonId: DragonId = eggId ?? 'ignar';

@@ -409,12 +409,18 @@ export interface DailyMission {
     | 'reach_level'
     | 'special_casts'
     | 'campaign_stages'
-    | 'campaign_side_quests';
+    | 'campaign_side_quests'
+    | 'elites'
+    | 'chests';
   target: number;
   progress: number;
   rewardCoins: number;
   rewardCrystals: number;
   rewardAccountXp: number;
+  /** Essência Elemental (treino/evolução de dragão e forja). */
+  rewardEssence?: number;
+  /** Fragmentos Ancestrais (forja de alto nível). */
+  rewardFragments?: number;
   claimed: boolean;
 }
 

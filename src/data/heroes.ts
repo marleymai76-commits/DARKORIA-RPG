@@ -446,8 +446,93 @@ export const HERO_MAP: Record<HeroId, HeroDefinition> = HEROES.reduce(
 
 export const HERO_MAX_LEVEL = 60;
 
+/**
+ * Custo em ouro para acelerar +1 nível do herói na tela de Heróis.
+ * Curva suave: o caminho principal de evolução é o XP das partidas
+ * (grantHeroXp); o ouro é só um atalho opcional e precisa continuar
+ * alcançável até o nível máximo.
+ */
 export function getHeroUpgradeCost(currentLevel: number): number {
-  return Math.round(120 * Math.pow(1.42, Math.max(0, currentLevel - 1)));
+  const lv = Math.max(1, Math.min(HERO_MAX_LEVEL, Math.floor(currentLevel) || 1));
+  return Math.round(120 * Math.pow(1.16, lv - 1) + lv * 25);
+}
+
+/** XP necessário para sair do nível atual para o próximo. */
+export function getHeroXpForLevel(level: number): number {
+  const lv = Math.max(1, Math.min(HERO_MAX_LEVEL, Math.floor(level) || 1));
+  const x = lv - 1;
+  return Math.round(220 + x * 90 + x * x * 6);
+}
+
+/**
+ * Concede XP ao herói e converte em níveis de verdade.
+ * Antes o XP só acumulava em heroXp e nunca virava nível — o herói
+ * ficava preso no nível 1 se o jogador não comprasse evolução com ouro.
+ */
+export function grantHeroXp(
+  currentLevel: number,
+  currentXp: number,
+  xpAmount: number
+): { level: number; xp: number; leveledUp: boolean; levelsGained: number } {
+  let level = Math.max(1, Math.min(HERO_MAX_LEVEL, Math.floor(currentLevel) || 1));
+  let xp = Math.max(0, Math.floor(currentXp) || 0) + Math.max(0, Math.round(xpAmount) || 0);
+  let levelsGained = 0;
+  while (level < HERO_MAX_LEVEL && xp >= getHeroXpForLevel(level)) {
+    xp -= getHeroXpForLevel(level);
+    level += 1;
+    levelsGained += 1;
+  }
+  if (level >= HERO_MAX_LEVEL) xp = 0;
+  return { level, xp, leveledUp: levelsGained > 0, levelsGained };
+}
+
+export interface HeroEvolutionTier {
+  label: string;
+  minLevel: number;
+  nextLevel: number | null;
+  color: string;
+  summary: string;
+}
+
+/** Patamares visíveis de evolução do herói (nome, cor e leitura de poder). */
+export const HERO_EVOLUTION_TIERS: HeroEvolutionTier[] = [
+  {
+    label: 'Novato',
+    minLevel: 1,
+    nextLevel: 10,
+    color: '#94A3B8',
+    summary: 'Começando a jornada: vida e dano crescem a cada nível.',
+  },
+  {
+    label: 'Veterano',
+    minLevel: 10,
+    nextLevel: 25,
+    color: '#38BDF8',
+    summary: 'Crítico e armadura começam a acompanhar o nível.',
+  },
+  {
+    label: 'Mestre',
+    minLevel: 25,
+    nextLevel: 40,
+    color: '#C084FC',
+    summary: 'Presença de mestre: atributos bem acima da base.',
+  },
+  {
+    label: 'Lendário',
+    minLevel: 40,
+    nextLevel: null,
+    color: '#F59E0B',
+    summary: 'Lenda viva de Darkoria, a caminho do nível máximo.',
+  },
+];
+
+export function getHeroEvolutionTier(level: number): HeroEvolutionTier {
+  const lv = Math.max(1, Math.floor(level) || 1);
+  let tier = HERO_EVOLUTION_TIERS[0];
+  for (const entry of HERO_EVOLUTION_TIERS) {
+    if (lv >= entry.minLevel) tier = entry;
+  }
+  return tier;
 }
 
 export function getHeroEffectiveStats(
@@ -455,10 +540,14 @@ export function getHeroEffectiveStats(
   heroLevel: number
 ): HeroDefinition['baseStats'] {
   const hero = HERO_MAP[heroId];
-  const bonusLevels = Math.max(0, heroLevel - 1);
+  const bonusLevels = Math.max(0, Math.min(HERO_MAX_LEVEL, heroLevel) - 1);
   return {
     ...hero.baseStats,
     maxHp: Math.round(hero.baseStats.maxHp + bonusLevels * hero.growthPerLevel.maxHp),
     damage: Math.round(hero.baseStats.damage + bonusLevels * hero.growthPerLevel.damage),
+    // Crítico e armadura também acompanham a evolução (tetos seguros).
+    critChance: +Math.min(0.45, hero.baseStats.critChance + bonusLevels * 0.002).toFixed(3),
+    armor: +Math.min(0.5, hero.baseStats.armor + bonusLevels * 0.0025).toFixed(3),
+    moveSpeed: Math.round(hero.baseStats.moveSpeed + Math.min(24, bonusLevels * 0.5)),
   };
 }

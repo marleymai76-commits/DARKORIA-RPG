@@ -30,7 +30,7 @@ import {
   instantiateEquipment,
   MAX_EQUIPMENT_LEVEL,
 } from '../data/equipment';
-import { getHeroEffectiveStats, HERO_MAP } from '../data/heroes';
+import { getHeroEffectiveStats, grantHeroXp, HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import {
   clampWorldCoords,
@@ -942,7 +942,14 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
       return missing.length > 0 ? [...existing, ...missing] : existing;
     })(),
     lastMissionResetDate: today,
-    weeklyMissions: shouldResetWeekly ? createWeeklyMissions() : raw.weeklyMissions!,
+    weeklyMissions: (() => {
+      if (shouldResetWeekly) return createWeeklyMissions();
+      const existing = raw.weeklyMissions!;
+      const defaults = createWeeklyMissions();
+      const existingIds = new Set(existing.map((m) => m.id));
+      const missing = defaults.filter((d) => !existingIds.has(d.id));
+      return missing.length > 0 ? [...existing, ...missing] : existing;
+    })(),
     lastWeeklyResetKey: weekKey,
     claimedAchievements,
     equippedTitleId,
@@ -1907,6 +1914,16 @@ function advanceMissionList(
       result.campaignSummary?.sideQuestCompleted
     ) {
       nextProgress = Math.min(mission.target, mission.progress + 1);
+    } else if (mission.type === 'elites') {
+      nextProgress = Math.min(
+        mission.target,
+        mission.progress + Math.max(0, result.elitesDefeated ?? 0)
+      );
+    } else if (mission.type === 'chests') {
+      nextProgress = Math.min(
+        mission.target,
+        mission.progress + Math.max(0, result.campaignSummary?.chestsOpened ?? 0)
+      );
     }
     return { ...mission, progress: nextProgress };
   });
@@ -1948,15 +1965,26 @@ export function applyMatchResultToProfile(
       Math.round(result.rewards.elementalEssence * (1 + legacyBonus.globalEssenceGainPct))
     );
 
+    // XP da partida vira nível do herói de verdade (antes só acumulava).
+    const heroProgress = grantHeroXp(
+      profile.heroLevels[result.heroId] ?? 1,
+      profile.heroXp[result.heroId] ?? 0,
+      result.rewards.heroXp
+    );
+
     let nextProfile: PlayerProfile = {
     ...profile,
     accountLevel: xpRes.accountLevel,
     accountXp: xpRes.accountXp,
     coins: profile.coins + coinsReward,
     crystals: profile.crystals + result.rewards.crystals,
+    heroLevels: {
+      ...profile.heroLevels,
+      [result.heroId]: heroProgress.level,
+    },
     heroXp: {
       ...profile.heroXp,
-      [result.heroId]: (profile.heroXp[result.heroId] ?? 0) + result.rewards.heroXp,
+      [result.heroId]: heroProgress.xp,
     },
     missions: updatedMissions,
     weeklyMissions: updatedWeeklyMissions,

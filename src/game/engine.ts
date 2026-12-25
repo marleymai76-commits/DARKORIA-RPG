@@ -8037,7 +8037,7 @@ export class DarkoriaEngine {
     );
     let ancestralFragments = 0;
     const dragonXp = this.companion
-      ? Math.round((45 + this.kills * 3 + (this.bossDefeated ? 95 : 0) + (victory ? 40 : 12)) * mult * sDragonXp)
+      ? Math.round((70 + this.kills * 4 + (this.bossDefeated ? 140 : 0) + (victory ? 60 : 18)) * mult * sDragonXp)
       : 0;
     const incubationGain = Math.round(
       14 +
