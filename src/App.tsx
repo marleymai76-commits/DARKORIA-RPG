@@ -354,6 +354,7 @@ export default function App() {
   const [selectedSeasonalEvent, setSelectedSeasonalEvent] =
     useState<ActiveSeasonalEventPayload | null>(null);
   const [journalInitialTab, setJournalInitialTab] = useState<JournalTab | undefined>(undefined);
+  const [multiplayerInitialTab, setMultiplayerInitialTab] = useState<'rooms' | 'world_boss' | 'guilds' | 'ranking' | 'chat'>('rooms');
   const [journalThreatCoords, setJournalThreatCoords] = useState<string | null>(null);
   const [gameplayFocusedMapCoords, setGameplayFocusedMapCoords] = useState<string | null>(null);
   const [diamondMarketOpen, setDiamondMarketOpen] = useState(false);
@@ -5724,7 +5725,10 @@ export default function App() {
           firebaseUser={firebaseUser}
           activeSeasonalEvents={activeSeasonalEvents}
           seasonalServerNowMs={seasonalServerNowMs}
-          onNavigate={setScreen}
+          onNavigate={(nextScreen) => {
+            if (nextScreen === 'multiplayer') setMultiplayerInitialTab('rooms');
+            setScreen(nextScreen);
+          }}
           onStartHunt={startNewHunt}
           onStartOpenWorld={handleStartOpenWorld}
           onStartFinalChallenge={handleStartFinalChallenge}
@@ -5753,6 +5757,10 @@ export default function App() {
             if (isAdminVerified) setAdminModalOpen(true);
           }}
           onGrantReward={handleGrantReward}
+          onOpenRanking={() => {
+            setMultiplayerInitialTab('ranking');
+            setScreen('multiplayer');
+          }}
         />
         </Suspense>
       )}
@@ -5904,6 +5912,7 @@ export default function App() {
           }}
           onApplyCloudProfile={handleApplyCloudProfile}
           onLaunchMultiplayerMatch={handleLaunchMultiplayerMatch}
+          initialTab={multiplayerInitialTab}
           onBack={() => setScreen('menu')}
         />
       )}

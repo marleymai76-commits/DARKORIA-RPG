@@ -22,8 +22,8 @@ export const LOBBY_I18N_PT_PT = {
   'lobby.top.coins': {
     key: 'lobby.top.coins',
     label: 'Ouro',
-    ariaLabel: 'Saldo de Ouro',
-    tooltip: 'Ouro disponível para loja e forja',
+    ariaLabel: 'Ouro — Abrir Loja',
+    tooltip: 'Ouro · Abrir Loja e Forja',
   },
   'lobby.top.crystals': {
     key: 'lobby.top.crystals',
@@ -76,9 +76,9 @@ export const LOBBY_I18N_PT_PT = {
   },
   'lobby.top.settings': {
     key: 'lobby.top.settings',
-    label: 'Definições',
-    ariaLabel: 'Abrir Definições do jogo',
-    tooltip: 'Definições, controlos e qualidade gráfica',
+    label: 'Configurações',
+    ariaLabel: 'Abrir Configurações do jogo',
+    tooltip: 'Configurações, controles e qualidade gráfica',
   },
 
   // Left vertical rail
@@ -90,7 +90,7 @@ export const LOBBY_I18N_PT_PT = {
   },
   'lobby.left.premium': {
     key: 'lobby.left.premium',
-    label: 'Mercado VIP',
+    label: 'VIP',
     ariaLabel: 'Abrir Mercado Premium de Cristais',
     tooltip: 'Mercado dos Diamantes e Pacotes VIP',
   },
@@ -109,8 +109,8 @@ export const LOBBY_I18N_PT_PT = {
   'lobby.left.events': {
     key: 'lobby.left.events',
     label: 'Eventos',
-    ariaLabel: 'Abrir Crónicas de Eventos e Ameaças',
-    tooltip: 'Eventos Mundiais e Crónicas das Ameaças',
+    ariaLabel: 'Abrir Eventos e Crônicas das Ameaças',
+    tooltip: 'Eventos Mundiais e Crônicas das Ameaças',
   },
 
   // Right vertical rail
@@ -122,15 +122,27 @@ export const LOBBY_I18N_PT_PT = {
   },
   'lobby.right.multiplayer': {
     key: 'lobby.right.multiplayer',
-    label: 'Grupo',
-    ariaLabel: 'Abrir Multijogador, Grupos e Guildas',
-    tooltip: 'Multijogador Co-op e Guildas',
+    label: 'Online',
+    ariaLabel: 'Abrir Online: Salas, Chefe Mundial, Guildas, Ranking e Chat',
+    tooltip: 'Online · Salas, Guildas, Ranking e Chat',
   },
   'lobby.right.season2': {
     key: 'lobby.right.season2',
     label: 'Temp. 2',
     ariaLabel: 'Entrar na Temporada 2: O Despertar dos Céus',
     tooltip: 'Temporada 2: O Despertar dos Céus',
+  },
+  'lobby.right.ranking': {
+    key: 'lobby.right.ranking',
+    label: 'Ranking',
+    ariaLabel: 'Abrir Ranking Global de Caçadores',
+    tooltip: 'Ranking Global de Caçadores',
+  },
+  'lobby.left.campaign': {
+    key: 'lobby.left.campaign',
+    label: 'Campanha',
+    ariaLabel: 'Abrir Campanha e suas fases',
+    tooltip: 'Campanha · Fases e capítulos da história',
   },
   'lobby.right.dragons': {
     key: 'lobby.right.dragons',
@@ -163,9 +175,9 @@ export const LOBBY_I18N_PT_PT = {
   },
   'lobby.event.chronicles': {
     key: 'lobby.event.chronicles',
-    label: 'Crónicas',
-    ariaLabel: 'Abrir Crónicas das Ameaças no Diário',
-    tooltip: 'Abrir Crónicas das Ameaças (Diário de Eventos)',
+    label: 'Crônicas',
+    ariaLabel: 'Abrir Crônicas das Ameaças no Diário',
+    tooltip: 'Abrir Crônicas das Ameaças (Diário de Eventos)',
   },
 
   // Bottom dock & CTA
@@ -179,13 +191,13 @@ export const LOBBY_I18N_PT_PT = {
     key: 'lobby.dock.equipment',
     label: 'EQUIP.',
     ariaLabel: 'Abrir Equipamento e Armas',
-    tooltip: 'Gerir e melhorar armas e equipamento',
+    tooltip: 'Equipar e melhorar armas e equipamentos',
   },
   'lobby.dock.builds': {
     key: 'lobby.dock.builds',
-    label: 'BUILDS',
+    label: 'HERÓIS',
     ariaLabel: 'Abrir Heróis, Talentos e Builds',
-    tooltip: 'Heróis, Árvore de Talentos e Builds',
+    tooltip: 'Escolher herói, talentos e builds',
   },
   'lobby.dock.treasures': {
     key: 'lobby.dock.treasures',
@@ -195,9 +207,9 @@ export const LOBBY_I18N_PT_PT = {
   },
   'lobby.dock.journal': {
     key: 'lobby.dock.journal',
-    label: 'CÓDICE',
-    ariaLabel: 'Abrir Códice e Diário de Aventuras',
-    tooltip: 'Códice, Bestiário e Crónicas',
+    label: 'DIÁRIO',
+    ariaLabel: 'Abrir Diário, Bestiário e Crônicas',
+    tooltip: 'Diário de aventuras, bestiário e crônicas',
   },
   'lobby.dock.worldMap': {
     key: 'lobby.dock.worldMap',

@@ -3,14 +3,16 @@ import type { User } from 'firebase/auth';
 import {
   Backpack,
   Bell,
+  BookOpen,
   CalendarDays,
   ChevronRight,
   Cloud,
   Coins,
   Compass,
   Crown,
+  Egg,
+  Flag,
   Flame,
-  FlaskConical,
   Gem,
   Globe,
   HardDrive,
@@ -27,6 +29,7 @@ import {
   SlidersHorizontal,
   Sword,
   Swords,
+  Trophy,
   User as UserIcon,
   Users,
   Volume2,
@@ -95,6 +98,8 @@ interface MainMenuProps {
   onOpenAdmin?: () => void;
   /** Credita recompensa de convite/compartilhamento (ouro/cristais). */
   onGrantReward?: (coins: number, crystals: number) => void;
+  /** Abre direto na aba Ranking Global (botão Ranking do lobby). */
+  onOpenRanking?: () => void;
 }
 
 interface NotificationEntry {
@@ -125,6 +130,7 @@ export function MainMenu({
   isAdmin = false,
   onOpenAdmin,
   onGrantReward,
+  onOpenRanking,
 }: MainMenuProps) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
@@ -391,6 +397,20 @@ export function MainMenu({
     }
   };
 
+  const handleOpenRanking = () => {
+    audioEngine.playUiClick();
+    if (onOpenRanking) {
+      onOpenRanking();
+    } else {
+      onNavigate('multiplayer');
+    }
+  };
+
+  const handleOpenCampaignScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('campaign');
+  };
+
   const handleOpenDragonsSanctuary = () => {
     audioEngine.playUiClick();
     onNavigate('dragons');
@@ -575,6 +595,17 @@ export function MainMenu({
       badge: activeSeasonalEvents.length,
       onClick: handleOpenEventsChronicles,
     },
+    {
+      id: 'campaign',
+      i18nKey: 'lobby.left.campaign',
+      label: LOBBY_I18N_PT_PT['lobby.left.campaign'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.campaign'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.campaign'].tooltip,
+      icon: Flag,
+      accent: 'text-red-300',
+      rimClass: 'darkoria-ref-rim-rose',
+      onClick: handleOpenCampaignScreen,
+    },
   ];
 
   const primaryBottomItems: Array<{
@@ -635,17 +666,17 @@ export function MainMenu({
       label: LOBBY_I18N_PT_PT['lobby.dock.treasures'].label,
       ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.treasures'].ariaLabel,
       tooltip: LOBBY_I18N_PT_PT['lobby.dock.treasures'].tooltip,
-      icon: FlaskConical,
+      icon: Egg,
       accent: 'text-emerald-300',
       onClick: handleOpenTreasuresSanctuary,
     },
     {
-      id: 'codice',
+      id: 'diario',
       i18nKey: 'lobby.dock.journal',
       label: LOBBY_I18N_PT_PT['lobby.dock.journal'].label,
       ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.journal'].ariaLabel,
       tooltip: LOBBY_I18N_PT_PT['lobby.dock.journal'].tooltip,
-      icon: ScrollText,
+      icon: BookOpen,
       accent: 'text-amber-200',
       onClick: handleOpenJournalCodex,
     },
@@ -703,16 +734,19 @@ export function MainMenu({
             <div className="flex flex-col gap-1 min-w-0">
               <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                 {/* Ouro */}
-                <div
+                <button
+                  type="button"
+                  onClick={handleOpenShopScreen}
                   data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.coins'].key}
-                  className="darkoria-ref-plaque flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-sm min-w-0"
+                  className="darkoria-ref-plaque darkoria-btn-press flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-sm min-w-0 cursor-pointer"
                   title={LOBBY_I18N_PT_PT['lobby.top.coins'].tooltip}
+                  aria-label={LOBBY_I18N_PT_PT['lobby.top.coins'].ariaLabel}
                 >
                   <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
                   <span className="font-mono-num font-bold text-amber-50 truncate">
                     {profile.coins.toLocaleString('pt-BR')}
                   </span>
-                </div>
+                </button>
 
                 {/* Cristais (Preserva sincronização data-hud-diamonds) */}
                 <button
@@ -1026,12 +1060,12 @@ export function MainMenu({
                 type="button"
                 onClick={item.onClick}
                 data-i18n-key={item.i18nKey}
-                className={`hud-btn darkoria-ref-glass-btn ${item.rimClass} group hover:z-30 focus-visible:z-30 md:w-[144px] md:px-3 flex items-center justify-center md:justify-start gap-2.5 cursor-pointer`}
+                className={`hud-btn darkoria-ref-glass-btn ${item.rimClass} group hover:z-30 focus-visible:z-30 md:w-[144px] md:px-3 flex flex-col md:flex-row items-center justify-center md:justify-start gap-0.5 md:gap-2.5 cursor-pointer`}
                 title={item.tooltip}
                 aria-label={item.ariaLabel}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
-                <span className="font-display text-[7px] md:text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
+                <span className="font-display text-[8.5px] md:text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
@@ -1049,6 +1083,16 @@ export function MainMenu({
           <h1 className="font-display darkoria-ref-logo text-center text-[23px] min-[390px]:text-[27px] sm:text-4xl lg:text-5xl font-extrabold tracking-[0.11em] sm:tracking-[0.16em] leading-none select-none max-w-full truncate">
             DARKORIA
           </h1>
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            aria-label="Convide amigos e ganhe recompensas"
+            title="Convide e ganhe"
+            className="darkoria-ref-glass-btn darkoria-ref-rim-gold pointer-events-auto mt-1.5 flex min-h-[32px] items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-amber-100 cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+            Convide e ganhe
+          </button>
         </div>
 
         {/* RIGHT VERTICAL RAIL: Compact Dark Glassmorphism Quick Actions */}
@@ -1060,7 +1104,7 @@ export function MainMenu({
             type="button"
             onClick={handleToggleHeroSummaryDrawer}
             data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.heroSummary'].key}
-            className={`hud-btn darkoria-ref-glass-btn darkoria-ref-rim-gold lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
+            className={`hud-btn darkoria-ref-glass-btn darkoria-ref-rim-gold lg:w-[134px] lg:px-3 flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 cursor-pointer ${
               summaryDrawerOpen ? 'brightness-125' : ''
             }`}
             title={LOBBY_I18N_PT_PT['lobby.right.heroSummary'].tooltip}
@@ -1068,8 +1112,8 @@ export function MainMenu({
             aria-expanded={summaryDrawerOpen}
           >
             <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
-            <span className="font-display text-[7px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
-              {combatPower} POD
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
+              Herói · {combatPower}
             </span>
           </button>
 
@@ -1077,13 +1121,27 @@ export function MainMenu({
             type="button"
             onClick={handleOpenMultiplayerScreen}
             data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].key}
-            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-violet lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
+            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-violet lg:w-[134px] lg:px-3 flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 cursor-pointer"
             title={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].tooltip}
             aria-label={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].ariaLabel}
           >
             <Users className="w-5 h-5 shrink-0 text-purple-300" />
-            <span className="font-display text-[7px] lg:text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
               {LOBBY_I18N_PT_PT['lobby.right.multiplayer'].label}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenRanking}
+            data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.ranking'].key}
+            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-gold lg:w-[134px] lg:px-3 flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 cursor-pointer"
+            title={LOBBY_I18N_PT_PT['lobby.right.ranking'].tooltip}
+            aria-label={LOBBY_I18N_PT_PT['lobby.right.ranking'].ariaLabel}
+          >
+            <Trophy className="w-5 h-5 shrink-0 text-amber-300" />
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap">
+              {LOBBY_I18N_PT_PT['lobby.right.ranking'].label}
             </span>
           </button>
 
@@ -1094,7 +1152,7 @@ export function MainMenu({
                 type="button"
                 onClick={handleOpenSeason2OpenWorld}
                 data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.season2'].key}
-                className={`hud-btn darkoria-ref-glass-btn lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer ${
+                className={`hud-btn darkoria-ref-glass-btn lg:w-[134px] lg:px-3 flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 cursor-pointer ${
                   s2Access.unlocked ? 'darkoria-ref-rim-gold text-amber-200' : 'text-amber-100/90'
                 }`}
                 title={
@@ -1113,10 +1171,10 @@ export function MainMenu({
                     />
                   )}
                 </span>
-                <span className="font-display text-[7px] lg:text-[11px] font-bold tracking-wider whitespace-nowrap">
+                <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider whitespace-nowrap">
                   {s2Access.unlocked
-                    ? `T2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
-                    : `T2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
+                    ? `Temp. 2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
+                    : `Temp. 2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
                 </span>
               </button>
             );
@@ -1126,13 +1184,13 @@ export function MainMenu({
             type="button"
             onClick={handleOpenDragonsSanctuary}
             data-i18n-key={LOBBY_I18N_PT_PT['lobby.right.dragons'].key}
-            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-orange lg:w-[134px] lg:px-3 flex items-center justify-center lg:justify-start gap-2 cursor-pointer"
+            className="hud-btn darkoria-ref-glass-btn darkoria-ref-rim-orange lg:w-[134px] lg:px-3 flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 cursor-pointer"
             title={LOBBY_I18N_PT_PT['lobby.right.dragons'].tooltip}
             aria-label={LOBBY_I18N_PT_PT['lobby.right.dragons'].ariaLabel}
           >
             <Flame className="w-5 h-5 shrink-0 text-orange-400" />
-            <span className="font-mono-num text-[7px] lg:text-[11px] font-bold text-orange-100 whitespace-nowrap">
-              {dragonsHatchedCount}/5
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold text-orange-100 whitespace-nowrap">
+              Dragões {dragonsHatchedCount}/5
             </span>
           </button>
         </aside>
@@ -1236,7 +1294,7 @@ export function MainMenu({
           <div className="w-full h-1.5 rounded-full bg-black/75 border border-white/10 overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-red-600 via-amber-400 to-yellow-200"
-              style={{ width: `${Math.max(3, xpPct)}%` }}
+              style={{ width: `${Math.max(3, campaignPct)}%` }}
             />
           </div>
 
@@ -1514,19 +1572,9 @@ export function MainMenu({
       <nav aria-label="Links legais" className="absolute bottom-1 left-2 z-30 flex gap-2 text-[10px] text-slate-400">
         <a className="underline" href="https://site-darkoria.vercel.app/termos" target="_blank" rel="noreferrer">Termos</a>
         <a className="underline" href="https://site-darkoria.vercel.app/privacidade" target="_blank" rel="noreferrer">Privacidade</a>
-        <a className="underline" href="https://site-darkoria.vercel.app/" target="_blank" rel="noreferrer">Suporte</a>
+        <a className="underline" href="https://site-darkoria.vercel.app/suporte" target="_blank" rel="noreferrer">Suporte</a>
       </nav>
 
-      <button
-        type="button"
-        onClick={() => setInviteOpen(true)}
-        aria-label="Convide amigos e ganhe recompensas"
-        title="Convide e ganhe"
-        className="darkoria-ref-glass-btn darkoria-ref-rim-gold absolute right-3 top-[38%] z-30 flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 text-[11px] font-bold text-amber-100 cursor-pointer"
-      >
-        <Share2 className="w-4 h-4 shrink-0 text-amber-300" />
-        Convide e ganhe
-      </button>
 
       {inviteOpen && (
         <InvitePanel
