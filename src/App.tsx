@@ -8,6 +8,7 @@ import { LoginModal } from './components/LoginModal';
 import type { TrainDragonResult } from './components/MyDragonsScreen';
 import type { MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
+import { hasSeenIntro, markIntroSeen, shouldAutoShowIntro } from './data/introCinematic';
 import { ScreenLoadingFallback } from './components/ScreenLoadingFallback';
 import {
   getDefaultDiscoveredMaps,
@@ -257,6 +258,9 @@ const ProfileScreen = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
+const IntroCinematic = lazy(() =>
+  import('./components/IntroCinematic').then((m) => ({ default: m.IntroCinematic }))
+);
 const ShopScreen = lazy(() =>
   import('./components/ShopScreen').then((m) => ({ default: m.ShopScreen }))
 );
@@ -312,6 +316,7 @@ export default function App() {
   const [screen, setScreen] = useState<ScreenId>('splash');
   const [inventoryInitialSlot, setInventoryInitialSlot] = useState<EquipmentSlot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [introOpen, setIntroOpen] = useState(false);
   const [activeNotice, setActiveNotice] = useState<GameNoticeItem | null>(null);
   const tipIndexRef = useRef(0);
   const [googleDriveOpen, setGoogleDriveOpen] = useState(false);
@@ -982,6 +987,21 @@ export default function App() {
     if (screen !== 'gameplay' && screen !== 'splash') {
       audioEngine.setBgmTrack('menu');
     }
+  }, [screen]);
+
+  // Abertura cinematográfica: só na primeira entrada do jogador novo, já no
+  // lobby (nunca atrasa o login). Quem já joga revê pelas Configurações.
+  useEffect(() => {
+    if (screen !== 'menu' || introOpen) return;
+    if (
+      shouldAutoShowIntro(
+        { accountLevel: profile.accountLevel, matchesPlayed: profile.stats.matchesPlayed },
+        hasSeenIntro()
+      )
+    ) {
+      setIntroOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
 
   useEffect(() => {
@@ -6228,12 +6248,28 @@ export default function App() {
         onComplete={() => setMapTransition(null)}
       />
 
+      {introOpen && (
+        <Suspense fallback={null}>
+          <IntroCinematic
+            performanceMode={profile.settings.performanceMode}
+            onClose={() => {
+              markIntroSeen();
+              setIntroOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
+
       {settingsOpen && (
         <Suspense fallback={<ScreenLoadingFallback overlay />}>
           <SettingsModal
             settings={profile.settings}
             onUpdateSettings={handleUpdateSettings}
             onResetSave={handleResetSave}
+            onReplayIntro={() => {
+              setSettingsOpen(false);
+              setIntroOpen(true);
+            }}
             onClose={() => setSettingsOpen(false)}
           />
         </Suspense>
