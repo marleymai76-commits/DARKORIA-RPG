@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest';
 import {
   getLobbyArtAngleUrl,
   getLobbyArtMobileUrl,
+  getLobbyArtRetryUrl,
   getLobbyArtUrl,
+  getLobbyReservePortraitUrl,
+  LOBBY_FRONTAL_MAX_RETRIES,
+  LOBBY_RESERVE_BG_URL,
   getNextLobbyArtHeroId,
   LOBBY_ART_URLS,
   resolveLobbyEmberCount,
@@ -147,5 +151,41 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     );
     expect(stageSrc).toContain('SPIN_RETURN_BUTTON_THRESHOLD');
     expect(stageSrc).toContain('setPreloadAngles(false)');
+  });
+  it('regressão lobby vazio 2026-12-25 (3ª vez): reserva visível + retry furando cache', () => {
+    // Artes no ar, mas frontal não pintava no aparelho (cache
+    // envenenado/decodificação travada) e ninguém escutava o erro:
+    // lobby roxo vazio para sempre. Agora a reserva fica visível por
+    // baixo da frontal e erro/demora tenta de novo com ?r=N.
+    expect(getLobbyArtRetryUrl('/assets/images/lobby_lunara.webp', 0)).toBe(
+      '/assets/images/lobby_lunara.webp'
+    );
+    expect(getLobbyArtRetryUrl('/assets/images/lobby_lunara.webp', 1)).toBe(
+      '/assets/images/lobby_lunara.webp?r=1'
+    );
+    expect(LOBBY_FRONTAL_MAX_RETRIES).toBeGreaterThanOrEqual(2);
+    expect(LOBBY_RESERVE_BG_URL).toContain('darkoria_official_home_bg');
+    for (const hero of HEROES) {
+      expect(getLobbyReservePortraitUrl(hero.id)).toBe(hero.portraitUrl);
+    }
+    expect(getLobbyReservePortraitUrl('heroi_inexistente' as HeroId)).toBe(
+      HEROES[0].portraitUrl
+    );
+    const artSrc = fs.readFileSync(
+      path.resolve('src/components/HomeLobbyArt.tsx'),
+      'utf8'
+    );
+    // Reserva renderizada enquanto a frontal não carregou; watchdog e
+    // retry ligados na frontal (não só onArtError sem ouvinte).
+    expect(artSrc).toContain('data-lobby-reserve');
+    expect(artSrc).toContain('{!currentLoaded && <LobbyReserveArt');
+    expect(artSrc).toContain('LOBBY_FRONTAL_WATCHDOG_MS');
+    expect(artSrc).toContain('onError={retryOrFailFrontal}');
+    expect(artSrc).toContain('getLobbyArtRetryUrl(getLobbyArtUrl(heroId)');
+    // Service worker: cache novo (apaga o envenenado) e imagem só com
+    // Content-Type de imagem.
+    const swSrc = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+    expect(swSrc).toContain("darkoria-v2");
+    expect(swSrc).toContain('looksLikeImage');
   });
 });

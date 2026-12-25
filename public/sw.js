@@ -9,7 +9,11 @@
  * - NUNCA intercepta: /__/auth/* (login Google/Firebase), /api/*,
  *   requisições não-GET nem outros domínios (exceto fontes do Google).
  */
-const CACHE = 'darkoria-v1';
+// v2 (2026-12-25): lobby roxo vazio pela 3ª vez — resposta quebrada
+// presa no cache fazia a arte nunca pintar. Trocar o nome apaga o
+// cache antigo na ativação, e imagem só entra/sai do cache se o
+// Content-Type for de imagem mesmo.
+const CACHE = 'darkoria-v2';
 const APP_SHELL = ['/', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -66,12 +70,35 @@ async function networkFirst(request) {
   }
 }
 
+function isImageRequest(url) {
+  return /\.(?:png|jpe?g|webp|gif|svg|ico)$/i.test(url.pathname);
+}
+
+function looksLikeImage(response) {
+  if (!response) return false;
+  if (response.type === 'opaque') return true;
+  const type = response.headers.get('content-type') || '';
+  return type.startsWith('image/');
+}
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  const url = new URL(request.url);
+  const image = isImageRequest(url);
+  let cached = await cache.match(request);
+  // Cache envenenado (ex.: HTML/erro guardado como se fosse a arte):
+  // descarta e busca na rede, em vez de servir quebrado para sempre.
+  if (cached && image && !looksLikeImage(cached)) {
+    await cache.delete(request).catch(() => {});
+    cached = undefined;
+  }
   const network = fetch(request)
     .then((response) => {
-      if (response && (response.ok || response.type === 'opaque')) {
+      if (
+        response &&
+        (response.ok || response.type === 'opaque') &&
+        (!image || looksLikeImage(response))
+      ) {
         cache.put(request, response.clone()).catch(() => {});
       }
       return response;

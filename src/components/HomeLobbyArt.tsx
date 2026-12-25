@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { HEROES, HERO_MAP } from '../data/heroes';
+import { HEROES, HERO_MAP, OFFICIAL_HOME_BG_URL } from '../data/heroes';
 import type { GameSettings, HeroId } from '../types/game';
 import {
   angleBlendWeights,
@@ -39,6 +39,36 @@ export const LOBBY_ART_URLS: Record<HeroId, string> = {
 };
 
 const FALLBACK_HERO_ID: HeroId = 'kael';
+
+/**
+ * Fundo/personagem de reserva do lobby (regressão 2026-12-25, 3ª vez):
+ * as artes estavam no ar (60/60, 200 image/webp), mas no aparelho do
+ * jogador a frontal não pintava — resposta quebrada presa no cache
+ * (HTTP imutável/service worker) ou decodificação que nunca termina.
+ * O código antigo só avisava `onArtError` (que ninguém escutava) e o
+ * lobby abria roxo vazio para sempre. Agora: (1) a reserva — fundo
+ * gótico oficial + retrato do herói, que já está no cache do avatar —
+ * fica VISÍVEL por baixo da frontal até ela carregar; (2) erro ou
+ * demora da frontal dispara nova tentativa com query (`?r=N`), que
+ * fura o cache envenenado; (3) se tudo falhar, a reserva continua na
+ * tela. O lobby nunca abre vazio.
+ */
+export const LOBBY_RESERVE_BG_URL = OFFICIAL_HOME_BG_URL;
+export const LOBBY_FRONTAL_MAX_RETRIES = 2;
+export const LOBBY_FRONTAL_WATCHDOG_MS = 7000;
+
+/** URL de nova tentativa da arte, furando cache HTTP/SW envenenado. */
+export function getLobbyArtRetryUrl(url: string, attempt: number): string {
+  return attempt > 0 ? `${url}?r=${attempt}` : url;
+}
+
+/** Retrato de reserva do herói (mesma arte do avatar do lobby). */
+export function getLobbyReservePortraitUrl(heroId: HeroId): string {
+  return (
+    HERO_MAP[heroId]?.portraitUrl ??
+    HERO_MAP[FALLBACK_HERO_ID].portraitUrl
+  );
+}
 
 /** Sufixo de arquivo de cada ângulo (frontal = arquivo base, sem sufixo). */
 const ANGLE_FILE_SUFFIX: Record<LobbyArtAngleKey, string> = {
@@ -193,8 +223,8 @@ const ArtLayer = memo(function ArtLayer({
   const imgRef = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
     const img = imgRef.current;
-    if (!img || !img.complete) return;
-    if (img.naturalWidth > 0) {
+    if (!img) return;
+    if (img.complete && img.naturalWidth > 0) {
       onLoad?.();
       return;
     }
@@ -203,7 +233,7 @@ const ArtLayer = memo(function ArtLayer({
     // variante `_m` servido do cache imutável. `complete` com
     // `naturalWidth === 0` é imagem já quebrada: cai para a arte cheia
     // em vez de ficar vazia para sempre.
-    if (img.naturalWidth === 0) {
+    if (img.complete && img.naturalWidth === 0) {
       if (useMobileArt && !fellBack) {
         setFailedMobileUrl(url);
       } else {
@@ -255,6 +285,59 @@ const ArtLayer = memo(function ArtLayer({
   );
 });
 
+/**
+ * Reserva visível do lobby: fundo gótico oficial + retrato do herói no
+ * centro. Fica por baixo da arte frontal até ela carregar — se a frontal
+ * falhar/demorar (cache envenenado, rede lenta), o jogador vê o
+ * personagem, nunca o roxo vazio. Cada imagem da reserva também tenta
+ * de novo furando o cache se a primeira falhar.
+ */
+function LobbyReserveArt({ heroId }: { heroId: HeroId }) {
+  const [bgAttempt, setBgAttempt] = useState(0);
+  const [portraitAttempt, setPortraitAttempt] = useState(0);
+  return (
+    <div className="absolute inset-0" data-lobby-reserve={heroId}>
+      <img
+        src={getLobbyArtRetryUrl(LOBBY_RESERVE_BG_URL, bgAttempt)}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        decoding="async"
+        fetchPriority="low"
+        onError={() => {
+          if (bgAttempt < LOBBY_FRONTAL_MAX_RETRIES) {
+            setBgAttempt(bgAttempt + 1);
+          }
+        }}
+        className="absolute inset-0 h-full w-full object-cover object-center brightness-[0.8]"
+      />
+      <img
+        src={getLobbyArtRetryUrl(
+          getLobbyReservePortraitUrl(heroId),
+          portraitAttempt
+        )}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        decoding="async"
+        fetchPriority="low"
+        onError={() => {
+          if (portraitAttempt < LOBBY_FRONTAL_MAX_RETRIES) {
+            setPortraitAttempt(portraitAttempt + 1);
+          }
+        }}
+        className="absolute left-1/2 top-[46%] aspect-square w-[min(74vw,430px)] -translate-x-1/2 -translate-y-1/2 object-cover"
+        style={{
+          maskImage:
+            'radial-gradient(ellipse 72% 72% at 50% 46%, black 58%, transparent 98%)',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 72% 72% at 50% 46%, black 58%, transparent 98%)',
+        }}
+      />
+    </div>
+  );
+}
+
 export interface HomeLobbyArtProps {
   heroId: HeroId;
   performanceMode: GameSettings['performanceMode'];
@@ -286,6 +369,35 @@ export function HomeLobbyArt({
   // herói para o crossfade não piscar o fundo vazio.
   const [loadedHeroId, setLoadedHeroId] = useState<HeroId | null>(null);
   const currentLoaded = loadedHeroId === heroId;
+  // Nova tentativa da frontal furando cache envenenado (ver reserva).
+  const [frontalAttempt, setFrontalAttempt] = useState(0);
+  const [frontalFailedHeroId, setFrontalFailedHeroId] =
+    useState<HeroId | null>(null);
+  const frontalFailed = frontalFailedHeroId === heroId && !currentLoaded;
+  useEffect(() => {
+    setFrontalAttempt(0);
+    setFrontalFailedHeroId(null);
+  }, [heroId]);
+  const retryOrFailFrontal = () => {
+    if (frontalAttempt < LOBBY_FRONTAL_MAX_RETRIES) {
+      setFrontalAttempt(frontalAttempt + 1);
+    } else if (!currentLoaded) {
+      setFrontalFailedHeroId(heroId);
+      onArtError?.(heroId);
+    }
+  };
+  // Watchdog: frontal que nem carrega nem erra (decodificação travada,
+  // rede pendurada) também dispara nova tentativa — sem isso o lobby
+  // ficava roxo vazio esperando para sempre.
+  useEffect(() => {
+    if (currentLoaded || frontalFailed) return;
+    const timer = window.setTimeout(
+      retryOrFailFrontal,
+      LOBBY_FRONTAL_WATCHDOG_MS
+    );
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentLoaded, frontalFailed, frontalAttempt, heroId]);
   // Ângulos já carregados/falhos por herói: ângulo que ainda não carregou
   // ou falhou não entra no crossfade — a frontal segue visível por baixo.
   const [loadedAngles, setLoadedAngles] = useState<ReadonlySet<string>>(
@@ -444,7 +556,11 @@ export function HomeLobbyArt({
         }}
       />
 
-      {loadedHeroId && loadedHeroId !== heroId && (
+      {/* Reserva visível até a frontal carregar (e para sempre, se ela
+          falhar): fundo gótico + retrato do herói, nunca roxo vazio. */}
+      {!currentLoaded && <LobbyReserveArt heroId={heroId} />}
+
+      {loadedHeroId && loadedHeroId !== heroId && !frontalFailed && (
         <ArtLayer
           url={getLobbyArtUrl(loadedHeroId)}
           opacity={1}
@@ -452,17 +568,21 @@ export function HomeLobbyArt({
           isLandscape={viewport.landscape}
         />
       )}
-      {/* Frontal: base do giro, sempre por baixo dos ângulos. */}
+      {/* Frontal: base do giro, sempre por baixo dos ângulos. Nova
+          tentativa muda a URL (?r=N) para furar cache envenenado. */}
       <ArtLayer
-        key={heroId}
-        url={getLobbyArtUrl(heroId)}
+        key={`${heroId}-${frontalAttempt}`}
+        url={getLobbyArtRetryUrl(getLobbyArtUrl(heroId), frontalAttempt)}
         opacity={1}
         priority="high"
         useMobileArt={useMobileArt}
         isLandscape={viewport.landscape}
         parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
-        onLoad={() => setLoadedHeroId(heroId)}
-        onError={() => onArtError?.(heroId)}
+        onLoad={() => {
+          setLoadedHeroId(heroId);
+          setFrontalFailedHeroId(null);
+        }}
+        onError={retryOrFailFrontal}
       />
       {/* Ângulos do giro: crossfade entre vizinhos conforme a posição.
           Só entram os já carregados; o resto degrada para a frontal. */}
