@@ -203,6 +203,27 @@ export interface PlayerEntity {
   level: number;
 }
 
+/**
+ * Progresso da sessão de mundo aberto que atravessa portais/Zaaps.
+ * A troca de tile remonta a tela e cria um motor novo; sem isto o XP,
+ * o nível da partida e as evoluções escolhidas zeravam a cada portal.
+ */
+export interface OpenWorldSessionTransferState {
+  xp: number;
+  level: number;
+  evolutionStacks: Record<string, number>;
+  kills: number;
+  coinsCollectedInMatch: number;
+  damageDealt: number;
+  critHits: number;
+  specialCasts: number;
+  elitesDefeated: number;
+  miniBossesDefeated: number;
+  lootDrops: MatchLootDrop[];
+  hpRatio: number;
+  ultimateCharge: number;
+}
+
 export interface EnemyEntity {
   id: number;
   kind: 'monster' | 'boss';
@@ -766,6 +787,7 @@ export class DarkoriaEngine {
       mode: DragonMountMode;
       altitude: number;
     } | null;
+    initialSessionState?: OpenWorldSessionTransferState | null;
     eggAlreadyOwned?: boolean;
     isSurvivalMode?: boolean;
     isPvpArena?: boolean;
@@ -943,6 +965,10 @@ export class DarkoriaEngine {
     this.dodgeCooldown = 0;
     this.skillCooldowns = [0, 0, 0, 0];
     this.ultimateCharge = 45;
+
+    if (options.initialSessionState) {
+      this.restoreSessionTransferState(options.initialSessionState);
+    }
 
     this.cameraX = spawnX;
     this.cameraY = spawnY;
@@ -3762,6 +3788,67 @@ export class DarkoriaEngine {
       mode: this.isPlayerAirborneMounted() ? 'air' : 'ground',
       altitude: Math.max(0, Math.round(comp.mountAltitude ?? 0)),
     };
+  }
+
+  /** Fotografa o progresso da sessão para atravessar portal/Zaap sem zerar. */
+  public getSessionTransferState(): OpenWorldSessionTransferState {
+    return {
+      xp: Math.max(0, this.player.xp),
+      level: Math.max(1, this.player.level),
+      evolutionStacks: { ...this.evolutionStacks },
+      kills: this.kills,
+      coinsCollectedInMatch: this.coinsCollectedInMatch,
+      damageDealt: this.damageDealt,
+      critHits: this.critHits,
+      specialCasts: this.specialCasts,
+      elitesDefeated: this.elitesDefeated,
+      miniBossesDefeated: this.miniBossesDefeated,
+      lootDrops: [...this.lootDrops],
+      hpRatio:
+        this.player.maxHp > 0
+          ? Math.max(0, Math.min(1, this.player.hp / this.player.maxHp))
+          : 1,
+      ultimateCharge: Math.max(0, Math.min(100, this.ultimateCharge)),
+    };
+  }
+
+  private restoreSessionTransferState(state: OpenWorldSessionTransferState): void {
+    const safeInt = (value: number, min: number, max: number): number =>
+      Number.isFinite(value) ? Math.max(min, Math.min(max, Math.floor(value))) : min;
+
+    // Reaplica as evoluções escolhidas antes do portal (atributos acompanham).
+    this.evolutionStacks = {};
+    for (const def of EVOLUTIONS) {
+      const stacks = safeInt(state.evolutionStacks?.[def.id] ?? 0, 0, def.maxStacks);
+      for (let i = 0; i < stacks; i++) {
+        this.applyEvolution(def);
+      }
+    }
+
+    this.player.level = safeInt(state.level, 1, 99);
+    this.player.xpToNext = this.getXpToNextLevel(this.player.level);
+    this.player.xp = Number.isFinite(state.xp)
+      ? Math.max(0, Math.min(state.xp, this.player.xpToNext - 1))
+      : 0;
+
+    this.kills = safeInt(state.kills, 0, 1_000_000);
+    this.coinsCollectedInMatch = safeInt(state.coinsCollectedInMatch, 0, 10_000_000);
+    this.damageDealt = Number.isFinite(state.damageDealt)
+      ? Math.max(0, state.damageDealt)
+      : 0;
+    this.critHits = safeInt(state.critHits, 0, 1_000_000);
+    this.specialCasts = safeInt(state.specialCasts, 0, 1_000_000);
+    this.elitesDefeated = safeInt(state.elitesDefeated, 0, 1_000_000);
+    this.miniBossesDefeated = safeInt(state.miniBossesDefeated, 0, 1_000_000);
+    this.lootDrops = Array.isArray(state.lootDrops) ? [...state.lootDrops] : [];
+    this.ultimateCharge = Number.isFinite(state.ultimateCharge)
+      ? Math.max(0, Math.min(100, state.ultimateCharge))
+      : 45;
+
+    const hpRatio = Number.isFinite(state.hpRatio)
+      ? Math.max(0.01, Math.min(1, state.hpRatio))
+      : 1;
+    this.player.hp = Math.max(1, Math.round(this.player.maxHp * hpRatio));
   }
 
   private isSafeToLandAt(x: number, y: number, radius: number): boolean {
