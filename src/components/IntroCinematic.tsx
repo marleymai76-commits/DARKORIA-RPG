@@ -1,0 +1,283 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Play, SkipForward } from 'lucide-react';
+import {
+  INTRO_SCENES,
+  INTRO_TOTAL_DURATION_MS,
+  introImageUrls,
+  type IntroCameraMove,
+} from '../data/introCinematic';
+import { audioEngine } from '../services/audio';
+
+interface IntroCinematicProps {
+  /** Preset gráfico do perfil: 'mobile_eco' reduz efeitos (sem brasas/câmera). */
+  performanceMode?: string;
+  onClose: () => void;
+}
+
+const CAMERA_ANIMATION: Record<IntroCameraMove, string> = {
+  'zoom-in': 'darkoria-intro-zoom-in',
+  'zoom-out': 'darkoria-intro-zoom-out',
+  'pan-left': 'darkoria-intro-pan-left',
+  'pan-right': 'darkoria-intro-pan-right',
+};
+
+/**
+ * Abertura cinematográfica do DARKORIA: sequência animada com as artes
+ * oficiais, câmera lenta, parallax de brasas, legendas e trilha procedural.
+ * Botão Pular sempre visível — nunca prende o jogador.
+ */
+export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps) {
+  const [sceneIndex, setSceneIndex] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const closedRef = useRef(false);
+  const eco = performanceMode === 'mobile_eco';
+  const scene = INTRO_SCENES[sceneIndex];
+  const isFinale = scene.kind === 'finale';
+
+  const finish = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    audioEngine.setBgmTrack('menu');
+    onClose();
+  }, [onClose]);
+
+  const next = useCallback(() => {
+    audioEngine.playUiClick();
+    if (sceneIndex >= INTRO_SCENES.length - 1) {
+      finish();
+    } else {
+      setSceneIndex((index) => index + 1);
+    }
+  }, [finish, sceneIndex]);
+
+  // Avanço automático das cenas + barra de progresso.
+  useEffect(() => {
+    const startedAt = performance.now();
+    const baseElapsed = INTRO_SCENES.slice(0, sceneIndex).reduce(
+      (sum, item) => sum + item.durationMs,
+      0
+    );
+    setElapsedMs(baseElapsed);
+    const tick = window.setInterval(() => {
+      setElapsedMs(baseElapsed + (performance.now() - startedAt));
+    }, 120);
+    const advance = window.setTimeout(() => {
+      if (sceneIndex >= INTRO_SCENES.length - 1) {
+        finish();
+      } else {
+        setSceneIndex((index) => index + 1);
+      }
+    }, scene.durationMs);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(advance);
+    };
+  }, [finish, scene.durationMs, sceneIndex]);
+
+  // Trilha procedural por cena (menu → chefe na ameaça → menu no final).
+  useEffect(() => {
+    audioEngine.unlockAudio();
+    audioEngine.setBgmTrack(scene.track);
+    if (scene.id === 'dragoes') audioEngine.playAmbientDragonEcho();
+    if (scene.kind === 'finale') audioEngine.playEpicStart();
+  }, [scene.id, scene.kind, scene.track]);
+
+  // Pré-carga preguiçosa das artes seguintes, sem travar a entrada.
+  useEffect(() => {
+    const urls = introImageUrls();
+    let cancelled = false;
+    const loadNext = (index: number) => {
+      if (cancelled || index >= urls.length) return;
+      const img = new Image();
+      img.onload = () => loadNext(index + 1);
+      img.onerror = () => loadNext(index + 1);
+      img.src = urls[index];
+    };
+    loadNext(0);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Teclado: Esc pula, espaço/seta avança.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') finish();
+      if (event.key === ' ' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        next();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [finish, next]);
+
+  const embers = useMemo(() => {
+    if (eco) return [];
+    const count = performanceMode === 'high' ? 26 : 14;
+    return Array.from({ length: count }, (_, index) => {
+      const seed = (index * 37 + 13) % 100;
+      return {
+        left: `${(seed * 0.97) % 100}%`,
+        size: 2 + (seed % 3),
+        delay: `${(seed % 40) / 5}s`,
+        duration: `${7 + (seed % 5)}s`,
+        drift: `${((seed % 9) - 4) * 14}px`,
+      };
+    });
+  }, [eco, performanceMode]);
+
+  const progress = Math.min(1, elapsedMs / INTRO_TOTAL_DURATION_MS);
+  const cameraStyle = eco
+    ? undefined
+    : {
+        animation: `${CAMERA_ANIMATION[scene.camera]} ${scene.durationMs}ms ease-out both`,
+        willChange: 'transform',
+      };
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] overflow-hidden bg-black text-white select-none"
+      role="dialog"
+      aria-label="Abertura de Darkoria"
+    >
+      {/* Cena atual com crossfade e câmera lenta */}
+      <div key={scene.id} className="darkoria-intro-scene absolute inset-0">
+        {scene.kind === 'dragons' || scene.kind === 'heroes' ? (
+          <div className="absolute inset-0 flex" style={cameraStyle}>
+            {scene.images?.map((src, index) => (
+              <div
+                key={src}
+                className="relative h-full flex-1 overflow-hidden"
+                style={{
+                  animation: eco
+                    ? undefined
+                    : `darkoria-intro-fade-in 0.9s ease-out ${index * 0.45}s both`,
+                }}
+              >
+                <img
+                  src={src}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  draggable={false}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="absolute inset-0" style={cameraStyle}>
+            <img
+              src={scene.image}
+              alt=""
+              className="h-full w-full object-cover"
+              draggable={false}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Vinheta cinematográfica + tom de ameaça */}
+      <div
+        className={`pointer-events-none absolute inset-0 ${
+          scene.tone === 'threat'
+            ? 'bg-[radial-gradient(ellipse_at_center,transparent_38%,rgba(90,0,0,0.55)_100%)]'
+            : 'bg-[radial-gradient(ellipse_at_center,transparent_52%,rgba(0,0,0,0.55)_100%)]'
+        }`}
+      />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/80 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/92 via-black/55 to-transparent" />
+
+      {/* Brasas em parallax (desligadas no preset eco) */}
+      {embers.map((ember, index) => (
+        <span
+          key={index}
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-[-4vh] rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(251,191,36,0.75)]"
+          style={
+            {
+              left: ember.left,
+              width: ember.size,
+              height: ember.size,
+              animation: `darkoria-intro-ember-rise ${ember.duration} linear ${ember.delay} infinite`,
+              '--ember-drift': ember.drift,
+            } as React.CSSProperties
+          }
+        />
+      ))}
+
+      {/* Título no final */}
+      {isFinale && (
+        <div className="absolute inset-x-0 top-[16%] flex flex-col items-center px-6 text-center">
+          <h1 className="darkoria-intro-title font-display darkoria-metallic-title text-5xl font-extrabold leading-none sm:text-6xl">
+            DARKORIA
+          </h1>
+          <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.34em] text-amber-200/90">
+            A Lenda dos Dragões
+          </p>
+        </div>
+      )}
+
+      {/* Legenda narrada */}
+      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-6 pb-24 pt-10 text-center sm:pb-28">
+        <p
+          key={scene.id}
+          className="darkoria-intro-caption font-display max-w-xl text-lg font-semibold leading-snug text-amber-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-2xl"
+        >
+          {scene.caption}
+        </p>
+      </div>
+
+      {/* Controles: pular sempre visível, avançar cena, progresso */}
+      <button
+        type="button"
+        onClick={finish}
+        className="absolute right-4 top-4 z-10 flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/55 px-4 text-sm font-bold text-white backdrop-blur-sm cursor-pointer"
+        aria-label="Pular abertura"
+      >
+        Pular
+        <SkipForward className="h-4 w-4" />
+      </button>
+
+      {isFinale ? (
+        <button
+          type="button"
+          onClick={finish}
+          className="absolute bottom-8 left-1/2 z-10 flex min-h-[52px] -translate-x-1/2 items-center gap-2 rounded-full border border-amber-300/70 bg-gradient-to-b from-amber-500 to-amber-700 px-8 text-base font-extrabold uppercase tracking-wider text-white shadow-[0_8px_30px_rgba(245,158,11,0.45)] cursor-pointer"
+        >
+          <Play className="h-5 w-5" />
+          Começar
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={next}
+          className="absolute bottom-8 right-4 z-10 flex min-h-[44px] items-center gap-1 rounded-full border border-white/20 bg-black/45 px-4 text-sm font-semibold text-white/90 backdrop-blur-sm cursor-pointer"
+          aria-label="Próxima cena"
+        >
+          Próxima
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      )}
+
+      <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-2 px-4 pb-3">
+        <div className="flex justify-center gap-1.5" aria-hidden="true">
+          {INTRO_SCENES.map((item, index) => (
+            <span
+              key={item.id}
+              className={`h-1.5 rounded-full transition-all duration-500 ${
+                index === sceneIndex ? 'w-6 bg-amber-300' : 'w-1.5 bg-white/35'
+              }`}
+            />
+          ))}
+        </div>
+        <div className="h-1 overflow-hidden rounded-full bg-white/15">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-[width] duration-150"
+            style={{ width: `${progress * 100}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

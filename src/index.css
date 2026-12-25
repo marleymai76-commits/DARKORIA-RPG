@@ -1039,3 +1039,47 @@
 @media (orientation: landscape) and (max-height: 540px) {
   .darkoria-modal-card { max-height: calc(100dvh - 1rem); }
 }
+
+/* Abertura cinematográfica (história no início): câmera lenta sobre a arte
+   oficial, crossfade entre cenas, brasas e legenda que sobe. */
+@keyframes darkoria-intro-zoom-in {
+  from { transform: scale(1.02); }
+  to { transform: scale(1.16); }
+}
+@keyframes darkoria-intro-zoom-out {
+  from { transform: scale(1.16); }
+  to { transform: scale(1.03); }
+}
+@keyframes darkoria-intro-pan-left {
+  from { transform: scale(1.14) translateX(2.5%); }
+  to { transform: scale(1.14) translateX(-2.5%); }
+}
+@keyframes darkoria-intro-pan-right {
+  from { transform: scale(1.14) translateX(-2.5%); }
+  to { transform: scale(1.14) translateX(2.5%); }
+}
+@keyframes darkoria-intro-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes darkoria-intro-caption {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes darkoria-intro-ember-rise {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  12% { opacity: 0.9; }
+  100% { transform: translate3d(var(--ember-drift, 18px), -105dvh, 0); opacity: 0; }
+}
+@keyframes darkoria-intro-title {
+  from { opacity: 0; letter-spacing: 0.34em; transform: scale(0.96); }
+  to { opacity: 1; letter-spacing: 0.16em; transform: scale(1); }
+}
+.darkoria-intro-scene { animation: darkoria-intro-fade-in 0.9s ease-out both; }
+.darkoria-intro-caption { animation: darkoria-intro-caption 0.8s ease-out 0.35s both; }
+.darkoria-intro-title { animation: darkoria-intro-title 1.6s ease-out 0.3s both; }
+@media (prefers-reduced-motion: reduce) {
+  .darkoria-intro-scene, .darkoria-intro-caption, .darkoria-intro-title {
+    animation: none;
+  }
+}

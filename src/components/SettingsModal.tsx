@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bell, Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, Clapperboard, Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
 import { MATCH_DURATION_OPTIONS } from '../data/maps';
 import { resolveNotificationPrefs } from '../data/tipsAndEvents';
 import { audioEngine } from '../services/audio';
@@ -10,6 +10,7 @@ interface SettingsModalProps {
   settings: GameSettings;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onResetSave: () => void;
+  onReplayIntro?: () => void;
   onClose: () => void;
 }
 
@@ -17,6 +18,7 @@ export function SettingsModal({
   settings,
   onUpdateSettings,
   onResetSave,
+  onReplayIntro,
   onClose,
 }: SettingsModalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -808,6 +810,33 @@ export function SettingsModal({
               </div>
             );
           })()}
+
+          {/* Abertura cinematográfica */}
+          {onReplayIntro && (
+            <div className="rounded-xl bg-[#0D0B16] border border-amber-500/25 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 font-medium text-slate-200">
+                    <Clapperboard className="w-4 h-4 text-amber-300" />
+                    Abertura de Darkoria
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Reveja a história do início: os reinos, os dragões e Azrak.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onReplayIntro();
+                  }}
+                  className="min-h-[44px] shrink-0 rounded-lg bg-amber-600 px-4 text-xs font-bold text-white cursor-pointer"
+                >
+                  Rever abertura
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Controls Summary */}
           <div className="rounded-xl bg-[#0D0B16] border border-white/10 p-3.5 text-xs text-slate-300 space-y-1.5">
