@@ -4,6 +4,7 @@ import type { GameSettings, HeroId } from '../types/game';
 import {
   angleBlendWeights,
   LOBBY_ART_ANGLE_KEYS,
+  normalizeAnglePosition,
   type LobbyArtAngleKey,
 } from './lobbySpinGesture';
 
@@ -23,11 +24,10 @@ import {
  * `onError` avisa o MainMenu, que mostra o fundo gótico (sem cena 3D no
  * lobby; o 3D continua em gameplay).
  *
- * Giro com arte: além da frontal, cada herói tem a mesma cena em
- * três-quartos e perfil dos dois lados, para o arrasto girar o personagem
- * sem sair da arte pintada:
- *   lobby_<heroi>_e1.webp (3/4 esquerda)  lobby_<heroi>_e2.webp (perfil esq.)
- *   lobby_<heroi>_d1.webp (3/4 direita)   lobby_<heroi>_d2.webp (perfil dir.)
+ * Giro 360° com arte (2026-12-25): 12 ângulos por herói, passos de 30°,
+ * para o arrasto dar a volta completa sem sair da arte pintada:
+ *   frontal · _r1 30° · _d1 60° · _d2 perfil dir. · _r4 120° · _r5 150° ·
+ *   _b costas · _l5 210° · _l4 240° · _e2 perfil esq. · _e1 300° · _l1 330°
  * Ângulo ausente/falho degrada para a frontal, sem quebrar o lobby.
  */
 export const LOBBY_ART_URLS: Record<HeroId, string> = {
@@ -42,11 +42,18 @@ const FALLBACK_HERO_ID: HeroId = 'kael';
 
 /** Sufixo de arquivo de cada ângulo (frontal = arquivo base, sem sufixo). */
 const ANGLE_FILE_SUFFIX: Record<LobbyArtAngleKey, string> = {
-  e2: '_e2',
-  e1: '_e1',
   frontal: '',
+  r1: '_r1',
   d1: '_d1',
   d2: '_d2',
+  r4: '_r4',
+  r5: '_r5',
+  b: '_b',
+  l5: '_l5',
+  l4: '_l4',
+  e2: '_e2',
+  e1: '_e1',
+  l1: '_l1',
 };
 
 /** URL da arte de um ângulo do herói (frontal = `getLobbyArtUrl`). */
@@ -309,8 +316,8 @@ export function HomeLobbyArt({
   const artUrl = (url: string) =>
     useMobileArt ? getLobbyArtMobileUrl(url) : url;
 
-  // Pré-carrega e PRÉ-DECODIFICA os 4 ângulos do herói selecionado.
-  // Antes isso só começava no primeiro arrasto: baixar+decodificar 4
+  // Pré-carrega e PRÉ-DECODIFICA os 11 ângulos do herói selecionado.
+  // Antes isso só começava no primeiro arrasto: baixar+decodificar várias
   // imagens 864x1536 competia com o gesto e travava o giro no celular.
   // Agora, depois que a frontal aparece, os ângulos entram um a um em
   // tempo ocioso (requestIdleCallback) com img.decode(), fora do caminho
@@ -324,8 +331,11 @@ export function HomeLobbyArt({
     ).connection?.saveData;
     if (saveData && !preloadAngles) return;
     let cancelled = false;
-    // Vizinhos da frontal primeiro (são os primeiros do giro).
-    const queue = (['e1', 'd1', 'e2', 'd2'] as LobbyArtAngleKey[]).filter(
+    // Vizinhos da frontal primeiro, abrindo o anel até as costas: quem
+    // gira pouco usa os primeiros; as costas chegam por último, em idle.
+    const queue = (
+      ['r1', 'l1', 'd1', 'e1', 'd2', 'e2', 'r4', 'l4', 'r5', 'l5', 'b'] as LobbyArtAngleKey[]
+    ).filter(
       (angle) => !angleLoadStartedRef.current.has(`${heroId}:${angle}`)
     );
     const loadNext = () => {
@@ -450,7 +460,7 @@ export function HomeLobbyArt({
         priority="high"
         useMobileArt={useMobileArt}
         isLandscape={viewport.landscape}
-        parallaxPx={anglePosition * -6}
+        parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
         onLoad={() => setLoadedHeroId(heroId)}
         onError={() => onArtError?.(heroId)}
       />
@@ -461,7 +471,16 @@ export function HomeLobbyArt({
           (angle) => {
             const key = `${heroId}:${angle}`;
             if (!loadedAngles.has(key) || failedAngles.has(key)) return null;
-            const weight = angleBlendWeights(anglePosition)[angle] ?? 0;
+            const weights = angleBlendWeights(anglePosition);
+            const rawWeight = weights[angle] ?? 0;
+            // Entre dois ângulos não-frontais, o de baixo entra opaco:
+            // senão a frontal vazava por baixo do crossfade (fantasma).
+            const lowerKey =
+              LOBBY_ART_ANGLE_KEYS[Math.floor(normalizeAnglePosition(anglePosition))];
+            const weight =
+              angle === lowerKey && !('frontal' in weights) && rawWeight > 0
+                ? 1
+                : rawWeight;
             // Camada fica montada (opacity 0 fora do crossfade): montar/
             // desmontar imagem fullscreen no meio do arrasto causava
             // repaint e travamento ao cruzar de um ângulo para outro.
@@ -472,7 +491,7 @@ export function HomeLobbyArt({
                 opacity={weight}
                 useMobileArt={useMobileArt}
                 isLandscape={viewport.landscape}
-                parallaxPx={anglePosition * -6}
+                parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
               />
             );
           }

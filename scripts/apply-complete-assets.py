@@ -131,6 +131,13 @@ runpy.run_path(
     os.path.join("scripts", "generate-lobby-mobile-art.py"), run_name="__main__"
 )
 
+# 5c. Artes do giro 360° do lobby (12 ângulos/herói, 2026-12-25): viajam
+# em base64 versionado (scripts/lobby-360/) e são decodificadas aqui,
+# para o workflow commitar os .webp sem upload manual.
+runpy.run_path(
+    os.path.join("scripts", "decode-lobby-360.py"), run_name="__main__"
+)
+
 # 6. Verificações finais (falha alto)
 # >= 24: as artes do lobby (lobby_*.webp) também moram nesta pasta.
 webps = [n for n in os.listdir(images_dir) if n.endswith(".webp")]

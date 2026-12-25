@@ -5,13 +5,15 @@ import {
   angleBlendWeights,
   angleKeyAt,
   applyAngleDragDelta,
-  clampAnglePosition,
   isCleanTap,
   isDoubleTap,
   isHorizontalSpinDrag,
-  MAX_ANGLE_POSITION,
-  MIN_ANGLE_POSITION,
+  isNearFrontal,
+  LOBBY_ANGLE_COUNT,
+  LOBBY_ART_ANGLE_KEYS,
+  normalizeAnglePosition,
   shouldReturnToFrontal,
+  signedFrontalDistance,
   SPIN_DRAG_THRESHOLD_PX,
   SPIN_IDLE_RETURN_MS,
   SPIN_PX_PER_ANGLE,
@@ -28,46 +30,63 @@ describe('DARKORIA — girar o personagem no lobby com arte em ângulos', () => 
     expect(isHorizontalSpinDrag(25, 20)).toBe(true);
   });
 
-  it('arrasto desliza entre ângulos: frontal → três-quartos → perfil, com limite', () => {
-    expect(applyAngleDragDelta(0, SPIN_PX_PER_ANGLE)).toBe(1); // d1
-    expect(applyAngleDragDelta(0, SPIN_PX_PER_ANGLE * 2)).toBe(2); // d2
-    expect(applyAngleDragDelta(0, -SPIN_PX_PER_ANGLE)).toBe(-1); // e1
-    expect(applyAngleDragDelta(1.5, 10000)).toBe(MAX_ANGLE_POSITION);
-    expect(applyAngleDragDelta(-1.5, -10000)).toBe(MIN_ANGLE_POSITION);
-    expect(clampAnglePosition(99)).toBe(MAX_ANGLE_POSITION);
-    expect(clampAnglePosition(-99)).toBe(MIN_ANGLE_POSITION);
+  it('anel de 12 ângulos: arrasto gira 360° sem fim nos dois sentidos', () => {
+    expect(LOBBY_ANGLE_COUNT).toBe(12);
+    expect(LOBBY_ART_ANGLE_KEYS).toEqual([
+      'frontal', 'r1', 'd1', 'd2', 'r4', 'r5',
+      'b', 'l5', 'l4', 'e2', 'e1', 'l1',
+    ]);
+    expect(applyAngleDragDelta(0, SPIN_PX_PER_ANGLE)).toBe(1); // r1 30°
+    expect(applyAngleDragDelta(0, SPIN_PX_PER_ANGLE * 3)).toBe(3); // perfil
+    expect(applyAngleDragDelta(0, -SPIN_PX_PER_ANGLE)).toBe(-1); // l1 330°
+    // Sem limite: voltas inteiras acumulam e normalizam para a frontal.
+    expect(applyAngleDragDelta(11.5, SPIN_PX_PER_ANGLE)).toBe(12.5);
+    expect(normalizeAnglePosition(12)).toBe(0);
+    expect(normalizeAnglePosition(-1)).toBe(11);
+    expect(normalizeAnglePosition(25.5)).toBe(1.5);
+    expect(isNearFrontal(12)).toBe(true);
+    expect(isNearFrontal(-24.02)).toBe(true);
+    expect(isNearFrontal(6)).toBe(false); // costas
+    expect(signedFrontalDistance(11)).toBe(-1);
+    expect(signedFrontalDistance(7)).toBe(-5);
+    expect(signedFrontalDistance(6)).toBe(6);
   });
 
   it('posição contínua mistura os ângulos vizinhos (crossfade soma 1)', () => {
     expect(angleBlendWeights(0)).toEqual({ frontal: 1 });
-    expect(angleBlendWeights(0.25)).toEqual({ frontal: 0.75, d1: 0.25 });
-    expect(angleBlendWeights(-1.5)).toEqual({ e2: 0.5, e1: 0.5 });
-    expect(angleBlendWeights(2)).toEqual({ d2: 1 });
-    expect(angleBlendWeights(-99)).toEqual({ e2: 1 });
-    for (const pos of [-1.7, -0.3, 0.4, 1.2, 1.9]) {
+    expect(angleBlendWeights(0.25)).toEqual({ frontal: 0.75, r1: 0.25 });
+    expect(angleBlendWeights(2.5)).toEqual({ d1: 0.5, d2: 0.5 });
+    expect(angleBlendWeights(6)).toEqual({ b: 1 }); // costas
+    // Emenda do anel: entre 330° e a frontal, e voltas inteiras.
+    expect(angleBlendWeights(11.5)).toEqual({ l1: 0.5, frontal: 0.5 });
+    expect(angleBlendWeights(-0.5)).toEqual({ l1: 0.5, frontal: 0.5 });
+    expect(angleBlendWeights(12)).toEqual({ frontal: 1 });
+    for (const pos of [-7.3, -0.3, 0.4, 3.2, 5.9, 11.8, 20.4]) {
       const total = Object.values(angleBlendWeights(pos)).reduce(
         (sum, w) => sum + (w ?? 0),
         0
       );
       expect(total).toBeCloseTo(1);
     }
-    expect(angleKeyAt(-2)).toBe('e2');
-    expect(angleKeyAt(-0.6)).toBe('e1');
+    expect(angleKeyAt(-3)).toBe('e2');
+    expect(angleKeyAt(-0.6)).toBe('l1');
     expect(angleKeyAt(0)).toBe('frontal');
-    expect(angleKeyAt(0.6)).toBe('d1');
-    expect(angleKeyAt(2)).toBe('d2');
+    expect(angleKeyAt(0.6)).toBe('r1');
+    expect(angleKeyAt(3)).toBe('d2');
+    expect(angleKeyAt(6)).toBe('b');
+    expect(angleKeyAt(12)).toBe('frontal');
   });
 
-  it('inércia avança, decai e para na borda; retorno crava na frontal', () => {
+  it('inércia avança e decai sem borda; retorno crava na frontal pelo caminho curto', () => {
     const step = stepAngleInertia(0, 2, 0.1);
     expect(step.position).toBeGreaterThan(0);
     expect(step.velocityPerSec).toBeLessThan(2);
     expect(step.moving).toBe(true);
 
-    const edge = stepAngleInertia(1.99, 4, 0.1);
-    expect(edge.position).toBe(MAX_ANGLE_POSITION);
-    expect(edge.velocityPerSec).toBe(0);
-    expect(edge.moving).toBe(false);
+    // Sem borda: cruza a emenda do anel e segue girando.
+    const wrap = stepAngleInertia(11.9, 4, 0.1);
+    expect(wrap.position).toBeGreaterThan(12);
+    expect(wrap.moving).toBe(true);
 
     const slow = stepAngleInertia(0.5, 0.01, 0.016);
     expect(slow.moving).toBe(false);
@@ -75,6 +94,12 @@ describe('DARKORIA — girar o personagem no lobby com arte em ângulos', () => 
     const back = stepReturnToFrontal(1.5, 0.1);
     expect(back.position).toBeLessThan(1.5);
     expect(back.done).toBe(false);
+    // Das costas para o lado esquerdo (7 = -5), volta pelo caminho curto.
+    const backLeft = stepReturnToFrontal(7, 0.1);
+    expect(backLeft.position).toBeGreaterThan(-5);
+    expect(backLeft.position).toBeLessThan(0);
+    // Volta inteira acumulada também crava na frontal.
+    expect(stepReturnToFrontal(12.01, 0.016).done).toBe(true);
     expect(stepReturnToFrontal(0.05, 0.5)).toEqual({ position: 0, done: true });
     expect(stepReturnToFrontal(-0.01, 0.016).done).toBe(true);
   });
@@ -110,10 +135,10 @@ describe('DARKORIA — girar o personagem no lobby com arte em ângulos', () => 
     expect(
       shouldReturnToFrontal({ ...base, isDragging: true, nowMs: 999_999 })
     ).toBe(false);
-    // Já frontal: nada a voltar.
+    // Já frontal (inclusive após volta completa): nada a voltar.
     expect(
       shouldReturnToFrontal({
-        anglePosition: 0,
+        anglePosition: 12,
         isDragging: false,
         lastInteractionAtMs: 0,
         nowMs: 999_999,
