@@ -36,19 +36,24 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
       <button
         type="button"
         onClick={() => setExpanded(true)}
-        className="pointer-events-auto w-9 h-9 rounded-full bg-[#0d1019]/85 border border-amber-500/40 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer active:scale-95 transition-transform"
+        onPointerDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto min-w-11 h-11 px-3 rounded-full bg-[#0d1019]/90 border border-amber-500/50 text-amber-200 flex items-center justify-center gap-1.5 shadow-lg cursor-pointer active:scale-95 transition-transform"
         aria-label="Abrir chat"
         title="Chat"
       >
-        <MessageSquare className="w-4 h-4" />
+        <MessageSquare className="w-5 h-5" />
+        <span className="text-xs font-semibold leading-none">Chat</span>
       </button>
     );
   }
 
   return (
-    <div className="pointer-events-auto w-[250px] sm:w-[290px] rounded-xl border border-amber-500/40 bg-[#0b0e17]/95 text-zinc-100 shadow-2xl overflow-hidden flex flex-col">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      className="pointer-events-auto w-[250px] sm:w-[290px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-24px)] rounded-xl border border-amber-500/40 bg-[#0b0e17]/95 text-zinc-100 shadow-2xl overflow-hidden flex flex-col"
+    >
       {/* Header Tabs */}
-      <div className="flex items-center justify-between gap-1 px-1.5 py-1 border-b border-zinc-800 bg-[#131724]">
+      <div className="shrink-0 flex items-center justify-between gap-1 px-1.5 py-1 border-b border-zinc-800 bg-[#131724]">
         <div className="flex items-center gap-0.5">
           {([
             { id: 'local', label: `Local ${currentCoordsLabel}` },
@@ -72,7 +77,7 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
         <button
           type="button"
           onClick={() => setExpanded(false)}
-          className="p-1 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+          className="shrink-0 min-w-8 min-h-8 flex items-center justify-center text-zinc-400 hover:text-zinc-100 cursor-pointer"
           aria-label="Recolher chat"
         >
           <X className="w-3.5 h-3.5" />
@@ -80,7 +85,7 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
       </div>
 
       {/* Messages */}
-      <div className="h-[112px] overflow-y-auto px-2 py-1.5 flex flex-col gap-1 text-[11px]">
+      <div className="h-[112px] min-h-0 overflow-y-auto px-2 py-1.5 flex flex-col gap-1 text-[11px]">
         {messages.length === 0 ? (
           <div className="text-zinc-500 text-[10px] text-center my-auto">
             Nenhuma mensagem em {tab === 'local' ? 'Local' : tab === 'guild' ? 'Guilda' : 'Global'}.
@@ -99,7 +104,7 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
       </div>
 
       {/* Input */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-1 p-1.5 border-t border-zinc-800 bg-[#111420]">
+      <form onSubmit={handleSubmit} className="shrink-0 flex items-center gap-1 p-1.5 border-t border-zinc-800 bg-[#111420]">
         <input
           type="text"
           value={draft}

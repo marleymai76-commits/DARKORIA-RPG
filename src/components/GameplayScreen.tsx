@@ -2762,17 +2762,25 @@ export function GameplayScreen({
           />
         )}
 
-      {/* Open World Phase 3: Compact Circular Floating Chat Above Virtual Joystick */}
+      {/* Open World Phase 3: Chat flutuante acima do joystick.
+          z-[90] é essencial: a zona de toque do joystick cobre metade da
+          tela com z-40 e capturava o toque do botão (z-30), que parecia
+          morto. Fica acima do anel e do selo de montaria, do mesmo lado
+          do joystick quando os lados estão invertidos. */}
       {openWorldTile && (
         <div
-          className="pointer-events-none fixed z-30 flex flex-col items-start"
+          className={`pointer-events-none fixed z-[90] flex flex-col ${
+            profile.settings.swapControlSides ? 'items-end' : 'items-start'
+          }`}
           style={{
-            left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
+            ...(profile.settings.swapControlSides
+              ? { right: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))' }
+              : { left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))' }),
             bottom: isTouch
               ? isCompactLandscape
-                ? 'max(146px, calc(146px + env(safe-area-inset-bottom, 0px)))'
-                : !isLandscape && hud.dragonMount && !hud.dragonMount.unlocked
-                  ? 'max(226px, calc(226px + env(safe-area-inset-bottom, 0px)))'
+                ? 'max(156px, calc(156px + env(safe-area-inset-bottom, 0px)))'
+                : !isLandscape
+                  ? 'max(210px, calc(210px + env(safe-area-inset-bottom, 0px)))'
                   : 'max(172px, calc(172px + env(safe-area-inset-bottom, 0px)))'
               : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
           }}
