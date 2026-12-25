@@ -665,6 +665,7 @@ export function MyDragonsScreen({
                       lockedEggPreview={!dragon.unlocked && showEggPreview}
                       roarNonce={roarNonce}
                       bondNonce={bondNonce}
+                      performanceMode={profile.settings.performanceMode}
                     />
                   ) : (
                     <div className="w-full h-full bg-[#080610]" aria-hidden="true" />

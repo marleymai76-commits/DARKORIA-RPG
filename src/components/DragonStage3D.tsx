@@ -5,6 +5,7 @@ import { DRAGON_EGG_MAP } from '../data/dragons';
 import { CompanionDragonEntity } from '../game/engine';
 import { glbAssetManager } from '../game/three/glbAssetManager';
 import { createProceduralTexturePack } from '../game/three/materials';
+import { DragonElementalFx, type FxPreset } from '../game/three/dragonElementalFx';
 import { CompanionDragonRig3D, ModelFactory3D } from '../game/three/models3d';
 import { isSoftwareWebGL } from '../game/three/webglCapability';
 import { DragonEvolutionStage, DragonId } from '../types/game';
@@ -16,6 +17,8 @@ interface DragonStage3DProps {
   lockedEggPreview?: boolean;
   roarNonce?: number;
   bondNonce?: number;
+  /** Preset gráfico p/ efeitos elementais do dragão (eco desliga). */
+  performanceMode?: FxPreset;
   onHatchRevealed?: () => void;
   className?: string;
 }
@@ -365,6 +368,8 @@ interface DragonStageRuntime {
   modelFactory: ModelFactory3D;
   isSoftwareGl: boolean;
   activeDragonRig: CompanionDragonRig3D | null;
+  elementalFx: DragonElementalFx | null;
+  fxDragonId: DragonId;
   dragonStub: CompanionDragonEntity;
   mode: 'showcase' | 'hatch';
   effectiveStage: DragonEvolutionStage;
@@ -412,6 +417,7 @@ export function DragonStage3D({
   lockedEggPreview = false,
   roarNonce = 0,
   bondNonce = 0,
+  performanceMode = 'auto',
   onHatchRevealed,
   className = '',
 }: DragonStage3DProps) {
@@ -440,6 +446,7 @@ export function DragonStage3D({
       const rt = runtimeRef.current;
       if (!rt?.activeDragonRig) return;
       rt.activeDragonRig.triggerFireBreath?.(1.75);
+      rt.elementalFx?.burst(1.4);
       rt.roarZoomTimer = 1.4;
       rt.shockTimer = 0.75;
     },
@@ -449,6 +456,7 @@ export function DragonStage3D({
       rt.bondTimer = 1.5;
       rt.shockTimer = 0.85;
       if (rt.activeDragonRig) {
+        rt.elementalFx?.burst(1.0);
         if (rt.activeDragonRig.triggerInteract) {
           rt.activeDragonRig.triggerInteract();
         } else {
@@ -855,6 +863,8 @@ export function DragonStage3D({
       modelFactory,
       isSoftwareGl,
       activeDragonRig: null,
+      elementalFx: null,
+      fxDragonId: init.dragonId,
       dragonStub: createStubDragonEntity(init.dragonId, STAGE_STUB_LEVEL_MAP[initStage] ?? 1),
       mode: init.mode,
       effectiveStage: initStage,
@@ -1012,6 +1022,7 @@ export function DragonStage3D({
             if (runtime.activeDragonRig) {
               dragonHolder.visible = true;
               runtime.activeDragonRig.triggerFireBreath?.(2.0);
+              runtime.elementalFx?.burst(1.8);
             }
           }
 
@@ -1097,6 +1108,7 @@ export function DragonStage3D({
       if (runtime.activeDragonRig && dragonHolder.visible) {
         runtime.activeDragonRig.lod?.update(camera);
         runtime.activeDragonRig.update(runtime.dragonStub, elapsed, dt);
+        runtime.elementalFx?.update(dt);
       }
 
       const arr = emberAttr.array as Float32Array;
@@ -1140,6 +1152,11 @@ export function DragonStage3D({
       renderer?.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
       runtimeRef.current = null;
+      if (runtime.elementalFx) {
+        dragonHolder.remove(runtime.elementalFx.group);
+        runtime.elementalFx.dispose();
+        runtime.elementalFx = null;
+      }
       if (runtime.activeDragonRig) {
         dragonHolder.remove(runtime.activeDragonRig.root);
         runtime.activeDragonRig.dispose();
@@ -1186,6 +1203,11 @@ export function DragonStage3D({
     const def = DRAGON_EGG_MAP[dragonId];
     const effectiveStage: DragonEvolutionStage = mode === 'hatch' ? 'filhote' : evolutionStage;
 
+    if (runtime.elementalFx) {
+      runtime.dragonHolder.remove(runtime.elementalFx.group);
+      runtime.elementalFx.dispose();
+      runtime.elementalFx = null;
+    }
     if (runtime.activeDragonRig) {
       runtime.dragonHolder.remove(runtime.activeDragonRig.root);
       runtime.activeDragonRig.dispose();
@@ -1279,6 +1301,14 @@ export function DragonStage3D({
       runtime.dragonHolder.rotation.set(0, 0, 0);
       runtime.dragonHolder.add(nextRig.root);
       runtime.activeDragonRig = nextRig;
+      // Efeitos elementais da raça (brasas/flocos/sombra/pólen/luz),
+      // respeitando o preset gráfico; software GL cai para eco.
+      runtime.fxDragonId = dragonId;
+      runtime.elementalFx = new DragonElementalFx(
+        dragonId,
+        runtime.isSoftwareGl ? 'mobile_eco' : performanceMode
+      );
+      runtime.dragonHolder.add(runtime.elementalFx.group);
       if (mode === 'hatch') {
         runtime.dragonHolder.visible = false;
         runtime.dragonHolder.scale.setScalar(0.05);
@@ -1297,7 +1327,7 @@ export function DragonStage3D({
         // Ignore transient compile error if context unavailable
       }
     }
-  }, [dragonId, mode, evolutionStage, lockedEggPreview]);
+  }, [dragonId, mode, evolutionStage, lockedEggPreview, performanceMode]);
 
   const def = DRAGON_EGG_MAP[dragonId];
 
