@@ -1,0 +1,150 @@
+name: Darkoria Neon PostgreSQL Backup
+
+# Backup diário do banco real do DARKORIA (Neon Postgres).
+# O plano grátis do Neon não garante cópia diária restaurável, então este
+# workflow faz um pg_dump criptografado e guarda como artefato do Actions
+# por 30 dias.
+#
+# Segredos necessários no GitHub (Settings -> Secrets and variables -> Actions):
+#   - NEON_DATABASE_URL  (linha de conexão do Neon, a mesma do Render;
+#                         prefira a conexão DIRETA, sem "-pooler" no endereço,
+#                         porque pg_dump precisa de sessão direta)
+#   - BACKUP_PASSPHRASE  (senha forte criada só para o backup; o dump é
+#                         criptografado com ela — sem ela, o backup não abre.
+#                         Guarde essa senha em lugar seguro, fora do GitHub)
+#
+# Variável opcional do repositório:
+#   - PG_CLIENT_MAJOR    (ex.: "17"; detectado do servidor se não definido)
+
+on:
+  schedule:
+    - cron: '0 4 * * *' # Todo dia 04:00 UTC = 01:00 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkoria-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Conferir os segredos do backup
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${NEON_DATABASE_URL}" ]; then
+            echo "::error::Falta o segredo NEON_DATABASE_URL no GitHub (Settings -> Secrets and variables -> Actions -> New repository secret). Cole a linha de conexão do Neon, a mesma usada no Render."
+            exit 1
+          fi
+
+          if [ -z "${BACKUP_PASSPHRASE}" ]; then
+            echo "::error::Falta o segredo BACKUP_PASSPHRASE no GitHub (Settings -> Secrets and variables -> Actions -> New repository secret). Crie uma senha forte só para o backup e guarde-a em lugar seguro."
+            exit 1
+          fi
+
+          if [[ ! "${NEON_DATABASE_URL}" =~ ^postgres(ql)?:// ]]; then
+            echo "::error::NEON_DATABASE_URL precisa começar com postgres:// ou postgresql:// (a linha completa do Neon)."
+            exit 1
+          fi
+
+          if [[ "${NEON_DATABASE_URL}" =~ -pooler\. ]]; then
+            echo "::warning::A linha de conexão usa o endereço com pooler (-pooler). Para pg_dump o Neon recomenda a conexão direta, sem -pooler. Se o backup falhar, troque o segredo pela linha direta do painel do Neon (Connect, com pooling desligado)."
+          fi
+
+          if [ "${#BACKUP_PASSPHRASE}" -lt 16 ]; then
+            echo "::warning::BACKUP_PASSPHRASE tem menos de 16 caracteres; considere uma senha mais forte."
+          fi
+
+          echo "Segredos presentes e formato conferido."
+
+      - name: Instalar cliente PostgreSQL na versão do servidor
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          PG_CLIENT_MAJOR_OVERRIDE: ${{ vars.PG_CLIENT_MAJOR }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '15'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release postgresql-client
+
+          TARGET_MAJOR="${PG_CLIENT_MAJOR_OVERRIDE:-}"
+          if [ -z "${TARGET_MAJOR}" ]; then
+            SERVER_VER_NUM="$(psql "${NEON_DATABASE_URL}" -Atc "SHOW server_version_num;" 2>/dev/null || true)"
+            if [[ "${SERVER_VER_NUM}" =~ ^[0-9]+$ ]]; then
+              TARGET_MAJOR="$((SERVER_VER_NUM / 10000))"
+              echo "Versão principal do PostgreSQL do Neon: ${TARGET_MAJOR}"
+            else
+              echo "::warning::Não consegui detectar a versão do servidor; seguindo com o cliente padrão."
+            fi
+          fi
+
+          INSTALLED_MAJOR="$(pg_dump --version | grep -oE '[0-9]+' | head -n1 || echo 0)"
+          PG_BIN_DIR="$(dirname "$(command -v pg_dump)")"
+
+          if [ -n "${TARGET_MAJOR}" ] && [ "${INSTALLED_MAJOR}" -lt "${TARGET_MAJOR}" ]; then
+            echo "Atualizando cliente PostgreSQL de v${INSTALLED_MAJOR} para v${TARGET_MAJOR} via PGDG..."
+            sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            CODENAME="$(lsb_release -cs)"
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "postgresql-client-${TARGET_MAJOR}"
+            PG_BIN_DIR="/usr/lib/postgresql/${TARGET_MAJOR}/bin"
+          fi
+
+          echo "PG_BIN_DIR=${PG_BIN_DIR}" >> "${GITHUB_ENV}"
+          echo "Usando $("${PG_BIN_DIR}/pg_dump" --version)"
+
+      - name: Gerar backup criptografado e conferir a integridade
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '15'
+        run: |
+          set -euo pipefail
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          FILE="darkoria-pg-${TS}.dump.enc"
+
+          # Direto pelo OpenSSL AES-256-CBC (PBKDF2): o dump aberto nunca toca o disco
+          "${PG_BIN_DIR}/pg_dump" "${NEON_DATABASE_URL}" --format=custom --no-owner --no-acl \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "${FILE}"
+
+          chmod 600 "${FILE}"
+
+          if [ ! -s "${FILE}" ]; then
+            echo "::error::O arquivo de backup gerado está vazio."
+            exit 1
+          fi
+
+          sha256sum "${FILE}" > "${FILE}.sha256"
+          chmod 600 "${FILE}.sha256"
+          sha256sum -c "${FILE}.sha256"
+
+          # Confere que o backup descriptografa e é lido pelo pg_restore (sem gravar texto aberto)
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "${FILE}" \
+            | "${PG_BIN_DIR}/pg_restore" --list > /dev/null
+
+          SIZE_BYTES="$(wc -c < "${FILE}" | tr -d ' ')"
+          echo "Backup conferido com sucesso: ${FILE} (${SIZE_BYTES} bytes)"
+          echo "BACKUP_FILE=${FILE}" >> "${GITHUB_ENV}"
+
+      - name: Guardar backup como artefato (30 dias)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: |
+            ${{ env.BACKUP_FILE }}
+            ${{ env.BACKUP_FILE }}.sha256
+          retention-days: 30
+          if-no-files-found: error
