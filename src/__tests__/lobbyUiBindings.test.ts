@@ -25,7 +25,7 @@ describe('DARKORIA Lobby UI i18n & button bindings (PT-PT)', () => {
     expect(bottomKeys.map((k) => LOBBY_I18N_PT_PT[k].label)).toEqual([
       'INVENTÁRIO',
       'EQUIP.',
-      'BUILDS',
+      'HERÓIS',
       'JOGAR',
     ]);
 
@@ -54,6 +54,12 @@ describe('DARKORIA Lobby UI i18n & button bindings (PT-PT)', () => {
     expect(LOBBY_I18N_PT_PT['lobby.modes.openWorld'].kicker).toBe('EXPLORAÇÃO 3D');
     expect(LOBBY_I18N_PT_PT['lobby.modes.openWorld'].label).toBe('MUNDO ABERTO');
     expect(LOBBY_I18N_PT_PT['lobby.modes.mapSelector'].kicker).toBe('MODO · MAPA');
-    expect(LOBBY_I18N_PT_PT['lobby.event.chronicles'].label).toBe('Crónicas');
+    // Ranking e Campanha acháveis direto do lobby, com nome visível
+    expect(LOBBY_I18N_PT_PT['lobby.right.ranking'].label).toBe('Ranking');
+    expect(LOBBY_I18N_PT_PT['lobby.left.campaign'].label).toBe('Campanha');
+    expect(LOBBY_I18N_PT_PT['lobby.right.multiplayer'].label).toBe('Online');
+    expect(LOBBY_I18N_PT_PT['lobby.right.multiplayer'].ariaLabel).toContain('Guildas');
+    expect(LOBBY_I18N_PT_PT['lobby.top.settings'].label).toBe('Configurações');
+    expect(LOBBY_I18N_PT_PT['lobby.event.chronicles'].label).toBe('Crônicas');
   });
 });

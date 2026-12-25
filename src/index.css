@@ -955,17 +955,22 @@
   .hud-side-rail {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 7px;
     pointer-events: auto;
     min-width: 0;
   }
 
   .hud-btn {
-    width: 48px;
+    width: 56px;
     height: 48px;
     border-radius: 12px;
     position: relative;
     flex-shrink: 0;
+  }
+
+  @media (max-height: 500px) {
+    .hud-side-rail { gap: 4px; }
+    .hud-btn { width: 52px; height: 38px; }
   }
 
   .hud-badge {

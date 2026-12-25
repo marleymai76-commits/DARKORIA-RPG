@@ -74,6 +74,8 @@ interface MultiplayerScreenProps {
   onApplyCloudProfile: (cloudData: Partial<PlayerProfile>) => void;
   onLaunchMultiplayerMatch: (match: ActiveMultiplayerMatch) => void;
   onBack: () => void;
+  /** Aba aberta ao entrar (ex.: botão Ranking do lobby abre direto no ranking). */
+  initialTab?: 'rooms' | 'world_boss' | 'guilds' | 'ranking' | 'chat';
 }
 
 type MpTab = 'rooms' | 'world_boss' | 'guilds' | 'ranking' | 'chat';
@@ -107,8 +109,9 @@ export function MultiplayerScreen({
   onApplyCloudProfile,
   onLaunchMultiplayerMatch,
   onBack,
+  initialTab = 'rooms',
 }: MultiplayerScreenProps) {
-  const [tab, setTab] = useState<MpTab>('rooms');
+  const [tab, setTab] = useState<MpTab>(initialTab);
   const [rtSnap, setRtSnap] = useState<RealtimeSnapshot>(() => multiplayerService.getSnapshot());
 
   // Room creation state
