@@ -49,6 +49,7 @@ import {
   ENEMY_CATEGORY_META,
   getLootRarityColor,
   MINI_BOSS_BY_MAP,
+  resolveBossFightStats,
   rollEliteModifiers,
   rollNightmareStageEquipment,
   rollVillainLoot,
@@ -1090,8 +1091,15 @@ export class DarkoriaEngine {
     const spawnY = Math.max(220, Math.min(ws - 220, Math.round(tb.yPct * ws)));
     const levelMid = Math.round((tile.levelRange[0] + tile.levelRange[1]) * 0.5);
     const scale = 1 + Math.max(0, levelMid - 10) * 0.055;
-    const hp = Math.round(base.hp * scale * tb.hpMultiplier);
-    const damage = Math.round(base.damage * (0.92 + Math.max(0, levelMid - 10) * 0.032));
+    const fight = resolveBossFightStats({
+      scaledHp: Math.round(base.hp * scale * tb.hpMultiplier),
+      scaledDamage: Math.round(base.damage * (0.92 + Math.max(0, levelMid - 10) * 0.032)),
+      heroEffectivePower: this.heroEffectivePower,
+      playerMaxHp: this.player.maxHp,
+      kind: 'territorial_boss',
+    });
+    const hp = fight.hp;
+    const damage = fight.damage;
     const speed = Math.round(base.speed * tb.speedMultiplier);
 
     const bossEntity: EnemyEntity = {
@@ -1114,7 +1122,7 @@ export class DarkoriaEngine {
       maxHp: hp,
       damage,
       speed,
-      xpValue: 320,
+      xpValue: 560,
       facingAngle: Math.atan2(this.player.y - spawnY, this.player.x - spawnX),
       walkPhase: 0,
       hitFlashTimer: 0,
@@ -2037,13 +2045,20 @@ export class DarkoriaEngine {
     const x = Math.max(180, Math.min(this.worldSize - 180, this.player.x + Math.cos(angle) * 400));
     const y = Math.max(180, Math.min(this.worldSize - 180, this.player.y + Math.sin(angle) * 400));
 
-    const hp = Math.round(baseDef.hp * difficultyMult * survivalScale * catMeta.hpMult);
-    const dmg = Math.round(
-      baseDef.damage *
-        dmgDiffMult *
-        (this.isSurvivalMode ? 1 + (this.survivalWave - 1) * 0.22 : 1) *
-        catMeta.damageMult
-    );
+    const fight = resolveBossFightStats({
+      scaledHp: Math.round(baseDef.hp * difficultyMult * survivalScale * catMeta.hpMult),
+      scaledDamage: Math.round(
+        baseDef.damage *
+          dmgDiffMult *
+          (this.isSurvivalMode ? 1 + (this.survivalWave - 1) * 0.22 : 1) *
+          catMeta.damageMult
+      ),
+      heroEffectivePower: this.heroEffectivePower,
+      playerMaxHp: this.player.maxHp,
+      kind: 'mini_boss',
+    });
+    const hp = fight.hp;
+    const dmg = fight.damage;
     const modifiers = rollEliteModifiers(Math.min(3, dynScale.maxModifiers), mbDef.preferredModifiers);
 
     const miniBoss: EnemyEntity = {
@@ -2069,7 +2084,7 @@ export class DarkoriaEngine {
       maxHp: hp,
       damage: dmg,
       speed: Math.round(baseDef.speed * 1.05),
-      xpValue: Math.round(baseDef.xpValue * catMeta.xpMult),
+      xpValue: Math.round(baseDef.xpValue * catMeta.xpMult * 1.6),
       facingAngle: Math.atan2(this.player.y - y, this.player.x - x),
       walkPhase: 0,
       hitFlashTimer: 0,
@@ -3099,8 +3114,15 @@ export class DarkoriaEngine {
     const def = DRAGON_EGG_MAP[eggId];
     const mech = EGG_GUARDIAN_MECHANICS[eggId];
     const difficultyMult = 1 + (this.map.rewardMultiplier - 1) * 0.58;
-    const hp = Math.round(mech.baseHp * difficultyMult);
-    const dmg = Math.round(mech.baseDamage * difficultyMult);
+    const fight = resolveBossFightStats({
+      scaledHp: Math.round(mech.baseHp * difficultyMult),
+      scaledDamage: Math.round(mech.baseDamage * difficultyMult),
+      heroEffectivePower: this.heroEffectivePower,
+      playerMaxHp: this.player.maxHp,
+      kind: 'mini_boss',
+    });
+    const hp = fight.hp;
+    const dmg = fight.damage;
 
     const guardianType: MonsterTypeId =
       eggId === 'ignar'
@@ -3140,7 +3162,7 @@ export class DarkoriaEngine {
       maxHp: hp,
       damage: dmg,
       speed: eggId === 'noxar' ? 136 : 114,
-      xpValue: 260,
+      xpValue: 420,
       facingAngle: Math.atan2(this.player.y - sy, this.player.x - sx),
       walkPhase: 0,
       hitFlashTimer: 0,
@@ -5543,7 +5565,14 @@ export class DarkoriaEngine {
     const nightmareDmgBoost = isNightmareBoss ? 1.25 : 1;
     const nightmareSpeedBoost = isNightmareBoss ? 1.15 : 1;
 
-    const hp = Math.round(b.hp * difficultyMult * catMeta.hpMult * nightmareHpBoost);
+    const fight = resolveBossFightStats({
+      scaledHp: Math.round(b.hp * difficultyMult * catMeta.hpMult * nightmareHpBoost),
+      scaledDamage: Math.round(b.damage * dmgDiffMult * catMeta.damageMult * nightmareDmgBoost),
+      heroEffectivePower: this.heroEffectivePower,
+      playerMaxHp: this.player.maxHp,
+      kind: 'boss',
+    });
+    const hp = fight.hp;
 
     const thematicMod: EliteModifierId =
       b.id === 'drakor' || b.id === 'pyrox' || b.id === 'infernal_guardian'
@@ -5578,9 +5607,9 @@ export class DarkoriaEngine {
       radius: Math.round(b.radius * catMeta.radiusMult),
       hp,
       maxHp: hp,
-      damage: Math.round(b.damage * dmgDiffMult * catMeta.damageMult * nightmareDmgBoost),
+      damage: fight.damage,
       speed: Math.round(b.speed * nightmareSpeedBoost),
-      xpValue: Math.round(b.xpValue * catMeta.xpMult),
+      xpValue: Math.round(b.xpValue * catMeta.xpMult * 1.8),
       facingAngle: Math.atan2(this.player.y - y, this.player.x - x),
       walkPhase: 0,
       hitFlashTimer: 0,
@@ -7552,9 +7581,9 @@ export class DarkoriaEngine {
       this.elitesDefeated++;
     } else if (enemy.enemyCategory === 'mini_chefe') {
       this.miniBossesDefeated++;
-      const mbCoins = Math.round(115 * this.map.rewardMultiplier);
+      const mbCoins = Math.round(185 * this.map.rewardMultiplier);
       this.coinsCollectedInMatch += mbCoins;
-      this.gainXp(Math.round(210 * this.map.rewardMultiplier));
+      this.gainXp(Math.round(330 * this.map.rewardMultiplier));
       this.ultimateCharge = Math.min(100, this.ultimateCharge + 28);
       audioEngine.playQuestComplete();
       this.pushWorldNotice(`Mini-chefe ${enemy.name} abatido (+${mbCoins} Ouro)`, 2.8);
@@ -7583,8 +7612,8 @@ export class DarkoriaEngine {
 
     if (enemy.kind === 'boss') {
       if (enemy.isTerritorialBoss) {
-        const tCoins = 280;
-        const tXp = 480;
+        const tCoins = 460;
+        const tXp = 780;
         const healAmt = Math.round(this.player.maxHp * 0.3);
         this.coinsCollectedInMatch += tCoins;
         this.gainXp(tXp);
@@ -7605,7 +7634,7 @@ export class DarkoriaEngine {
       this.bossDefeated = true;
       this.spawnRing(enemy.x, enemy.y, 20, 260, '#F59E0B', 0.6, 8);
       this.triggerShake(0.5, 12);
-      this.coinsCollectedInMatch += 120;
+      this.coinsCollectedInMatch += Math.round(220 * this.map.rewardMultiplier);
       if (this.campaignStageDef) {
         if (this.campaignStageDef.objectiveType === 'defeat_boss') {
           this.campaignObjectiveProgress = 1;
@@ -7625,9 +7654,9 @@ export class DarkoriaEngine {
       if (this.isSurvivalMode) {
         const healAmt = Math.round(this.player.maxHp * 0.25);
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
-        this.gainXp(Math.round(320 * this.map.rewardMultiplier));
+        this.gainXp(Math.round(520 * this.map.rewardMultiplier));
         this.pushWorldNotice(
-          `CHEFE ABATIDO (${enemy.name})! +120 Ouro, +${healAmt} HP — A sobrevivência continua!`,
+          `CHEFE ABATIDO (${enemy.name})! +${Math.round(220 * this.map.rewardMultiplier)} Ouro, +${healAmt} HP — A sobrevivência continua!`,
           5.0
         );
         return;

@@ -106,7 +106,7 @@ const WORLD_BOSS_ROTATION: ReadonlyArray<{
     title: 'O Devorador de Reinos',
     regionName: 'Ruínas de Eldoria',
     mapId: 'eldoria_ruins',
-    maxHp: 26000,
+    maxHp: 60000,
   },
   {
     bossId: 'drakor',
@@ -114,7 +114,7 @@ const WORLD_BOSS_ROTATION: ReadonlyArray<{
     title: 'Arquidragão das Cinzas',
     regionName: 'Vulcão Perdido',
     mapId: 'lost_volcano',
-    maxHp: 32000,
+    maxHp: 74000,
   },
   {
     bossId: 'vorax',
@@ -122,7 +122,7 @@ const WORLD_BOSS_ROTATION: ReadonlyArray<{
     title: 'Soberano do Abismo',
     regionName: 'Caverna Abissal',
     mapId: 'abyssal_cavern',
-    maxHp: 29000,
+    maxHp: 67000,
   },
 ];
 

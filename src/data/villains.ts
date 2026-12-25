@@ -129,6 +129,67 @@ export function calculateDynamicEnemyScaling(
   };
 }
 
+export type BossFightKind = 'boss' | 'mini_boss' | 'territorial_boss';
+
+export interface BossFightStatsInput {
+  /** HP já escalado por mapa/dificuldade/categoria (fórmulas atuais de spawn). */
+  scaledHp: number;
+  /** Dano já escalado pelas mesmas fórmulas. */
+  scaledDamage: number;
+  heroEffectivePower: number;
+  playerMaxHp: number;
+  kind: BossFightKind;
+}
+
+export interface BossFightStatsResult {
+  hp: number;
+  damage: number;
+  /** Duração-alvo de combate ativo (segundos) usada no cálculo. */
+  targetSec: number;
+  /** DPS sustentado estimado do jogador contra chefe. */
+  estimatedDps: number;
+  /** Quanto o HP cresceu vs. fórmula antiga (para recompensa proporcional). */
+  hpGrowthRatio: number;
+}
+
+/**
+ * Duração-alvo da luta de chefe (2026-12-25, pedido do jogador: "quando
+ * chega os chefes acaba rapido"). A escala dinâmica comum tem teto
+ * (hpMult máx. 4.2), então veterano derretia o chefe em ~10-35s.
+ * Aqui o HP do chefe ganha um piso baseado no DPS estimado de quem joga:
+ * novato luta ~45-60s, veterano ~60-90s de combate ativo, sem virar
+ * parede para quem está começando. O dano sobe só 20% e é limitado para
+ * o golpe mais forte do chefe (1.45x) nunca passar de ~35% do HP do
+ * jogador — exige esquiva/defesa, mas não mata num golpe.
+ */
+export function resolveBossFightStats(input: BossFightStatsInput): BossFightStatsResult {
+  const power = Math.max(1, input.heroEffectivePower || 100);
+  // DPS sustentado (básico + habilidades + dragão + suprema) cresce
+  // sublinear com o poder efetivo; ajuste calibrado nos stats dos heróis.
+  const estimatedDps = 8.5 * Math.sqrt(power);
+  const powerRamp = Math.max(0, Math.min(1, (power - 100) / 900));
+  const targetSec =
+    input.kind === 'mini_boss' ? 30 + 18 * powerRamp : 48 + 32 * powerRamp;
+
+  const scaledHp = Math.max(1, Math.round(input.scaledHp));
+  const hpFloor = Math.round(estimatedDps * targetSec * 0.85);
+  const hp = Math.max(
+    scaledHp,
+    Math.min(Math.round(scaledHp * 9), Math.max(Math.round(scaledHp * 1.6), hpFloor))
+  );
+
+  const damageCap = Math.max(8, Math.round(Math.max(1, input.playerMaxHp) * 0.24));
+  const damage = Math.max(1, Math.min(Math.round(input.scaledDamage * 1.2), damageCap));
+
+  return {
+    hp,
+    damage,
+    targetSec: Math.round(targetSec),
+    estimatedDps: Math.round(estimatedDps),
+    hpGrowthRatio: +(hp / scaledHp).toFixed(2),
+  };
+}
+
 export interface EnemyCategoryMeta {
   id: EnemyCategory;
   label: string;
