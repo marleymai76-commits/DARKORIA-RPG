@@ -27,7 +27,7 @@ import {
   getSectorBiomeHazard,
   rollDynamicSectorEvent,
 } from '../data/worldQuestsAndEvents';
-import { DarkoriaEngine } from '../game/engine';
+import { DarkoriaEngine, OpenWorldSessionTransferState } from '../game/engine';
 import { renderFallbackMinimap } from '../game/renderer';
 import { glbAssetManager } from '../game/three/glbAssetManager';
 import {
@@ -122,15 +122,18 @@ interface GameplayScreenProps {
   openWorldTile?: WorldMapTile | null;
   openWorldInitialSpawn?: { x: number; y: number; facingAngle?: number } | null;
   initialMountState?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null;
+  initialSessionState?: OpenWorldSessionTransferState | null;
   onWorldTileTransition?: (
     nextCoords: WorldCoords,
     exitDirection: WorldEdgeDirection,
     mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null,
-    targetTile?: WorldMapTile
+    targetTile?: WorldMapTile,
+    sessionTransfer?: OpenWorldSessionTransferState | null
   ) => void;
   onWorldZaapTeleport?: (
     tile: WorldMapTile,
-    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null
+    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null,
+    sessionTransfer?: OpenWorldSessionTransferState | null
   ) => void;
   onSeason2BossDefeated?: (bossId: string, bossName: string) => void;
   onSeason2SecretDiscovered?: (secretId: string, title: string) => void;
@@ -169,6 +172,7 @@ export function GameplayScreen({
   openWorldTile = null,
   openWorldInitialSpawn = null,
   initialMountState = null,
+  initialSessionState = null,
   onWorldTileTransition,
   onWorldZaapTeleport,
   onOpenWorldNpcAction,
@@ -914,6 +918,7 @@ export function GameplayScreen({
       openWorldTile: openWorldTile ?? null,
       initialSpawn: openWorldInitialSpawn ?? undefined,
       initialMountState: initialMountState ?? undefined,
+      initialSessionState: openWorldTile ? initialSessionState ?? undefined : undefined,
       onOpenWorldResourceGathered: (payload) => {
         onOpenWorldResourceGatheredRef.current?.(payload);
       },
@@ -1224,7 +1229,9 @@ export function GameplayScreen({
             onWorldTileTransitionRef.current?.(
               gate.tile.coords,
               gate.dir,
-              engine.getActiveMountTransferState()
+              engine.getActiveMountTransferState(),
+              gate.tile,
+              engine.getSessionTransferState()
             );
           }
         }
@@ -2808,7 +2815,8 @@ export function GameplayScreen({
                 gate.tile.coords,
                 gate.dir,
                 engineRef.current?.getActiveMountTransferState() ?? null,
-                gate.tile
+                gate.tile,
+                engineRef.current?.getSessionTransferState() ?? null
               );
             }}
             className="flex items-center gap-2.5 rounded-2xl border-2 border-amber-400/85 bg-[#120d22]/95 px-4 py-2.5 text-amber-100 shadow-[0_10px_28px_rgba(0,0,0,0.85),0_0_20px_rgba(245,158,11,0.35)] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
@@ -3296,7 +3304,8 @@ export function GameplayScreen({
                 tile;
               onWorldZaapTeleport?.(
                 target,
-                engineRef.current?.getActiveMountTransferState() ?? null
+                engineRef.current?.getActiveMountTransferState() ?? null,
+                engineRef.current?.getSessionTransferState() ?? null
               );
             }}
             radarContent={

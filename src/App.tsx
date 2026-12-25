@@ -165,6 +165,7 @@ import {
   recordEggDiscoveryInProfile,
 } from './services/storage';
 import type { DragonMountMode } from './data/dragonMount';
+import type { OpenWorldSessionTransferState } from './game/engine';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -345,6 +346,8 @@ export default function App() {
     mode: DragonMountMode;
     altitude: number;
   } | null>(null);
+  const [openWorldSessionTransfer, setOpenWorldSessionTransfer] =
+    useState<OpenWorldSessionTransferState | null>(null);
   const [mapTransition, setMapTransition] = useState<MapTransitionState | null>(null);
   const mapTransitionSeqRef = useRef(0);
   const [activeCampaignStageConfig, setActiveCampaignStageConfig] = useState<{
@@ -1146,6 +1149,7 @@ export default function App() {
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
     setOpenWorldMountTransfer(null);
+    setOpenWorldSessionTransfer(null);
     setLastResult(null);
     setMatchKey((k) => k + 1);
     setScreen('gameplay');
@@ -1165,6 +1169,7 @@ export default function App() {
     setOpenWorldActive(true);
     setOpenWorldInitialSpawn(null);
     setOpenWorldMountTransfer(null);
+    setOpenWorldSessionTransfer(null);
 
     if (desiredContinent === 'despertar_dos_ceus') {
       const localS2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
@@ -1266,7 +1271,8 @@ export default function App() {
     nextCoords: WorldCoords,
     exitDirection: WorldEdgeDirection,
     mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null,
-    explicitTargetTile?: WorldMapTile
+    explicitTargetTile?: WorldMapTile,
+    sessionTransfer?: OpenWorldSessionTransferState | null
   ) => {
     const nextTile = explicitTargetTile ?? getWorldTileByCoords(nextCoords.x, nextCoords.y);
     if (!nextTile || nextTile.prototypePlayable === false) return;
@@ -1286,6 +1292,7 @@ export default function App() {
     triggerMapTransitionOverlay(nextTile);
     setOpenWorldInitialSpawn(entry);
     setOpenWorldMountTransfer(mountTransfer ?? null);
+    setOpenWorldSessionTransfer(sessionTransfer ?? null);
     setOpenWorldActive(true);
     setProfile((prev) => {
       if (isSeason2TileId(nextTile.id)) {
@@ -1329,7 +1336,8 @@ export default function App() {
 
   const handleWorldZaapTeleport = (
     tile: WorldMapTile,
-    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null
+    mountTransfer?: { mounted: boolean; mode: DragonMountMode; altitude: number } | null,
+    sessionTransfer?: OpenWorldSessionTransferState | null
   ) => {
     if (tile.prototypePlayable === false) return;
     if (isSeason2TileId(tile.id)) {
@@ -1351,6 +1359,7 @@ export default function App() {
         ? { mounted: true, mode: 'ground', altitude: 0 }
         : null
     );
+    setOpenWorldSessionTransfer(sessionTransfer ?? null);
     setOpenWorldActive(true);
     setProfile((prev) => {
       if (isSeason2TileId(tile.id)) {
@@ -1434,6 +1443,7 @@ export default function App() {
   const handleOpenWorldDefeat = () => {
     setOpenWorldInitialSpawn({ x: 900, y: 900, facingAngle: 0 });
     setOpenWorldMountTransfer(null);
+    setOpenWorldSessionTransfer(null);
     setOpenWorldActive(true);
     setProfile((prev) => ({
       ...prev,
@@ -1510,6 +1520,7 @@ export default function App() {
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
     setOpenWorldMountTransfer(null);
+    setOpenWorldSessionTransfer(null);
     setProfile((prev) => ({ ...prev, selectedMapId: regionId }));
     setLastResult(null);
     setMatchKey((k) => k + 1);
@@ -1536,6 +1547,7 @@ export default function App() {
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
     setOpenWorldMountTransfer(null);
+    setOpenWorldSessionTransfer(null);
     setActiveCampaignStageConfig({
       stageId,
       difficulty: safeDiff,
@@ -5979,6 +5991,7 @@ export default function App() {
           }
           openWorldInitialSpawn={openWorldActive ? openWorldInitialSpawn : null}
           initialMountState={openWorldActive ? openWorldMountTransfer : null}
+          initialSessionState={openWorldActive ? openWorldSessionTransfer : null}
           onWorldTileTransition={handleWorldTileTransition}
           onWorldZaapTeleport={handleWorldZaapTeleport}
           onSeason2BossDefeated={(bossId) => {
@@ -6033,6 +6046,7 @@ export default function App() {
             setOpenWorldActive(false);
             setOpenWorldInitialSpawn(null);
             setOpenWorldMountTransfer(null);
+            setOpenWorldSessionTransfer(null);
             setJournalInitialTab('threats');
             setJournalThreatCoords(null);
             setScreen('journal');
@@ -6046,6 +6060,7 @@ export default function App() {
             setOpenWorldActive(false);
             setOpenWorldInitialSpawn(null);
             setOpenWorldMountTransfer(null);
+            setOpenWorldSessionTransfer(null);
             setGameplayFocusedMapCoords(null);
             setScreen('menu');
           }}
