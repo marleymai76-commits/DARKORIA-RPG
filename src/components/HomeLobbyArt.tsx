@@ -66,19 +66,32 @@ export function getLobbyArtUrl(heroId: HeroId): string {
 /**
  * Variante leve p/ celular (640px, gerada por
  * scripts/generate-lobby-mobile-art.py no workflow): ~90 KB e ~2,8 MB de
- * bitmap contra ~185 KB / ~5,1 MB da cena 864x1536. Mesma arte; se a
- * variante ainda não existir, a camada cai para a arte cheia no onError.
+ * bitmap contra ~185 KB / ~5,1 MB da cena 864x1536.
+ *
+ * DESLIGADA em 2026-12-25 (lobby roxo vazio): os arquivos `_m` nunca
+ * foram gerados (o workflow não rodou depois do PR #18) e a Vercel
+ * responde 404 com `Cache-Control: immutable` de 1 ano — quem já pediu
+ * o `_m` pode ter o 404 preso no cache do celular. Por isso o lobby
+ * NÃO pede mais `_m`: usa direto a arte cheia, que existe. Se um dia a
+ * variante voltar, precisa de sufixo NOVO (não `_m`), senão o cache
+ * imutável do 404 continua valendo nos aparelhos que já abriram o jogo.
  */
 export function getLobbyArtMobileUrl(url: string): string {
   return url.replace(/\.webp$/, '_m.webp');
 }
 
-/** Celular/tela estreita usa a variante leve (preset alto mantém a cheia). */
+/**
+ * Variante leve desligada (ver nota em `getLobbyArtMobileUrl`): sempre
+ * `false` até os arquivos existirem com um sufixo novo. A assinatura
+ * fica para reativar sem mexer nos chamadores.
+ */
 export function shouldUseLobbyMobileArt(
   viewportWidth: number,
   performanceMode: GameSettings['performanceMode']
 ): boolean {
-  return viewportWidth <= 700 && performanceMode !== 'high';
+  void viewportWidth;
+  void performanceMode;
+  return false;
 }
 
 /** Próximo herói na ordem do elenco (para pré-carregar a arte seguinte). */
@@ -161,25 +174,40 @@ const ArtLayer = memo(function ArtLayer({
   onLoad,
   onError,
 }: ArtLayerProps) {
-  // Variante leve primeiro; se ainda não foi gerada (workflow), volta
-  // para a arte cheia uma única vez, sem piscar fundo vazio.
-  const [fellBack, setFellBack] = useState(false);
+  // Fallback irreversível POR URL: guarda para qual arte a variante
+  // leve já falhou. Sem efeito de reset — resetar em [url, useMobileArt]
+  // podia desfazer o fallback e voltar a pedir o arquivo quebrado.
+  const [failedMobileUrl, setFailedMobileUrl] = useState<string | null>(null);
+  const fellBack = failedMobileUrl === url;
   const src = useMobileArt && !fellBack ? getLobbyArtMobileUrl(url) : url;
   // Regressão 2026-12-24 (lobby roxo vazio): com o service worker, a arte
   // pode vir do cache e terminar de carregar ANTES de o React ligar o
   // onLoad. Conferir `complete` no ref fecha a corrida.
   const imgRef = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
-    setFellBack(false);
-  }, [url, useMobileArt]);
-  useEffect(() => {
     const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) onLoad?.();
+    if (!img || !img.complete) return;
+    if (img.naturalWidth > 0) {
+      onLoad?.();
+      return;
+    }
+    // Regressão 2026-12-25 (lobby roxo vazio pelo link): o erro também
+    // pode terminar ANTES de o React ligar o onError — ex.: 404 da
+    // variante `_m` servido do cache imutável. `complete` com
+    // `naturalWidth === 0` é imagem já quebrada: cai para a arte cheia
+    // em vez de ficar vazia para sempre.
+    if (img.naturalWidth === 0) {
+      if (useMobileArt && !fellBack) {
+        setFailedMobileUrl(url);
+      } else {
+        onError?.();
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
   const handleError = () => {
     if (useMobileArt && !fellBack) {
-      setFellBack(true);
+      setFailedMobileUrl(url);
       return;
     }
     onError?.();

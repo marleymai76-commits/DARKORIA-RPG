@@ -116,21 +116,29 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     expect(artSrc).not.toContain('opacity={currentLoaded ? 1 : 0}');
   });
 
-  it('variante leve do celular: _m.webp em tela estreita, cheia no preset alto', () => {
+  it('regressão lobby vazio 2026-12-25: variante _m desligada (404 imutável)', () => {
     expect(getLobbyArtMobileUrl('/assets/images/lobby_lunara.webp')).toBe(
       '/assets/images/lobby_lunara_m.webp'
     );
     expect(getLobbyArtMobileUrl('/assets/images/lobby_lunara_e1.webp')).toBe(
       '/assets/images/lobby_lunara_e1_m.webp'
     );
-    expect(shouldUseLobbyMobileArt(390, 'auto')).toBe(true);
-    expect(shouldUseLobbyMobileArt(390, 'mobile_eco')).toBe(true);
+    // Os `_m` nunca foram gerados e o 404 vem com cache imutável de
+    // 1 ano: pedir `_m` deixava o lobby roxo vazio no celular. Até a
+    // variante existir com sufixo novo, ninguém pede `_m`.
+    expect(shouldUseLobbyMobileArt(390, 'auto')).toBe(false);
+    expect(shouldUseLobbyMobileArt(390, 'mobile_eco')).toBe(false);
     expect(shouldUseLobbyMobileArt(390, 'high')).toBe(false);
     expect(shouldUseLobbyMobileArt(1280, 'auto')).toBe(false);
     const artSrc = fs.readFileSync(
       path.resolve('src/components/HomeLobbyArt.tsx'),
       'utf8'
     );
+    // Erro já concluído antes do onError (404 do cache) também cai
+    // para a arte cheia, e o fallback não é resetado em loop.
+    expect(artSrc).toContain('img.naturalWidth === 0');
+    expect(artSrc).toContain('failedMobileUrl');
+    expect(artSrc).not.toContain('setFellBack(false)');
     // Pré-carga não compete com a seleção; botão só fora da frontal.
     expect(artSrc).toContain('1600');
     const stageSrc = fs.readFileSync(
