@@ -775,10 +775,7 @@ export class DarkoriaScene3D {
 
     // Em GPUs móveis (Adreno/Mali), MSAA + HalfFloatType em WebGLRenderTarget é causa clássica de quadro preto silencioso
     const allowMsaa =
-      isWebGL2 &&
-      !this.isMobileDevice &&
-      this.quality !== 'mobile_eco' &&
-      (!supportsHalfFloatRT || hasColorBufferFloat);
+      isWebGL2 && !this.isMobileDevice && (!supportsHalfFloatRT || hasColorBufferFloat);
     const dpr = this.cachedTargetDpr;
     const rtW = Math.max(1, Math.round(initW * dpr));
     const rtH = Math.max(1, Math.round(initH * dpr));
@@ -842,7 +839,7 @@ export class DarkoriaScene3D {
       this.renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(this.renderPass);
 
-      const bloomScale = this.quality === 'mobile_eco' ? 0.5 : 1.0;
+      const bloomScale = this.isMobileDevice ? 0.5 : 1.0;
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(
           Math.max(1, Math.floor(initW * dpr * bloomScale)),
