@@ -295,7 +295,9 @@ export class DarkoriaScene3D {
     this.fallbackBgHex = palette.fogColor || 0x0b0816;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && quality !== 'mobile_eco',
+      // AA custa caro em GPU móvel de entrada; no celular só o preset alto mantém.
+      antialias:
+        !this.isSoftwareGl && quality !== 'mobile_eco' && (!this.isMobileDevice || quality === 'high'),
       powerPreference: 'high-performance',
       alpha: false,
     });
@@ -463,6 +465,21 @@ export class DarkoriaScene3D {
       pl.position.set(0, 2.0, 0);
       this.scene.add(pl);
       this.combatLightPool.push({ light: pl, energy: 0 });
+    }
+
+    // Cada luz extra entra no shader de todos os materiais PBR. Em aparelho
+    // fraco cortamos as luzes de enfeite (visible=false sai do custo, ao
+    // contrário de intensity=0): eco fica com o essencial, balanced no
+    // celular perde o preenchimento facial e um slot de luz de combate.
+    if (quality === 'mobile_eco') {
+      this.backRimLight.visible = false;
+      this.heroRimLight.visible = false;
+      this.heroFaceFillLight.visible = false;
+      this.combatLightPool[1].light.visible = false;
+      this.combatLightPool[2].light.visible = false;
+    } else if (this.isMobileDevice && quality === 'balanced') {
+      this.heroFaceFillLight.visible = false;
+      this.combatLightPool[2].light.visible = false;
     }
 
     // Procedural PBR + Anti-Tiling + VFX textures
@@ -737,7 +754,14 @@ export class DarkoriaScene3D {
   private buildPostProcessingComposer(initW: number, initH: number): void {
     this.disposePostProcessingComposer();
 
-    if (this.isSoftwareGl || this.disableComposer || !this.userBloomEnabled) {
+    if (
+      this.isSoftwareGl ||
+      this.disableComposer ||
+      !this.userBloomEnabled ||
+      this.quality === 'mobile_eco'
+    ) {
+      // No preset econômico nem montamos o composer: bloom desligado de verdade
+      // (antes o passe nascia ligado mesmo no eco e só desligava ao mudar de tier).
       this.integrityMonitor.setMode('direct', 'Renderização direta WebGL ativa');
       return;
     }
@@ -828,6 +852,7 @@ export class DarkoriaScene3D {
         0.36,
         0.92
       );
+      this.bloomPass.enabled = this.adaptiveScaler.getState().allowBloom && this.userBloomEnabled;
       this.composer.addPass(this.bloomPass);
 
       this.outputPass = new OutputPass();
@@ -922,6 +947,7 @@ export class DarkoriaScene3D {
     if (this.disposed) return;
     try {
       this.quality = resolvePerformancePreset(settings.performanceMode);
+      this.adaptiveScaler.updateQuality(settings.performanceMode);
       this.resolutionScale = settings.resolutionScale ?? 1.0;
       this.userBloomEnabled = settings.bloomEnabled ?? true;
       this.userShadowsEnabled = settings.shadowsEnabled ?? true;
@@ -938,7 +964,7 @@ export class DarkoriaScene3D {
         this.renderer.shadowMap.needsUpdate = true;
       }
 
-      if (!this.userBloomEnabled) {
+      if (!this.userBloomEnabled || this.quality === 'mobile_eco') {
         this.disposePostProcessingComposer();
         this.renderer.setRenderTarget(null);
         if (this.integrityMonitor.getMode() === 'composer') {
