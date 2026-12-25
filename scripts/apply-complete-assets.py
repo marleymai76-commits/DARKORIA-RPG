@@ -39,6 +39,16 @@ def fail(msg):
     sys.exit(f"apply-complete-assets: ERRO: {msg}")
 
 
+def run_script(name):
+    # Scripts filhos chamam sys.exit(main()): sem capturar, o SystemExit(0)
+    # encerrava o apply no meio (foi o que pulou o decode do giro 360).
+    try:
+        runpy.run_path(os.path.join("scripts", name), run_name="__main__")
+    except SystemExit as exc:
+        if exc.code not in (None, 0):
+            raise
+
+
 def replace_in(path, pairs):
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
@@ -119,24 +129,18 @@ if os.path.isfile(LOBBY_JPG):
             pass
 
 # 5. Ícones PWA a partir da arte do lobby (sem upload manual)
-runpy.run_path(
-    os.path.join("scripts", "generate-pwa-icons.py"), run_name="__main__"
-)
+run_script("generate-pwa-icons.py")
 
 # 5b. Variantes leves das artes do lobby p/ celular (lobby_*_m.webp, 640px):
 # metade do peso/bitmap das cenas 864x1536, para a troca de herói e o giro
 # não travarem em aparelho fraco. O código cai para a arte cheia se a
 # variante ainda não existir.
-runpy.run_path(
-    os.path.join("scripts", "generate-lobby-mobile-art.py"), run_name="__main__"
-)
+run_script("generate-lobby-mobile-art.py")
 
 # 5c. Artes do giro 360° do lobby (12 ângulos/herói, 2026-12-25): viajam
 # em base64 versionado (scripts/lobby-360/) e são decodificadas aqui,
 # para o workflow commitar os .webp sem upload manual.
-runpy.run_path(
-    os.path.join("scripts", "decode-lobby-360.py"), run_name="__main__"
-)
+run_script("decode-lobby-360.py")
 
 # 6. Verificações finais (falha alto)
 # >= 24: as artes do lobby (lobby_*.webp) também moram nesta pasta.
