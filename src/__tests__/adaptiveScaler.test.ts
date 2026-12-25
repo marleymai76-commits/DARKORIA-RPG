@@ -74,8 +74,9 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
     }
     expect(scaler.getState().tier).toBe(throttledTier);
 
-    // ~15 segundos a 80 FPS (12ms) recupera gradualmente para tier 0
-    for (let i = 0; i < 1200; i++) {
+    // ~20 segundos a 80 FPS (12ms) recupera gradualmente para tier 0
+    // (agora a lentidão severa desce até o tier 3, então são 3 degraus de volta)
+    for (let i = 0; i < 1700; i++) {
       scaler.recordFrame(0.012, false);
     }
     expect(scaler.getState().tier).toBe(0);
