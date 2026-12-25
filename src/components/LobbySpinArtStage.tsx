@@ -7,8 +7,9 @@ import {
   isCleanTap,
   isDoubleTap,
   isHorizontalSpinDrag,
+  isNearFrontal,
+  signedFrontalDistance,
   shouldReturnToFrontal,
-  SPIN_FRONTAL_EPSILON,
   SPIN_IDLE_RETURN_MS,
   SPIN_PX_PER_ANGLE,
   SPIN_RETURN_BUTTON_THRESHOLD,
@@ -139,7 +140,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         })
       ) {
         returnToFrontal();
-      } else if (Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON) {
+      } else if (!isNearFrontal(anglePositionRef.current)) {
         scheduleSpinIdleReturn();
       }
     }, delay);
@@ -167,7 +168,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         spinAnimRef.current = requestAnimationFrame(tick);
       } else {
         spinAnimRef.current = null;
-        if (Math.abs(anglePositionRef.current) <= SPIN_SNAP_TO_FRONTAL) {
+        if (isNearFrontal(anglePositionRef.current, SPIN_SNAP_TO_FRONTAL)) {
           returnToFrontal();
         } else {
           noteSpinInteract();
@@ -229,7 +230,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
       lastAtMs: Date.now(),
       startedAt: Date.now(),
       movedPx: 0,
-      active: Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON,
+      active: !isNearFrontal(anglePositionRef.current),
     };
     if (spinGestureRef.current.active) {
       spinDraggingRef.current = true;
@@ -298,7 +299,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
       const tap: TapSample = { atMs: Date.now(), x: e.clientX, y: e.clientY };
       if (isDoubleTap(lastTapRef.current, tap)) {
         lastTapRef.current = null;
-        if (Math.abs(anglePositionRef.current) > SPIN_FRONTAL_EPSILON) {
+        if (!isNearFrontal(anglePositionRef.current)) {
           returnToFrontal();
         }
         return;
@@ -335,14 +336,14 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         className="absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
       />
 
-      {Math.abs(anglePosition) <= SPIN_FRONTAL_EPSILON && !hasSpunHero && (
+      {isNearFrontal(anglePosition) && !hasSpunHero && (
         <button
           type="button"
           onClick={() => {
             setHasSpunHero(true);
             setPreloadAngles(true);
             stopSpinAnim();
-            angleVelocityRef.current = 1.6;
+            angleVelocityRef.current = 2.4;
             startAngleInertia();
           }}
           className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
@@ -352,7 +353,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
           Arraste para girar
         </button>
       )}
-      {Math.abs(anglePosition) > SPIN_RETURN_BUTTON_THRESHOLD && (
+      {Math.abs(signedFrontalDistance(anglePosition)) > SPIN_RETURN_BUTTON_THRESHOLD && (
         <button
           type="button"
           onClick={returnToFrontal}

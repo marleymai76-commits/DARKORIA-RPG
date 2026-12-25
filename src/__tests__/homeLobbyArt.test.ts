@@ -65,12 +65,12 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     expect(resolveLobbyEmberCount('auto')).toBeGreaterThan(0);
   });
 
-  it('ângulos do giro seguem lobby_<heroi>_<e1|e2|d1|d2>.webp', () => {
+  it('12 ângulos do giro 360° seguem lobby_<heroi>_<sufixo>.webp', () => {
     for (const hero of HEROES) {
       expect(getLobbyArtAngleUrl(hero.id, 'frontal')).toBe(
         `/assets/images/lobby_${hero.id}.webp`
       );
-      for (const angle of ['e1', 'e2', 'd1', 'd2'] as const) {
+      for (const angle of ['r1','d1','d2','r4','r5','b','l5','l4','e2','e1','l1'] as const) {
         expect(getLobbyArtAngleUrl(hero.id, angle)).toBe(
           `/assets/images/lobby_${hero.id}_${angle}.webp`
         );
