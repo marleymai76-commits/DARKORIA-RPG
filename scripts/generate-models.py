@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Gerador procedural dos modelos .glb do DARKORIA (V3: PBR realista).
+Gerador procedural dos modelos .glb do DARKORIA (V5: dragões majestosos
+com movimentos por raça; heróis/NPCs PBR realista).
 
 Gera, de forma determinística e apenas com a stdlib do Python + numpy
 (o binário GLB é escrito diretamente, sem trimesh/pygltflib):
