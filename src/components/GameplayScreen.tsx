@@ -1000,6 +1000,7 @@ export function GameplayScreen({
     let lastTime = performance.now();
     let lastTickCompletedAt = performance.now();
     let hudSyncAccum = 0;
+    let minimapFrame = 0;
     let lastCssW = 0;
     let lastCssH = 0;
 
@@ -1677,11 +1678,13 @@ export function GameplayScreen({
         }
 
         const isMobileViewport = viewportLayoutRef.current.isTouch || cssW <= 920;
+        // Overlay 2D em tela cheia a cada frame: DPR alto aqui pesa tanto
+        // quanto o 3D em aparelho fraco (números de dano não precisam de 1.5x).
         const maxHudDpr =
           settingsRef.current.performanceMode === 'mobile_eco'
-            ? 1.0
+            ? 0.85
             : isMobileViewport
-              ? 1.5
+              ? 1.0
               : 2;
 
         if (overlayCanvas && cssW > 0 && cssH > 0) {
@@ -1690,7 +1693,7 @@ export function GameplayScreen({
             const adaptiveMult = activeScene ? activeScene.getAdaptiveQualityState().scaleMultiplier : 1.0;
             const dpr = Math.min(
               maxHudDpr,
-              Math.max(0.7, (window.devicePixelRatio || 1) * resScale * adaptiveMult)
+              Math.max(0.6, (window.devicePixelRatio || 1) * resScale * adaptiveMult)
             );
             const targetW = Math.round(cssW * dpr);
             const targetH = Math.round(cssH * dpr);
@@ -1720,10 +1723,12 @@ export function GameplayScreen({
         }
 
         const minimapCanvas = minimapCanvasRef.current;
-        if (minimapCanvas) {
+        minimapFrame += 1;
+        // Minimapa não precisa redesenhar a 60 FPS; a cada 3 frames no celular.
+        if (minimapCanvas && (!isMobileViewport || minimapFrame % 3 === 0)) {
           try {
             const mCssSize = minimapCanvas.clientWidth || 72;
-            const mDpr = Math.min(isMobileViewport ? 1.5 : 2, Math.max(1, window.devicePixelRatio || 1));
+            const mDpr = Math.min(isMobileViewport ? 1 : 2, Math.max(1, window.devicePixelRatio || 1));
             const mTarget = Math.round(mCssSize * mDpr);
             if (minimapCanvas.width !== mTarget || minimapCanvas.height !== mTarget) {
               minimapCanvas.width = mTarget;

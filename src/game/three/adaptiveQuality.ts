@@ -25,19 +25,20 @@ export interface AdaptiveQualityState {
   changed: boolean;
 }
 
-// Heavy-load step-down multipliers (Tier 1 uses 0.85x scale per mobile spec, stepping down to 0.74 / 0.65)
+// Heavy-load step-down multipliers: em aparelho fraco a resolução é o maior
+// custo, então cada tier corta mais (0.8 / 0.68 / 0.58).
 const TIER_RESOLUTION_MULT: Record<AdaptiveTier, number> = {
   0: 1.0,
-  1: 0.85,
-  2: 0.74,
-  3: 0.65,
+  1: 0.8,
+  2: 0.68,
+  3: 0.58,
 };
 
 const TIER_VFX_DENSITY: Record<AdaptiveTier, number> = {
   0: 1.0,
-  1: 0.75,
-  2: 0.55,
-  3: 0.4,
+  1: 0.7,
+  2: 0.5,
+  3: 0.35,
 };
 
 export function computeResponsiveDpr(params: {
@@ -52,37 +53,42 @@ export function computeResponsiveDpr(params: {
   const resolved = resolvePerformancePreset(params.quality);
   const maxDpr =
     resolved === 'mobile_eco'
-      ? 1.0
+      ? 0.9
       : resolved === 'balanced'
-        ? 1.25
+        ? params.isMobileDevice
+          ? 1.1
+          : 1.25
         : params.isMobileDevice
-          ? 1.5
+          ? 1.35
           : 2.0;
-  const baseDpr = Math.max(0.65, (params.devicePixelRatio || 1) * (params.userResolutionScale || 1));
-  const scaled = baseDpr * Math.max(0.55, Math.min(1.0, params.adaptiveScaleMultiplier));
+  const baseDpr = Math.max(0.55, (params.devicePixelRatio || 1) * (params.userResolutionScale || 1));
+  const scaled = baseDpr * Math.max(0.5, Math.min(1.0, params.adaptiveScaleMultiplier));
   // Quantize to 0.05 steps to avoid micro-thrashing render target reallocations
   const quantized = Math.round(scaled * 20) / 20;
-  return Math.min(maxDpr, Math.max(0.65, quantized));
+  return Math.min(maxDpr, Math.max(0.55, quantized));
 }
 
 /**
  * Hysteresis-protected runtime FPS controller for Android & mobile GPUs.
  * Monitors rolling frame time and steps down resolution scale, VFX density, and bloom
- * smoothly whenever average FPS stays below 45 FPS for 3 seconds.
+ * smoothly whenever average FPS stays below 45 FPS for ~1.4 seconds.
  */
 export class AdaptiveMobileScaler {
   private readonly cfg: AdaptiveScalerConfig;
-  private readonly resolvedQuality: PerformancePreset;
+  private resolvedQuality: PerformancePreset;
   private tier: AdaptiveTier = 0;
   private emaFrameMs: number;
   private overBudgetSec = 0;
   private underBudgetSec = 0;
   private cooldownSec = 0;
 
-  // Step down when average FPS < 45 FPS (>= 22.22 ms/frame) sustained for 3.0s
+  // Step down when average FPS < 45 FPS (>= 22.22 ms/frame) sustained for 1.4s.
+  // Antes eram 3s por tier: num aparelho fraco o jogador passava ~6s lento até
+  // o bloom desligar. Lentidão severa (>= 34ms) reage ainda mais rápido.
   private readonly downgradeThresholdMs: number;
   private readonly upgradeThresholdMs: number;
-  private readonly downgradeHoldSec = 3.0;
+  private readonly downgradeHoldSec = 1.4;
+  private readonly severeDowngradeHoldSec = 0.7;
   private readonly upgradeHoldSec = 4.5;
   private readonly transitionCooldownSec = 0.8;
 
@@ -93,6 +99,15 @@ export class AdaptiveMobileScaler {
     this.emaFrameMs = budgetMs;
     this.downgradeThresholdMs = config.targetFps === 30 ? 38.0 : 1000 / 45;
     this.upgradeThresholdMs = config.targetFps === 30 ? 25.0 : 15.2;
+  }
+
+  /** Troca de preset nas configurações no meio da batalha. */
+  public updateQuality(quality: PerformanceSetting): void {
+    this.resolvedQuality = resolvePerformancePreset(quality);
+    this.tier = 0;
+    this.overBudgetSec = 0;
+    this.underBudgetSec = 0;
+    this.cooldownSec = 0;
   }
 
   public getState(changed = false): AdaptiveQualityState {
@@ -106,11 +121,12 @@ export class AdaptiveMobileScaler {
       this.resolvedQuality === 'high' &&
       !this.cfg.isSoftwareGl;
 
-    const allowBloom = canBloom && this.tier < 2;
+    // No celular o bloom é o primeiro a sair (tier 1); no desktop ele aguenta até o tier 2.
+    const allowBloom = canBloom && this.tier < (this.cfg.isMobileDevice ? 1 : 2);
     const allowDynamicShadows = canShadows && this.tier < 2;
     const shadowUpdateInterval = this.tier === 0 ? 1 : this.tier === 1 ? 2 : 3;
     const baseVfxDensity =
-      this.resolvedQuality === 'mobile_eco' ? 0.6 : this.resolvedQuality === 'balanced' ? 0.82 : 1.0;
+      this.resolvedQuality === 'mobile_eco' ? 0.45 : this.resolvedQuality === 'balanced' ? 0.7 : 1.0;
 
     return {
       tier: this.tier,
@@ -146,8 +162,12 @@ export class AdaptiveMobileScaler {
       this.overBudgetSec += clampedDt;
       this.underBudgetSec = 0;
 
-      if (this.overBudgetSec >= this.downgradeHoldSec && this.tier < 3) {
-        this.tier = (this.tier + 1) as AdaptiveTier;
+      const severe = this.emaFrameMs >= 34;
+      const holdSec = severe ? this.severeDowngradeHoldSec : this.downgradeHoldSec;
+      if (this.overBudgetSec >= holdSec && this.tier < 3) {
+        // Lentidão severa pula direto para o tier 2 (sem bloom e resolução bem
+        // menor) em vez de descer um degrau de cada vez sofrendo no caminho.
+        this.tier = (severe && this.tier < 2 ? 2 : this.tier + 1) as AdaptiveTier;
         this.overBudgetSec = 0;
         this.underBudgetSec = 0;
         this.cooldownSec = this.transitionCooldownSec;

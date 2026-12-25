@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdaptiveMobileScaler, computeResponsiveDpr } from '../game/three/adaptiveQuality';
+import { isWeakMobileGpu } from '../game/three/webglCapability';
 
 describe('AdaptiveMobileScaler & Android DPR scaling', () => {
   it('mantém tier 0 nominal sob 60 FPS estáveis e ignora picos isolados curtos', () => {
@@ -43,10 +44,9 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
       tiersObserved.add(lastState.tier);
     }
 
-    expect(tiersObserved.has(1)).toBe(true);
     expect(tiersObserved.has(2)).toBe(true);
     expect(lastState.tier).toBe(3);
-    expect(lastState.scaleMultiplier).toBe(0.65);
+    expect(lastState.scaleMultiplier).toBe(0.58);
     expect(lastState.allowBloom).toBe(false);
     expect(lastState.allowDynamicShadows).toBe(false);
     expect(lastState.shadowUpdateInterval).toBeGreaterThan(1);
@@ -74,8 +74,9 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
     }
     expect(scaler.getState().tier).toBe(throttledTier);
 
-    // ~15 segundos a 80 FPS (12ms) recupera gradualmente para tier 0
-    for (let i = 0; i < 1200; i++) {
+    // ~20 segundos a 80 FPS (12ms) recupera gradualmente para tier 0
+    // (agora a lentidão severa desce até o tier 3, então são 3 degraus de volta)
+    for (let i = 0; i < 1700; i++) {
       scaler.recordFrame(0.012, false);
     }
     expect(scaler.getState().tier).toBe(0);
@@ -115,7 +116,7 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
     }
   });
 
-  it('limita DPR mobile em 1.5x e reduz proporcionalmente sob tier adaptativo', () => {
+  it('limita DPR mobile por preset e reduz proporcionalmente sob tier adaptativo', () => {
     const baseMobile = computeResponsiveDpr({
       devicePixelRatio: 3,
       userResolutionScale: 1.0,
@@ -124,27 +125,66 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
       quality: 'high',
       isSoftwareGl: false,
     });
-    expect(baseMobile).toBe(1.5);
+    expect(baseMobile).toBe(1.35);
 
     const throttledMobile = computeResponsiveDpr({
       devicePixelRatio: 2,
       userResolutionScale: 1.0,
-      adaptiveScaleMultiplier: 0.65,
+      adaptiveScaleMultiplier: 0.58,
       isMobileDevice: true,
       quality: 'balanced',
       isSoftwareGl: false,
     });
-    // 2 * 0.65 = 1.3, mas o teto do preset 'balanced' é 1.25 (maxRecommendedDpr)
-    expect(throttledMobile).toBe(1.25);
+    // 2 * 0.58 = 1.16, mas o teto do 'balanced' no celular é 1.1
+    expect(throttledMobile).toBe(1.1);
 
-    const floorDpr = computeResponsiveDpr({
-      devicePixelRatio: 1,
-      userResolutionScale: 0.75,
-      adaptiveScaleMultiplier: 0.65,
+    const ecoMobile = computeResponsiveDpr({
+      devicePixelRatio: 2.75,
+      userResolutionScale: 1.0,
+      adaptiveScaleMultiplier: 1.0,
       isMobileDevice: true,
       quality: 'mobile_eco',
       isSoftwareGl: false,
     });
-    expect(floorDpr).toBe(0.65);
+    expect(ecoMobile).toBe(0.9);
+
+    const floorDpr = computeResponsiveDpr({
+      devicePixelRatio: 1,
+      userResolutionScale: 0.75,
+      adaptiveScaleMultiplier: 0.58,
+      isMobileDevice: true,
+      quality: 'mobile_eco',
+      isSoftwareGl: false,
+    });
+    expect(floorDpr).toBe(0.55);
+  });
+
+  it('reconhece GPU de entrada do Galaxy A25 (Mali-G68) como fraca', () => {
+    expect(isWeakMobileGpu('Mali-G68')).toBe(true);
+    expect(isWeakMobileGpu('ANGLE (ARM, Mali-G68, OpenGL ES 3.2)')).toBe(true);
+    expect(isWeakMobileGpu('Adreno (TM) 619')).toBe(true);
+    expect(isWeakMobileGpu('Adreno (TM) 730')).toBe(false);
+    expect(isWeakMobileGpu('Mali-G710')).toBe(false);
+    expect(isWeakMobileGpu('')).toBe(false);
+  });
+
+  it('reage rápido à lentidão severa: bloom fora e tier 2 em ~1s no celular', () => {
+    const scaler = new AdaptiveMobileScaler({
+      quality: 'balanced',
+      targetFps: 60,
+      userBloomEnabled: true,
+      userShadowsEnabled: false,
+      isSoftwareGl: false,
+      isMobileDevice: true,
+    });
+
+    // ~1 segundo a 25 FPS (40ms/frame)
+    let state = scaler.getState();
+    for (let i = 0; i < 25; i++) {
+      state = scaler.recordFrame(0.04, false);
+    }
+    expect(state.tier).toBeGreaterThanOrEqual(2);
+    expect(state.allowBloom).toBe(false);
+    expect(state.scaleMultiplier).toBeLessThanOrEqual(0.68);
   });
 });

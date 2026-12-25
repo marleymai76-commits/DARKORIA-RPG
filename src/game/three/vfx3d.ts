@@ -418,8 +418,8 @@ export class VfxManager3D {
     textures: ProceduralTexturePack,
     quality: 'high' | 'balanced' | 'mobile_eco'
   ) {
-    this.maxParticles = quality === 'mobile_eco' ? 160 : quality === 'balanced' ? 260 : 380;
-    this.maxSmoke = quality === 'mobile_eco' ? 56 : quality === 'balanced' ? 96 : 140;
+    this.maxParticles = quality === 'mobile_eco' ? 110 : quality === 'balanced' ? 200 : 380;
+    this.maxSmoke = quality === 'mobile_eco' ? 40 : quality === 'balanced' ? 72 : 140;
 
     // 1. Shared Projectile Geometries (Arrowhead, Arcane Orb, Dagger, Motion Cone, Crossed Glowing Tail Ribbon)
     this.arrowGeo = this.trackGeo(new THREE.ConeGeometry(0.115, 0.88, 6));

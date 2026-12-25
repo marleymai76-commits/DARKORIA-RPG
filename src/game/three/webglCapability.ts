@@ -16,6 +16,16 @@ export interface DeviceHardwareProfile {
 
 let cachedHardwareProfile: DeviceHardwareProfile | null = null;
 
+/**
+ * GPUs móveis de entrada que não sustentam bloom/AA na batalha (ex.: Mali-G68
+ * do Galaxy A25). No preset 'auto' elas resolvem para 'mobile_eco'.
+ */
+export function isWeakMobileGpu(rendererName: string): boolean {
+  return /Mali-(4\d\d|T\d\d\d|G3\d|G51|G52|G57|G6[678])|Adreno\s*\(TM\)?\s*(3\d\d|4\d\d|50\d|51\d|530|610|612|613|615|616|619)|PowerVR|IMG |Vivante|VideoCore|Tegra/i.test(
+    rendererName || ''
+  );
+}
+
 function probeDeviceHardware(): DeviceHardwareProfile {
   if (cachedHardwareProfile) {
     return cachedHardwareProfile;
@@ -71,14 +81,13 @@ function probeDeviceHardware(): DeviceHardwareProfile {
     }
   }
 
-  const isWeakGpu =
-    isSoftwareGl ||
-    /Mali-(4\d\d|T\d\d\d|G3\d|G51|G52|G57)|Adreno\s*\(TM\)?\s*(3\d\d|4\d\d|50\d|51\d|530|610|612|615|616)|PowerVR|IMG |Vivante|VideoCore|Tegra/i.test(
-      rendererName
-    );
+  // Mali-G66/G67/G68 (Ex.: Galaxy A25, Exynos 1280) e Adreno 613/619 são GPUs de
+  // entrada: com bloom + AA + muitas luzes a batalha fica lenta, então no 'auto'
+  // elas caem no preset econômico (o jogador pode subir manualmente nas opções).
+  const isWeakGpu = isSoftwareGl || isWeakMobileGpu(rendererName);
   const isMidGpu =
     !isWeakGpu &&
-    /Mali-G(6\d|7[1-8])|Adreno\s*\(TM\)?\s*(618|619|620|630|640|642|650|660)|Apple A1[0-4]/i.test(
+    /Mali-G(6[0-5]|7[1-8])|Adreno\s*\(TM\)?\s*(618|620|630|640|642|650|660)|Apple A1[0-4]/i.test(
       rendererName
     );
   const isFlagshipGpu =
@@ -108,8 +117,8 @@ function probeDeviceHardware(): DeviceHardwareProfile {
 
   const isLowEndMobile = isMobile && tier === 'mobile_eco';
   const maxRecommendedDpr =
-    tier === 'mobile_eco' ? 1.0 : tier === 'balanced' ? 1.25 : isMobile ? 1.5 : 2.0;
-  const vfxBudgetScale = tier === 'mobile_eco' ? 0.55 : tier === 'balanced' ? 0.8 : 1.0;
+    tier === 'mobile_eco' ? 0.9 : tier === 'balanced' ? (isMobile ? 1.1 : 1.25) : isMobile ? 1.35 : 2.0;
+  const vfxBudgetScale = tier === 'mobile_eco' ? 0.45 : tier === 'balanced' ? 0.7 : 1.0;
 
   cachedHardwareProfile = {
     tier,
