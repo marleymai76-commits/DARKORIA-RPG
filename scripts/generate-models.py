@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Nota: src/assets/.gitkeep mantém o pathspec do workflow gerar-assets válido
-# (sem ele, o git add do passo de commit falha e os .glb não são publicados).
 """
 Gerador procedural dos modelos .glb do DARKORIA (V3: PBR realista).
 
@@ -580,15 +578,15 @@ def _encode(img_array, fmt="JPEG", quality=82):
 
 def _scales_height(size):
     """Padrão de escamas sobrepostas (fileiras deslocadas) tileável."""
-    rows, cols = 8, 8
+    rows, cols = 6, 6
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     rh, cw = size / rows, size / cols
     row = np.floor(yy / rh)
     x = (xx + (row % 2) * cw / 2) % size
     fx = (x % cw) / cw - 0.5
     fy = (yy % rh) / rh
-    d = np.sqrt((fx * 1.6) ** 2 + ((fy - 0.15) * 1.15) ** 2)
-    return np.clip(1.0 - d, 0, 1) ** 1.4
+    d = np.sqrt((fx * 1.35) ** 2 + ((fy - 0.05) * 0.95) ** 2)
+    return np.clip(1.0 - d, 0, 1) ** 1.1
 
 
 def _membrane_height(size, rng):
@@ -607,9 +605,9 @@ TEX_KINDS = {
     "leather":  dict(rough=0.72, metal=0.0, normal=1.6),
     "metal":    dict(rough=0.34, metal=0.92, normal=1.1),
     "hair":     dict(rough=0.62, metal=0.0, normal=1.8),
-    "scales":   dict(rough=0.46, metal=0.08, normal=3.2),
+    "scales":   dict(rough=0.42, metal=0.10, normal=1.9),
     "belly":    dict(rough=0.68, metal=0.0, normal=1.4),
-    "membrane": dict(rough=0.58, metal=0.0, normal=1.2, alpha=True),
+    "membrane": dict(rough=0.50, metal=0.0, normal=0.9, alpha=True),
     "wood":     dict(rough=0.82, metal=0.0, normal=1.3),
     "bone":     dict(rough=0.5, metal=0.0, normal=0.9),
     "crystal":  dict(rough=0.22, metal=0.1, normal=1.0),
@@ -632,7 +630,7 @@ def texture_set(kind):
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     if kind == "scales":
         height = _scales_height(size)
-        detail = 0.55 + 0.45 * height
+        detail = 0.74 + 0.26 * height
         detail *= 0.88 + 0.24 * _fbm(rng, size, (8, 32, 64))
         rough = cfg["rough"] + 0.28 * (1 - height)
     elif kind == "membrane":
@@ -950,13 +948,15 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
     Mesmos nós, sockets, alturas e animações da V1.
     """
     m = Model(name)
-    b = bulk
+    b = min(1.30, bulk * 1.10)  # V4: silhueta heroica, sem membros finos
     m.mat("skin", pal["skin"], tex="skin")
-    m.mat("primary", pal["primary"], tex="metal")
-    m.mat("secondary", pal["secondary"], tex="leather")
-    m.mat("accent", pal["accent"], tex="metal")
-    m.mat("dark", pal["dark"], tex="leather")
-    m.mat("metal", pal["metal"], tex="metal")
+    # V4: metalness moderado + roughness menor p/ a armadura escura
+    # não virar silhueta preta na iluminação avermelhada do lobby.
+    m.mat("primary", pal["primary"], tex="metal", rough=0.42, metal=0.55)
+    m.mat("secondary", pal["secondary"], tex="leather", rough=0.58, metal=0.18)
+    m.mat("accent", pal["accent"], tex="metal", rough=0.38, metal=0.6)
+    m.mat("dark", pal["dark"], tex="leather", rough=0.62, metal=0.12)
+    m.mat("metal", pal["metal"], tex="metal", rough=0.32, metal=0.75)
     m.mat("emissive", pal["emissive"], tex="crystal",
           emissive=pal["emissive"])
     m.mat("eye_white", "#F5F0E8", rough=0.18)
@@ -1010,13 +1010,19 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
 
     # --- tronco: cintura estreita, peito largo, peitoral arredondado ------
     spine = hips.add_child(Node("Spine", t=(0, 0.14, 0)))
-    spine.add("primary", ecyl(0.155 * b, 0.105, 0.175 * b, 0.115, 0.22))
+    spine.add("secondary", xf(ecyl(0.158 * b, 0.106, 0.172 * b, 0.112, 0.34), t=(0, -0.12, 0)))
     spine2 = spine.add_child(Node("Spine2", t=(0, 0.20, 0)))
-    spine2.add("primary", xf(ecyl(0.160 * b, 0.108, 0.195 * b, 0.122, 0.34),
+    spine2.add("primary", xf(ecyl(0.166 * b, 0.110, 0.202 * b, 0.126, 0.34),
                              t=(0, -0.04, 0)))
+    # couraça frontal contínua (V4): peito largo afunilando p/ cintura,
+    # sem faixas horizontais que liam como costelas no lobby.
+    spine2.add("primary", xf(ellipsoid(0.162 * b, 0.235, 0.072),
+                             t=(0, 0.10, 0.062)))
     for s in (1, -1):                                          # peitorais
-        spine2.add("primary", xf(ellipsoid(0.085 * b, 0.085, 0.028),
-                                 t=(s * 0.080 * b, 0.17, 0.095)))
+        spine2.add("primary", xf(ellipsoid(0.092 * b, 0.095, 0.045),
+                                 t=(s * 0.082 * b, 0.185, 0.098)))
+    spine2.add("accent", xf(ellipsoid(0.016, 0.20, 0.020),
+                            t=(0, 0.08, 0.128)))              # crista central
     spine2.add("dark", xf(ecyl(0.185 * b, 0.118, 0.205 * b, 0.128, 0.05,
                                cap_bottom=False), t=(0, 0.26, 0)))  # gola
     spine2.add("emissive", xf(ecyl(0.207 * b, 0.130, 0.207 * b, 0.130, 0.012,
@@ -1024,9 +1030,9 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
                               t=(0, 0.295, 0)))  # fio luminoso da gola
     spine2.add("dark", xf(ellipsoid(0.16 * b, 0.05, 0.10),
                           t=(0, 0.315, -0.01)))               # trapézio
-    for i in range(3):  # placas do abdômen
-        spine.add("primary", xf(ellipsoid(0.105 * b, 0.032, 0.030),
-                                t=(0, 0.045 + 0.062 * i, 0.095)))
+    # abdômen liso sob a couraça (sem placas segmentadas)
+    spine.add("primary", xf(ellipsoid(0.135 * b, 0.13, 0.055),
+                            t=(0, 0.10, 0.062)))
     if emblem:
         spine2.add("emissive", xf(ellipsoid(0.022, 0.045, 0.014),
                                   t=(0, 0.15, 0.135)))
@@ -1053,50 +1059,55 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
 
     # --- cabeça e rosto -----------------------------------------------------
     head = spine2.add_child(Node("Head", t=(0, 0.34, 0)))
-    head.add("skin", xf(cyl(0.052, 0.058, 0.13, seg=8), t=(0, -0.06, 0)))
-    head.add("skin", xf(ellipsoid(0.108, 0.135, 0.115), t=(0, 0.13, 0.005)))
-    head.add("skin", xf(ellipsoid(0.082, 0.075, 0.085), t=(0, 0.05, 0.03)))
-    head.add("skin", xf(ellipsoid(0.055, 0.045, 0.05), t=(0, 0.005, 0.055)))
+    head.add("skin", xf(cyl(0.064, 0.070, 0.15, seg=10), t=(0, -0.06, 0)))
+    head.add("skin", xf(ellipsoid(0.126, 0.152, 0.132), t=(0, 0.14, 0.005)))
+    head.add("skin", xf(ellipsoid(0.096, 0.086, 0.098), t=(0, 0.055, 0.032)))
+    head.add("skin", xf(ellipsoid(0.064, 0.052, 0.058), t=(0, 0.008, 0.062)))
     # nariz com ponte, ponta e narinas
-    head.add("skin", xf(ellipsoid(0.013, 0.038, 0.022), t=(0, 0.122, 0.102),
+    head.add("skin", xf(ellipsoid(0.013, 0.038, 0.022), t=(0, 0.132, 0.118),
                         rot=(18, 0, 0)))
-    head.add("skin", xf(ellipsoid(0.019, 0.015, 0.018), t=(0, 0.084, 0.116)))
+    head.add("skin", xf(ellipsoid(0.019, 0.015, 0.018), t=(0, 0.090, 0.134)))
     for s in (1, -1):
         head.add("skin", xf(ellipsoid(0.026, 0.018, 0.016),
-                            t=(s * 0.058, 0.098, 0.078)))     # maçãs do rosto
+                            t=(s * 0.068, 0.105, 0.090)))     # maçãs do rosto
         head.add("skin", xf(ellipsoid(0.028, 0.042, 0.028),
-                            t=(s * 0.072, 0.03, 0.028)))      # mandíbula
+                            t=(s * 0.084, 0.035, 0.032)))      # mandíbula
         # olho: branco, íris, pupila e brilho
         head.add("eye_white", xf(ellipsoid(0.018, 0.012, 0.011),
-                                 t=(s * 0.042, 0.150, 0.105)))
+                                 t=(s * 0.049, 0.162, 0.122)))
         head.add("iris", xf(ellipsoid(0.009, 0.009, 0.007),
-                            t=(s * 0.042, 0.150, 0.116)))
+                            t=(s * 0.049, 0.162, 0.134)))
         head.add("dark", xf(ellipsoid(0.0055, 0.0055, 0.005),
-                            t=(s * 0.042, 0.150, 0.122)))
+                            t=(s * 0.049, 0.162, 0.141)))
         head.add("eye_white", xf(sphere(0.0035, 14, 10),
-                                 t=(s * 0.038, 0.157, 0.124)))
+                                 t=(s * 0.045, 0.170, 0.143)))
         # pálpebra superior e sobrancelha volumétrica
         head.add("skin", xf(ellipsoid(0.024, 0.008, 0.012),
-                            t=(s * 0.042, 0.164, 0.104), rot=(0, s * 10, 0)))
+                            t=(s * 0.049, 0.177, 0.121), rot=(0, s * 10, 0)))
         head.add("dark", xf(ellipsoid(0.026, 0.007, 0.010),
-                            t=(s * 0.044, 0.182, 0.106),
+                            t=(s * 0.051, 0.197, 0.123),
                             rot=(0, s * 12, -s * 10)))
         head.add("skin", xf(ellipsoid(0.016, 0.034, 0.026),
-                            t=(s * 0.107, 0.125, 0.0)))        # orelhas
+                            t=(s * 0.124, 0.135, 0.0)))        # orelhas
         head.add("skin", xf(ellipsoid(0.008, 0.018, 0.012),
-                            t=(s * 0.114, 0.125, 0.004)))
+                            t=(s * 0.132, 0.135, 0.004)))
     # lábios
-    head.add("lips", xf(ellipsoid(0.026, 0.008, 0.012), t=(0, 0.058, 0.104)))
-    head.add("lips", xf(ellipsoid(0.022, 0.009, 0.012), t=(0, 0.044, 0.102)))
+    head.add("lips", xf(ellipsoid(0.026, 0.008, 0.012), t=(0, 0.064, 0.121)))
+    head.add("lips", xf(ellipsoid(0.022, 0.009, 0.012), t=(0, 0.049, 0.119)))
     head.add_child(Node("helm", t=(0, 0.14, 0)))
     if hair:  # calota atrás/topo + mechas laterais, rosto livre
-        head.add("hair", xf(ellipsoid(0.114, 0.115, 0.117),
-                            t=(0, 0.185, -0.042)))
+        head.add("hair", xf(ellipsoid(0.133, 0.132, 0.135),
+                            t=(0, 0.20, -0.048)))
         for s in (1, -1):
-            head.add("hair", xf(ellipsoid(0.028, 0.085, 0.045),
-                                t=(s * 0.104, 0.13, -0.025)))
-        head.add("hair", xf(ellipsoid(0.10, 0.045, 0.05),
-                            t=(0, 0.245, 0.045)))              # franja
+            head.add("hair", xf(ellipsoid(0.036, 0.13, 0.055),
+                                t=(s * 0.122, 0.10, -0.02)))
+            # mecha longa caindo sobre o ombro/peito (visível de frente)
+            head.add("hair", tube(
+                [(s * 0.115, 0.22, 0.03), (s * 0.135, 0.02, 0.055),
+                 (s * 0.125, -0.22, 0.075), (s * 0.105, -0.40, 0.085)],
+                [0.034, 0.038, 0.030, 0.014], seg=8))
+        head.add("hair", xf(ellipsoid(0.115, 0.052, 0.058),
+                            t=(0, 0.268, 0.052)))              # franja
         for i in range(9):  # mechas volumétricas sobre a calota
             a = -1.15 + 0.29 * i
             pts = [(0.085 * math.sin(a), 0.265, 0.055 * math.cos(a) - 0.01),
@@ -1128,14 +1139,13 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
     # --- braços: ombro em camadas, bíceps, antebraço com braçal -----------
     for side, s in (("Left", 1), ("Right", -1)):
         arm = spine2.add_child(Node(f"{side}Arm",
-                                    t=(s * 0.225 * b, 0.235, 0),
+                                    t=(s * 0.242 * b, 0.235, 0),
                                     rot=(-3, 0, s * 8)))
-        arm.add("primary", limb(0.074 * b, 0.054 * b, 0.30))
-        arm.add("primary", xf(ellipsoid(0.075 * b, 0.11, 0.075 * b),
-                              t=(s * 0.012, -0.11, 0.01)))    # bíceps
+        arm.add("primary", limb(0.092 * b, 0.066 * b, 0.30))
+        arm.add("primary", xf(ellipsoid(0.088 * b, 0.13, 0.088 * b),
+                              t=(s * 0.012, -0.12, 0.01)))    # bíceps
         pauldron_mat = "metal" if pauldrons > 1.15 else "primary"
-        for i, (dy, sc) in enumerate(((0.035, 1.0), (-0.035, 0.88),
-                                      (-0.095, 0.74))):
+        for i, (dy, sc) in enumerate(((0.035, 1.0), (-0.030, 0.90))):
             arm.add(pauldron_mat if i == 0 else "secondary",
                     xf(ellipsoid(0.088 * b * pauldrons * sc,
                                   0.062 * pauldrons * sc,
@@ -1145,16 +1155,16 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
                                t=(s * 0.085 * b * pauldrons, 0.055, 0.055)))
         fore = arm.add_child(Node(f"{side}ForeArm", t=(0, -0.30, 0),
                                   rot=(-8, 0, 0)))
-        fore.add("primary", xf(sphere(0.052 * b, 14, 10), t=(0, -0.01, 0)))
-        fore.add("primary", limb(0.058 * b, 0.044 * b, 0.27))
-        fore.add("metal", xf(ecyl(0.050 * b, 0.050 * b, 0.060 * b,
-                                  0.060 * b, 0.16, cap_bottom=False),
+        fore.add("primary", xf(sphere(0.064 * b, 14, 10), t=(0, -0.01, 0)))
+        fore.add("primary", limb(0.072 * b, 0.052 * b, 0.27))
+        fore.add("metal", xf(ecyl(0.058 * b, 0.058 * b, 0.070 * b,
+                                  0.070 * b, 0.16, cap_bottom=False),
                              t=(0, -0.25, 0), rot=(180, 0, 0)))  # braçal
         fore.add("accent", xf(cyl(0.054 * b, 0.054 * b, 0.025, seg=8,
                                   cap_top=False, cap_bottom=False),
                               t=(0, -0.245, 0)))
         hand = fore.add_child(Node(f"{side}Hand", t=(0, -0.27, 0)))
-        hand.add("skin", xf(ellipsoid(0.040, 0.065, 0.032),
+        hand.add("skin", xf(ellipsoid(0.047, 0.075, 0.038),
                             t=(0, -0.045, 0.005)))
         for fi in range(4):                                    # dedos
             hand.add("skin", xf(cyl(0.0095, 0.008, 0.055, seg=8),
@@ -1171,14 +1181,14 @@ def build_humanoid(name, pal, bulk=1.0, cape=None, hood=None, hair=None,
     # --- pernas: coxa musculosa, joelho, canela, bota com ponta -----------
     for side, s in (("Left", 1), ("Right", -1)):
         thigh = hips.add_child(Node(f"{side}UpLeg", t=(s * 0.105 * b, -0.06, 0)))
-        thigh.add("primary", limb(0.100 * b, 0.066 * b, 0.44))
-        thigh.add("primary", xf(ellipsoid(0.082 * b, 0.17, 0.088 * b),
+        thigh.add("primary", limb(0.118 * b, 0.078 * b, 0.44))
+        thigh.add("primary", xf(ellipsoid(0.098 * b, 0.19, 0.102 * b),
                                   t=(0, -0.16, 0.02)))
         shin = thigh.add_child(Node(f"{side}Leg", t=(0, -0.44, 0)))
         shin.add("primary", xf(ellipsoid(0.058 * b, 0.058, 0.045),
                                t=(0, -0.015, 0.032)))          # joelheira
-        shin.add("dark", limb(0.070 * b, 0.048 * b, 0.37))
-        shin.add("dark", xf(ellipsoid(0.058 * b, 0.12, 0.065),
+        shin.add("dark", limb(0.084 * b, 0.056 * b, 0.37))
+        shin.add("dark", xf(ellipsoid(0.070 * b, 0.14, 0.078),
                             t=(0, -0.13, -0.02)))              # panturrilha
         shin.add("primary", xf(ellipsoid(0.052 * b, 0.14, 0.026),
                                t=(0, -0.19, 0.048)))          # greva
@@ -1403,14 +1413,14 @@ def add_bow(m, sock):
     pts, radii = [], []
     for i in range(13):
         t = -1 + 2 * i / 12
-        pts.append((0, 0.78 * t, 0.20 * (1 - t * t) - 0.20))
-        radii.append(0.013 + 0.011 * (1 - abs(t)))
+        pts.append((0, 0.92 * t, 0.24 * (1 - t * t) - 0.24))
+        radii.append(0.017 + 0.014 * (1 - abs(t)))
     sock.add("wood", tube(pts, radii, seg=8))
-    sock.add("accent", tube([(0, -0.78, -0.20), (0, 0.78, -0.20)],
+    sock.add("emissive", tube([(0, -0.92, -0.24), (0, 0.92, -0.24)],
                             [0.0035, 0.0035], seg=8))  # corda
     sock.add("dark", xf(cyl(0.024, 0.024, 0.14, seg=8), t=(0, -0.07, 0)))
     for s in (1, -1):  # pontas reforçadas
-        sock.add("emissive", xf(sphere(0.020, 14, 10), t=(0, s * 0.78, -0.20)))
+        sock.add("emissive", xf(sphere(0.026, 14, 10), t=(0, s * 0.92, -0.24)))
 
 
 def add_shield(m, sock, w=0.48, h=0.64, round_=False):
@@ -1434,10 +1444,10 @@ def add_shield(m, sock, w=0.48, h=0.64, round_=False):
 
 def add_circlet(m, helm, r=0.132):
     _extra_mats(m)
-    pts = [(r * math.sin(2 * math.pi * i / 16), 0.055,
+    pts = [(r * math.sin(2 * math.pi * i / 16), 0.085,
             r * math.cos(2 * math.pi * i / 16)) for i in range(17)]
-    helm.add("gold", tube(pts, [0.014] * 17, seg=8, cap_ends=False))
-    helm.add("emissive", xf(sphere(0.026, 14, 10), t=(0, 0.055, r)))
+    helm.add("gold", tube(pts, [0.008] * 17, seg=8, cap_ends=False))
+    helm.add("emissive", xf(sphere(0.020, 14, 10), t=(0, 0.085, r)))
 
 
 # --------------------------------------------------------------------------
@@ -1447,7 +1457,7 @@ def add_circlet(m, helm, r=0.132):
 def hero_kael():
     m = build_humanoid(
         "kael",
-        dict(skin="#D9A67C", primary="#1B1B20", secondary="#2A1418",
+        dict(skin="#D9A67C", primary="#33333D", secondary="#452028",
              accent="#8F1D22", dark="#101013", metal="#3A3A42",
              emissive="#FF2A1E", iris="#7A1610", glow_eyes=True),
         bulk=1.02, cape="#17171C", hair="#17120E", skirt=True,
@@ -1486,19 +1496,20 @@ def hero_lunara():
     # roxo luminoso, gema no peito, capa roxa, orelhas élficas.
     m = build_humanoid(
         "lunara",
-        dict(skin="#EBC39E", primary="#1E1626", secondary="#2A1B3D",
-             accent="#7B3FA8", dark="#120D1A", metal="#6E5A8C",
+        dict(skin="#EBC39E", primary="#3A2A52", secondary="#4A2F6B",
+             accent="#9B5BD6", dark="#241838", metal="#9A86BC",
              emissive="#C05CFF", iris="#7A3FD1"),
-        bulk=0.88, cape="#2A1440", hair="#6D28B8",
-        pauldrons=0.8, emblem=True)  # emblem = gema luminosa no peito
+        bulk=0.95, cape="#3D1E5E", hair="#6D28B8",
+        pauldrons=1.0, emblem=True)  # emblem = gema luminosa no peito
     _extra_mats(m)
-    add_bow(m, m.find("weapon_l"))
+    bow_sock = m.find("weapon_l"); bow_sock.rot = (0, 78, 0)
+    add_bow(m, bow_sock)
     head = m.find("Head")  # cabelo longo roxo + orelhas élficas pontudas
-    head.add("hair", xf(ellipsoid(0.095, 0.30, 0.045), t=(0, -0.10, -0.135),
+    head.add("hair", xf(ellipsoid(0.115, 0.38, 0.055), t=(0, -0.16, -0.150),
                         rot=(5, 0, 0)))
     for sd in (1, -1):
-        head.add("skin", xf(cone(0.022, 0.11, seg=8),
-                            t=(sd * 0.115, 0.135, -0.01),
+        head.add("skin", xf(cone(0.026, 0.14, seg=8),
+                            t=(sd * 0.135, 0.150, -0.01),
                             rot=(0, 0, -sd * 68)))
     spine2 = m.find("Spine2")  # aljava com flechas
     spine2.add("dark", xf(cyl(0.055, 0.065, 0.42, seg=8, cap_top=False),
@@ -1509,14 +1520,20 @@ def hero_lunara():
         spine2.add("emissive", xf(cone(0.022, 0.07, seg=8),
                                   t=(0.13 + dx, 0.42, -0.285),
                                   rot=(14, 0, -10)))
-    add_circlet(m, m.find("helm"), r=0.126)
+    hips = m.find("Hips")  # tabardo frontal roxo com runas (referência)
+    hips.add("secondary", xf(tbox(0.055, 0.016, 0.085, 0.016, 0.44),
+                             t=(0, -0.44, 0.140), rot=(4, 0, 0)))
+    for i in range(3):
+        hips.add("emissive", xf(ellipsoid(0.016, 0.026, 0.008),
+                                t=(0, -0.16 - 0.15 * i, 0.150)))
+    add_circlet(m, m.find("helm"), r=0.145)
     return m
 
 
 def hero_morvan():
     m = build_humanoid(
         "morvan",
-        dict(skin="#CFA87F", primary="#221631", secondary="#2E1B45",
+        dict(skin="#CFA87F", primary="#3A2854", secondary="#4A2F6B",
              accent="#6D3FA8", dark="#160D24", metal="#7E6AA8",
              emissive="#B46CFF", glow_eyes=True, iris="#7A3FD1"),
         bulk=0.95, hood="#241538", robe="#2E1B45", pauldrons=0.9,
@@ -1540,7 +1557,7 @@ def hero_ryker():
     # Referência: assassino de preto e carmesim, adagas com brilho vermelho.
     m = build_humanoid(
         "ryker",
-        dict(skin="#BE8459", primary="#1A1518", secondary="#3D1220",
+        dict(skin="#BE8459", primary="#322A30", secondary="#5A1E30",
              accent="#8F1D2E", dark="#0F0C0E", metal="#5E565E",
              emissive="#FF2A3C", glow_eyes=True, iris="#8C2A14"),
         bulk=0.86, hood="#1E1A18", pauldrons=0.75)
@@ -1564,7 +1581,7 @@ def hero_theron():
     # Referência: paladino de armadura preta e dourada, capa vinho, escudo dourado.
     m = build_humanoid(
         "theron",
-        dict(skin="#A9744A", primary="#1E1B22", secondary="#4A1420",
+        dict(skin="#A9744A", primary="#38323F", secondary="#66202F",
              accent="#A87F2F", dark="#141218", metal="#B08A3E",
              emissive="#FFD97A", iris="#5A3A14"),
         bulk=1.28, cape="#5A1622", skirt=True, pauldrons=1.28, emblem=True)
@@ -1731,24 +1748,24 @@ def npc_aliado():
 # --------------------------------------------------------------------------
 
 DRAGONS = {
-    "ignar": dict(body="#33100F", belly="#8A4A2A", membrane="#33100F",
-                  accent="#F97316", dark="#292524", horn="curved",
+    "ignar": dict(body="#4A1710", belly="#B06A35", membrane="#8A2E14",
+                  accent="#FF7A1A", eye="#FFB020", dark="#2B1B14", horn="curved",
                   spike="#F97316", spike_emissive=True, crest="fin",
                   tail_tip="spade"),
-    "glacius": dict(body="#243C4C", belly="#B9CBD6", membrane="#5E7E94",
-                    accent="#E0F2FE", dark="#075985", horn="crystal",
+    "glacius": dict(body="#3D6478", belly="#DCEEF5", membrane="#A8CFE0",
+                    accent="#BFF1FF", eye="#38BDF8", dark="#0E4A66", horn="crystal",
                     spike="#A5F3FC", spike_emissive=True, crest="crystal",
                     tail_tip="crystal"),
-    "noxar": dict(body="#171021", belly="#4A3568", membrane="#170E28",
-                  accent="#A855F7", dark="#12081F", horn="long",
+    "noxar": dict(body="#2A1B3D", belly="#5E4485", membrane="#452A6E",
+                  accent="#C084FC", eye="#D8B4FE", dark="#170B28", horn="long",
                   spike="#1E1033", spike_emissive=False, crest="spikes",
                   tail_tip="spade"),
-    "sylvara": dict(body="#172E1D", belly="#7A8A5A", membrane="#16291A",
-                    accent="#F9A8D4", dark="#3F2A14", horn="branch",
+    "sylvara": dict(body="#24482B", belly="#93A86B", membrane="#35663A",
+                    accent="#F9A8D4", eye="#A3E635", dark="#3F2A14", horn="branch",
                     spike="#22C55E", spike_emissive=False, crest="leaves",
                     tail_tip="leaf"),
-    "aetherion": dict(body="#6E6858", belly="#D8C9A3", membrane="#B8A67E",
-                      accent="#F59E0B", dark="#92400E", horn="curved",
+    "aetherion": dict(body="#9A8B62", belly="#F0E2BC", membrane="#DEC48F",
+                      accent="#FFB020", eye="#FFD34D", dark="#6B4A1F", horn="curved",
                       spike="#FBBF24", spike_emissive=True, crest="fin",
                       tail_tip="fin", halo=True),
 }
@@ -1768,9 +1785,9 @@ def _wing(m, spine, side, kw):
     """Asa V2: levantada em diedro, braço musculoso, membrana recortada
     em leque com dedos curvos. Wing{side}1 > Wing{side}2."""
     s = 1 if side == "L" else -1
-    l1, l2 = 0.78 * kw, 0.92 * kw
-    w1 = spine.add_child(Node(f"Wing{side}1", t=(s * 0.28, 0.32, 0.30),
-                              rot=(0, s * 8, s * 30)))
+    l1, l2 = 0.98 * kw, 1.18 * kw
+    w1 = spine.add_child(Node(f"Wing{side}1", t=(s * 0.24, 0.30, 0.34),
+                              rot=(0, s * 6, s * 44)))
     w1.add("body", xf(ellipsoid(0.13, 0.11, 0.14), t=(s * 0.04, 0, 0)))
     w1.add("body", xf(cyl(0.085, 0.048, l1, seg=8), rot=(0, 0, -s * 90)))
     w1.add("body", xf(ellipsoid(0.30 * kw, 0.055, 0.075),
@@ -1778,18 +1795,18 @@ def _wing(m, spine, side, kw):
     # membrana interna em leque (borda de fuga com recortes)
     sh = (0, -0.015, 0.05)
     el = (s * l1, -0.015, 0.0)
-    trail = [(s * 0.60 * kw, -0.05, -0.52 * kw),
-             (s * 0.40 * kw, -0.06, -0.72 * kw),
-             (s * 0.18 * kw, -0.06, -0.80 * kw),
-             (s * 0.01, -0.05, -0.62 * kw)]
+    trail = [(s * 0.74 * kw, -0.05, -0.58 * kw),
+             (s * 0.52 * kw, -0.07, -0.86 * kw),
+             (s * 0.28 * kw, -0.07, -1.02 * kw),
+             (s * 0.02, -0.05, -0.78 * kw)]
     pts = [el] + trail
     for i in range(len(pts) - 1):
         a, b, c = sh, pts[i], pts[i + 1]
         w1.add("membrane", tri(a, b, c) if s > 0 else tri(a, c, b))
-    for p in trail[1:3]:  # nervuras
-        w1.add("body", tube([(s * 0.05, -0.01, 0.02),
-                             (p[0] * 0.55, -0.03, p[2] * 0.55), p],
-                            [0.020, 0.014, 0.007], seg=8))
+    for p in trail:  # dedos escuros ate a borda recortada
+        w1.add("dark", tube([(s * 0.04, -0.005, 0.03),
+                             (p[0] * 0.55, -0.025, p[2] * 0.55), p],
+                            [0.024, 0.016, 0.007], seg=8))
     w2 = w1.add_child(Node(f"Wing{side}2", t=(s * l1, 0, 0),
                            rot=(0, s * 14, -s * 16)))
     w2.add("body", xf(ellipsoid(0.075, 0.065, 0.08)))
@@ -1797,44 +1814,44 @@ def _wing(m, spine, side, kw):
     w2.add("dark", xf(cone(0.030, 0.16, seg=8), t=(0, 0.02, 0.04),
                       rot=(62, 0, 0)))  # garra do cotovelo
     tip = (s * l2, -0.01, -0.05 * kw)
-    trail2 = [(s * 0.72 * kw, -0.04, -0.40 * kw),
-              (s * 0.50 * kw, -0.05, -0.62 * kw),
-              (s * 0.26 * kw, -0.05, -0.74 * kw),
-              (s * 0.03, -0.05, -0.66 * kw)]
+    trail2 = [(s * 0.90 * kw, -0.04, -0.46 * kw),
+              (s * 0.64 * kw, -0.06, -0.76 * kw),
+              (s * 0.36 * kw, -0.06, -0.92 * kw),
+              (s * 0.04, -0.05, -0.80 * kw)]
     pts2 = [tip] + trail2
     for i in range(len(pts2) - 1):
         a, b, c = (0, -0.015, 0), pts2[i], pts2[i + 1]
         w2.add("membrane", tri(a, b, c) if s > 0 else tri(a, c, b))
-    for p in trail2:  # dedos curvos até a borda
-        w2.add("body", tube([(0, 0, 0),
+    for p in trail2:  # dedos curvos escuros até a borda
+        w2.add("dark", tube([(0, 0.005, 0),
                              (p[0] * 0.55, -0.02, p[2] * 0.5), p],
-                            [0.019, 0.013, 0.006], seg=8))
+                            [0.023, 0.015, 0.006], seg=8))
     return w1, w2
 
 
 def _dragon_leg(spine, name, s, front):
     """Pata V2: coxa musculosa, junta arredondada, pé com dedos e garras."""
     if front:
-        leg = spine.add_child(Node(name, t=(s * 0.26, -0.26, 0.52)))
-        leg.add("body", xf(ellipsoid(0.135, 0.20, 0.155),
+        leg = spine.add_child(Node(name, t=(s * 0.22, -0.24, 0.56)))
+        leg.add("body", xf(ellipsoid(0.088, 0.23, 0.13),
                            t=(s * 0.02, -0.05, 0.01)))
-        leg.add("body", limb(0.108, 0.078, 0.30, seg=8))
+        leg.add("body", limb(0.088, 0.060, 0.34, seg=8))
         shin = leg.add_child(Node(f"FrontShin{'L' if s > 0 else 'R'}",
-                                  t=(0, -0.30, 0)))
-        shin.add("body", xf(sphere(0.075, 14, 10)))
-        shin.add("body", limb(0.072, 0.052, 0.165, seg=8))
-        foot_y = -0.14
+                                  t=(0, -0.34, 0)))
+        shin.add("body", xf(sphere(0.052, 14, 10)))
+        shin.add("body", limb(0.058, 0.042, 0.20, seg=8))
+        foot_y = -0.17
     else:
-        leg = spine.add_child(Node(name, t=(s * 0.29, -0.20, -0.52),
+        leg = spine.add_child(Node(name, t=(s * 0.24, -0.18, -0.56),
                                    rot=(-14, 0, 0)))
-        leg.add("body", xf(ellipsoid(0.165, 0.26, 0.21),
-                           t=(s * 0.05, -0.10, -0.02)))
-        leg.add("body", limb(0.128, 0.086, 0.32, seg=8))
+        leg.add("body", xf(ellipsoid(0.11, 0.29, 0.19),
+                           t=(s * 0.04, -0.10, -0.02)))
+        leg.add("body", limb(0.105, 0.068, 0.36, seg=8))
         shin = leg.add_child(Node(f"HindShin{'L' if s > 0 else 'R'}",
-                                  t=(0, -0.32, 0), rot=(22, 0, 0)))
-        shin.add("body", xf(sphere(0.080, 14, 10)))
-        shin.add("body", limb(0.078, 0.054, 0.205, seg=8))
-        foot_y = -0.175
+                                  t=(0, -0.36, 0), rot=(22, 0, 0)))
+        shin.add("body", xf(sphere(0.056, 14, 10)))
+        shin.add("body", limb(0.062, 0.044, 0.24, seg=8))
+        foot_y = -0.20
     tilt = 0 if front else -8
     shin.add("body", xf(ellipsoid(0.075, 0.042, 0.13),
                         t=(0, foot_y, 0.045), rot=(tilt, 0, 0)))
@@ -1842,8 +1859,8 @@ def _dragon_leg(spine, name, s, front):
         shin.add("body", xf(ellipsoid(0.028, 0.026, 0.055),
                             t=(dx, foot_y - 0.012, 0.155), rot=(tilt, 0, 0)))
         shin.add("dark", tube(
-            [(dx, foot_y - 0.005, 0.185), (dx, foot_y - 0.02, 0.26),
-             (dx, foot_y - 0.055, 0.30)], [0.019, 0.013, 0.003], seg=8))
+            [(dx, foot_y - 0.005, 0.185), (dx, foot_y - 0.025, 0.28),
+             (dx, foot_y - 0.07, 0.33)], [0.022, 0.015, 0.003], seg=8))
     shin.add("dark", xf(cone(0.016, 0.08, seg=8),
                         t=(0, foot_y - 0.01, -0.075), rot=(-96 + tilt, 0, 0)))
     return leg
@@ -1863,88 +1880,102 @@ def build_dragon(species, stage):
     m.mat("dark", cfg["dark"], tex="bone")
     m.mat("spike", cfg["spike"], tex="crystal",
           emissive=cfg["spike"] if cfg["spike_emissive"] else None)
-    m.mat("eye", cfg["accent"], rough=0.12, emissive=cfg["accent"])
+    m.mat("eye", cfg.get("eye", cfg["accent"]), rough=0.12,
+          emissive=cfg.get("eye", cfg["accent"]))
     m.mat("bone", "#E8DFC8", tex="bone")
     m.mat("tongue", "#8E2F3C", tex="skin")
     m.mat("saddle", "#2E2018", tex="leather")
     kh, ks, kw = st["horn"], st["spike"], st["wing"]
 
-    spine = m.root.add_child(Node("Spine", t=(0, 0.76, 0.05)))
-    spine.add("body", xf(ellipsoid(0.37, 0.35, 0.78), t=(0, 0.03, -0.04)))
-    spine.add("body", xf(ellipsoid(0.34, 0.34, 0.40), t=(0, 0.06, 0.50)))
-    spine.add("body", xf(ellipsoid(0.36, 0.35, 0.42), t=(0, 0.07, -0.50)))
-    spine.add("belly", xf(ellipsoid(0.28, 0.27, 0.66), t=(0, -0.13, 0.02)))
+    spine = m.root.add_child(Node("Spine", t=(0, 0.88, 0.05)))
+    spine.add("body", xf(ellipsoid(0.295, 0.30, 0.88), t=(0, 0.03, -0.04)))
+    spine.add("body", xf(ellipsoid(0.30, 0.325, 0.42), t=(0, 0.05, 0.52)))
+    spine.add("body", xf(ellipsoid(0.285, 0.295, 0.42), t=(0, 0.06, -0.54)))
+    spine.add("belly", xf(ellipsoid(0.225, 0.235, 0.72), t=(0, -0.12, 0.02)))
+    # nucleo elemental luminoso no peito + rachaduras de energia
+    spine.add("accent", xf(ellipsoid(0.055, 0.09, 0.035), t=(0, -0.04, 0.88)))
+    for s_ in (1, -1):
+        spine.add("accent", tube(
+            [(s_ * 0.05, -0.02, 0.84), (s_ * 0.20, 0.06, 0.55),
+             (s_ * 0.27, 0.02, 0.18), (s_ * 0.25, -0.04, -0.25)],
+            [0.016, 0.013, 0.010, 0.006], seg=8))
+        spine.add("accent", tube(
+            [(s_ * 0.04, -0.20, 0.80), (s_ * 0.17, -0.16, 0.45),
+             (s_ * 0.22, -0.18, 0.05)],
+            [0.012, 0.009, 0.005], seg=8))
     for i in range(7):  # placas do ventre segmentadas
         z = 0.52 - 0.17 * i
-        spine.add("belly", xf(ellipsoid(0.24 - 0.012 * abs(i - 3), 0.10, 0.085),
-                              t=(0, -0.315 + 0.012 * abs(i - 3), z)))
+        spine.add("belly", xf(ellipsoid(0.19 - 0.010 * abs(i - 3), 0.09, 0.085),
+                              t=(0, -0.28 + 0.012 * abs(i - 3), z)))
     for s_ in (1, -1):  # escamas dos flancos
         for i in range(5):
-            spine.add("body", xf(ellipsoid(0.03, 0.07, 0.10),
-                                 t=(s_ * 0.35, 0.08, 0.42 - 0.21 * i)))
+            spine.add("body", xf(ellipsoid(0.028, 0.075, 0.11),
+                                 t=(s_ * 0.285, 0.08, 0.46 - 0.23 * i)))
     for i in range(9):  # escamas dorsais sobrepostas (relevo real)
         z = 0.62 - 0.155 * i
         if abs(z - 0.02) < 0.22:
             continue  # vão da sela
         for sd in (1, -1):
-            spine.add("body", xf(ellipsoid(0.085, 0.028, 0.075),
-                                 t=(sd * 0.13, 0.335 - 0.03 * abs(z), z),
+            spine.add("body", xf(ellipsoid(0.075, 0.026, 0.08),
+                                 t=(sd * 0.11, 0.30 - 0.03 * abs(z), z),
                                  rot=(-14, sd * 18, sd * 22)))
     # manta da sela arredondada sob o socket
-    spine.add("saddle", xf(ellipsoid(0.20, 0.035, 0.26), t=(0, 0.345, 0.02)))
-    spine.add("saddle", xf(ellipsoid(0.135, 0.045, 0.18), t=(0, 0.375, 0.02)))
-    spine.add("accent", xf(ellipsoid(0.028, 0.018, 0.028), t=(0, 0.41, 0.16)))
-    spine.add_child(Node("dragonSaddleAnchor", t=(0, 0.43, 0.02)))
+    spine.add("saddle", xf(ellipsoid(0.18, 0.035, 0.26), t=(0, 0.315, 0.02)))
+    spine.add("saddle", xf(ellipsoid(0.125, 0.045, 0.18), t=(0, 0.345, 0.02)))
+    spine.add("accent", xf(ellipsoid(0.028, 0.018, 0.028), t=(0, 0.38, 0.16)))
+    spine.add_child(Node("dragonSaddleAnchor", t=(0, 0.40, 0.02)))
     # espinhos dorsais (vão livre onde fica a sela)
-    for i, z in enumerate((0.62, 0.45, -0.38, -0.55, -0.70)):
-        h = (0.20 - 0.012 * i) * ks
+    for i, z in enumerate((0.68, 0.50, -0.42, -0.60, -0.76)):
+        h = (0.22 - 0.014 * i) * ks
         if cfg["crest"] == "crystal":
             h *= 1.35 if i % 2 == 0 else 0.8
-        _spike(spine, "spike", (0, 0.33 - 0.02 * abs(z), z), h, 0.055 * ks)
+        _spike(spine, "spike", (0, 0.30 - 0.02 * abs(z), z), h, 0.052 * ks)
     if st["runes"]:
         for s in (1, -1):
             for i, z in enumerate((0.42, 0.12, -0.18, -0.48)):
                 if st["runes"] == 1 and i % 2:
                     continue
                 spine.add("accent", xf(box(0.02, 0.09, 0.05),
-                                       t=(s * 0.375, 0.10, z),
+                                       t=(s * 0.30, 0.10, z),
                                        rot=(0, 0, s * 18)))
 
     # pescoço e cabeça
-    neck1 = spine.add_child(Node("Neck1", t=(0, 0.16, 0.66), rot=(40, 0, 0)))
-    neck1.add("body", cyl(0.225, 0.165, 0.42, seg=8))
-    neck1.add("belly", xf(box(0.15, 0.32, 0.06), t=(0, 0.17, 0.145)))
+    neck1 = spine.add_child(Node("Neck1", t=(0, 0.14, 0.72), rot=(42, 0, 0)))
+    neck1.add("body", cyl(0.19, 0.14, 0.56, seg=10))
+    neck1.add("belly", xf(box(0.13, 0.42, 0.055), t=(0, 0.23, 0.125)))
     for i in range(4):  # placas da garganta
-        neck1.add("belly", xf(ellipsoid(0.11 - 0.012 * i, 0.035, 0.05),
-                              t=(0, 0.05 + 0.10 * i, 0.165 - 0.012 * i)))
-    neck2 = neck1.add_child(Node("Neck2", t=(0, 0.42, 0), rot=(-24, 0, 0)))
-    neck2.add("body", cyl(0.165, 0.130, 0.34, seg=8))
-    neck2.add("belly", xf(box(0.12, 0.25, 0.05), t=(0, 0.13, 0.115)))
-    for neck, ys, r in ((neck1, (0.08, 0.20, 0.32), 0.20),
-                        (neck2, (0.08, 0.19), 0.155)):
+        neck1.add("belly", xf(ellipsoid(0.095 - 0.010 * i, 0.035, 0.05),
+                              t=(0, 0.06 + 0.13 * i, 0.145 - 0.012 * i)))
+    neck2 = neck1.add_child(Node("Neck2", t=(0, 0.56, 0), rot=(-26, 0, 0)))
+    neck2.add("body", cyl(0.14, 0.108, 0.45, seg=10))
+    neck2.add("belly", xf(box(0.10, 0.34, 0.05), t=(0, 0.18, 0.10)))
+    for neck, ys, r in ((neck1, (0.10, 0.26, 0.42), 0.17),
+                        (neck2, (0.10, 0.24, 0.38), 0.13)):
         for y in ys:
-            _spike(neck, "spike", (0, y, -r + 0.03), 0.15 * ks, 0.042 * ks,
+            _spike(neck, "spike", (0, y, -r + 0.03), 0.19 * ks, 0.040 * ks,
                    rot=(-72, 0, 0))
-    head = neck2.add_child(Node("Head", t=(0, 0.34, 0), rot=(-16, 0, 0)))
-    head.add("body", xf(ellipsoid(0.165, 0.175, 0.24), t=(0, 0.05, 0.0)))
-    head.add("body", xf(ecyl(0.115, 0.10, 0.072, 0.068, 0.40, seg=8),
-                        t=(0, -0.02, 0.12), rot=(90, 0, 0)))  # focinho
-    head.add("body", xf(ellipsoid(0.085, 0.055, 0.16),
-                        t=(0, 0.075, 0.30)))  # ponte do nariz
-    head.add("belly", xf(box(0.13, 0.05, 0.30), t=(0, -0.115, 0.27)))
+    head = neck2.add_child(Node("Head", t=(0, 0.45, 0), rot=(-18, 0, 0)))
+    head.add("body", xf(ellipsoid(0.15, 0.165, 0.26), t=(0, 0.05, 0.0)))
+    head.add("body", xf(ecyl(0.105, 0.095, 0.062, 0.058, 0.48, seg=10),
+                        t=(0, -0.02, 0.12), rot=(90, 0, 0)))  # focinho longo
+    head.add("body", xf(ellipsoid(0.075, 0.05, 0.20),
+                        t=(0, 0.07, 0.36)))  # ponte do nariz
+    _spike(head, "spike", (0, 0.10, 0.42), 0.13 * ks, 0.030 * ks,
+           rot=(-38, 0, 0))  # chifre nasal
+    head.add("belly", xf(box(0.12, 0.05, 0.38), t=(0, -0.115, 0.32)))
     for s in (1, -1):
         head.add("body", xf(box(0.09, 0.045, 0.16), t=(s * 0.095, 0.145, 0.10),
                             rot=(-8, s * 14, s * 18)))  # sobrancelha
-        head.add("eye", xf(ellipsoid(0.030, 0.033, 0.030),
-                           t=(s * 0.108, 0.085, 0.135)))
+        head.add("eye", xf(ellipsoid(0.036, 0.040, 0.036),
+                           t=(s * 0.102, 0.085, 0.145)))
         head.add("dark", xf(ellipsoid(0.006, 0.020, 0.010),
-                            t=(s * 0.130, 0.085, 0.148)))  # pupila vertical
-        head.add("dark", xf(sphere(0.020, 14, 10), t=(s * 0.045, 0.035, 0.455)))
-        head.add("bone", xf(cone(0.020, 0.11, seg=8),
-                            t=(s * 0.062, -0.115, 0.42), rot=(178, 0, 0)))
-        for tz in (0.36, 0.29, 0.22):
+                            t=(s * 0.128, 0.085, 0.160)))  # pupila vertical
+        head.add("dark", xf(sphere(0.018, 14, 10), t=(s * 0.040, 0.03, 0.53)))
+        head.add("bone", xf(cone(0.020, 0.13, seg=8),
+                            t=(s * 0.056, -0.115, 0.50), rot=(178, 0, 0)))
+        for tz in (0.43, 0.35, 0.27, 0.20):
             head.add("bone", xf(cone(0.013, 0.055, seg=8),
-                                t=(s * 0.075, -0.115, tz), rot=(178, 0, 0)))
+                                t=(s * 0.068, -0.115, tz), rot=(178, 0, 0)))
         # membrana da bochecha
         a, b, c = ((s * 0.14, 0.10, -0.05), (s * 0.30, 0.02, -0.24),
                    (s * 0.15, -0.08, -0.16))
@@ -2009,19 +2040,19 @@ def build_dragon(species, stage):
                 0.21 * math.cos(2 * math.pi * i / 18)) for i in range(19)]
         head.add("accent", tube(pts, [0.016] * 19, seg=8, cap_ends=False))
     jaw = head.add_child(Node("Jaw", t=(0, -0.095, 0.03)))
-    jaw.add("body", xf(tbox(0.16, 0.075, 0.10, 0.055, 0.36),
+    jaw.add("body", xf(tbox(0.15, 0.07, 0.09, 0.05, 0.44),
                        t=(0, -0.045, 0.02), rot=(90, 0, 0)))
-    jaw.add("tongue", xf(ellipsoid(0.045, 0.016, 0.15), t=(0, 0.0, 0.22)))
-    jaw.add("tongue", xf(box(0.008, 0.010, 0.10), t=(0, 0.012, 0.30)))
+    jaw.add("tongue", xf(ellipsoid(0.042, 0.016, 0.19), t=(0, 0.0, 0.27)))
+    jaw.add("tongue", xf(box(0.008, 0.010, 0.12), t=(0, 0.012, 0.37)))
     for s in (1, -1):
-        jaw.add("bone", xf(cone(0.015, 0.075, seg=8),
-                           t=(s * 0.055, -0.01, 0.34)))
-        for tz in (0.27, 0.20):
+        jaw.add("bone", xf(cone(0.015, 0.085, seg=8),
+                           t=(s * 0.050, -0.01, 0.42)))
+        for tz in (0.34, 0.26, 0.19):
             jaw.add("bone", xf(cone(0.011, 0.045, seg=8),
                                t=(s * 0.068, -0.01, tz)))
-    _spike(jaw, "spike", (0, -0.06, 0.30), 0.09 * ks, 0.026 * ks,
+    _spike(jaw, "spike", (0, -0.06, 0.38), 0.10 * ks, 0.026 * ks,
            rot=(140, 0, 0))
-    head.add_child(Node("breathEmitter", t=(0, -0.03, 0.56)))
+    head.add_child(Node("breathEmitter", t=(0, -0.03, 0.64)))
 
     _wing(m, spine, "L", kw)
     _wing(m, spine, "R", kw)
@@ -2031,16 +2062,17 @@ def build_dragon(species, stage):
     _dragon_leg(spine, "HindLegR", -1, False)
 
     # cauda articulada
-    tail1 = spine.add_child(Node("Tail1", t=(0, 0.10, -0.74), rot=(-100, 0, 0)))
-    tail1.add("body", cyl(0.21, 0.145, 0.46, seg=8))
-    tail2 = tail1.add_child(Node("Tail2", t=(0, 0.46, 0), rot=(-6, 0, 0)))
-    tail2.add("body", cyl(0.145, 0.098, 0.42, seg=8))
-    tail3 = tail2.add_child(Node("Tail3", t=(0, 0.42, 0), rot=(18, 0, 0)))
-    tail3.add("body", cyl(0.098, 0.038, 0.40, seg=8))
-    for tail, ys, r in ((tail1, (0.10, 0.25), 0.19), (tail2, (0.10, 0.24), 0.135),
-                        (tail3, (0.10,), 0.09)):
+    tail1 = spine.add_child(Node("Tail1", t=(0, 0.10, -0.82), rot=(-102, 0, 0)))
+    tail1.add("body", cyl(0.185, 0.125, 0.56, seg=10))
+    tail2 = tail1.add_child(Node("Tail2", t=(0, 0.56, 0), rot=(-8, 0, 0)))
+    tail2.add("body", cyl(0.125, 0.082, 0.52, seg=10))
+    tail3 = tail2.add_child(Node("Tail3", t=(0, 0.52, 0), rot=(24, 0, 0)))
+    tail3.add("body", cyl(0.082, 0.028, 0.50, seg=10))
+    for tail, ys, r in ((tail1, (0.12, 0.30, 0.46), 0.165),
+                        (tail2, (0.12, 0.30, 0.44), 0.115),
+                        (tail3, (0.12, 0.28), 0.075)):
         for y in ys:
-            _spike(tail, "spike", (0, y, r - 0.03), 0.13 * ks, 0.040 * ks,
+            _spike(tail, "spike", (0, y, r - 0.03), 0.12 * ks, 0.034 * ks,
                    rot=(66, 0, 0))
     tip = cfg["tail_tip"]
     if tip == "spade":
@@ -2062,25 +2094,88 @@ def build_dragon(species, stage):
         a, b, c = (0, 0.26, 0.12), (0, 0.48, 0.0), (0, 0.26, -0.18)
         tail3.add("membrane", tri(a, b, c))
         tail3.add("accent", xf(sphere(0.035, 14, 10), t=(0, 0.40, 0)))
+    # assinatura elemental V5 (ombros/flancos, fiel a referencia)
+    for s_ in (1, -1):
+        if species == "glacius":  # lascas de cristal nos ombros
+            for i, (dy, dz, hh) in enumerate(((0.30, 0.55, 0.34),
+                                              (0.24, 0.38, 0.26),
+                                              (0.26, -0.55, 0.28))):
+                _spike(spine, "spike", (s_ * 0.20, dy, dz), hh * ks,
+                       0.055 * ks, rot=(-20, 0, -s_ * 28))
+        elif species == "aetherion":  # penas douradas sobre a asa
+            for i in range(5):
+                spine.add("membrane", xf(
+                    ellipsoid(0.05, 0.016, 0.30 - 0.03 * i),
+                    t=(s_ * (0.30 + 0.11 * i), 0.42 + 0.10 * i,
+                       0.10 - 0.10 * i), rot=(18, s_ * -32, s_ * 38)))
+        elif species == "sylvara":  # folhas/musgo nos ombros e quadril
+            for i, (dy, dz) in enumerate(((0.30, 0.52), (0.22, 0.30),
+                                          (0.28, -0.55))):
+                spine.add("spike", xf(ellipsoid(0.10, 0.035, 0.16),
+                                      t=(s_ * 0.22, dy, dz),
+                                      rot=(-24, s_ * 20, s_ * 30)))
+                spine.add("accent", xf(sphere(0.028, 12, 8),
+                                       t=(s_ * 0.27, dy + 0.05, dz + 0.06)))
+        elif species == "noxar":  # espinhos longos de sombra nos ombros
+            _spike(spine, "spike", (s_ * 0.20, 0.28, 0.52), 0.42 * ks,
+                   0.045 * ks, rot=(-34, 0, -s_ * 24))
+            _spike(spine, "spike", (s_ * 0.22, 0.24, -0.58), 0.34 * ks,
+                   0.042 * ks, rot=(-40, 0, -s_ * 20))
+        elif species == "ignar":  # placas de obsidiana nos ombros
+            spine.add("dark", xf(ellipsoid(0.09, 0.16, 0.22),
+                                 t=(s_ * 0.26, 0.16, 0.54),
+                                 rot=(0, s_ * 14, s_ * 18)))
+            spine.add("dark", xf(ellipsoid(0.08, 0.14, 0.20),
+                                 t=(s_ * 0.25, 0.14, -0.58),
+                                 rot=(0, s_ * -10, s_ * 16)))
     return m
 
 
-def add_dragon_anims(m):
+# Movimento por raca: tempo/amplitude característicos (contrato intacto).
+DRAGON_MOTION = {
+    # pesado e ameacador: asas lentas, rugido de mandibula no santuario
+    "ignar": dict(idle_t=3.6, wing=8, head_yaw=5, tail=8, jaw=7,
+                  breath_t=3.6, fly_t=1.35, fly_wing=32),
+    # majestoso e lento, quase estatua viva
+    "glacius": dict(idle_t=4.4, wing=6, head_yaw=4, tail=6, jaw=2,
+                    breath_t=4.4, fly_t=1.45, fly_wing=30),
+    # sinuoso: cabeca varre, cauda chicoteia
+    "noxar": dict(idle_t=3.0, wing=10, head_yaw=14, tail=16, jaw=4,
+                  breath_t=3.0, fly_t=1.05, fly_wing=38),
+    # suave e vivo, como vento na floresta
+    "sylvara": dict(idle_t=3.2, wing=12, head_yaw=10, tail=12, jaw=2,
+                    breath_t=3.2, fly_t=1.0, fly_wing=40),
+    # gracioso, asas altas e amplas
+    "aetherion": dict(idle_t=3.8, wing=15, head_yaw=7, tail=10, jaw=3,
+                      breath_t=3.8, fly_t=1.25, fly_wing=42),
+}
+
+
+def add_dragon_anims(m, species="ignar"):
+    mo = DRAGON_MOTION.get(species, DRAGON_MOTION["ignar"])
     T5 = [0, 0.25, 0.5, 0.75, 1.0]
 
     def tt(dur):
         return [t * dur for t in T5]
 
+    it = mo["idle_t"]
     anim(m, "idle", {
-        "Neck1": ("rotation", osc(tt(3.0), 3.0, 0, -math.pi / 2, 3.0)),
-        "Head": ("rotation", osc(tt(3.0), 7, 1)),
-        "Jaw": ("rotation", osc(tt(3.0), 2.5, 0, -math.pi / 2, 2.5)),
-        "Tail1": ("rotation", osc(tt(3.0), 7, 1)),
-        "Tail2": ("rotation", osc(tt(3.0), 9, 1, -0.8)),
-        "Tail3": ("rotation", osc(tt(3.0), 11, 1, -1.6)),
-        "WingL1": ("rotation", osc(tt(3.0), 3.0, 2, -math.pi / 2, 3.0)),
-        "WingR1": ("rotation", osc(tt(3.0), -3.0, 2, -math.pi / 2, -3.0)),
-        "Spine": ("translation", osc(tt(3.0), 0.014, 1, -math.pi / 2, 0.014)),
+        "Neck1": ("rotation", osc(tt(it), 3.5, 0, -math.pi / 2, 3.5)),
+        "Neck2": ("rotation", osc(tt(it), 3.0, 0, -math.pi / 2 - 0.4, 3.0)),
+        "Head": ("rotation", osc(tt(it), mo["head_yaw"], 1)),
+        "Jaw": ("rotation", osc(tt(it), 2.5, 0, -math.pi / 2, 2.5)),
+        "Tail1": ("rotation", osc(tt(it), mo["tail"] * 0.7, 1)),
+        "Tail2": ("rotation", osc(tt(it), mo["tail"] * 0.9, 1, -0.8)),
+        "Tail3": ("rotation", osc(tt(it), mo["tail"] * 1.15, 1, -1.6)),
+        "WingL1": ("rotation", osc(tt(it), mo["wing"] * 0.45, 2,
+                                   -math.pi / 2, mo["wing"] * 0.45)),
+        "WingR1": ("rotation", osc(tt(it), -mo["wing"] * 0.45, 2,
+                                   -math.pi / 2, -mo["wing"] * 0.45)),
+        "WingL2": ("rotation", osc(tt(it), mo["wing"] * 0.3, 2,
+                                   -math.pi / 2 - 0.6, mo["wing"] * 0.3)),
+        "WingR2": ("rotation", osc(tt(it), -mo["wing"] * 0.3, 2,
+                                   -math.pi / 2 - 0.6, -mo["wing"] * 0.3)),
+        "Spine": ("translation", osc(tt(it), 0.016, 1, -math.pi / 2, 0.016)),
     })
     anim(m, "walk", {
         "FrontLegL": ("rotation", osc(tt(1.1), -23, 0)),
@@ -2099,23 +2194,25 @@ def add_dragon_anims(m):
         "WingL1": ("rotation", osc(tt(1.1), 4, 2, 0, -4)),
         "WingR1": ("rotation", osc(tt(1.1), -4, 2, 0, 4)),
     })
-    fly_t = tt(1.15)
+    fly_t = tt(mo["fly_t"])
     anim(m, "fly", {
-        "WingL1": ("rotation", osc(fly_t, 36, 2, -math.pi / 2)),
-        "WingR1": ("rotation", osc(fly_t, -36, 2, -math.pi / 2)),
-        "WingL2": ("rotation", osc(fly_t, 20, 2, -math.pi / 2 - 0.75)),
-        "WingR2": ("rotation", osc(fly_t, -20, 2, -math.pi / 2 - 0.75)),
+        "WingL1": ("rotation", osc(fly_t, mo["fly_wing"], 2, -math.pi / 2)),
+        "WingR1": ("rotation", osc(fly_t, -mo["fly_wing"], 2, -math.pi / 2)),
+        "WingL2": ("rotation", osc(fly_t, mo["fly_wing"] * 0.55, 2,
+                                   -math.pi / 2 - 0.75)),
+        "WingR2": ("rotation", osc(fly_t, -mo["fly_wing"] * 0.55, 2,
+                                   -math.pi / 2 - 0.75)),
         "Spine": ("translation", osc(fly_t, 0.065, 1, -math.pi / 2)),
         "Neck1": ("rotation", osc(fly_t, 3.5, 0, 0.5, -5)),
         "Tail1": ("rotation", osc(fly_t, 5, 1)),
         "Tail2": ("rotation", osc(fly_t, 7, 1, -0.8)),
         "Tail3": ("rotation", osc(fly_t, 9, 1, -1.6)),
-        "FrontLegL": ("rotation", _keys((0, (-42, 0, 0)), (1.15, (-42, 0, 0)))),
-        "FrontLegR": ("rotation", _keys((0, (-42, 0, 0)), (1.15, (-42, 0, 0)))),
-        "FrontShinL": ("rotation", _keys((0, (58, 0, 0)), (1.15, (58, 0, 0)))),
-        "FrontShinR": ("rotation", _keys((0, (58, 0, 0)), (1.15, (58, 0, 0)))),
-        "HindLegL": ("rotation", _keys((0, (34, 0, 0)), (1.15, (34, 0, 0)))),
-        "HindLegR": ("rotation", _keys((0, (34, 0, 0)), (1.15, (34, 0, 0)))),
+        "FrontLegL": ("rotation", _keys((0, (-42, 0, 0)), (mo["fly_t"], (-42, 0, 0)))),
+        "FrontLegR": ("rotation", _keys((0, (-42, 0, 0)), (mo["fly_t"], (-42, 0, 0)))),
+        "FrontShinL": ("rotation", _keys((0, (58, 0, 0)), (mo["fly_t"], (58, 0, 0)))),
+        "FrontShinR": ("rotation", _keys((0, (58, 0, 0)), (mo["fly_t"], (58, 0, 0)))),
+        "HindLegL": ("rotation", _keys((0, (34, 0, 0)), (mo["fly_t"], (34, 0, 0)))),
+        "HindLegR": ("rotation", _keys((0, (34, 0, 0)), (mo["fly_t"], (34, 0, 0)))),
         "Jaw": ("rotation", osc(fly_t, 3, 0, 0, 3)),
     })
     anim(m, "glide", {
@@ -2223,18 +2320,27 @@ def add_dragon_anims(m):
         "Tail2": ("rotation", _keys((0, (0, 0, 0)), (0.7, (0, 12, 0)),
                                     (1.55, (0, 0, 0)))),
     })
+    bt = mo["breath_t"]
     anim(m, "sanctuary", {
-        "WingL1": ("rotation", osc(tt(3.6), 11, 2, -math.pi / 2, -2)),
-        "WingR1": ("rotation", osc(tt(3.6), -11, 2, -math.pi / 2, 2)),
-        "WingL2": ("rotation", osc(tt(3.6), 7, 2, -math.pi / 2 - 0.6, -4)),
-        "WingR2": ("rotation", osc(tt(3.6), -7, 2, -math.pi / 2 - 0.6, 4)),
-        "Neck1": ("rotation", osc(tt(3.6), 7, 0, -math.pi / 2, 9)),
-        "Head": ("rotation", osc(tt(3.6), 6, 0, -math.pi / 2 - 0.5, 7)),
-        "Jaw": ("rotation", osc(tt(3.6), 2, 0, -math.pi / 2, 2)),
-        "Tail1": ("rotation", osc(tt(3.6), 9, 1)),
-        "Tail2": ("rotation", osc(tt(3.6), 11, 1, -0.8)),
-        "Tail3": ("rotation", osc(tt(3.6), 13, 1, -1.6)),
-        "Spine": ("translation", osc(tt(3.6), 0.018, 1, -math.pi / 2, 0.018)),
+        "WingL1": ("rotation", osc(tt(bt), mo["wing"], 2, -math.pi / 2, -2)),
+        "WingR1": ("rotation", osc(tt(bt), -mo["wing"], 2, -math.pi / 2, 2)),
+        "WingL2": ("rotation", osc(tt(bt), mo["wing"] * 0.65, 2,
+                                   -math.pi / 2 - 0.6, -4)),
+        "WingR2": ("rotation", osc(tt(bt), -mo["wing"] * 0.65, 2,
+                                   -math.pi / 2 - 0.6, 4)),
+        "Neck1": ("rotation", osc(tt(bt), 7, 0, -math.pi / 2, 9)),
+        "Neck2": ("rotation", osc(tt(bt), 5, 0, -math.pi / 2 - 0.4, 6)),
+        "Head": ("rotation", osc(tt(bt), mo["head_yaw"], 1, -0.5)),
+        # rugido/respiracao elemental: mandibula abre no pico do ciclo
+        "Jaw": ("rotation", _keys((0, (2, 0, 0)),
+                                  (bt * 0.55, (2, 0, 0)),
+                                  (bt * 0.72, (mo["jaw"] * 3.2, 0, 0)),
+                                  (bt * 0.88, (mo["jaw"] * 2.4, 0, 0)),
+                                  (bt, (2, 0, 0)))),
+        "Tail1": ("rotation", osc(tt(bt), mo["tail"], 1)),
+        "Tail2": ("rotation", osc(tt(bt), mo["tail"] * 1.2, 1, -0.8)),
+        "Tail3": ("rotation", osc(tt(bt), mo["tail"] * 1.45, 1, -1.6)),
+        "Spine": ("translation", osc(tt(bt), 0.02, 1, -math.pi / 2, 0.02)),
     })
 
 
@@ -2502,15 +2608,15 @@ def render_preview(path, w, h, azimuth=-32, elevation=16, focus=None):
     fill /= np.linalg.norm(fill)
     rim = np.array([-cam[0], 0.55, -cam[2]])
     rim /= np.linalg.norm(rim)
-    shade = (0.34
+    shade = (0.20
              + 0.78 * np.clip(normals @ key, 0, 1) ** 1.15
              + 0.24 * np.clip(normals @ fill, 0, 1)
              + 0.34 * np.clip(normals @ rim, 0, 1) ** 2)
     # fundo em gradiente neutro quente (salão) + vinheta leve
     grad = np.linspace(0, 1, H)[:, None]
     bg = np.zeros((H, W, 3), np.uint8)
-    top = np.array([26, 24, 30], float)
-    bottom = np.array([52, 44, 42], float)
+    top = np.array([18, 8, 14], float)   # V4: fundo do lobby (escuro/vermelho)
+    bottom = np.array([46, 20, 22], float)
     bg[:] = (top[None, None, :] * (1 - grad[..., None])
              + bottom[None, None, :] * grad[..., None]).astype(np.uint8)
     img = Image.fromarray(bg)
@@ -2568,7 +2674,7 @@ def render_preview(path, w, h, azimuth=-32, elevation=16, focus=None):
             nrm[flip] *= -1
         nrm /= np.maximum(np.linalg.norm(nrm, axis=-1, keepdims=True),
                           1e-12)
-        sh = (0.34 + 0.78 * np.clip(nrm @ key, 0, 1) ** 1.15
+        sh = (0.20 + 0.78 * np.clip(nrm @ key, 0, 1) ** 1.15
               + 0.24 * np.clip(nrm @ fill, 0, 1)
               + 0.34 * np.clip(nrm @ rim, 0, 1) ** 2)
         col = np.tile(colors[i], (y1 - y0 + 1, x1 - x0 + 1, 1))
@@ -2636,14 +2742,14 @@ def catalog():
     return items
 
 
-def build_model(category, builder):
+def build_model(category, builder, species=None):
     model = builder()
     if category == "hero":
         add_humanoid_anims(model)
     elif category == "npc":
         add_humanoid_anims(model, npc=True)
     else:
-        add_dragon_anims(model)
+        add_dragon_anims(model, species or "ignar")
     return model
 
 
@@ -2662,7 +2768,8 @@ def main():
 
     if not args.validate_only:
         for rel, category, builder in items:
-            write_glb(build_model(category, builder), models_dir / rel)
+            sp = Path(rel).stem.split('_')[0] if category == 'dragon' else None
+            write_glb(build_model(category, builder, sp), models_dir / rel)
         print(f"Gerados {len(items)} modelos em {models_dir}")
 
     print("\nValidação (reparse de cada .glb):")
@@ -2683,17 +2790,20 @@ def main():
                      for st in ("adulto", "ancestral") for s in DRAGONS]
         sheets = [
             make_sheet(heroes, 5, 380, 540, previews_dir / "heroes.png",
-                       -24, 14),
+                       0, 5),  # frontal, como no lobby
             make_sheet(dragons, 5, 520, 430, previews_dir / "dragoes.png",
                        -38, 20),
             make_sheet(npcs, 6, 330, 480, previews_dir / "npcs.png",
-                       -24, 14),
+                       0, 5),
             make_sheet(variantes, 5, 520, 410,
                        previews_dir / "dragoes-variantes.png", -38, 20),
         ]
         kael = models_dir / "heroes/kael.glb"
-        sheets.append(render_preview(kael, 760, 980, -18, 10))
+        sheets.append(render_preview(kael, 760, 980, 0, 5))
         sheets[-1].save(previews_dir / "kael.png")
+        lunara = models_dir / "heroes/lunara.glb"
+        render_preview(lunara, 760, 1100, 0, 5).save(
+            previews_dir / "lunara-lobby.png")
         sheets.append(render_preview(kael, 760, 760, -14, 8,
                                      focus=((0, 1.55, 0), 0.42)))
         sheets[-1].save(previews_dir / "kael-close.png")

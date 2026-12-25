@@ -50,6 +50,7 @@ import {
   AdaptiveQualityState,
   computeResponsiveDpr,
 } from './adaptiveQuality';
+import { DragonElementalFx } from './dragonElementalFx';
 import { VfxManager3D } from './vfx3d';
 import { isSoftwareWebGL, resolvePerformancePreset } from './webglCapability';
 import { WorldTransitions3D } from './worldTransitions3d';
@@ -126,6 +127,7 @@ export class DarkoriaScene3D {
   private readonly weaponAuraGeo: THREE.BufferGeometry[] = [];
   private readonly weaponAuraMat: THREE.Material[] = [];
   private companionRig: CompanionDragonRig3D | null = null;
+  private companionFx: DragonElementalFx | null = null;
   private companionKey: string | null = null;
   private readonly entityDiag: EntityDiagnostics3D;
   private readonly vfx: VfxManager3D;
@@ -1216,6 +1218,10 @@ export class DarkoriaScene3D {
 
   private syncLocalCompanionRig(engine: DarkoriaEngine): void {
     if (!engine.companion) {
+      if (this.companionFx) {
+        this.companionFx.dispose();
+        this.companionFx = null;
+      }
       if (this.companionRig) {
         this.scene.remove(this.companionRig.root);
         this.companionRig.dispose();
@@ -1232,6 +1238,10 @@ export class DarkoriaScene3D {
       return;
     }
 
+    if (this.companionFx) {
+      this.companionFx.dispose();
+      this.companionFx = null;
+    }
     if (this.companionRig) {
       this.scene.remove(this.companionRig.root);
       this.companionRig.dispose();
@@ -1275,6 +1285,13 @@ export class DarkoriaScene3D {
       toWorldZ(engine.companion.y)
     );
     this.scene.add(this.companionRig.root);
+    // Efeitos elementais da raça no dragão do jogador (preset gráfico
+    // respeitado: eco desliga). Remotos ficam sem FX p/ não pesar.
+    this.companionFx = new DragonElementalFx(
+      engine.companion.dragonId,
+      this.isSoftwareGl ? 'mobile_eco' : this.quality
+    );
+    this.companionRig.root.add(this.companionFx.group);
     this.companionKey = nextKey;
     this.entityDiag.recordEntityLoaded({
       entityKey: 'local_dragon',
@@ -1408,6 +1425,7 @@ export class DarkoriaScene3D {
       } catch (err) {
         this.entityDiag.recordAnimationError('local_dragon', err);
       }
+      this.companionFx?.update(simDt);
 
       if (!frozen) {
         const dragonDef = DRAGON_EGG_MAP[engine.companion.dragonId];
@@ -1501,6 +1519,7 @@ export class DarkoriaScene3D {
         this.prevDragonFrenzyTimer = engine.dragonFrenzyTimer;
 
         if (engine.companion.skillAnimTimer > this.prevDragonSkillAnim + 0.1) {
+          this.companionFx?.burst(1.6);
           this.vfx.spawnLocalRing(
             dx,
             dz,
@@ -3008,6 +3027,10 @@ export class DarkoriaScene3D {
       }
     });
     this.remoteHeroRigs.clear();
+    if (this.companionFx) {
+      this.companionFx.dispose();
+      this.companionFx = null;
+    }
     if (this.companionRig) {
       this.scene.remove(this.companionRig.root);
       this.companionRig.dispose();
