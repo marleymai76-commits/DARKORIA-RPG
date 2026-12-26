@@ -662,7 +662,11 @@ export class DarkoriaScene3D {
         );
         this.scene.add(this.season2Env3D.group);
       }
-      this.worldTransitions3D = new WorldTransitions3D(options.worldTile, engine.worldSize);
+      this.worldTransitions3D = new WorldTransitions3D(
+        options.worldTile,
+        engine.worldSize,
+        quality === 'mobile_eco'
+      );
       this.scene.add(this.worldTransitions3D.group);
       this.mapLandmarks3D = buildMapLandmarks3D(
         options.worldTile,

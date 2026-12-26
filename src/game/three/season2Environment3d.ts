@@ -5,7 +5,9 @@ import {
   SEASON2_TERRITORY_SIZE_PX,
 } from '../../data/season2World';
 import { WorldMapTile } from '../../types/game';
+import { capitalMarketStallLayouts, merchantStallLayouts } from '../../data/marketLayout';
 import { ChunkStreamer3D, QualityTier3D } from './chunkStreamer3d';
+import { buildMarketStalls3D, MarketStallPlacement } from './marketStall3d';
 import {
   AnimatedWaterHandle,
   applyAnimatedWaterShader,
@@ -117,14 +119,6 @@ export function buildSeason2Environment3D(
       color: 0x452c1b,
       roughness: 0.88,
       metalness: 0.06,
-    })
-  );
-  const canvasMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xc2410c,
-      roughness: 0.86,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
     })
   );
   const barkMat = trackMat(
@@ -373,29 +367,39 @@ export function buildSeason2Environment3D(
     }
     placeInChunk(castle, effectiveWs * 0.28, effectiveWs * 0.22, 'lod1_structure');
 
-    // Central Market Awnings & Merchant Stalls (NE-Central)
-    for (let m = 0; m < 4; m++) {
-      const stall = new THREE.Group();
-      const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.95, 1.25)), timberMat);
-      counter.position.y = 0.48;
-      stall.add(counter);
-      const awning = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 1.9, 1.2, 4)), canvasMat);
-      awning.position.y = 2.45;
-      awning.rotation.y = Math.PI * 0.25;
-      stall.add(awning);
-      for (const px of [-1.15, 1.15]) {
-        const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6)), timberMat);
-        post.position.set(px, 1.1, 0);
-        stall.add(post);
-      }
-      const ang = (Math.PI * 0.5 * m) + 0.35;
-      placeInChunk(
-        stall,
-        effectiveWs * (0.66 + Math.cos(ang) * 0.045),
-        effectiveWs * (0.38 + Math.sin(ang) * 0.045),
-        'lod0_detail'
-      );
-    }
+    // Mercado Central (NE-Central): duas fileiras de barracas de verdade
+    // frente a frente ao redor da Mercadora Seraphina (0.66, 0.38),
+    // com bandeirinhas atravessando o corredor.
+    const marketCenterX = effectiveWs * 0.66;
+    const marketCenterY = effectiveWs * 0.38;
+    const capitalPlacements: MarketStallPlacement[] = capitalMarketStallLayouts().map(
+      (layout) => ({
+        x: toWorldX(marketCenterX + layout.dxPx, effectiveWs),
+        z: toWorldZ(marketCenterY + layout.dyPx, effectiveWs),
+        rotationY: layout.rotationY,
+        variant: layout.variant,
+      })
+    );
+    const capitalMarket = buildMarketStalls3D(capitalPlacements, {
+      eco: quality === 'mobile_eco',
+      castShadows,
+      regGeo: trackGeo,
+      regMat: trackMat,
+      bunting: [-125, 125].map((dyPx) => ({
+        x1: toWorldX(marketCenterX - 195, effectiveWs),
+        z1: toWorldZ(marketCenterY + dyPx, effectiveWs),
+        x2: toWorldX(marketCenterX + 195, effectiveWs),
+        z2: toWorldZ(marketCenterY + dyPx, effectiveWs),
+        heightY: 3.7,
+      })),
+    });
+    // Grupo já em coordenadas do mundo: entra no chunk do centro do mercado.
+    streamer.addObject(
+      capitalMarket,
+      toWorldX(marketCenterX, effectiveWs),
+      toWorldZ(marketCenterY, effectiveWs),
+      'lod0_detail'
+    );
 
     // Royal Inn & Social Quarter Hall (SE-Central)
     const inn = new THREE.Group();
@@ -905,6 +909,29 @@ export function buildSeason2Environment3D(
     }
     const supremeThrone = buildMedievalTower(1.45, 2.2, goldTrimMat);
     placeInChunk(supremeThrone, effectiveWs * 0.5, effectiveWs * 0.24, 'lod1_structure');
+  }
+
+  // Barracas junto dos demais mercadores da Temporada 2
+  // (Morwen, Corinne, Zahir...). A Capital já tem o Mercado Central.
+  if (tile.id !== 's2_06') {
+    for (const npc of tile.npcs ?? []) {
+      if (npc.role !== 'mercador') continue;
+      const npcX = npc.xPct * effectiveWs;
+      const npcY = npc.yPct * effectiveWs;
+      const placements: MarketStallPlacement[] = merchantStallLayouts().map((layout) => ({
+        x: toWorldX(npcX + layout.dxPx, effectiveWs),
+        z: toWorldZ(npcY + layout.dyPx, effectiveWs),
+        rotationY: layout.rotationY,
+        variant: layout.variant,
+      }));
+      const stalls = buildMarketStalls3D(placements, {
+        eco: quality === 'mobile_eco',
+        castShadows,
+        regGeo: trackGeo,
+        regMat: trackMat,
+      });
+      streamer.addObject(stalls, toWorldX(npcX, effectiveWs), toWorldZ(npcY, effectiveWs), 'lod0_detail');
+    }
   }
 
   return {

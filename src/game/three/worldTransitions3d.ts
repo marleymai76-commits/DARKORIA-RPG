@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getWorldTileById, WORLD_BIOME_META } from '../../data/worldMap';
 import { WorldEdgeDirection, WorldMapTile } from '../../types/game';
 import type { DarkoriaEngine } from '../engine';
+import { buildSculptedNpcRig, NpcRig3D } from './glbNpcLoader';
 import { toWorldSize, toWorldX, toWorldZ } from './materials';
 
 /**
@@ -19,6 +20,8 @@ export class WorldTransitions3D {
   private readonly animatedRings: Array<{ mesh: THREE.Object3D; speed: number; phase: number }> = [];
   private readonly floatingBeacons: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
   private readonly pulseMaterials: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; phase: number }> = [];
+  private readonly npcRigs: NpcRig3D[] = [];
+  private lastUpdateSec = 0;
 
   // Dynamic Phase 2 open-world visual groups
   private readonly resourceMeshes = new Map<string, THREE.Group>();
@@ -28,7 +31,7 @@ export class WorldTransitions3D {
   private readonly battleRingWallMesh: THREE.Mesh;
   private battleRingBuilt = false;
 
-  constructor(tile: WorldMapTile, worldSize: number) {
+  constructor(tile: WorldMapTile, worldSize: number, isMobileEco = false) {
     this.group.name = `world_transitions_${tile.id}`;
     const biomeColorHex = WORLD_BIOME_META[tile.biome]?.color ?? '#a855f7';
     const runeColor = new THREE.Color(biomeColorHex);
@@ -277,7 +280,24 @@ export class WorldTransitions3D {
       this.group.add(zaapGroup);
     }
 
-    // 3. Hub NPC Beacons (Bastilha de Darkoria [0,0] Torin, Eldrin, Quest Board, Zaap)
+    // 3. NPCs da cidade com corpo de personagem de verdade (antes era um
+    // totem/cone escuro). Portal Zaap e quadro de missões continuam objeto.
+    const npcSkinMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xc9976f, roughness: 0.62, metalness: 0.04 })
+    );
+    const npcLeatherMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x3b2419, roughness: 0.72, metalness: 0.1 })
+    );
+    const npcTrimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.85 })
+    );
+    const npcWoodMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x54331e, roughness: 0.85, metalness: 0.04 })
+    );
+    const npcHairMats = [0x2f2930, 0x6b4429, 0xb8b0a4, 0x7c2d12].map((hex) =>
+      this.trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, metalness: 0.05 }))
+    );
+
     for (let i = 0; i < tile.npcs.length; i++) {
       const npc = tile.npcs[i];
       const npcColor = new THREE.Color(npc.accentColor || '#fbbf24');
@@ -311,21 +331,63 @@ export class WorldTransitions3D {
       ring.position.y = 0.3;
       npcGroup.add(ring);
 
-      const totem = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(0.45, 0.62, 1.85, 8)),
-        stoneMat
-      );
-      totem.position.y = 1.1;
-      totem.castShadow = true;
-      npcGroup.add(totem);
+      const isObjectNpc =
+        npc.role === 'zaap' || npc.id.includes('quest_board') || npc.id.includes('zaap');
+      if (isObjectNpc) {
+        const totem = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.45, 0.62, 1.85, 8)),
+          stoneMat
+        );
+        totem.position.y = 1.1;
+        totem.castShadow = true;
+        npcGroup.add(totem);
 
-      const beaconGem = new THREE.Mesh(
-        this.trackGeo(new THREE.OctahedronGeometry(0.42, 0)),
-        npcGlowMat
+        const beaconGem = new THREE.Mesh(
+          this.trackGeo(new THREE.OctahedronGeometry(0.42, 0)),
+          npcGlowMat
+        );
+        beaconGem.position.y = 2.6;
+        npcGroup.add(beaconGem);
+        this.floatingBeacons.push({ mesh: beaconGem, baseY: 2.6, phase: i * 1.1 });
+      } else {
+        // Corpo de personagem com as cores do NPC, de frente para o sul
+        // (lado de onde o jogador chega), sobre o pedestal.
+        const cloakColor = npcColor.clone().lerp(new THREE.Color(0x14101f), 0.55);
+        const rig = buildSculptedNpcRig({
+          role: npc.role,
+          accentColorHex: npcColor.getHex(),
+          skinMat: npcSkinMat,
+          cloakMat: this.trackMat(
+            new THREE.MeshStandardMaterial({ color: cloakColor, roughness: 0.78, metalness: 0.08 })
+          ),
+          leatherMat: npcLeatherMat,
+          trimGoldMat: npcTrimMat,
+          woodMat: npcWoodMat,
+          glowMat: npcGlowMat,
+          hairBeardMat: npcHairMats[i % npcHairMats.length],
+          castShadows: !isMobileEco,
+          isMobileEco,
+        });
+        rig.root.position.y = 0.28;
+        npcGroup.add(rig.root);
+        this.npcRigs.push(rig);
+      }
+
+      // Nome flutuante acima da cabeça.
+      const labelTex = this.createPortalLabelTexture(
+        npc.name,
+        npc.title,
+        npc.accentColor || '#fbbf24'
       );
-      beaconGem.position.y = 2.6;
-      npcGroup.add(beaconGem);
-      this.floatingBeacons.push({ mesh: beaconGem, baseY: 2.6, phase: i * 1.1 });
+      const label = new THREE.Sprite(
+        this.trackMat(
+          new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
+        )
+      );
+      label.position.set(0, 3.15, 0);
+      label.scale.set(3.6, 0.9, 1);
+      label.renderOrder = 20;
+      npcGroup.add(label);
 
       this.group.add(npcGroup);
     }
@@ -440,6 +502,11 @@ export class WorldTransitions3D {
   }
 
   public update(elapsedSec: number, engine?: DarkoriaEngine): void {
+    const dt = Math.min(0.05, Math.max(0.001, elapsedSec - this.lastUpdateSec || 0.016));
+    this.lastUpdateSec = elapsedSec;
+    for (const rig of this.npcRigs) {
+      rig.update(elapsedSec, dt, true);
+    }
     for (const r of this.animatedRings) {
       r.mesh.rotation.z = elapsedSec * r.speed + r.phase;
     }
@@ -663,6 +730,10 @@ export class WorldTransitions3D {
   }
 
   public dispose(): void {
+    for (const rig of this.npcRigs) {
+      rig.dispose();
+    }
+    this.npcRigs.length = 0;
     for (const geo of this.geometries) {
       geo.dispose();
     }
