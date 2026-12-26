@@ -40,7 +40,6 @@ import { audioEngine } from '../services/audio';
 import { resendVerificationEmail } from '../services/firebase';
 import { useIsAdminVerified } from '../hooks/useIsAdminVerified';
 import { getAccountXpForLevel } from '../services/storage';
-import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
 import { DEFAULT_PREMIUM_PRODUCTS, RELIC_SETS } from '../data/premiumEconomy';
 import {
   EquipmentItem,
@@ -53,7 +52,7 @@ import {
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { HeroAvatar } from './HeroAvatar';
 import { HunterEquipmentPanel } from './HunterEquipmentPanel';
-import { LobbyHeroStage3D } from './LobbyHeroStage3D';
+import { HeroArtShowcase } from './HeroArtShowcase';
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
@@ -113,7 +112,6 @@ export function ProfileScreen({
 
   const activeHero = HERO_MAP[previewHeroId] ?? HERO_MAP[profile.selectedHeroId];
   const activeHeroLevel = profile.heroLevels[activeHero.id] ?? 1;
-  const visualLoadout = resolveHeroVisualLoadout(profile.equipped, profile.inventory);
   const activeDragonId = profile.campaign?.activeDragonId ?? null;
   const activeDragonState = activeDragonId ? profile.campaign?.dragons?.[activeDragonId] : null;
   const showDragonId = activeDragonState?.unlocked ? activeDragonId : null;
@@ -167,19 +165,11 @@ export function ProfileScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Hero 3D Full-Body Showcase (Protagonista Visual) */}
+        {/* Vitrine em arte pintada (mesma do lobby) */}
         <section className="rounded-3xl border border-amber-400/35 bg-gradient-to-b from-[#161026] via-[#0d0917] to-[#08060e] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
-          {/* Interactive 3D Stage */}
+          {/* Arte com giro 360° por arrasto */}
           <div className="relative w-full h-[390px] sm:h-[440px]">
-            <LobbyHeroStage3D
-              heroId={activeHero.id}
-              accentColor={activeHero.accentColor}
-              activeDragonId={showDragonId}
-              activeDragonLevel={activeDragonState?.level ?? 1}
-              equippedLoadout={visualLoadout}
-              showActionControls
-              className="w-full h-full"
-            />
+            <HeroArtShowcase heroId={activeHero.id} activeDragonId={showDragonId} />
           </div>
 
           {/* Identity Strip & Quick Hero Switcher */}
@@ -264,7 +254,7 @@ export function ProfileScreen({
               </div>
             </div>
 
-            {/* Hero Switcher for 3D Inspection */}
+            {/* Troca de herói da vitrine */}
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-1">
               {profile.unlockedHeroes.map((hid) => {
                 const h = HERO_MAP[hid];
