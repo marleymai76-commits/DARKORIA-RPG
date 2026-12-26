@@ -266,7 +266,7 @@ const ArtLayer = memo(function ArtLayer({
           draggable={false}
           decoding="async"
           onError={handleError}
-          className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-60 blur-2xl brightness-[0.55] saturate-[0.85]"
+          className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-70 blur-2xl brightness-[0.78] saturate-[0.95]"
         />
       )}
       <img
@@ -279,7 +279,7 @@ const ArtLayer = memo(function ArtLayer({
         fetchPriority={priority}
         onLoad={onLoad}
         onError={handleError}
-        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
+        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] brightness-[1.14] saturate-[1.06] landscape:object-contain landscape:object-center"
       />
     </div>
   );
@@ -309,7 +309,7 @@ function LobbyReserveArt({ heroId }: { heroId: HeroId }) {
             setBgAttempt(bgAttempt + 1);
           }
         }}
-        className="absolute inset-0 h-full w-full object-cover object-center brightness-[0.8]"
+        className="absolute inset-0 h-full w-full object-cover object-center brightness-[1.02]"
       />
       <img
         src={getLobbyArtRetryUrl(

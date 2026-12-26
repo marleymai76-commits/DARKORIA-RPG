@@ -714,7 +714,7 @@ export function MainMenu({
       <div className="hud-root">
       {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}
       <header
-        className="relative z-30 pointer-events-auto w-full min-w-0 bg-gradient-to-b from-[#07080F]/90 via-[#090B14]/45 to-transparent"
+        className="relative z-30 pointer-events-auto w-full min-w-0 bg-gradient-to-b from-[#07080F]/68 via-[#090B14]/24 to-transparent"
       >
         <div className="max-w-[1440px] mx-auto px-2 sm:px-5 pb-1 flex items-center justify-between gap-1 sm:gap-2 min-w-0">
           {/* Top-Left: Circular Gold-Rimmed Medallion + Level Badge + Beveled Currencies */}
@@ -1371,7 +1371,7 @@ export function MainMenu({
       )}
 
       {/* BOTTOM REGION: Clear Mode Banners + INVENTÁRIO/EQUIP./BUILDS + Gold JOGAR CTA */}
-      <footer className="relative z-30 w-full min-w-0 pointer-events-none bg-gradient-to-t from-[#06070C]/92 via-[#080A12]/65 to-transparent">
+      <footer className="relative z-30 w-full min-w-0 pointer-events-none bg-gradient-to-t from-[#06070C]/74 via-[#080A12]/38 to-transparent">
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
           {/* Faixa de progresso (jornada do dragão, objetivo do dia e
               exploração): uma linha só, acima dos botões de jogar, para
