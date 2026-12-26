@@ -41,6 +41,11 @@ import {
   claimRegionalQuest,
   claimRuptureActStage,
 } from '../data/storyExpansion';
+import {
+  evaluateSeason2Unlock,
+  withSeason2AdminTestAccess,
+  SEASON2_SIDE_STAGES,
+} from '../data/season2Progression';
 import { audioEngine } from '../services/audio';
 import { playerRepository } from '../services/storage';
 import {
@@ -58,6 +63,8 @@ interface CampaignScreenProps {
   onStartRegionExpedition: (regionId: CampaignRegionId) => void;
   onStartCampaignStage?: (stageId: string, difficulty: CampaignDifficulty) => void;
   onStartCampaignCoop?: (stageId: string, difficulty: CampaignDifficulty) => void;
+  onStartSeason2SideStage?: (stageId: string) => void;
+  isAdmin?: boolean;
   onClaimChapterReward?: (chapterId: CampaignChapterId) => void;
   onClaimFiveDragonsMastery: () => void;
   onUpdateProfile?: (next: PlayerProfile) => void;
@@ -66,6 +73,7 @@ interface CampaignScreenProps {
 }
 
 type CampaignTab =
+  | 'season2'
   | 'narrative'
   | 'rupture_arc'
   | 'expeditions'
@@ -85,6 +93,8 @@ export function CampaignScreen({
   onStartRegionExpedition,
   onStartCampaignStage,
   onStartCampaignCoop,
+  onStartSeason2SideStage,
+  isAdmin,
   onClaimChapterReward,
   onClaimFiveDragonsMastery,
   onUpdateProfile,
@@ -130,6 +140,14 @@ export function CampaignScreen({
 
   const narrativeProgress = getCampaignCompletionPercent(narrative);
   const nextStage = getNextCampaignStage(narrative);
+  const season2Access = withSeason2AdminTestAccess(
+    evaluateSeason2Unlock(narrative, profile.season2),
+    Boolean(isAdmin)
+  );
+  const completedSideStages = new Set(profile.season2?.completedSideStages ?? []);
+  const nextSideStage =
+    SEASON2_SIDE_STAGES.find((stage) => !completedSideStages.has(stage.id)) ??
+    SEASON2_SIDE_STAGES[SEASON2_SIDE_STAGES.length - 1];
   const activeChapter = CAMPAIGN_CHAPTER_MAP[selectedChapterId] ?? CAMPAIGN_CHAPTERS[0];
   const activeChapterBoss = BOSS_MAP[activeChapter.bossId];
   const activeChapterEgg = activeChapter.dragonEggId
@@ -320,6 +338,25 @@ export function CampaignScreen({
             type="button"
             onClick={() => {
               audioEngine.playUiClick();
+              setTab('season2');
+            }}
+            className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
+              tab === 'season2'
+                ? 'bg-gradient-to-r from-cyan-500 to-sky-400 border-cyan-200 text-[#06121A] shadow-[0_0_18px_rgba(34,211,238,0.3)]'
+                : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:border-cyan-400/50'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Temporada 2 · 84 Fases</span>
+            <span className="font-mono-num text-[11px] opacity-85">
+              {completedSideStages.size}/84
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
               setTab('chronicles');
             }}
             className={`min-h-[38px] px-4 rounded-xl border text-xs font-display font-bold tracking-wide flex items-center gap-2 cursor-pointer transition-all ${
@@ -335,7 +372,109 @@ export function CampaignScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-6">
-        {tab === 'narrative' ? (
+        {tab === 'season2' ? (
+          <section className="rounded-2xl border border-cyan-500/30 bg-[#0D1420] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold text-cyan-100">
+                  Temporada 2 · O Despertar dos Céus
+                </h2>
+                <p className="text-xs text-slate-300">
+                  84 fases secundárias nos 15 territórios de combate ·{' '}
+                  {completedSideStages.size}/84 concluídas
+                </p>
+              </div>
+              {season2Access.unlocked && onStartSeason2SideStage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playEpicStart();
+                    onStartSeason2SideStage(nextSideStage.id);
+                  }}
+                  className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-300 hover:brightness-110 text-[#06121A] font-display font-extrabold text-xs tracking-wider flex items-center gap-2 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>
+                    CONTINUAR TEMPORADA 2 · FASE {nextSideStage.index}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {!season2Access.unlocked && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 px-4 py-3 text-xs text-amber-200 flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Conclua a Primeira Temporada e derrote Azrak para liberar as 84 fases da
+                  Temporada 2. ({season2Access.completedStageCount}/
+                  {season2Access.totalRequiredStages} fases da Temporada 1)
+                </span>
+              </div>
+            )}
+
+            {(['Ato I · Fronteiras', 'Ato II · Coração Ancestral', 'Ato III · Ruptura Celeste'] as const).map(
+              (act) => (
+                <div key={act} className="space-y-2.5">
+                  <h3 className="font-display text-sm font-bold text-cyan-200">{act}</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {SEASON2_SIDE_STAGES.filter((stage) => stage.act === act).map((stage) => {
+                      const done = completedSideStages.has(stage.id);
+                      return (
+                        <article
+                          key={stage.id}
+                          className="rounded-xl border border-cyan-500/20 bg-[#101A2A] p-3.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                              Fase {stage.index} · Nv. recomendado {stage.recommendedLevel}
+                              {done ? ' · Concluída' : ''}
+                            </div>
+                            <div className="font-display text-sm font-bold text-slate-50 truncate">
+                              {stage.title}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {stage.objective}
+                            </div>
+                            <div className="text-[11px] text-amber-200 font-mono-num">
+                              +{stage.rewardSummary.coins} Ouro · +{stage.rewardSummary.xp} XP · +
+                              {stage.rewardSummary.elementalEssence} Essência
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!season2Access.unlocked || !onStartSeason2SideStage}
+                            onClick={() => {
+                              if (!season2Access.unlocked || !onStartSeason2SideStage) return;
+                              audioEngine.playEpicStart();
+                              onStartSeason2SideStage(stage.id);
+                            }}
+                            className={`shrink-0 min-h-[42px] px-4 rounded-xl font-display font-bold text-xs tracking-wider flex items-center gap-1.5 ${
+                              season2Access.unlocked && onStartSeason2SideStage
+                                ? 'bg-gradient-to-r from-cyan-400 to-sky-300 hover:brightness-110 text-[#06121A] cursor-pointer'
+                                : 'bg-slate-800/70 text-slate-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {season2Access.unlocked ? (
+                              <>
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span>{done ? 'REJOGAR' : 'JOGAR'}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>BLOQUEADA</span>
+                              </>
+                            )}
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              )
+            )}
+          </section>
+        ) : tab === 'narrative' ? (
           <>
             {/* Azrak Story Banner & Continue Campaign CTA */}
             <section className="relative rounded-2xl border border-amber-500/35 bg-gradient-to-br from-[#191128] via-[#120D1E] to-[#1D0C17] p-5 overflow-hidden">
