@@ -53,6 +53,7 @@ import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { HeroAvatar } from './HeroAvatar';
 import { HunterEquipmentPanel } from './HunterEquipmentPanel';
 import { HeroArtShowcase } from './HeroArtShowcase';
+import { getEquippedHeroSkin } from '../data/skins';
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
@@ -169,7 +170,7 @@ export function ProfileScreen({
         <section className="rounded-3xl border border-amber-400/35 bg-gradient-to-b from-[#161026] via-[#0d0917] to-[#08060e] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
           {/* Arte com giro 360° por arrasto */}
           <div className="relative w-full h-[390px] sm:h-[440px]">
-            <HeroArtShowcase heroId={activeHero.id} activeDragonId={showDragonId} />
+            <HeroArtShowcase heroId={activeHero.id} activeDragonId={showDragonId} skinFilter={getEquippedHeroSkin(profile, activeHero.id)?.artFilter} />
           </div>
 
           {/* Identity Strip & Quick Hero Switcher */}

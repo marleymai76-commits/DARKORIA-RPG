@@ -1,3 +1,4 @@
+import { grantCosmetics } from './skins.ts';
 import type {
   BattlePassState,
   DragonId,
@@ -33,7 +34,11 @@ export type BattlePassRewardKind =
   | 'chest'
   | 'equipment'
   | 'dragon_unlock'
-  | 'hero_unlock';
+  | 'hero_unlock'
+  | 'hero_skin'
+  | 'dragon_skin'
+  | 'emote'
+  | 'title';
 
 export interface BattlePassReward {
   kind: BattlePassRewardKind;
@@ -51,6 +56,11 @@ export interface BattlePassReward {
   duplicateCrystals?: number;
   unlockTitleId?: string;
   unlockTitleName?: string;
+  /** Skins de herói concedidas (só visual, nunca poder). */
+  heroSkinIds?: string[];
+  /** Skins de dragão concedidas (só visual, nunca poder). */
+  dragonSkinIds?: string[];
+  emoteId?: string;
 }
 
 export interface BattlePassTier {
@@ -270,6 +280,7 @@ export function claimPendingBattlePassLocally(
   let fragments = profile.campaign.ancestralFragments ?? 0;
   let unlockedHeroes = [...profile.unlockedHeroes];
   let equippedTitleId = profile.equippedTitleId;
+  let cosmeticProfile = profile;
 
   const rawBag =
     profile.economy && typeof profile.economy === 'object' && profile.economy.bag
@@ -320,7 +331,26 @@ export function claimPendingBattlePassLocally(
       if (reward.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
         equippedTitleId = BATTLE_PASS_SOVEREIGN_TITLE_ID;
       }
-    } else if (reward.kind === 'dragon_unlock' && reward.unlockHeroId) {
+    }
+    // Cosméticos do passe (skin/emote/título): só visual, resgate único
+    // porque o nível só é marcado como resgatado uma vez.
+    if (
+      reward.heroSkinIds?.length ||
+      reward.dragonSkinIds?.length ||
+      reward.emoteId ||
+      (reward.kind === 'title' && reward.unlockTitleId)
+    ) {
+      cosmeticProfile = grantCosmetics(cosmeticProfile, {
+        heroSkinIds: reward.heroSkinIds,
+        dragonSkinIds: reward.dragonSkinIds,
+        emoteId: reward.emoteId,
+        titleId: reward.kind === 'title' ? reward.unlockTitleId : undefined,
+      });
+      if (reward.kind === 'title' && reward.unlockTitleId) {
+        equippedTitleId = reward.unlockTitleId;
+      }
+    }
+    if (reward.kind === 'dragon_unlock' && reward.unlockHeroId) {
       if (!unlockedHeroes.includes(reward.unlockHeroId)) {
         unlockedHeroes = [...unlockedHeroes, reward.unlockHeroId];
       } else if ((reward.duplicateCrystals ?? 0) > 0) {
@@ -377,6 +407,7 @@ export function claimPendingBattlePassLocally(
 
   const nextProfile: PlayerProfile = {
     ...profile,
+    skins: cosmeticProfile.skins,
     coins,
     crystals,
     unlockedHeroes,
@@ -622,11 +653,11 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       chestTier: 'hunter',
     },
     premium: {
-      kind: 'fragments',
-      label: '4 Fragmentos Ancestrais',
-      subtitle: 'Evolução e ascensão lendária',
+      kind: 'dragon_skin',
+      label: 'Skin de Dragão: Ignar — Magma Vivo',
+      subtitle: 'Só visual (escamas de magma). Combina com Kael — Magma Vivo dos contratos. Equipe em Skins.',
       rarity: 'epico',
-      amount: 4,
+      dragonSkinIds: ['dskin_ignar_magma'],
     },
   },
   {
@@ -675,11 +706,11 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 2,
     },
     premium: {
-      kind: 'equipment',
-      label: 'Couraça de Obsidiana',
-      subtitle: 'Armadura Rara (+18% Vida · +6% Arm)',
-      rarity: 'raro',
-      equipmentTemplateId: 'arm_obsidian_plate',
+      kind: 'hero_skin',
+      label: 'Skin: Kael — Sentinela do Eclipse',
+      subtitle: 'Só visual (aço escurecido e brilho dourado), sem poder. Equipe em Skins.',
+      rarity: 'epico',
+      heroSkinIds: ['skin_kael_eclipse'],
     },
   },
   {
@@ -729,21 +760,21 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 480,
     },
     premium: {
-      kind: 'essence',
-      label: '95 Essência Elemental',
-      subtitle: 'Energia elemental concentrada',
-      rarity: 'raro',
-      amount: 95,
+      kind: 'dragon_skin',
+      label: 'Skin de Dragão: Glacius — Gelo Eterno',
+      subtitle: 'Só visual (escamas de gelo). Combina com Lunara — Gelo Eterno dos contratos. Equipe em Skins.',
+      rarity: 'epico',
+      dragonSkinIds: ['dskin_glacius_gelo'],
     },
   },
   {
     level: 12,
     free: {
-      kind: 'fragments',
-      label: '2 Fragmentos Ancestrais',
-      subtitle: 'Relíquias dos cinco dragões',
-      rarity: 'raro',
-      amount: 2,
+      kind: 'hero_skin',
+      label: 'Skin Grátis: Lunara — Caçadora Lunar',
+      subtitle: 'Só visual (traje prateado e brilho safira), sem poder. Equipe em Skins.',
+      rarity: 'epico',
+      heroSkinIds: ['skin_lunara_nocturne'],
     },
     premium: {
       kind: 'crystals',
@@ -781,11 +812,11 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 75,
     },
     premium: {
-      kind: 'coins',
-      label: '900 Ouro',
-      subtitle: 'Tesouro de guerra',
-      rarity: 'raro',
-      amount: 900,
+      kind: 'emote',
+      label: 'Emote: Rugido do Dragão 🐲',
+      subtitle: 'Emote cosmético do passe. Equipe em Skins e ele aparece no lobby.',
+      rarity: 'epico',
+      emoteId: 'emote_rugido_dragao',
     },
   },
   {
@@ -793,10 +824,10 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     isMilestone: true,
     free: {
       kind: 'bag_item',
-      label: '1× Pergaminho de Rastreio',
-      subtitle: 'Ajuda a localizar ninhos escondidos nos 49 mapas (7×7)',
-      rarity: 'raro',
-      bagItemId: 'drg_tracking_scroll',
+      label: '1× Ampulheta Astral (cuidado do ovo -12h)',
+      subtitle: 'Grátis: acelera em 12h a incubação de um ovo já encontrado, como o cuidado diário.',
+      rarity: 'epico',
+      bagItemId: 'drg_accel_hourglass',
       amount: 1,
     },
     premium: {
@@ -818,11 +849,11 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 550,
     },
     premium: {
-      kind: 'fragments',
-      label: '6 Fragmentos Ancestrais',
-      subtitle: 'Material raro de evolução',
-      rarity: 'epico',
-      amount: 6,
+      kind: 'hero_skin',
+      label: 'Skin: Morvan — Tecelão do Vazio',
+      subtitle: 'Só visual (runas violetas brilhantes), sem poder. Equipe em Skins.',
+      rarity: 'lendario',
+      heroSkinIds: ['skin_morvan_astral'],
     },
   },
   {
@@ -846,11 +877,11 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
   {
     level: 18,
     free: {
-      kind: 'chest',
-      label: 'Baú de Caçador',
-      subtitle: 'Equipamento aleatório',
+      kind: 'hero_skin',
+      label: 'Skin Grátis: Ryker — Lâmina Rubi',
+      subtitle: 'Só visual (capuz sombrio com fios escarlates), sem poder. Equipe em Skins.',
       rarity: 'raro',
-      chestTier: 'hunter',
+      heroSkinIds: ['skin_ryker_crimson'],
     },
     premium: {
       kind: 'equipment',
@@ -907,11 +938,11 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 700,
     },
     premium: {
-      kind: 'essence',
-      label: '130 Essência Elemental',
-      subtitle: 'Núcleo elemental puro',
-      rarity: 'epico',
-      amount: 130,
+      kind: 'dragon_skin',
+      label: 'Skin de Dragão: Noxar — Vazio Astral',
+      subtitle: 'Só visual (escamas do vazio com brilho violeta). Equipe em Skins.',
+      rarity: 'lendario',
+      dragonSkinIds: ['dskin_noxar_vazio'],
     },
   },
   {
@@ -954,28 +985,28 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
   {
     level: 24,
     free: {
-      kind: 'coins',
-      label: '850 Ouro',
-      subtitle: 'Cofre do caçador',
+      kind: 'crystals',
+      label: '45 Cristais Arcanos',
+      subtitle: 'Cristais da trilha grátis — junte para desbloquear o Passe Dracônico jogando.',
       rarity: 'raro',
-      amount: 850,
+      amount: 45,
     },
     premium: {
-      kind: 'chest',
-      label: 'Baú Arcano',
-      subtitle: 'Relíquia arcana avançada',
-      rarity: 'epico',
-      chestTier: 'arcane',
+      kind: 'hero_skin',
+      label: 'Skin: Theron — Bastião Áureo',
+      subtitle: 'Só visual (placa sagrada dourada), sem poder. Equipe em Skins.',
+      rarity: 'lendario',
+      heroSkinIds: ['skin_theron_solaris'],
     },
   },
   {
     level: 25,
     free: {
-      kind: 'chest',
-      label: 'Baú de Caçador',
-      subtitle: 'Equipamento de elite',
-      rarity: 'raro',
-      chestTier: 'hunter',
+      kind: 'dragon_skin',
+      label: 'Skin Grátis de Dragão: Sylvara — Aurora Verde',
+      subtitle: 'Só visual (escamas com aurora verde). Equipe em Skins.',
+      rarity: 'epico',
+      dragonSkinIds: ['dskin_sylvara_aurora'],
     },
     premium: {
       kind: 'fragments',
@@ -996,11 +1027,12 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
       amount: 4,
     },
     premium: {
-      kind: 'coins',
-      label: '1.400 Ouro',
-      subtitle: 'Tesouro da forja real',
+      kind: 'title',
+      label: 'Título: Guardião da Temporada',
+      subtitle: 'Título cosmético do passe, exibido no perfil e no lobby.',
       rarity: 'epico',
-      amount: 1400,
+      unlockTitleId: 'guardiao_da_temporada',
+      unlockTitleName: 'Guardião da Temporada',
     },
   },
   {
@@ -1067,15 +1099,23 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     },
     premium: {
       kind: 'hero_unlock',
-      label: 'Herói Épico THERON + Título Soberano',
+      label: 'THERON + Conjunto Soberano da Temporada 1',
       subtitle:
-        'Recompensa Final: Theron Épico (+600 Cristais se já possuir) + Título (Ovos de dragão são exclusivos da exploração)',
+        'Fim do Passe: Theron Épico (+600 Cristais se já possuir), Título Soberano e as skins raras Soberano dos 5 heróis + Aetherion — só visual, e não voltam na próxima temporada.',
       rarity: 'ancestral',
       heroId: 'theron',
       unlockHeroId: 'theron',
       duplicateCrystals: 600,
       unlockTitleId: BATTLE_PASS_SOVEREIGN_TITLE_ID,
       unlockTitleName: 'Soberano dos Cinco Dragões',
+      heroSkinIds: [
+        'skin_kael_soberano_t1',
+        'skin_lunara_soberano_t1',
+        'skin_morvan_soberano_t1',
+        'skin_ryker_soberano_t1',
+        'skin_theron_soberano_t1',
+      ],
+      dragonSkinIds: ['dskin_aetherion_soberano_t1'],
     },
   },
 ];
