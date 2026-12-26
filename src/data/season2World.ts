@@ -1328,7 +1328,7 @@ export const SEASON2_WORLD_TILES: WorldMapTile[] = SEASON2_BLUEPRINTS.map((bp) =
   const npcs: WorldNpcDefinition[] = [
     ...(bp.npcs ?? []),
     ...characterNpcs,
-    ...(bp.npcs ? [] : zaapNpcs),
+    ...((bp.npcs ?? []).some((n) => n.role === 'zaap') ? [] : zaapNpcs),
   ];
   return {
     id,

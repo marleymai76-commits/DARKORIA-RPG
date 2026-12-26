@@ -1,4 +1,5 @@
 import { DarkoriaEngine, EnemyEntity } from './engine';
+import { isEcoPerformanceMode } from './three/webglCapability';
 import { HeroId, MapDefinition, MapId } from '../types/game';
 
 export type GlowColorKey =
@@ -481,7 +482,7 @@ export class DarkoriaVisualState {
     const dt = Math.max(0, Math.min(0.05, engine.elapsedSec - this.lastElapsed));
     this.lastElapsed = engine.elapsedSec;
 
-    const eco = engine.settings.performanceMode === 'mobile_eco';
+    const eco = isEcoPerformanceMode(engine.settings.performanceMode);
     const maxSparks = eco ? 55 : 150;
 
     if (!this.motesInitialized) {
@@ -775,7 +776,7 @@ export class DarkoriaVisualState {
       style: engine.hero.id === 'theron' ? 'holy_sigil' : 'scorch',
     });
 
-    const burstCount = engine.settings.performanceMode === 'mobile_eco' ? 14 : 28;
+    const burstCount = isEcoPerformanceMode(engine.settings.performanceMode) ? 14 : 28;
     for (let i = 0; i < burstCount; i++) {
       if (this.sparks.length >= maxSparks) break;
       const a = (Math.PI * 2 * i) / burstCount + (Math.random() - 0.5) * 0.2;

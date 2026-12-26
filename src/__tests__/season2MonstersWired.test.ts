@@ -68,12 +68,10 @@ describe('season2 monsters and characters wired into the open world', () => {
       expect(npc?.name).toBe(character.name);
       expect(npc?.greeting).toBe(character.bio);
     }
-    // Territórios com Zaap continuam com o portal (sem NPC prévio no blueprint).
+    // Todo território com Zaap tem NPC do obelisco (botão Viajar ao encostar).
     for (const tile of SEASON2_WORLD_TILES) {
       if (!tile.hasZaap) continue;
-      const hasZaapNpc = tile.npcs.some((n) => n.role === 'zaap');
-      const blueprintHasNpcs = tile.npcs.some((n) => n.id.startsWith('s2_npc_'));
-      if (!blueprintHasNpcs) expect(hasZaapNpc).toBe(true);
+      expect(tile.npcs.some((n) => n.role === 'zaap')).toBe(true);
     }
   });
 });

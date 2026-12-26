@@ -36,6 +36,7 @@ export interface MutedPlayerRecord {
 export interface UnlockGrantRecord {
   id: string;
   playerId: string;
+  targetUid: string;
   heroId?: string;
   dragonId?: string;
   grantedBy: string;
@@ -593,9 +594,10 @@ export function createAdminController(deps: AdminRouteDeps) {
       const admin = await requireAdmin(req, res);
       if (!admin) return;
       const playerId = sanitize(req.body?.playerId, 128, '');
+      const targetUid = sanitize(req.body?.targetUid, 128, '');
       const heroId = sanitize(req.body?.heroId, 32, '');
       const dragonId = sanitize(req.body?.dragonId, 32, '');
-      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId)) {
+      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId) || !targetUid || !SAFE_PLAYER_ID_RE.test(targetUid)) {
         res.status(400).json({ ok: false, error: 'invalid_player_id', message: 'Jogador inválido.' });
         return;
       }
@@ -614,6 +616,7 @@ export function createAdminController(deps: AdminRouteDeps) {
       const grant: UnlockGrantRecord = {
         id: `grant_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
         playerId,
+        targetUid,
         ...(heroId ? { heroId } : {}),
         ...(dragonId ? { dragonId } : {}),
         grantedBy: admin.email,
@@ -639,7 +642,7 @@ export function createAdminController(deps: AdminRouteDeps) {
         res.status(400).json({ ok: false, error: 'invalid_player_id' });
         return;
       }
-      const grants = state.unlockGrants.filter((g) => g.playerId === playerId && !g.claimedAt);
+      const grants = state.unlockGrants.filter((g) => g.playerId === playerId && g.targetUid === decoded.uid && !g.claimedAt);
       res.json({ ok: true, grants });
     });
 
@@ -655,7 +658,7 @@ export function createAdminController(deps: AdminRouteDeps) {
       const grantIds = Array.isArray(req.body?.grantIds) ? req.body.grantIds.map(String) : [];
       let claimed = 0;
       for (const grant of state.unlockGrants) {
-        if (grant.playerId === playerId && grantIds.includes(grant.id) && !grant.claimedAt) {
+        if (grant.playerId === playerId && grant.targetUid === decoded.uid && grantIds.includes(grant.id) && !grant.claimedAt) {
           grant.claimedAt = new Date().toISOString();
           claimed += 1;
         }

@@ -1,3 +1,4 @@
+import { isEcoPerformanceMode } from './three/webglCapability';
 import {
   CAMPAIGN_CHAPTER_MAP,
   CAMPAIGN_DIFFICULTY_MAP,
@@ -5591,7 +5592,7 @@ export class DarkoriaEngine {
 
   private getSafeConcurrentEnemyCap(): number {
     const baseCap =
-      this.settings.performanceMode === 'mobile_eco'
+      isEcoPerformanceMode(this.settings.performanceMode)
         ? 24
         : ANDROID_MONSTER_PERF_BUDGET.maxConcurrentMonsters; // 36 mobile-safe cap
     return this.isSurvivalMode
@@ -8641,9 +8642,9 @@ export class DarkoriaEngine {
   }
 
   private spawnBurst(x: number, y: number, color: string, count: number): void {
-    const maxParticles = this.settings.performanceMode === 'mobile_eco' ? 60 : 140;
+    const maxParticles = isEcoPerformanceMode(this.settings.performanceMode) ? 60 : 140;
     const adjusted =
-      this.settings.performanceMode === 'mobile_eco' ? Math.ceil(count * 0.5) : count;
+      isEcoPerformanceMode(this.settings.performanceMode) ? Math.ceil(count * 0.5) : count;
     for (let i = 0; i < adjusted; i++) {
       if (this.particles.length >= maxParticles) break;
       const a = Math.random() * Math.PI * 2;
