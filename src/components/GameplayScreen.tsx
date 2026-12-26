@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
+import { recordKnownNpc } from '../data/explorationJournal';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
@@ -2886,6 +2887,11 @@ export function GameplayScreen({
                       eng.engageMonsterGroup(nearest.group.id);
                       setHud(eng.getHudSnapshot());
                     } else if (nearest.kind === 'npc') {
+                      const knownProfile = recordKnownNpc(profile, nearest.npc.id);
+                      if (knownProfile !== profile) {
+                        playerRepository.saveProfile(knownProfile);
+                        onUpdateProfile?.(knownProfile);
+                      }
                       const role = nearest.npc.role;
                       if (role === 'forja') {
                         eng.setPaused(true);

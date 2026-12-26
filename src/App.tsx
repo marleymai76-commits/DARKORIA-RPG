@@ -5921,6 +5921,7 @@ export default function App() {
           initialTab={journalInitialTab}
           initialThreatCoords={journalThreatCoords}
           onSelectSeasonalEvent={setSelectedSeasonalEvent}
+          onUpdateProfile={setProfile}
           onBack={() => {
             setJournalInitialTab(undefined);
             setJournalThreatCoords(null);

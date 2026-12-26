@@ -862,6 +862,13 @@ export interface Season2PlayerState {
   season2Unlocked?: boolean;
 }
 
+export interface ExplorationJournalState {
+  /** NPCs com quem o jogador já conversou (ids únicos, não repetem). */
+  knownNpcIds: string[];
+  /** Marcos de % por mapa já resgatados: `${mapId}:${25|50|75|100}`. */
+  claimedMilestones: string[];
+}
+
 export interface PlayerProfile {
   schemaVersion: number;
   playerId: string;
@@ -910,6 +917,7 @@ export interface PlayerProfile {
   worldExploration?: WorldExplorationState;
   premiumEconomy?: PremiumPlayerState;
   season2?: Season2PlayerState;
+  explorationJournal?: ExplorationJournalState;
 }
 
 export type WorldSideQuestId =

@@ -54,6 +54,7 @@ import {
   SEASON2_LOCK_MESSAGE,
   withSeason2AdminTestAccess,
 } from '../data/season2Progression';
+import { buildExplorationJournal } from '../data/explorationJournal';
 import { resolveHeroVisualLoadout } from '../data/heroVisualLoadout';
 import { audioEngine } from '../services/audio';
 import type { CloudSyncStatus } from '../services/firebaseLazy';
@@ -1097,6 +1098,24 @@ export function MainMenu({
             <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
             Convide e ganhe
           </button>
+          {(() => {
+            const exploration = buildExplorationJournal(profile);
+            if (!exploration.objective) return null;
+            return (
+              <button
+                type="button"
+                onClick={() => onNavigate('journal')}
+                aria-label={`Objetivo atual: ${exploration.objective.title}. Abrir Diário de Exploração`}
+                title="Objetivo atual — toque para abrir o Diário de Exploração"
+                className="darkoria-ref-glass-btn pointer-events-auto mt-1.5 flex min-h-[32px] max-w-full items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-emerald-100 cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
+                <span className="truncate">
+                  {exploration.overallPct}% explorado · {exploration.objective.title}
+                </span>
+              </button>
+            );
+          })()}
         </div>
 
         {/* RIGHT VERTICAL RAIL: Compact Dark Glassmorphism Quick Actions */}

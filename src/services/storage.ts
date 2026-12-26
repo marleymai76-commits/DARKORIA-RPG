@@ -30,6 +30,10 @@ import {
   instantiateEquipment,
   MAX_EQUIPMENT_LEVEL,
 } from '../data/equipment';
+import {
+  createDefaultExplorationJournalState,
+  normalizeExplorationJournalState,
+} from '../data/explorationJournal';
 import { getHeroEffectiveStats, grantHeroXp, HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import {
@@ -513,6 +517,7 @@ export function createDefaultProfile(): PlayerProfile {
     economy: createDefaultEconomyState(),
     battlePass: createDefaultBattlePassState(),
     season2: createDefaultSeason2PlayerState(),
+    explorationJournal: createDefaultExplorationJournalState(),
   };
 }
 
@@ -1111,6 +1116,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         battlePass: normalizedBattlePass,
         premiumEconomy: normalizePremiumPlayerState(raw.premiumEconomy),
         season2: normalizeSeason2PlayerState(raw.season2, normalizedCampaign.narrative),
+        explorationJournal: normalizeExplorationJournalState(raw.explorationJournal),
       };
     })(),
   };
