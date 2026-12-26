@@ -27,9 +27,71 @@ export interface Season2EnvironmentHandle {
     focusWorldX: number,
     focusWorldZ: number,
     quality: QualityTier3D,
-    adaptiveTier: number
+    adaptiveTier: number,
+    cameraWorldX?: number,
+    cameraWorldY?: number,
+    cameraWorldZ?: number
   ) => void;
   dispose: () => void;
+}
+
+
+export interface Season2OccluderProbe {
+  wx: number;
+  wz: number;
+  centerY: number;
+  /** Topo do prop: pedra alta tampa a vista pelo topo, não pelo centro. */
+  topY?: number;
+  radius: number;
+}
+
+/**
+ * O prop só fica transparente quando está DE FATO entre a câmera e o
+ * jogador, tampando a vista: o segmento câmera -> cabeça do jogador
+ * precisa passar perto do centro do prop. Jogador ao lado da pedra
+ * (segmento passando longe do centro) nunca faz a pedra sumir — era o
+ * defeito relatado no Abismo do Magma ("chego perto, uma pedra ficou
+ * invisível"), causado pelo teste antigo de corredor largo ao sul.
+ */
+export function isSeason2PropOccludingCamera(
+  camera: { x: number; y: number; z: number },
+  player: { x: number; z: number },
+  prop: Season2OccluderProbe
+): boolean {
+  // Câmera fica ao sul (z maior) e acima; prop atrás do jogador não tampa.
+  if (prop.wz - player.z <= 0.25) return false;
+  const headY = 1.05;
+  // Distância mínima entre o segmento câmera->jogador e o eixo vertical
+  // do prop (chão até o topo): pedra alta tampa pelo topo mesmo com o
+  // centro longe do raio de vista.
+  const d1x = player.x - camera.x;
+  const d1y = headY - camera.y;
+  const d1z = player.z - camera.z;
+  const topY = Math.max(prop.centerY, prop.topY ?? prop.centerY * 2);
+  const d2y = topY;
+  const rx = camera.x - prop.wx;
+  const ry = camera.y;
+  const rz = camera.z - prop.wz;
+  const a = d1x * d1x + d1y * d1y + d1z * d1z;
+  const e = d2y * d2y;
+  const f = d2y * ry;
+  const c = d1x * rx + d1y * ry + d1z * rz;
+  const b = d1y * d2y;
+  const denom = a * e - b * b;
+  let t = denom > 0.0001 ? (b * f - c * e) / denom : 0;
+  t = Math.max(0, Math.min(1, t));
+  let u = e > 0.0001 ? (b * t + f) / e : 0;
+  u = Math.max(0, Math.min(1, u));
+  t = a > 0.0001 ? Math.max(0, Math.min(1, (b * u - c) / a)) : 0;
+  // Perto da câmera ou colado no jogador não é "entre" os dois.
+  if (t <= 0.04 || t >= 0.94) return false;
+  const dx = camera.x + d1x * t - prop.wx;
+  const dy = camera.y + d1y * t - d2y * u;
+  const dz = camera.z + d1z * t - prop.wz;
+  // Raio efetivo menor que o da base: só o miolo do prop tampando a
+  // vista aciona a transparência; a borda ao lado do jogador, não.
+  const effectiveRadius = Math.max(0.8, prop.radius * 0.72);
+  return dx * dx + dy * dy + dz * dz < effectiveRadius * effectiveRadius;
 }
 
 function makeDeterministicRng(seedInput: number): () => number {
@@ -76,6 +138,8 @@ export function buildSeason2Environment3D(
   const occluders: Array<{
     wx: number;
     wz: number;
+    centerY: number;
+    topY: number;
     radius: number;
     mats: THREE.MeshStandardMaterial[];
     opacity: number;
@@ -91,9 +155,24 @@ export function buildSeason2Environment3D(
         mats.push(cloned);
       }
     });
+    // Centro vertical real do prop (antes do posicionamento no chunk),
+    // para o teste câmera->jogador medir a pedra onde ela está.
+    let centerY = Math.max(1, radiusM * 0.8);
+    let topY = centerY * 2;
+    try {
+      const box = new THREE.Box3().setFromObject(obj);
+      if (Number.isFinite(box.min.y) && Number.isFinite(box.max.y) && box.max.y > box.min.y) {
+        centerY = (box.min.y + box.max.y) / 2;
+        topY = box.max.y;
+      }
+    } catch {
+      // mantém a estimativa
+    }
     occluders.push({
       wx: toWorldX(engX, effectiveWs),
       wz: toWorldZ(engY, effectiveWs),
+      centerY,
+      topY,
       radius: radiusM,
       mats,
       opacity: 1,
@@ -1038,22 +1117,41 @@ export function buildSeason2Environment3D(
   return {
     group,
     streamer,
-    update(elapsedSec, focusWorldX, focusWorldZ, currentQuality, adaptiveTier) {
+    update(
+      elapsedSec,
+      focusWorldX,
+      focusWorldZ,
+      currentQuality,
+      adaptiveTier,
+      cameraWorldX,
+      cameraWorldY,
+      cameraWorldZ
+    ) {
       streamer.update(focusWorldX, focusWorldZ, currentQuality, adaptiveTier);
-      // Câmera fica ao sul e acima do jogador: prop grande nesse corredor
-      // vira transparente para a tela nunca ficar preta no meio da luta.
+      // Só fica transparente o prop que está de fato entre a câmera e o
+      // jogador tampando a vista (teste do segmento câmera->jogador).
+      // Ao lado da pedra ela continua sólida; e mesmo tampando, fica
+      // translúcida (0,38), nunca invisível.
+      const camera = {
+        x: cameraWorldX ?? focusWorldX,
+        y: cameraWorldY ?? 20.5,
+        z: cameraWorldZ ?? focusWorldZ + 15.8,
+      };
+      const player = { x: focusWorldX, z: focusWorldZ };
       for (let i = 0; i < occluders.length; i++) {
         const occ = occluders[i];
-        const dz = occ.wz - focusWorldZ;
-        const occluding =
-          dz > -1 && dz < 15 && Math.abs(occ.wx - focusWorldX) < occ.radius + 2.2;
-        const target = occluding ? 0.22 : 1;
+        const occluding = isSeason2PropOccludingCamera(camera, player, occ);
+        const target = occluding ? 0.38 : 1;
         if (Math.abs(occ.opacity - target) > 0.01) {
           occ.opacity += (target - occ.opacity) * 0.35;
-          for (let m = 0; m < occ.mats.length; m++) occ.mats[m].opacity = occ.opacity;
-        } else if (occ.opacity !== target) {
+        } else {
           occ.opacity = target;
-          for (let m = 0; m < occ.mats.length; m++) occ.mats[m].opacity = target;
+        }
+        for (let m = 0; m < occ.mats.length; m++) {
+          occ.mats[m].opacity = occ.opacity;
+          // Translúcido não escreve profundidade (senão apaga o que está
+          // atrás); sólido volta a escrever.
+          occ.mats[m].depthWrite = occ.opacity >= 0.99;
         }
       }
       for (let i = 0; i < animatedWaters.length; i++) {

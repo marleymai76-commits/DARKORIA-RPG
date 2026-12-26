@@ -2255,6 +2255,7 @@ export function buildEnvironment3D(
           } else {
             for (let m = 0; m < slot.matList.length; m++) {
               slot.matList[m].opacity = occ.currentOpacity;
+            slot.matList[m].depthWrite = occ.currentOpacity >= 0.99;
             }
           }
         }

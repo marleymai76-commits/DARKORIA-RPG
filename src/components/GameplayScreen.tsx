@@ -1791,7 +1791,7 @@ export function GameplayScreen({
           if (contextLostAt === null) {
             contextLostAt = performance.now();
           } else if (
-            performance.now() - contextLostAt > 2500 &&
+            performance.now() - contextLostAt > 800 &&
             monitor.getMode() !== 'failed' &&
             !rebuildQueued
           ) {
@@ -1829,7 +1829,7 @@ export function GameplayScreen({
         lastTickCompletedAt = lastTime;
         scheduleNextFrame();
       }
-    }, 1000);
+    }, 500);
 
     scheduleNextFrame();
 

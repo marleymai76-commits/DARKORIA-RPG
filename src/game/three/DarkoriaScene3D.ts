@@ -16,7 +16,9 @@ import { buildEnvironment3D, Environment3DHandle } from './environment3d';
 import { ExpeditionObjects3D } from './expedition3d';
 import { glbAssetManager, GlbLoadingProgress } from './glbAssetManager';
 import {
+  BLACK_FRAME_PROBE_INTERVAL_SEC,
   checkActiveFramebufferComplete,
+  decideBlackFrameRecovery,
   GraphicsDiagnosticsSnapshot,
   GraphicsIntegrityMonitor,
   isMatrix4Finite,
@@ -176,7 +178,15 @@ export class DarkoriaScene3D {
   private readonly unsubMonitor: (() => void) | null = null;
   private readonly onRequestSceneRebuild?: (reason: string) => void;
   private rebuildRequested = false;
-  private blackFrameRecoveryAttempted = false;
+  // Sonda de quadro preto: acumula tempo e lê 5 pixels a cada ~0,35s.
+  // Antes lia só a cada 300 quadros (~5s), então a tela ficava preta
+  // por segundos até a recuperação perceber.
+  private blackProbeAccumSec = BLACK_FRAME_PROBE_INTERVAL_SEC;
+  private consecutiveBlackProbes = 0;
+  private blackEmergencyResetAttempted = false;
+  private lastBlackRebuildAtMs = 0;
+  private vfxHiddenUntilElapsedSec = 0;
+  private initialFogDensity = 0.012;
   private checkGlErrorNextFrame = true;
 
   // Selective HDR Arcane Bloom post-processing pipeline (hardware GPU only; bypassed on software WebGL)
@@ -348,6 +358,7 @@ export class DarkoriaScene3D {
     this.scene.background = new THREE.Color(this.fallbackBgHex);
     const rawFogDensity = Math.min(0.0155, Math.max(0.0108, palette.fogDensity * 0.92));
     const clampedFogDensity = engine.worldSize > 3000 ? rawFogDensity * 0.65 : rawFogDensity;
+    this.initialFogDensity = clampedFogDensity;
     this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, clampedFogDensity);
 
     // Studio IBL reflections for realistic metallic armor, weapons & wet ground sheen
@@ -1010,6 +1021,7 @@ export class DarkoriaScene3D {
     usingComposer: boolean;
     domConnected: boolean;
     cameraFinite: boolean;
+    consecutiveBlackProbes: number;
   } {
     return {
       renderFrameCount: this.renderFrameCount,
@@ -1026,6 +1038,7 @@ export class DarkoriaScene3D {
         isVector3Finite(this.camera.position) &&
         isMatrix4Finite(this.camera.matrixWorld) &&
         isMatrix4Finite(this.camera.projectionMatrix),
+      consecutiveBlackProbes: this.consecutiveBlackProbes,
     };
   }
 
@@ -1333,6 +1346,128 @@ export class DarkoriaScene3D {
     });
   }
 
+
+  /** Lê 5 pixels do quadro recém-desenhado: false = tela 100% preta. */
+  private probeFrameNotBlack(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+    const drawingW = gl.drawingBufferWidth || Math.round(this.width * this.cachedTargetDpr);
+    const drawingH = gl.drawingBufferHeight || Math.round(this.height * this.cachedTargetDpr);
+    return verifyFramebufferNotPureBlack(gl, drawingW, drawingH);
+  }
+
+  /**
+   * Reset de emergência anti-tela-preta, sem reconstruir a cena:
+   * restaura fundo/névoa/exposição/luzes, recoloca a câmera no herói e
+   * oculta VFX e corpos em morte por instantes (efeito com valor inválido
+   * envenena o bloom e apaga a tela inteira, inclusive após a vitória).
+   */
+  private emergencyResetRenderState(engine: DarkoriaEngine, px: number, pz: number): void {
+    this.scene.background = new THREE.Color(this.fallbackBgHex);
+    if (
+      !(this.scene.fog instanceof THREE.FogExp2) ||
+      !Number.isFinite(this.scene.fog.density) ||
+      this.scene.fog.density > 0.03
+    ) {
+      this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, this.initialFogDensity);
+    }
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.setRenderTarget(null);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, Math.max(1, this.width), Math.max(1, this.height));
+    this.hemiLight.visible = true;
+    this.hemiLight.intensity = Math.max(safeFinite(this.hemiLight.intensity, 0), 1.0);
+    this.keyLight.visible = true;
+    this.keyLight.intensity = Math.max(safeFinite(this.keyLight.intensity, 0), 1.6);
+    this.rimLight.visible = true;
+    this.rimLight.intensity = Math.max(safeFinite(this.rimLight.intensity, 0), 0.8);
+    this.heroLight.visible = true;
+    this.camTargetX = px;
+    this.camTargetZ = pz;
+    this.zoomFactor = 1.0;
+    this.updateCameraTransform(0.016, engine);
+    this.env3D.group.visible = true;
+    if (this.season2Env3D) this.season2Env3D.group.visible = true;
+    this.openWorld3D.group.visible = true;
+    this.heroRig.root.visible = true;
+    this.heroRig.bodyPivot.visible = true;
+    if (this.companionRig) this.companionRig.root.visible = true;
+    this.vfx.group.visible = false;
+    this.vfxHiddenUntilElapsedSec = safeFinite(engine.elapsedSec, 0) + 1.5;
+    for (let i = 0; i < this.dyingRigs.length; i++) {
+      this.dyingRigs[i].rig.root.visible = false;
+    }
+  }
+
+  /**
+   * Recuperação escalonada da tela preta, no mesmo quadro em que a sonda
+   * detecta: sai do composer, tenta o reset de emergência e só então pede
+   * reconstrução completa (com cooldown). Retorna sempre true (quadro
+   * tratado); quem chama encerra o quadro.
+   */
+  private recoverFromBlackFrame(
+    engine: DarkoriaEngine,
+    px: number,
+    pz: number,
+    useComposer: boolean,
+    gl: WebGLRenderingContext | WebGL2RenderingContext
+  ): void {
+    this.consecutiveBlackProbes += 1;
+    let action = decideBlackFrameRecovery({
+      usingComposer: useComposer,
+      emergencyResetAttempted: this.blackEmergencyResetAttempted,
+      msSinceLastRebuild: Date.now() - this.lastBlackRebuildAtMs,
+    });
+
+    if (action === 'downgrade_direct') {
+      this.downgradeToDirectRender(
+        'Quadro preto silencioso detectado no EffectComposer HDR; ativando modo direto.'
+      );
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+      if (this.probeFrameNotBlack(gl)) {
+        this.consecutiveBlackProbes = 0;
+        this.blackEmergencyResetAttempted = false;
+        return;
+      }
+      action = 'emergency_reset';
+    }
+
+    if (action === 'emergency_reset') {
+      this.blackEmergencyResetAttempted = true;
+      this.emergencyResetRenderState(engine, px, pz);
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+      if (this.probeFrameNotBlack(gl)) {
+        this.consecutiveBlackProbes = 0;
+        this.integrityMonitor.reportRecoveredAnomaly(
+          'BLACK_FRAME_DETECTED',
+          'Tela preta detectada durante o combate.',
+          'Câmera, luzes e fundo restaurados; VFX oculto por instantes'
+        );
+        return;
+      }
+      // Continua preto mesmo sem VFX: devolve a visibilidade e escala.
+      this.vfx.group.visible = true;
+      action = decideBlackFrameRecovery({
+        usingComposer: false,
+        emergencyResetAttempted: true,
+        msSinceLastRebuild: Date.now() - this.lastBlackRebuildAtMs,
+      });
+    }
+
+    if (action === 'rebuild_scene' && !this.rebuildRequested) {
+      this.lastBlackRebuildAtMs = Date.now();
+      const directive = this.integrityMonitor.reportRenderFailure(
+        'BLACK_FRAME_DETECTED',
+        'Buffer WebGL retornou apenas pixels pretos durante o combate.'
+      );
+      if (directive === 'rebuild_scene') {
+        this.rebuildRequested = true;
+        this.onRequestSceneRebuild?.('black_frame_detected');
+      }
+    }
+    // 'wait': cooldown entre reconstruções; a sonda continua vigiando.
+  }
+
   public syncAndRender(engine: DarkoriaEngine, rawDt: number): void {
     if (this.disposed) return;
 
@@ -1405,9 +1540,6 @@ export class DarkoriaScene3D {
     const px = safeFinite(toWorldX(safeFinite(engine.player.x, engine.worldSize * 0.5)), 0);
     const pz = safeFinite(toWorldZ(safeFinite(engine.player.y, engine.worldSize * 0.5)), 0);
     const terrainHeightY = safeFinite(engine.sampleTerrainHeight(engine.player.x, engine.player.y), 0);
-    if (this.season2Env3D) {
-      this.season2Env3D.update(elapsed, px, pz, this.quality, adaptiveState.tier);
-    }
     this.syncLocalCompanionRig(engine);
 
     const mountPhase: DragonMountPhase = engine.companion?.mountPhase ?? 'dismounted';
@@ -1787,6 +1919,18 @@ export class DarkoriaScene3D {
     // 3. Update Isometric Camera & Frustum first so culling, LODs, X-Ray occlusion, and distance throttling use the live frame
     this.updateCameraTransform(dt, engine);
     this.env3D.updateOcclusion(this.camera.position, px, pz, dt);
+    if (this.season2Env3D) {
+      this.season2Env3D.update(
+        elapsed,
+        px,
+        pz,
+        this.quality,
+        adaptiveState.tier,
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z
+      );
+    }
     this.projScreenMatrix.multiplyMatrices(
       this.camera.projectionMatrix,
       this.camera.matrixWorldInverse
@@ -1944,6 +2088,10 @@ export class DarkoriaScene3D {
       }
     }
 
+    // VFX oculto pelo reset anti-tela-preta volta sozinho depois de instantes
+    if (!this.vfx.group.visible && elapsed >= this.vfxHiddenUntilElapsedSec) {
+      this.vfx.group.visible = true;
+    }
     // 5. Sync 3D Combat VFX, Pooled Projectiles, Slash Trails, Specials, Level-Up Pillar & Particle Pools
     this.vfx.sync(engine, elapsed, simDt, this.camera.quaternion, dt);
 
@@ -2045,44 +2193,27 @@ export class DarkoriaScene3D {
         this.renderer.render(this.scene, this.camera);
       }
 
-      // Sonda esparsa de baixo custo para detectar quadro 100% preto silencioso sem travar GPUs mobile (Adreno/Mali)
+      // Sonda de quadro preto a cada ~0,35s (5 pixels): se a tela apagar
+      // no meio da luta ou após a vitória, a recuperação começa no mesmo
+      // quadro da detecção, sem esperar segundos.
+      this.blackProbeAccumSec += dt;
       const shouldProbeBlackFrame =
         !this.isSoftwareGl &&
-        !this.blackFrameRecoveryAttempted &&
-        (this.renderFrameCount === 2 ||
-          this.renderFrameCount === 10 ||
-          this.renderFrameCount === 30 ||
-          this.renderFrameCount % 300 === 10);
+        (this.renderFrameCount <= 3 ||
+          this.blackProbeAccumSec >= BLACK_FRAME_PROBE_INTERVAL_SEC);
 
       if (shouldProbeBlackFrame) {
-        const drawingW = gl.drawingBufferWidth || Math.round(this.width * this.cachedTargetDpr);
-        const drawingH = gl.drawingBufferHeight || Math.round(this.height * this.cachedTargetDpr);
-        if (!verifyFramebufferNotPureBlack(gl, drawingW, drawingH)) {
-          this.blackFrameRecoveryAttempted = true;
-          if (useComposer) {
-            this.downgradeToDirectRender(
-              'Quadro preto silencioso detectado no EffectComposer HDR; ativando modo direto.'
-            );
-            this.renderer.render(this.scene, this.camera);
-          } else {
-            const directive = this.integrityMonitor.reportRenderFailure(
-              'BLACK_FRAME_DETECTED',
-              'Buffer WebGL retornou apenas pixels pretos durante o combate.'
-            );
-            if (directive === 'rebuild_scene' && !this.rebuildRequested) {
-              this.rebuildRequested = true;
-              this.onRequestSceneRebuild?.('black_frame_detected');
-            }
-          }
+        this.blackProbeAccumSec = 0;
+        if (!this.probeFrameNotBlack(gl)) {
+          this.recoverFromBlackFrame(engine, px, pz, useComposer, gl);
           return;
         }
+        this.consecutiveBlackProbes = 0;
+        this.blackEmergencyResetAttempted = false;
       }
 
       this.integrityMonitor.resetConsecutiveErrors();
       this.rebuildRequested = false;
-      if (this.renderFrameCount % 300 === 150) {
-        this.blackFrameRecoveryAttempted = false;
-      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (useComposer) {
@@ -3136,6 +3267,15 @@ export class DarkoriaScene3D {
       // Ignora se contexto já foi perdido
     }
     this.renderer.dispose();
+    if (!this.contextLost) {
+      try {
+        // Libera o contexto de verdade: sem isso, reconstruções seguidas
+        // acumulam contextos WebGL vivos e o navegador apaga o novo.
+        this.renderer.forceContextLoss();
+      } catch {
+        // Ignora se o contexto já foi liberado pelo navegador
+      }
+    }
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
     }
