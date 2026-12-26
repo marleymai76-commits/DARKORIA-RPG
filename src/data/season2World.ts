@@ -11,6 +11,11 @@ import type {
   WorldResourceNode,
   WorldTerritorialBossDef,
 } from '../types/game.ts';
+import {
+  getSeason2CharactersForTerritory,
+  getSeason2MonstersForTerritory,
+  resolveSeason2MonsterVariant,
+} from './season2Progression.ts';
 
 export const SEASON2_CONTINENT_ID = 'despertar_dos_ceus' as const;
 export const SEASON2_CONTINENT_NAME = 'O Despertar dos Céus';
@@ -1260,7 +1265,24 @@ function buildSeason2Neighbors(col: number, row: number): WorldMapTile['neighbor
 }
 
 function buildSeason2MonsterGroups(bp: Season2TerritoryBlueprint): WorldMonsterGroup[] {
-  if (bp.isSafeZone || !bp.monsterTypes || bp.monsterTypes.length === 0) return [];
+  if (bp.isSafeZone) return [];
+  // Monstros inéditos da Temporada 2 primeiro: cada território mostra os
+  // seus monstros próprios (nome, cor do elemento e força por ameaça).
+  const season2Monsters = getSeason2MonstersForTerritory(bp.number);
+  if (season2Monsters.length > 0) {
+    return season2Monsters.map((monster, idx) => {
+      const variant = resolveSeason2MonsterVariant(monster.id)!;
+      return {
+        id: `grp_${formatSeason2TileId(bp.number)}_s2_${idx}`,
+        monsterType: variant.baseType,
+        season2MonsterId: monster.id,
+        count: variant.groupCount,
+        level: Math.round((monster.levelRange[0] + monster.levelRange[1]) / 2),
+        isElite: variant.isElite,
+      };
+    });
+  }
+  if (!bp.monsterTypes || bp.monsterTypes.length === 0) return [];
   const [minLv, maxLv] = bp.levelRange;
   const midLv = Math.round((minLv + maxLv) * 0.5);
   return bp.monsterTypes.map((mType, idx) => ({
@@ -1275,24 +1297,39 @@ function buildSeason2MonsterGroups(bp: Season2TerritoryBlueprint): WorldMonsterG
 export const SEASON2_WORLD_TILES: WorldMapTile[] = SEASON2_BLUEPRINTS.map((bp) => {
   const id = formatSeason2TileId(bp.number);
   const safeB = safeBiome(bp.biome);
-  const npcs: WorldNpcDefinition[] = bp.npcs
-    ? [...bp.npcs]
-    : bp.hasZaap
-      ? [
-          {
-            id: `zaap_${id}`,
-            name: `Portal Zaap — ${bp.name}`,
-            title: 'Rede de Teletransporte S2',
-            role: 'zaap',
-            xPct: 0.5,
-            yPct: 0.5,
-            accentColor: '#38BDF8',
-            greeting: `Portal Zaap de ${bp.name} pronto para viagem rápida.`,
-            actionLabel: 'Viajar (Zaap)',
-          },
-        ]
-      : [];
-
+  const characterNpcs: WorldNpcDefinition[] = getSeason2CharactersForTerritory(bp.number).map(
+    (character, idx) => ({
+      id: character.id,
+      name: character.name,
+      title: character.title,
+      role: character.faction === 'antagonista' ? ('guia' as const) : ('missoes' as const),
+      xPct: 0.42 + idx * 0.12,
+      yPct: 0.4,
+      accentColor: bp.accentColor,
+      greeting: character.bio,
+      actionLabel: character.faction === 'antagonista' ? 'Enfrentar' : 'Conversar',
+    })
+  );
+  const zaapNpcs: WorldNpcDefinition[] = bp.hasZaap
+    ? [
+        {
+          id: `zaap_${id}`,
+          name: `Portal Zaap — ${bp.name}`,
+          title: 'Rede de Teletransporte S2',
+          role: 'zaap',
+          xPct: 0.5,
+          yPct: 0.5,
+          accentColor: '#38BDF8',
+          greeting: `Portal Zaap de ${bp.name} pronto para viagem rápida.`,
+          actionLabel: 'Viajar (Zaap)',
+        },
+      ]
+    : [];
+  const npcs: WorldNpcDefinition[] = [
+    ...(bp.npcs ?? []),
+    ...characterNpcs,
+    ...(bp.npcs ? [] : zaapNpcs),
+  ];
   return {
     id,
     coords: { x: bp.col, y: SEASON2_GRID_SIZE - 1 - bp.row },

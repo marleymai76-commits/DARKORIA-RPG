@@ -97,6 +97,7 @@ import {
   isSeason2TileId,
   sampleSeason2TerrainHeightMeters,
 } from '../data/season2World';
+import { resolveSeason2MonsterVariant } from '../data/season2Progression';
 import { ANDROID_MONSTER_PERF_BUDGET } from '../data/bestiaryExpansion';
 
 export type OpenWorldCombatPhase = 'exploration' | 'battle';
@@ -109,6 +110,7 @@ export interface LiveMonsterGroup {
     count: number;
     level: number;
     isElite?: boolean;
+    season2MonsterId?: string;
   }>;
   totalLevel: number;
   x: number;
@@ -246,6 +248,7 @@ export interface EnemyEntity {
   isRareElite?: boolean;
   isPortalTrialEnemy?: boolean;
   monsterType?: MonsterTypeId;
+  season2MonsterId?: string;
   bossId?: BossId;
   name: string;
   x: number;
@@ -1270,6 +1273,7 @@ export class DarkoriaEngine {
       if (primary) {
         members.push({
           monsterType: primary.monsterType,
+          season2MonsterId: primary.season2MonsterId,
           count: Math.max(2, Math.min(6, primary.count || 4)),
           level: primary.level || tile.levelRange[0],
           isElite: primary.isElite,
@@ -1280,9 +1284,10 @@ export class DarkoriaEngine {
       if (secondary && secondary.id !== primary?.id) {
         members.push({
           monsterType: secondary.monsterType,
+          season2MonsterId: secondary.season2MonsterId,
           count: 2,
           level: secondary.level || tile.levelRange[1],
-          isElite: i === targetCount - 1,
+          isElite: secondary.isElite || i === targetCount - 1,
         });
       }
       const totalLevel = members.reduce((sum, m) => sum + m.level * m.count, 0);
@@ -1292,7 +1297,9 @@ export class DarkoriaEngine {
       const aggressive = i % 2 === 1 || tile.levelRange[0] >= 11;
       this.liveMonsterGroups.push({
         id: `${tile.id}_grp_${i + 1}`,
-        name: `${prefix} #${i + 1}`,
+        name:
+          resolveSeason2MonsterVariant(primary?.season2MonsterId)?.def.name ??
+          `${prefix} #${i + 1}`,
         members,
         totalLevel,
         x: homeX,
@@ -1434,7 +1441,7 @@ export class DarkoriaEngine {
         const angle = (Math.PI * 2 * idx) / Math.max(1, totalEnemies) + 0.4;
         const sx = ringX + Math.cos(angle) * 180;
         const sy = ringY + Math.sin(angle) * 180;
-        const spawned = this.spawnMonster(Boolean(member.isElite), member.monsterType, sx, sy);
+        const spawned = this.spawnMonster(Boolean(member.isElite), member.monsterType, sx, sy, member.season2MonsterId);
         enemyIds.add(spawned.id);
         idx++;
       }
@@ -5488,8 +5495,10 @@ export class DarkoriaEngine {
     nearStart: boolean,
     forcedType?: MonsterTypeId,
     forcedX?: number,
-    forcedY?: number
+    forcedY?: number,
+    season2MonsterId?: string
   ): EnemyEntity {
+    const s2Variant = resolveSeason2MonsterVariant(season2MonsterId);
     const dynScale = this.getDynamicEnemyScaling();
     const campDiff = this.campaignStageDef
       ? CAMPAIGN_DIFFICULTY_MAP[this.campaignDifficulty]
@@ -5574,11 +5583,21 @@ export class DarkoriaEngine {
       category: shouldPromoteElite ? 'elite' : 'comum',
     });
     const hp = Math.round(
-      def.hp * difficultyMult * timeScale * catMeta.hpMult * monsterDiff.hpMult
+      def.hp *
+        difficultyMult *
+        timeScale *
+        catMeta.hpMult *
+        monsterDiff.hpMult *
+        (s2Variant?.hpMult ?? 1)
     );
     const dmg = Math.min(
       Math.round(
-        def.damage * dmgDiffMult * (0.9 + timeScale * 0.25) * catMeta.damageMult * monsterDiff.damageMult
+        def.damage *
+          dmgDiffMult *
+          (0.9 + timeScale * 0.25) *
+          catMeta.damageMult *
+          monsterDiff.damageMult *
+          (s2Variant?.damageMult ?? 1)
       ),
       Math.max(8, Math.round(this.player.maxHp * monsterDiff.damageCapRatio))
     );
@@ -5593,24 +5612,44 @@ export class DarkoriaEngine {
       dodgeCooldown: 0,
       modifierPulseTimer: 2.5 + Math.random() * 1.5,
       monsterType: def.id,
-      name: shouldPromoteElite ? `${def.name} Elite` : def.name,
+      season2MonsterId: s2Variant?.def.id,
+      name: s2Variant
+        ? s2Variant.def.name
+        : shouldPromoteElite
+          ? `${def.name} Elite`
+          : def.name,
       x,
       y,
       vx: 0,
       vy: 0,
-      radius: Math.round(def.radius * catMeta.radiusMult),
+      radius: Math.round(def.radius * catMeta.radiusMult * (s2Variant?.radiusMult ?? 1)),
       hp,
       maxHp: hp,
       damage: dmg,
       speed: Math.round(def.speed * monsterDiff.speedMult),
       // XP acompanha a dificuldade maior dos monstros (2026-12-26)
-      xpValue: Math.max(1, Math.round(def.xpValue * catMeta.xpMult * 0.72 * monsterDiff.xpMult)),
+      xpValue: Math.max(
+        1,
+        Math.round(def.xpValue * catMeta.xpMult * 0.72 * monsterDiff.xpMult * (s2Variant?.xpMult ?? 1))
+      ),
       facingAngle: 0,
       walkPhase: Math.random() * Math.PI * 2,
       hitFlashTimer: 0,
-      primaryColor: shouldPromoteElite ? '#0EA5E9' : def.primaryColor,
-      accentColor: shouldPromoteElite ? '#38BDF8' : def.accentColor,
-      glowColor: shouldPromoteElite ? '#38BDF8' : undefined,
+      primaryColor: s2Variant
+        ? s2Variant.primaryColor
+        : shouldPromoteElite
+          ? '#0EA5E9'
+          : def.primaryColor,
+      accentColor: s2Variant
+        ? s2Variant.accentColor
+        : shouldPromoteElite
+          ? '#38BDF8'
+          : def.accentColor,
+      glowColor: s2Variant
+        ? s2Variant.accentColor
+        : shouldPromoteElite
+          ? '#38BDF8'
+          : undefined,
       behavior: def.behavior,
       actionTimer: Math.max(0.55, +((1.4 + Math.random() * 1.4) / dynScale.aggressionMult).toFixed(2)),
       secondaryTimer: shouldPromoteElite

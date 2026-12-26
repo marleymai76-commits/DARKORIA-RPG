@@ -788,6 +788,8 @@ export interface WorldMonsterGroup {
   count: number;
   level: number;
   isElite?: boolean;
+  /** Monstro inédito da Temporada 2 (nome/cor/força próprios sobre o arquétipo base). */
+  season2MonsterId?: string;
 }
 
 export type WorldContinentId = 'darkoria_classic' | 'despertar_dos_ceus';
