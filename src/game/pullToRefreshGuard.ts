@@ -14,8 +14,10 @@ export function shouldBlockPullToRefresh(
   // Só interessa arrastar para baixo (puxar a página).
   if (currentY - startY <= 0) return false;
   let node: HTMLElement | null =
-    target instanceof HTMLElement ? target : null;
-  while (node && node !== document.body) {
+    typeof HTMLElement !== 'undefined' && target instanceof HTMLElement
+      ? target
+      : null;
+  while (node && typeof document !== 'undefined' && node !== document.body) {
     if (node.dataset?.allowPull === 'true') return false;
     const style = window.getComputedStyle(node);
     const scrollable =
