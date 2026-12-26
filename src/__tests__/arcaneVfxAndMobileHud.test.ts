@@ -103,7 +103,7 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     expect(dragonsSrc).toContain('metalness: 0.86');
     expect(dragonsSrc).toContain('membraneEmissive');
     expect(dragonsSrc).toContain('emissiveMap: maps.membraneEmissive');
-    expect(dragonsSrc).toContain('tier === 1 ? 0.56 : tier === 2 ? 0.74 : tier === 3 ? 1.0 : tier === 4 ? 1.16 : 1.34');
+    expect(dragonsSrc).toContain('tier === 1 ? 0.56 : tier === 2 ? 0.78 : tier === 3 ? 1.45 : tier === 4 ? 1.72 : 2.0');
   });
 
   it('keeps battle center free: compact top, icon-only dragon skills, smaller translucent minimap/joystick', () => {
