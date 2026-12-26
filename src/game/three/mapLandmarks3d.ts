@@ -117,7 +117,7 @@ export function buildMapLandmarks3D(
 
   const stoneMat = regMat(
     new THREE.MeshStandardMaterial({
-      color: artSpec.cliffHex,
+      color: new THREE.Color(artSpec.cliffHex).lerp(new THREE.Color(0xffffff), 0.16),
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
       bumpScale: 0.08,
@@ -138,7 +138,7 @@ export function buildMapLandmarks3D(
     new THREE.MeshStandardMaterial({
       color: artSpec.accentHex,
       emissive: artSpec.accentHex,
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 1.65,
       roughness: 0.25,
       metalness: 0.2,
     })
@@ -335,6 +335,18 @@ function buildMonument(kind: MonumentKind, ctx: BuildCtx): THREE.Group {
   base.position.y = 0.5;
   base.receiveShadow = true;
   g.add(base);
+
+  // Degrau e borda do terraço do monumento, no estilo de pátio aprovado.
+  const terraceGeo = ctx.regGeo(new THREE.CylinderGeometry(5.35, 5.95, 0.34, 10));
+  const terrace = new THREE.Mesh(terraceGeo, ctx.stoneMat);
+  terrace.position.y = 0.17;
+  terrace.receiveShadow = true;
+  g.add(terrace);
+  const terraceTrimGeo = ctx.regGeo(new THREE.TorusGeometry(5.05, 0.09, 6, 36));
+  const terraceTrim = new THREE.Mesh(terraceTrimGeo, ctx.trimMat);
+  terraceTrim.rotation.x = Math.PI / 2;
+  terraceTrim.position.y = 0.38;
+  g.add(terraceTrim);
 
   if (
     kind === 'celestial_armillary' ||
@@ -565,27 +577,238 @@ function buildEnvProp(
   }
 
   if (kind === 'giant_mushroom') {
-    const stemGeo = ctx.regGeo(new THREE.CylinderGeometry(0.18, 0.28, 1.2, 6));
-    const stem = new THREE.Mesh(stemGeo, ctx.stoneMat);
-    stem.position.y = 0.6;
+    const stemMat = ctx.regMat(new THREE.MeshLambertMaterial({ color: 0xe7dcc8 }));
+    const stemGeo = ctx.regGeo(new THREE.CylinderGeometry(0.18, 0.3, 1.25, 7));
+    const stem = new THREE.Mesh(stemGeo, stemMat);
+    stem.position.y = 0.62;
     g.add(stem);
-    const capGeo = ctx.regGeo(new THREE.ConeGeometry(0.95, 0.65, 9));
+    const capMat = ctx.regMat(
+      new THREE.MeshLambertMaterial({
+        color: ctx.accentHex,
+        emissive: ctx.accentHex,
+        emissiveIntensity: 0.42,
+      })
+    );
+    const capGeo = ctx.regGeo(
+      new THREE.SphereGeometry(0.98, 11, 7, 0, Math.PI * 2, 0, Math.PI * 0.56)
+    );
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.y = 1.18;
+    cap.scale.y = 0.72;
+    g.add(cap);
+    const spotGeo = ctx.regGeo(new THREE.SphereGeometry(0.11, 7, 5));
+    for (const [sx, sy, sz] of [
+      [-0.38, 1.58, 0.18],
+      [0.3, 1.66, -0.22],
+      [0.08, 1.48, 0.52],
+    ]) {
+      const spot = new THREE.Mesh(spotGeo, stemMat);
+      spot.position.set(sx, sy, sz);
+      spot.scale.y = 0.45;
+      g.add(spot);
+    }
+    return g;
+  }
+
+  if (kind === 'golden_urn') {
+    const urnGeo = ctx.regGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.03, 0),
+          new THREE.Vector2(0.34, 0.03),
+          new THREE.Vector2(0.46, 0.24),
+          new THREE.Vector2(0.34, 0.62),
+          new THREE.Vector2(0.27, 0.92),
+          new THREE.Vector2(0.44, 1.12),
+          new THREE.Vector2(0.5, 1.24),
+        ],
+        10
+      )
+    );
+    const urn = new THREE.Mesh(urnGeo, ctx.trimMat);
+    g.add(urn);
+    const rimGeo = ctx.regGeo(new THREE.TorusGeometry(0.46, 0.055, 6, 18));
+    const rim = new THREE.Mesh(rimGeo, ctx.glowMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 1.24;
+    g.add(rim);
+    return g;
+  }
+
+  if (kind === 'war_banner') {
+    const poleGeo = ctx.regGeo(new THREE.CylinderGeometry(0.055, 0.075, 3.2, 7));
+    const pole = new THREE.Mesh(poleGeo, ctx.trimMat);
+    pole.position.y = 1.6;
+    g.add(pole);
+    const clothMat = ctx.regMat(
+      new THREE.MeshLambertMaterial({
+        color: ctx.accentHex,
+        emissive: ctx.accentHex,
+        emissiveIntensity: 0.18,
+        side: THREE.DoubleSide,
+      })
+    );
+    const clothGeo = ctx.regGeo(new THREE.PlaneGeometry(0.92, 1.45));
+    const cloth = new THREE.Mesh(clothGeo, clothMat);
+    cloth.position.set(0.49, 2.32, 0);
+    g.add(cloth);
+    const capGeo = ctx.regGeo(new THREE.OctahedronGeometry(0.16, 0));
     const cap = new THREE.Mesh(capGeo, ctx.glowMat);
-    cap.position.y = 1.35;
+    cap.position.y = 3.32;
     g.add(cap);
     return g;
   }
 
-  // Sculpted stone pillar / monolith / column / ruin / banner
-  const pGeo = ctx.regGeo(new THREE.CylinderGeometry(0.28, 0.42, 2.4 + ctx.rand() * 1.4, 7));
-  const pillar = new THREE.Mesh(pGeo, ctx.stoneMat);
-  pillar.position.y = 1.2;
-  g.add(pillar);
-  if (kind === 'star_obelisk' || kind === 'shadow_pillar' || kind === 'war_banner') {
-    const capGeo = ctx.regGeo(new THREE.OctahedronGeometry(0.32, 0));
-    const cap = new THREE.Mesh(capGeo, ctx.glowMat);
-    cap.position.y = 2.85;
-    g.add(cap);
+  if (kind === 'emerald_ferns' || kind === 'reed_cluster') {
+    const leafMat = ctx.regMat(
+      new THREE.MeshLambertMaterial({
+        color: kind === 'emerald_ferns' ? 0x22c55e : 0x2dd4bf,
+        emissive: ctx.accentHex,
+        emissiveIntensity: 0.12,
+      })
+    );
+    const bladeGeo = ctx.regGeo(new THREE.ConeGeometry(0.16, 1.35, 5));
+    for (let i = 0; i < 6; i++) {
+      const blade = new THREE.Mesh(bladeGeo, leafMat);
+      const angle = (i / 6) * Math.PI * 2;
+      blade.position.set(Math.cos(angle) * 0.28, 0.58, Math.sin(angle) * 0.28);
+      blade.rotation.set(Math.sin(angle) * 0.42, angle, -Math.cos(angle) * 0.42);
+      blade.scale.set(0.72, 0.82 + (i % 3) * 0.18, 0.28);
+      g.add(blade);
+    }
+    return g;
   }
+
+  if (kind === 'snow_drift' || kind === 'ash_mound') {
+    const moundMat = ctx.regMat(
+      new THREE.MeshLambertMaterial({ color: kind === 'snow_drift' ? 0xe8f4fc : 0x8a7f78 })
+    );
+    const moundGeo = ctx.regGeo(new THREE.DodecahedronGeometry(0.95, 1));
+    const mound = new THREE.Mesh(moundGeo, moundMat);
+    mound.position.y = 0.24;
+    mound.scale.set(1.35, 0.42, 1.05);
+    g.add(mound);
+    return g;
+  }
+
+  if (kind === 'magma_vent') {
+    const ventGeo = ctx.regGeo(new THREE.ConeGeometry(0.85, 1.15, 8));
+    const vent = new THREE.Mesh(ventGeo, ctx.stoneMat);
+    vent.position.y = 0.55;
+    g.add(vent);
+    const coreGeo = ctx.regGeo(new THREE.SphereGeometry(0.34, 9, 6));
+    const core = new THREE.Mesh(coreGeo, ctx.glowMat);
+    core.position.y = 1.08;
+    core.scale.y = 0.45;
+    g.add(core);
+    return g;
+  }
+
+  if (kind === 'tombstone') {
+    const slabGeo = ctx.regGeo(new THREE.BoxGeometry(0.82, 1.35, 0.18));
+    const slab = new THREE.Mesh(slabGeo, ctx.stoneMat);
+    slab.position.y = 0.68;
+    slab.rotation.z = -0.06;
+    g.add(slab);
+    const topGeo = ctx.regGeo(new THREE.CylinderGeometry(0.41, 0.41, 0.18, 12));
+    const top = new THREE.Mesh(topGeo, ctx.stoneMat);
+    top.rotation.x = Math.PI / 2;
+    top.position.y = 1.36;
+    g.add(top);
+    const runeGeo = ctx.regGeo(new THREE.OctahedronGeometry(0.14, 0));
+    const rune = new THREE.Mesh(runeGeo, ctx.glowMat);
+    rune.position.set(0, 0.86, 0.14);
+    g.add(rune);
+    return g;
+  }
+
+  if (kind === 'bone_cairn') {
+    const boneMat = ctx.regMat(new THREE.MeshLambertMaterial({ color: 0xe8dcc4 }));
+    const skullGeo = ctx.regGeo(new THREE.SphereGeometry(0.34, 9, 7));
+    for (const [sx, sy, sz, sc] of [
+      [-0.34, 0.28, 0.05, 0.9],
+      [0.3, 0.26, -0.12, 0.78],
+      [0, 0.62, 0.12, 0.68],
+    ]) {
+      const skull = new THREE.Mesh(skullGeo, boneMat);
+      skull.position.set(sx, sy, sz);
+      skull.scale.set(sc, sc * 0.82, sc);
+      g.add(skull);
+    }
+    const boneGeo = ctx.regGeo(new THREE.CylinderGeometry(0.055, 0.055, 1.25, 6));
+    for (const rz of [-0.72, 0.72]) {
+      const bone = new THREE.Mesh(boneGeo, boneMat);
+      bone.position.y = 0.72;
+      bone.rotation.z = rz;
+      g.add(bone);
+    }
+    return g;
+  }
+
+  if (kind === 'ruined_arch_stone') {
+    const archGeo = ctx.regGeo(new THREE.TorusGeometry(1.05, 0.2, 7, 18, Math.PI));
+    const arch = new THREE.Mesh(archGeo, ctx.stoneMat);
+    arch.position.y = 1.25;
+    g.add(arch);
+    const legGeo = ctx.regGeo(new THREE.CylinderGeometry(0.2, 0.28, 1.45, 7));
+    for (const sx of [-1.05, 1.05]) {
+      const leg = new THREE.Mesh(legGeo, ctx.stoneMat);
+      leg.position.set(sx, 0.72, 0);
+      g.add(leg);
+    }
+    return g;
+  }
+
+  if (kind === 'moss_monolith') {
+    const monolithGeo = ctx.regGeo(new THREE.CylinderGeometry(0.42, 0.62, 2.25, 4));
+    const monolith = new THREE.Mesh(monolithGeo, ctx.stoneMat);
+    monolith.position.y = 1.12;
+    monolith.rotation.y = Math.PI * 0.25;
+    g.add(monolith);
+    const mossMat = ctx.regMat(new THREE.MeshLambertMaterial({ color: 0x22c55e }));
+    const mossGeo = ctx.regGeo(new THREE.BoxGeometry(0.72, 0.16, 0.72));
+    const moss = new THREE.Mesh(mossGeo, mossMat);
+    moss.position.y = 2.3;
+    moss.rotation.y = Math.PI * 0.25;
+    g.add(moss);
+    return g;
+  }
+
+  if (kind === 'willow_root') {
+    const rootGeo = ctx.regGeo(new THREE.CylinderGeometry(0.11, 0.24, 1.65, 6));
+    for (let i = 0; i < 4; i++) {
+      const root = new THREE.Mesh(rootGeo, ctx.barkMat);
+      const angle = (i / 4) * Math.PI * 2;
+      root.position.set(Math.cos(angle) * 0.42, 0.62, Math.sin(angle) * 0.42);
+      root.rotation.set(Math.sin(angle) * 0.58, angle, -Math.cos(angle) * 0.58);
+      g.add(root);
+    }
+    const leafMat = ctx.regMat(new THREE.MeshLambertMaterial({ color: 0x2e9458 }));
+    const leafGeo = ctx.regGeo(new THREE.DodecahedronGeometry(0.62, 0));
+    const leaves = new THREE.Mesh(leafGeo, leafMat);
+    leaves.position.y = 1.55;
+    leaves.scale.y = 0.68;
+    g.add(leaves);
+    return g;
+  }
+
+  // Coluna de pedra com base, capitel e cristal — nunca um cilindro pelado.
+  const pillarHeight = 2.4 + ctx.rand() * 1.4;
+  const pGeo = ctx.regGeo(new THREE.CylinderGeometry(0.28, 0.42, pillarHeight, 8));
+  const pillar = new THREE.Mesh(pGeo, ctx.stoneMat);
+  pillar.position.y = pillarHeight * 0.5;
+  g.add(pillar);
+  const baseGeo = ctx.regGeo(new THREE.CylinderGeometry(0.58, 0.68, 0.28, 8));
+  const base = new THREE.Mesh(baseGeo, ctx.trimMat);
+  base.position.y = 0.14;
+  g.add(base);
+  const capitalGeo = ctx.regGeo(new THREE.BoxGeometry(0.78, 0.24, 0.78));
+  const capital = new THREE.Mesh(capitalGeo, ctx.trimMat);
+  capital.position.y = pillarHeight + 0.1;
+  g.add(capital);
+  const capGeo = ctx.regGeo(new THREE.OctahedronGeometry(0.3, 0));
+  const cap = new THREE.Mesh(capGeo, ctx.glowMat);
+  cap.position.y = pillarHeight + 0.52;
+  g.add(cap);
   return g;
 }

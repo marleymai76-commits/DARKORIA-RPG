@@ -13,6 +13,7 @@ import {
   toWorldZ,
   WORLD_SCALE,
 } from './materials';
+import { buildMapCourtyardStyle3D } from './mapCourtyardStyle3d';
 
 export interface EnvironmentVisualDiagnostics {
   worldTileId: string | null;
@@ -1505,6 +1506,20 @@ export function buildEnvironment3D(
     return true;
   };
 
+  // 3B. Estilo de mapa aprovado nas prévias: pátio calçado, bordas/escadas
+  // externas e props vivos por bioma, tudo instanciado e sem colisão nova.
+  const courtyardStyle = buildMapCourtyardStyle3D({
+    map,
+    arenaSize,
+    quality,
+    seed: mapSeed,
+    palette,
+    textures,
+    obstacles: obstacleCoords,
+    castShadows,
+  });
+  group.add(courtyardStyle.group);
+
   // 4. Monumental Cardinal Gateways / Archways framing the perimeter
   const gatePositions = [
     { x: 0, z: -(halfArena + 2.4), ry: 0 },
@@ -2252,6 +2267,7 @@ export function buildEnvironment3D(
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
       disposableTextures.forEach((t) => t.dispose());
+      courtyardStyle.dispose();
     },
   };
 }

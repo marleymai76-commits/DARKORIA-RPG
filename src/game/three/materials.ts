@@ -74,13 +74,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xa855f7,
     secondaryHex: '#22C55E',
     secondaryNum: 0x22c55e,
-    stoneBase: '#192128',
-    stoneLight: '#25313a',
-    stoneDark: '#10151c',
-    mortarColor: '#0a0c12',
+    stoneBase: '#2b3442',
+    stoneLight: '#46536a',
+    stoneDark: '#171d29',
+    mortarColor: '#0d1018',
     crackGlow: '#8b5cf6',
-    macroTintA: 0x1e2c26,
-    macroTintB: 0x221638,
+    macroTintA: 0x2e4a3a,
+    macroTintB: 0x342052,
   },
   eldoria_ruins: {
     fogColor: 0x120d1b,
@@ -95,13 +95,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xf59e0b,
     secondaryHex: '#C084FC',
     secondaryNum: 0xc084fc,
-    stoneBase: '#272235',
-    stoneLight: '#3a324d',
-    stoneDark: '#181424',
-    mortarColor: '#100c18',
+    stoneBase: '#3a324d',
+    stoneLight: '#5a4c72',
+    stoneDark: '#241d33',
+    mortarColor: '#171221',
     crackGlow: '#f59e0b',
-    macroTintA: 0x3b2d22,
-    macroTintB: 0x201833,
+    macroTintA: 0x54402c,
+    macroTintB: 0x30234d,
   },
   abyssal_cavern: {
     fogColor: 0x070d1c,
@@ -116,13 +116,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x38bdf8,
     secondaryHex: '#818CF8',
     secondaryNum: 0x818cf8,
-    stoneBase: '#141e30',
-    stoneLight: '#21314d',
-    stoneDark: '#0b111e',
-    mortarColor: '#060a14',
+    stoneBase: '#21334d',
+    stoneLight: '#36577c',
+    stoneDark: '#142238',
+    mortarColor: '#0b1524',
     crackGlow: '#38bdf8',
-    macroTintA: 0x10283d,
-    macroTintB: 0x181538,
+    macroTintA: 0x17415e,
+    macroTintB: 0x262257,
   },
   deep_dungeon: {
     fogColor: 0x15080f,
@@ -137,13 +137,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xef4444,
     secondaryHex: '#F59E0B',
     secondaryNum: 0xf59e0b,
-    stoneBase: '#25161f',
-    stoneLight: '#38212e',
-    stoneDark: '#150b12',
-    mortarColor: '#0d060b',
+    stoneBase: '#3a2230',
+    stoneLight: '#5a3547',
+    stoneDark: '#24131d',
+    mortarColor: '#150a11',
     crackGlow: '#ef4444',
-    macroTintA: 0x36141a,
-    macroTintB: 0x1c1221,
+    macroTintA: 0x57202a,
+    macroTintB: 0x2c1833,
   },
   lost_volcano: {
     fogColor: 0x1b0b08,
@@ -158,13 +158,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xf97316,
     secondaryHex: '#EF4444',
     secondaryNum: 0xef4444,
-    stoneBase: '#281715',
-    stoneLight: '#3e231e',
-    stoneDark: '#160b0a',
-    mortarColor: '#120706',
+    stoneBase: '#40251e',
+    stoneLight: '#654034',
+    stoneDark: '#281512',
+    mortarColor: '#1a0d0b',
     crackGlow: '#f97316',
-    macroTintA: 0x451a12,
-    macroTintB: 0x261214,
+    macroTintA: 0x6b2a18,
+    macroTintB: 0x3a1a1c,
   },
   frozen_valley: {
     fogColor: 0x091322,
@@ -179,13 +179,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x38bdf8,
     secondaryHex: '#E0F2FE',
     secondaryNum: 0xe0f2fe,
-    stoneBase: '#1b2f44',
-    stoneLight: '#2b4764',
-    stoneDark: '#0f1c2b',
-    mortarColor: '#09121e',
+    stoneBase: '#2b4764',
+    stoneLight: '#4a7196',
+    stoneDark: '#1a3047',
+    mortarColor: '#101f30',
     crackGlow: '#7dd3fc',
-    macroTintA: 0x183754,
-    macroTintB: 0x162442,
+    macroTintA: 0x24567e,
+    macroTintB: 0x20365f,
   },
   shadow_forest: {
     fogColor: 0x0b0618,
@@ -200,13 +200,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x9333ea,
     secondaryHex: '#C084FC',
     secondaryNum: 0xc084fc,
-    stoneBase: '#1b142c',
-    stoneLight: '#2a1f45',
-    stoneDark: '#0f0a1a',
-    mortarColor: '#080511',
+    stoneBase: '#2b2145',
+    stoneLight: '#45356e',
+    stoneDark: '#1a1230',
+    mortarColor: '#0f0a1e',
     crackGlow: '#a855f7',
-    macroTintA: 0x23143c,
-    macroTintB: 0x140d28,
+    macroTintA: 0x35205c,
+    macroTintB: 0x1e173d,
   },
   ancestral_forest: {
     fogColor: 0x071510,
@@ -221,13 +221,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x10b981,
     secondaryHex: '#34D399',
     secondaryNum: 0x34d399,
-    stoneBase: '#162921',
-    stoneLight: '#233f33',
-    stoneDark: '#0d1914',
-    mortarColor: '#07100c',
+    stoneBase: '#234034',
+    stoneLight: '#386653',
+    stoneDark: '#152a20',
+    mortarColor: '#0d1a13',
     crackGlow: '#34d399',
-    macroTintA: 0x143829,
-    macroTintB: 0x192c1e,
+    macroTintA: 0x1f563b,
+    macroTintB: 0x27452f,
   },
   celestial_temple: {
     fogColor: 0x17110a,
@@ -242,13 +242,13 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xf59e0b,
     secondaryHex: '#FEF3C7',
     secondaryNum: 0xfef3c7,
-    stoneBase: '#33291d',
-    stoneLight: '#4b3d2b',
-    stoneDark: '#1f1810',
-    mortarColor: '#130e09',
+    stoneBase: '#4b3d2b',
+    stoneLight: '#716044',
+    stoneDark: '#30261a',
+    mortarColor: '#1e170f',
     crackGlow: '#fbbf24',
-    macroTintA: 0x45341f,
-    macroTintB: 0x2a221c,
+    macroTintA: 0x66502c,
+    macroTintB: 0x403322,
   },
 };
 
@@ -603,10 +603,10 @@ export function applyAntiTilingGroundShader(
   material: THREE.MeshStandardMaterial,
   palette: BiomePalette3D | ResolvedScenePalette3D
 ): GroundFissureHandle {
-  const soilCol = new THREE.Color(palette.stoneDark).multiplyScalar(0.85);
-  const trailCol = new THREE.Color(palette.stoneLight).multiplyScalar(1.18);
-  const mossCol = new THREE.Color(palette.macroTintA).multiplyScalar(1.22);
-  const deepTintCol = new THREE.Color(palette.macroTintB).multiplyScalar(1.1);
+  const soilCol = new THREE.Color(palette.stoneDark).multiplyScalar(0.98);
+  const trailCol = new THREE.Color(palette.stoneLight).multiplyScalar(1.38);
+  const mossCol = new THREE.Color(palette.macroTintA).multiplyScalar(1.48);
+  const deepTintCol = new THREE.Color(palette.macroTintB).multiplyScalar(1.28);
   const glowCol = new THREE.Color(palette.accentNum);
   const fissureGain = 'fissureGain' in palette ? palette.fissureGain : 1.0;
 
@@ -709,16 +709,25 @@ export function applyAntiTilingGroundShader(
         // Erode stone trails organically with noise so borders look naturally weathered
         float trailMask = smoothstep(0.32, 0.72, rawTrail * 0.85 + dkFbm(wp * 0.28) * 0.35);
 
+        // Lajes grandes do pátio aprovado: juntas escuras e variação por pedra,
+        // deformadas pelo mesmo warp orgânico para não virar grade quadrada.
+        vec2 slabUv = mat2(0.86, 0.5, -0.5, 0.86) * wwp;
+        vec2 slabCell = abs(fract(slabUv / 1.65) - 0.5);
+        float slabJoint = 1.0 - smoothstep(0.42, 0.5, max(slabCell.x, slabCell.y));
+        float slabTone = dkHash(floor(slabUv / 1.65));
+
         // Layer 1: Rich dark earth base blended with high-res micro canvas detail
-        vec3 baseLayer = mix(diffuseColor.rgb * 0.72 + uSoilCol * 0.42, diffuseColor.rgb * 0.92 + uDeepTintCol * 0.25, smoothstep(0.28, 0.75, soilMask));
+        vec3 baseLayer = mix(diffuseColor.rgb * 0.84 + uSoilCol * 0.46, diffuseColor.rgb * 1.0 + uDeepTintCol * 0.3, smoothstep(0.28, 0.75, soilMask));
 
         // Layer 2: Winding weathered stone trail
-        vec3 stoneTrail = diffuseColor.rgb * 0.82 + uTrailCol * 0.56;
-        vec3 terrainCol = mix(baseLayer, stoneTrail, trailMask * 0.78);
+        vec3 stoneTrail = diffuseColor.rgb * 0.9 + uTrailCol * 0.62;
+        vec3 terrainCol = mix(baseLayer, stoneTrail, trailMask * 0.82);
+        terrainCol *= 0.94 + slabTone * 0.13 * trailMask;
+        terrainCol *= 1.0 - slabJoint * trailMask * 0.42;
 
         // Layer 3: Organic moss & twilight lichen beds along trail edges & basins
         float mossEdge = smoothstep(0.46, 0.78, mossNoise) * (1.0 - trailMask * 0.62);
-        terrainCol = mix(terrainCol, terrainCol * 0.52 + uMossCol * 0.62, mossEdge * 0.65);
+        terrainCol = mix(terrainCol, terrainCol * 0.48 + uMossCol * 0.72, mossEdge * 0.68);
 
         // Layer 4: Sharp meandering dark cracks & deep fissures
         float crackA = dkRidged(wp * 0.22 + warp * 0.28);
@@ -734,7 +743,7 @@ export function applyAntiTilingGroundShader(
         float dkArcaneFissure = clamp(smoothstep(0.942, 0.992, crackA) * (0.55 + centralFocus * 0.45) * fissurePulse, 0.0, 1.5);
 
         // Subtle battlefield lighting focus (brighter combat center, deeper shadowed border)
-        terrainCol *= (0.76 + centralFocus * 0.32);
+        terrainCol *= (0.84 + centralFocus * 0.3);
 
         diffuseColor.rgb = terrainCol;`
       )
@@ -755,7 +764,7 @@ export function applyAntiTilingGroundShader(
   };
   const cacheCh = 'chapterId' in palette && palette.chapterId ? palette.chapterId : 'biome';
   material.customProgramCacheKey = () =>
-    `darkoria_ground_v4_${cacheCh}_${palette.accentNum}_${palette.crackGlow}`;
+    `darkoria_ground_v5_${cacheCh}_${palette.accentNum}_${palette.crackGlow}`;
 
   return {
     update: (elapsedSec: number) => {
@@ -1020,14 +1029,18 @@ export function createProceduralTexturePack(
   }
 
   // Layer 2: Organic moss & dark lichen patches
-  const mossFill =
-    mapId === 'cursed_forest'
-      ? '#1d332a'
-      : mapId === 'eldoria_ruins'
-        ? '#2c3024'
-        : mapId === 'abyssal_cavern'
-          ? '#122c3c'
-          : '#2f1620';
+  const mossFillByMap: Record<MapId, string> = {
+    cursed_forest: '#2e5a3c',
+    eldoria_ruins: '#4c5a2e',
+    abyssal_cavern: '#175a6b',
+    deep_dungeon: '#5a2436',
+    lost_volcano: '#6b3418',
+    frozen_valley: '#2e6b8a',
+    shadow_forest: '#3b2a6b',
+    ancestral_forest: '#1f7a4d',
+    celestial_temple: '#6b6b2e',
+  };
+  const mossFill = mossFillByMap[mapId];
   for (let m = 0; m < 64; m++) {
     const mx = rand() * size;
     const my = rand() * size;
@@ -1050,11 +1063,11 @@ export function createProceduralTexturePack(
   }
 
   // Layer 3: Irregular organic embedded flagstones & weathered cobble clusters (completely free of square rows)
-  const stoneCount = mapId === 'cursed_forest' ? 68 : 105;
+  const stoneCount = mapId === 'cursed_forest' ? 84 : 104;
   for (let s = 0; s < stoneCount; s++) {
     const sx = rand() * size;
     const sy = rand() * size;
-    const rad = (11 + rand() * 29) * scaleFactor;
+    const rad = (23 + rand() * 36) * scaleFactor;
     const sides = 5 + Math.floor(rand() * 3);
     const pts: Array<[number, number]> = [];
     for (let k = 0; k < sides; k++) {
@@ -1079,15 +1092,15 @@ export function createProceduralTexturePack(
 
       // Deep soil shadow socket around stone
       trace(cCtx);
-      cCtx.strokeStyle = 'rgba(5, 4, 10, 0.72)';
-      cCtx.lineWidth = 4.2 * scaleFactor;
+      cCtx.strokeStyle = 'rgba(4, 3, 9, 0.86)';
+      cCtx.lineWidth = 5.6 * scaleFactor;
       cCtx.stroke();
       cCtx.fillStyle = fill;
       cCtx.fill();
 
       // Subtle bevel rim catchlight
-      cCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      cCtx.lineWidth = 1.4 * scaleFactor;
+      cCtx.strokeStyle = 'rgba(255, 255, 255, 0.17)';
+      cCtx.lineWidth = 2.0 * scaleFactor;
       cCtx.stroke();
 
       trace(bCtx);
@@ -1144,7 +1157,7 @@ export function createProceduralTexturePack(
   }
 
   // Layer 5: High-frequency soil grit, gravel, and organic mineral grain
-  const grainCount = Math.round((quality === 'mobile_eco' ? 720 : 1400) * scaleFactor);
+  const grainCount = Math.round((quality === 'mobile_eco' ? 620 : 1250) * scaleFactor);
   for (let i = 0; i < grainCount; i++) {
     const px = rand() * size;
     const py = rand() * size;
