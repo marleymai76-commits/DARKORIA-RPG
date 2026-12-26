@@ -127,6 +127,38 @@ export const DRAGON_STAGE_TARGET_HEIGHT: Record<DragonEvolutionStage, number> = 
   lendario: 3.65,
 };
 
+export type DragonGlbWingFlapState = 'idle' | 'walk' | 'fly' | 'glide' | 'sanctuary';
+
+/**
+ * Batida de asa aditiva sobre o clip do GLB (2026-12-26, dono: "O dragão
+ * nao bate as asas"). Causa: o clip idle do GLB gira a asa só ~13° em 3,8s
+ * (invisível de cima) e o flap procedural do PR #68 era removido junto com
+ * o corpo procedural quando o GLB carregava. Aqui a batida é aplicada nos
+ * ossos WingL1/R1/L2/R2 depois do mixer, em todo estado.
+ */
+export function dragonGlbWingFlap(
+  dragonId: string,
+  state: DragonGlbWingFlapState
+): { amplitude: number; speed: number } {
+  const base =
+    state === 'fly'
+      ? { amplitude: 0.3, speed: 5.2 }
+      : state === 'walk'
+        ? { amplitude: 0.5, speed: 3.6 }
+        : state === 'glide'
+          ? { amplitude: 0.2, speed: 2.4 }
+          : state === 'sanctuary'
+            ? { amplitude: 0.34, speed: 2.0 }
+            : { amplitude: 0.42, speed: 2.3 };
+  if (dragonId === 'aetherion') {
+    return {
+      amplitude: Math.min(0.68, base.amplitude * 1.35),
+      speed: base.speed * 1.15,
+    };
+  }
+  return base;
+}
+
 export function attachGlbDragonSupport(
   baseRig: CompanionDragonRig3D,
   dragonId: DragonId | 'kael_guardian' | 'lunara_guardian',
@@ -160,6 +192,8 @@ export function attachGlbDragonSupport(
   let currentAction: THREE.AnimationAction | null = null;
   let wingL1: THREE.Object3D | null = null;
   let wingR1: THREE.Object3D | null = null;
+  let wingL2: THREE.Object3D | null = null;
+  let wingR2: THREE.Object3D | null = null;
   const glbMats: THREE.Material[] = [];
 
   const transitionToSlot = (slot: DragonGlbClipSlot, timeScale = 1, fadeDur = 0.16) => {
@@ -300,6 +334,8 @@ export function attachGlbDragonSupport(
 
         wingL1 = findDragonBone(cloned, /^WingL1$/);
         wingR1 = findDragonBone(cloned, /^WingR1$/);
+        wingL2 = findDragonBone(cloned, /^WingL2$/);
+        wingR2 = findDragonBone(cloned, /^WingR2$/);
         glbAnchor = anchor;
         glbModel = cloned;
         glbSaddleSocket = saddleSocket;
@@ -379,6 +415,30 @@ export function attachGlbDragonSupport(
       transitionToSlot(slot, companion.mountBoost ? 1.28 : 1.0, 0.16);
       mixer.update(safeDt);
 
+      // Batida de asa visível em todo estado (parado lento, andando médio,
+      // voando/montado forte), aditiva sobre o clip — nunca acumula porque
+      // o mixer reescreve a rotação dos ossos a cada frame.
+      if (wingL1 && wingR1) {
+        const flapState: DragonGlbWingFlapState =
+          slot === 'fly' || slot === 'takeoff' || slot === 'land'
+            ? 'fly'
+            : slot === 'glide'
+              ? 'glide'
+              : slot === 'walk' || speed > 18
+                ? 'walk'
+                : slot === 'sanctuary'
+                  ? 'sanctuary'
+                  : 'idle';
+        const flap = dragonGlbWingFlap(dragonId, flapState);
+        const t = safeFinite(elapsedSec, 0) * flap.speed;
+        const main = Math.sin(t) * flap.amplitude;
+        const outer = Math.sin(t - 0.65) * flap.amplitude * 0.55;
+        wingL1.rotateZ(main);
+        wingR1.rotateZ(-main);
+        wingL2?.rotateZ(outer);
+        wingR2?.rotateZ(-outer);
+      }
+
       // Lobby 'sanctuary' pose (reference): wings spread wide and swept back so the
       // tips frame the hero inside the hall instead of cropping off-screen, tips
       // raised. The sanctuary/idle clips animate WingL1/WingR1 every frame, so this
@@ -420,6 +480,8 @@ export function attachGlbDragonSupport(
       glbModel = null;
       wingL1 = null;
       wingR1 = null;
+      wingL2 = null;
+      wingR2 = null;
       glbSaddleSocket = null;
       actions = {};
       if (!baseRigDisposed) {

@@ -417,6 +417,7 @@ export interface CompanionDragonEntity {
   mountBoost?: boolean;
   mountGlide?: boolean;
   mountSkillCooldown?: number;
+  mountAttackCooldown?: number;
   mountSkillMaxCooldown?: number;
   mountBankAngle?: number;
   mountPitchAngle?: number;
@@ -740,6 +741,7 @@ export class DarkoriaEngine {
   private prevLandInput = false;
   private prevMountJumpInput = false;
   private prevMountSkillInput = false;
+  private prevMountAttackInput = false;
   private dismountAfterLanding = false;
   private mountAreaNoticeShown = false;
   private readonly enemySnapOuter: EnemyEntity[] = [];
@@ -4081,6 +4083,39 @@ export class DarkoriaEngine {
     }
   }
 
+  /** Ataque básico do dragão montado: sopro em cone à frente, no chão e voando. */
+  private triggerMountedBasicAttack(): void {
+    const comp = this.companion;
+    if (!comp || comp.mountPhase === 'dismounted' || comp.mountPhase === 'mounting') return;
+    if ((comp.mountAttackCooldown ?? 0) > 0) return;
+    const rules = this.getMountAreaRules();
+    if (!rules.canUseMountedCombat) {
+      this.pushWorldNotice(rules.lockReason ?? 'Combate montado indisponível nesta área.', 3.2);
+      return;
+    }
+    comp.mountAttackCooldown = 0.55;
+    comp.attackAnimTimer = Math.max(comp.attackAnimTimer ?? 0, 0.45);
+    comp.skillAnimTimer = Math.max(comp.skillAnimTimer ?? 0, 0.45);
+    const p = this.player;
+    const profile = DRAGON_MOUNT_PROFILES[comp.dragonId];
+    const dragonStats = getDragonEffectiveStats(comp.dragonId, comp.level, comp.training);
+    const damage = Math.round(dragonStats.attackDamage * 1.15 + dragonStats.elementalPower * 0.6);
+    const dir = comp.facingAngle;
+    const range = 230;
+    const coneCos = Math.cos(0.62);
+    audioEngine.playDragonElementalRoar(comp.dragonId);
+    this.spawnRing(p.x + Math.cos(dir) * 90, p.y + Math.sin(dir) * 90, 14, 120, profile.accentColor, 0.4, 6);
+    this.spawnBurst(p.x + Math.cos(dir) * 120, p.y + Math.sin(dir) * 120, profile.accentColor, 16);
+    for (const e of this.fillEnemySnapshot()) {
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > range + e.radius || dist < 1) continue;
+      if ((dx * Math.cos(dir) + dy * Math.sin(dir)) / dist < coneCos) continue;
+      this.damageEnemy(e, damage, true, Math.cos(dir) * 190, Math.sin(dir) * 190, true);
+    }
+  }
+
   private triggerMountedSpecialSkill(): void {
     const comp = this.companion;
     if (!comp) return;
@@ -4222,12 +4257,14 @@ export class DarkoriaEngine {
     const landPressed = Boolean(input.mountLand && !this.prevLandInput);
     const jumpPressed = Boolean(input.mountJump && !this.prevMountJumpInput);
     const skillPressed = Boolean(input.mountSkill && !this.prevMountSkillInput);
+    const attackPressed = Boolean(input.mountAttack && !this.prevMountAttackInput);
 
     this.prevToggleMountInput = Boolean(input.toggleMount);
     this.prevTakeoffInput = Boolean(input.mountTakeoff);
     this.prevLandInput = Boolean(input.mountLand);
     this.prevMountJumpInput = Boolean(input.mountJump);
     this.prevMountSkillInput = Boolean(input.mountSkill);
+    this.prevMountAttackInput = Boolean(input.mountAttack);
 
     if (!comp) {
       if (toggleMountPressed) {
@@ -4243,6 +4280,9 @@ export class DarkoriaEngine {
 
     if (comp.mountSkillCooldown && comp.mountSkillCooldown > 0) {
       comp.mountSkillCooldown = Math.max(0, comp.mountSkillCooldown - dt);
+    }
+    if (comp.mountAttackCooldown && comp.mountAttackCooldown > 0) {
+      comp.mountAttackCooldown = Math.max(0, comp.mountAttackCooldown - dt);
     }
     if (!Number.isFinite(comp.mountMaxStamina ?? NaN) || (comp.mountMaxStamina ?? 0) <= 0) {
       comp.mountMaxStamina = Math.round(profile.maxStamina * perks.staminaMultiplier);
@@ -4357,6 +4397,10 @@ export class DarkoriaEngine {
         comp.y = p.y;
       }
       return { handledMovement: true };
+    }
+
+    if (attackPressed) {
+      this.triggerMountedBasicAttack();
     }
 
     // Mounted special skill trigger
@@ -4583,6 +4627,7 @@ export class DarkoriaEngine {
           input.commandDragonSkill ||
           input.defend ||
           input.mountSkill ||
+          input.mountAttack ||
           input.mountBoost ||
           input.mountJump
       );

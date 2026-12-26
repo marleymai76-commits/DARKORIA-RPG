@@ -1702,6 +1702,7 @@ export interface MountControlsClusterProps {
   onBoostEnd: () => void;
   onMountJump: () => void;
   onTriggerMountSkill: () => void;
+  onTriggerMountAttack: () => void;
 }
 
 export const MountControlsCluster = memo(function MountControlsCluster({
@@ -1725,6 +1726,7 @@ export const MountControlsCluster = memo(function MountControlsCluster({
   onBoostEnd,
   onMountJump,
   onTriggerMountSkill,
+  onTriggerMountAttack,
 }: MountControlsClusterProps) {
   if (!dragonMount) return null;
 
@@ -1860,6 +1862,31 @@ export const MountControlsCluster = memo(function MountControlsCluster({
         {dragonMount.mounted && (
           <div className="flex flex-col items-center gap-1.5">
             <div className="flex items-center gap-1.5">
+              {/* Ataque básico do dragão (sopro) — chão e voo */}
+              <button
+                type="button"
+                disabled={!dragonMount.canUseCombatHere}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  onTriggerMountAttack();
+                }}
+                className={`touch-none relative w-[58px] h-[58px] rounded-full border-2 flex flex-col items-center justify-center overflow-hidden transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
+                  dragonMount.canUseCombatHere
+                    ? 'border-orange-200 text-white shadow-[0_0_16px_rgba(249,115,22,0.55)]'
+                    : 'border-slate-600/50 bg-[#110D1D]/85 text-slate-400 opacity-55'
+                }`}
+                style={
+                  dragonMount.canUseCombatHere
+                    ? { background: `radial-gradient(circle at 30% 25%, ${dragonMount.accentColor}ee 0%, #2A0E04 82%)` }
+                    : undefined
+                }
+                aria-label="Ataque do dragão montado"
+                title="Ataque do dragão"
+              >
+                <Flame className="w-5 h-5" />
+                <span className="text-[8px] font-extrabold leading-none mt-0.5">ATQ</span>
+              </button>
+
               {/* Mount Special Skill */}
               <button
                 type="button"
