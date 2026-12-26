@@ -183,8 +183,6 @@ interface ArtLayerProps {
   url: string;
   /** Opacidade da camada (crossfade entre heróis/ângulos). */
   opacity: number;
-  /** Parallax horizontal leve (px) conforme o giro. */
-  parallaxPx?: number;
   /** Variante leve 640px no celular (cai para a cheia se ela faltar). */
   useMobileArt?: boolean;
   isLandscape?: boolean;
@@ -206,7 +204,6 @@ interface ArtLayerProps {
 const ArtLayer = memo(function ArtLayer({
   url,
   opacity,
-  parallaxPx = 0,
   useMobileArt = false,
   isLandscape = false,
   priority = 'low',
@@ -258,7 +255,9 @@ const ArtLayer = memo(function ArtLayer({
       style={{
         opacity,
         visibility: opacity <= 0 ? 'hidden' : 'visible',
-        transform: `translate3d(${parallaxPx}px, 0, 0) scale(1.03)`,
+        // Sem transform: escala 1,03 + parallax fracionário reamostravam
+        // a arte a cada quadro do giro e borravam (relato 2026-12-26).
+        transform: 'none',
       }}
     >
       {isLandscape && (
@@ -282,8 +281,10 @@ const ArtLayer = memo(function ArtLayer({
         fetchPriority={priority}
         onLoad={onLoad}
         onError={handleError}
-        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] brightness-[1.14] saturate-[1.06] landscape:object-contain landscape:object-center"
-        style={skinFilter ? { filter: skinFilter } : undefined}
+        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
+        style={{
+          filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.14) saturate(1.06)`,
+        }}
       />
     </div>
   );
@@ -591,7 +592,6 @@ export function HomeLobbyArt({
         useMobileArt={useMobileArt}
         isLandscape={viewport.landscape}
         skinFilter={skinFilter}
-        parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
         onLoad={() => {
           setLoadedHeroId(heroId);
           setFrontalFailedHeroId(null);
@@ -626,8 +626,7 @@ export function HomeLobbyArt({
                 useMobileArt={useMobileArt}
                 isLandscape={viewport.landscape}
                 skinFilter={skinFilter}
-                parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
-              />
+                      />
             );
           }
         )}
