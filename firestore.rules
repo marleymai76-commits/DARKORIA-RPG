@@ -190,7 +190,6 @@ service cloud.firestore {
         && data.uid is string
         && isValidId(data.uid)
         && data.uid == userId
-        && data.uid == request.auth.uid
         && data.playerName is string
         && data.playerName.size() >= 1
         && data.playerName.size() <= 40
@@ -247,7 +246,6 @@ service cloud.firestore {
         && data.uid is string
         && isValidId(data.uid)
         && data.uid == userId
-        && data.uid == request.auth.uid
         && data.playerName is string
         && data.playerName.size() >= 1
         && data.playerName.size() <= 40
@@ -544,6 +542,7 @@ service cloud.firestore {
 
       allow create: if isVerifiedUser()
         && isValidId(userId)
+        && incoming().uid == request.auth.uid
         && isValidUserAccount(incoming(), userId)
         && incoming().email == request.auth.token.email
         && incoming().createdAt == request.time
@@ -592,6 +591,7 @@ service cloud.firestore {
 
       allow create: if isVerifiedUser()
         && isValidId(userId)
+        && incoming().uid == request.auth.uid
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;

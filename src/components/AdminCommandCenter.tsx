@@ -446,6 +446,29 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     }
   };
 
+  // Desbloqueio passa pelo servidor (só admin, verificado lá). O Firestore
+  // não deixa gravar direto no documento de outro jogador, então a
+  // concessão fica registrada e o jogador aplica ao entrar.
+  const requestUnlock = async (payload: { heroId?: HeroId; dragonId?: DragonId }) => {
+    const targetPlayerId =
+      typeof selectedUser?.profileData.playerId === 'string'
+        ? selectedUser.profileData.playerId.trim()
+        : '';
+    if (!targetPlayerId) {
+      throw new Error('Este jogador ainda não tem perfil salvo para desbloquear.');
+    }
+    const authHdr = await getBearerHeader();
+    const res = await fetch(apiUrl('/api/admin/unlock'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHdr },
+      body: JSON.stringify({ playerId: targetPlayerId, ...payload }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.message || 'O servidor recusou o desbloqueio.');
+    }
+  };
+
   const handleUnlockHero = async (heroId: HeroId) => {
     if (!selectedUser) return;
     setBusy(true);
@@ -456,14 +479,15 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
         : ['kael'];
       if (!unlocked.includes(heroId)) unlocked.push(heroId);
       const nextProfile = { ...prevProfile, unlockedHeroes: unlocked };
-      await adminUpdateUserRecord(selectedUser.uid, { profileData: nextProfile });
-      await sendAudit('PLAYER_UNLOCK_HERO', selectedUser.uid, `Desbloqueou herói ${heroId} para ${selectedUser.playerName}`);
+      await requestUnlock({ heroId });
+      // Melhor esforço: gravar também no Firestore quando as regras deixam.
+      await adminUpdateUserRecord(selectedUser.uid, { profileData: nextProfile }).catch(() => undefined);
       setUsers((prev) =>
         prev.map((u) => (u.uid === selectedUser.uid ? { ...u, profileData: nextProfile } : u))
       );
-      showToast('ok', `Herói ${heroId} desbloqueado para ${selectedUser.playerName}.`);
-    } catch {
-      showToast('err', 'Erro ao desbloquear herói.');
+      showToast('ok', `Herói ${heroId} desbloqueado para ${selectedUser.playerName}. Vale ao entrar no jogo.`);
+    } catch (error) {
+      showToast('err', error instanceof Error ? error.message : 'Erro ao desbloquear herói.');
     } finally {
       setBusy(false);
     }
@@ -478,24 +502,25 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
       const dragons = ((campaign.dragons as Record<string, Record<string, unknown>>) ?? {});
       dragons[dragonId] = {
         ...(dragons[dragonId] ?? {}),
-        id: dragonId,
-        discovered: true,
-        hatched: true,
-        level: Number(dragons[dragonId]?.level ?? 1),
+        dragonId,
+        unlocked: true,
+        level: Math.max(1, Number(dragons[dragonId]?.level ?? 1)),
         xp: Number(dragons[dragonId]?.xp ?? 0),
+        totalKillsAssisted: Number(dragons[dragonId]?.totalKillsAssisted ?? 0),
+        hatchedAt: Number(dragons[dragonId]?.hatchedAt ?? Date.now()),
       };
       const nextProfile = {
         ...prevProfile,
         campaign: { ...campaign, dragons },
       };
-      await adminUpdateUserRecord(selectedUser.uid, { profileData: nextProfile });
-      await sendAudit('PLAYER_UNLOCK_DRAGON', selectedUser.uid, `Desbloqueou dragão ${dragonId} para ${selectedUser.playerName}`);
+      await requestUnlock({ dragonId });
+      await adminUpdateUserRecord(selectedUser.uid, { profileData: nextProfile }).catch(() => undefined);
       setUsers((prev) =>
         prev.map((u) => (u.uid === selectedUser.uid ? { ...u, profileData: nextProfile } : u))
       );
-      showToast('ok', `Dragão ${dragonId} desbloqueado para ${selectedUser.playerName}.`);
-    } catch {
-      showToast('err', 'Erro ao desbloquear dragão.');
+      showToast('ok', `Dragão ${dragonId} desbloqueado para ${selectedUser.playerName}. Vale ao entrar no jogo.`);
+    } catch (error) {
+      showToast('err', error instanceof Error ? error.message : 'Erro ao desbloquear dragão.');
     } finally {
       setBusy(false);
     }

@@ -33,11 +33,25 @@ export interface MutedPlayerRecord {
   mutedAt: string;
 }
 
+export interface UnlockGrantRecord {
+  id: string;
+  playerId: string;
+  heroId?: string;
+  dragonId?: string;
+  grantedBy: string;
+  grantedAt: string;
+  claimedAt?: string;
+}
+
 interface PersistedAdminState {
   auditLogs: AdminAuditEntry[];
   bannedPlayers: BannedPlayerRecord[];
   mutedPlayers: MutedPlayerRecord[];
+  unlockGrants: UnlockGrantRecord[];
 }
+
+const UNLOCKABLE_HERO_IDS = ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
+const UNLOCKABLE_DRAGON_IDS = ['ignar', 'glacius', 'noxar', 'sylvara', 'aetherion'];
 
 export interface AdminRouteDeps {
   projectRoot: string;
@@ -154,6 +168,7 @@ export function createAdminController(deps: AdminRouteDeps) {
     auditLogs: [],
     bannedPlayers: [],
     mutedPlayers: [],
+    unlockGrants: [],
   };
 
   try {
@@ -162,6 +177,7 @@ export function createAdminController(deps: AdminRouteDeps) {
       if (Array.isArray(raw.auditLogs)) state.auditLogs = raw.auditLogs.slice(-MAX_AUDIT_LOGS);
       if (Array.isArray(raw.bannedPlayers)) state.bannedPlayers = raw.bannedPlayers;
       if (Array.isArray(raw.mutedPlayers)) state.mutedPlayers = raw.mutedPlayers;
+      if (Array.isArray(raw.unlockGrants)) state.unlockGrants = raw.unlockGrants;
     }
   } catch {
     // Keep clean in-memory state if file is unreadable
@@ -568,6 +584,84 @@ export function createAdminController(deps: AdminRouteDeps) {
         `coins=${updated.coins}, crystals=${updated.crystals}`
       );
       res.json({ ok: true, serverBalances: updated });
+    });
+
+    // Desbloquear herói/dragão: SOMENTE admin (verificado no servidor).
+    // Registra a concessão; o jogador aplica ao entrar (o Firestore não
+    // deixa o admin gravar direto no documento de outro jogador).
+    app.post('/api/admin/unlock', async (req, res) => {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const playerId = sanitize(req.body?.playerId, 128, '');
+      const heroId = sanitize(req.body?.heroId, 32, '');
+      const dragonId = sanitize(req.body?.dragonId, 32, '');
+      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId)) {
+        res.status(400).json({ ok: false, error: 'invalid_player_id', message: 'Jogador inválido.' });
+        return;
+      }
+      if (heroId && !UNLOCKABLE_HERO_IDS.includes(heroId)) {
+        res.status(400).json({ ok: false, error: 'invalid_hero', message: 'Herói inválido.' });
+        return;
+      }
+      if (dragonId && !UNLOCKABLE_DRAGON_IDS.includes(dragonId)) {
+        res.status(400).json({ ok: false, error: 'invalid_dragon', message: 'Dragão inválido.' });
+        return;
+      }
+      if (!heroId && !dragonId) {
+        res.status(400).json({ ok: false, error: 'missing_unlock', message: 'Informe o herói ou o dragão.' });
+        return;
+      }
+      const grant: UnlockGrantRecord = {
+        id: `grant_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+        playerId,
+        ...(heroId ? { heroId } : {}),
+        ...(dragonId ? { dragonId } : {}),
+        grantedBy: admin.email,
+        grantedAt: new Date().toISOString(),
+      };
+      state.unlockGrants.push(grant);
+      persistState();
+      recordAudit(admin, heroId ? 'PLAYER_UNLOCK_HERO' : 'PLAYER_UNLOCK_DRAGON', playerId, `Desbloqueou ${heroId || dragonId}.`);
+      res.json({ ok: true, grant, message: 'Desbloqueio registrado pelo administrador.' });
+    });
+
+    // Jogador logado busca concessões feitas pelo admin para ele aplicar.
+    app.get('/api/player/unlock-grants', async (req, res) => {
+      const authHeader = String(req.headers.authorization || '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const decoded = token ? await deps.verifyFirebaseIdToken(token) : null;
+      if (!decoded || !decoded.emailVerified) {
+        res.status(401).json({ ok: false, error: 'unauthorized' });
+        return;
+      }
+      const playerId = sanitize(String(req.query.playerId || ''), 128, '');
+      if (!playerId || !SAFE_PLAYER_ID_RE.test(playerId)) {
+        res.status(400).json({ ok: false, error: 'invalid_player_id' });
+        return;
+      }
+      const grants = state.unlockGrants.filter((g) => g.playerId === playerId && !g.claimedAt);
+      res.json({ ok: true, grants });
+    });
+
+    app.post('/api/player/unlock-grants/claim', async (req, res) => {
+      const authHeader = String(req.headers.authorization || '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const decoded = token ? await deps.verifyFirebaseIdToken(token) : null;
+      if (!decoded || !decoded.emailVerified) {
+        res.status(401).json({ ok: false, error: 'unauthorized' });
+        return;
+      }
+      const playerId = sanitize(req.body?.playerId, 128, '');
+      const grantIds = Array.isArray(req.body?.grantIds) ? req.body.grantIds.map(String) : [];
+      let claimed = 0;
+      for (const grant of state.unlockGrants) {
+        if (grant.playerId === playerId && grantIds.includes(grant.id) && !grant.claimedAt) {
+          grant.claimedAt = new Date().toISOString();
+          claimed += 1;
+        }
+      }
+      if (claimed > 0) persistState();
+      res.json({ ok: true, claimed });
     });
 
     app.get('/api/admin/logs', async (req, res) => {
