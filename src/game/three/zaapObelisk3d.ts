@@ -132,7 +132,7 @@ export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBu
   let runeIndex = 0;
   for (const faceAngle of runeFaces) {
     for (let i = 0; i < runesPerFace; i++) {
-      const t = runesPerFace === 1 ? 0.5 : i / (runesPerFace - 1);
+      const t = i / (runesPerFace - 1);
       const y = shaftBaseY + 0.85 + t * (shaftHeight - 1.7);
       // Apótema da face naquela altura (fuste afunila) + respiro.
       const radiusAtY = 1.0 + (0.58 - 1.0) * ((y - shaftBaseY) / shaftHeight);
