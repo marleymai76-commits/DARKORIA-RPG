@@ -22,6 +22,7 @@ import { Crown, Sparkles, X } from 'lucide-react';
 import {
   evaluateSeason2Unlock,
   withSeason2AdminTestAccess,
+  SEASON2_SIDE_STAGES,
   SEASON2_UNLOCK_NOTIFICATION_BODY,
   SEASON2_UNLOCK_NOTIFICATION_TITLE,
   type Season2UnlockEvaluation,
@@ -395,6 +396,7 @@ export default function App() {
     difficulty: CampaignDifficulty;
     isFirstClear: boolean;
   } | null>(boot.resume?.campaign ?? null);
+  const [activeSeason2SideStageId, setActiveSeason2SideStageId] = useState<string | null>(null);
   const [pendingCampaignCoop, setPendingCampaignCoop] = useState<{
     stageId: string;
     difficulty: CampaignDifficulty;
@@ -1210,6 +1212,7 @@ export default function App() {
     }
     setActiveMultiplayerMatch(null);
     setActiveCampaignStageConfig(null);
+    setActiveSeason2SideStageId(null);
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
     setOpenWorldMountTransfer(null);
@@ -1604,6 +1607,7 @@ export default function App() {
     }
     setActiveMultiplayerMatch(null);
     setActiveCampaignStageConfig(null);
+    setActiveSeason2SideStageId(null);
     setOpenWorldActive(false);
     setOpenWorldInitialSpawn(null);
     setOpenWorldMountTransfer(null);
@@ -1725,6 +1729,38 @@ export default function App() {
       difficulty === 'pesadelo' && !nightmareAvailable ? 'lendaria' : difficulty;
     setPendingCampaignCoop({ stageId, difficulty: safeDiff });
     setScreen('multiplayer');
+  };
+
+
+  const handleStartSeason2SideStage = (stageId: string) => {
+    const def = SEASON2_SIDE_STAGES.find((stage) => stage.id === stageId);
+    if (!def) return;
+    const access = withSeason2AdminTestAccess(
+      evaluateSeason2Unlock(profile.campaign.narrative, profile.season2),
+      isAdminVerifiedRef.current
+    );
+    if (!access.unlocked) {
+      setSeason2LockAccessOverride(access);
+      setSeason2LockModalOpen(true);
+      return;
+    }
+    const tile = getSeason2TileByNumber(def.territoryNumber);
+    if (!tile) return;
+    if (activeMultiplayerMatch) {
+      multiplayerService.leaveRoom();
+    }
+    setActiveMultiplayerMatch(null);
+    setActiveCampaignStageConfig(null);
+    setActiveSeason2SideStageId(null);
+    setOpenWorldActive(false);
+    setOpenWorldInitialSpawn(null);
+    setOpenWorldMountTransfer(null);
+    setOpenWorldSessionTransfer(null);
+    setActiveSeason2SideStageId(def.id);
+    setProfile((prev) => ({ ...prev, selectedMapId: tile.mapId }));
+    setLastResult(null);
+    setMatchKey((k) => k + 1);
+    setScreen('gameplay');
   };
 
   const handleClaimChapterReward = async (chapterId: CampaignChapterId) => {
@@ -1853,6 +1889,40 @@ export default function App() {
       };
     }
 
+    // Fase secundária da Temporada 2: vitória conclui a fase e paga a
+    // recompensa dela (inteira na primeira vez, 25% ao rejogar).
+    const sideStageDef = activeSeason2SideStageId
+      ? SEASON2_SIDE_STAGES.find((stage) => stage.id === activeSeason2SideStageId)
+      : undefined;
+    if (activeSeason2SideStageId) setActiveSeason2SideStageId(null);
+    const sideStageFirstClear = Boolean(
+      sideStageDef &&
+        !(latestProfileRef.current.season2?.completedSideStages ?? []).includes(sideStageDef.id)
+    );
+    if (sideStageDef && result.victory) {
+      const mult = sideStageFirstClear ? 1 : 0.25;
+      result = {
+        ...result,
+        rewards: {
+          ...result.rewards,
+          coins: result.rewards.coins + Math.round(sideStageDef.rewardSummary.coins * mult),
+          accountXp:
+            result.rewards.accountXp + Math.round(sideStageDef.rewardSummary.xp * mult),
+          heroXp: result.rewards.heroXp + Math.round(sideStageDef.rewardSummary.xp * mult),
+          elementalEssence:
+            result.rewards.elementalEssence +
+            Math.round(sideStageDef.rewardSummary.elementalEssence * mult),
+        },
+      };
+    }
+    const markSideStageCompleted = (prof: PlayerProfile): PlayerProfile => {
+      if (!sideStageDef || !result.victory) return prof;
+      const s2 = prof.season2 ?? createDefaultSeason2PlayerState();
+      const completed = new Set(s2.completedSideStages ?? []);
+      completed.add(sideStageDef.id);
+      return { ...prof, season2: { ...s2, completedSideStages: [...completed] } };
+    };
+
     const baseProfileSnapshot = latestProfileRef.current;
     const playerIdSnapshot = baseProfileSnapshot.playerId;
     const prevNarrativeSnapshot = normalizeNarrativeCampaignState(
@@ -1889,14 +1959,16 @@ export default function App() {
     );
     const activeDragonId = baseProfileSnapshot.campaign.activeDragonId;
 
-    const updatedProfileSnapshot = applyMatchResultToProfile(baseProfileSnapshot, result);
+    const updatedProfileSnapshot = markSideStageCompleted(
+      applyMatchResultToProfile(baseProfileSnapshot, result)
+    );
     const prevS2Unlock = evaluateSeason2Unlock(prevNarrativeSnapshot, baseProfileSnapshot.season2);
     const nextS2Unlock = evaluateSeason2Unlock(
       updatedProfileSnapshot.campaign.narrative,
       updatedProfileSnapshot.season2
     );
     setLastResult(result);
-    setProfile((prev) => applyMatchResultToProfile(prev, result));
+    setProfile((prev) => markSideStageCompleted(applyMatchResultToProfile(prev, result)));
     setScreen('result');
     if (!prevS2Unlock.unlocked && nextS2Unlock.unlocked) {
       setSeason2UnlockBannerOpen(true);
@@ -6006,6 +6078,8 @@ export default function App() {
           onStartRegionExpedition={handleStartRegionExpedition}
           onStartCampaignStage={handleStartCampaignStage}
           onStartCampaignCoop={handleStartCampaignCoop}
+          onStartSeason2SideStage={handleStartSeason2SideStage}
+          isAdmin={isAdminVerified}
           onClaimChapterReward={handleClaimChapterReward}
           onClaimFiveDragonsMastery={handleClaimFiveDragonsMastery}
           onUpdateProfile={setProfile}

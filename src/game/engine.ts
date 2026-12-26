@@ -237,6 +237,11 @@ export interface OpenWorldSessionTransferState {
   lootDrops: MatchLootDrop[];
   hpRatio: number;
   ultimateCharge: number;
+  /** Escolha de evolução aberta ao atravessar: não pode sumir no portal. */
+  pendingLevelUpChoiceIds?: string[];
+  /** XP/ouro ainda no chão (não coletados) ao atravessar o portal. */
+  uncollectedXp?: number;
+  uncollectedCoins?: number;
 }
 
 export interface EnemyEntity {
@@ -3960,6 +3965,13 @@ export class DarkoriaEngine {
           ? Math.max(0, Math.min(1, this.player.hp / this.player.maxHp))
           : 1,
       ultimateCharge: Math.max(0, Math.min(100, this.ultimateCharge)),
+      pendingLevelUpChoiceIds: this.pendingLevelUpChoices?.map((e) => e.id),
+      uncollectedXp: this.pickups
+        .filter((item) => item.kind !== 'coin' && item.kind !== 'heal')
+        .reduce((sum, item) => sum + Math.max(0, item.value), 0),
+      uncollectedCoins: this.pickups
+        .filter((item) => item.kind === 'coin')
+        .reduce((sum, item) => sum + Math.max(0, item.value), 0),
     };
   }
 
@@ -3978,8 +3990,10 @@ export class DarkoriaEngine {
 
     this.player.level = safeInt(state.level, 1, 99);
     this.player.xpToNext = this.getXpToNextLevel(this.player.level);
+    // Sem cortar no xpToNext: XP bônus ganho com a escolha de evolução
+    // aberta passa do limite e sumia ao atravessar o portal.
     this.player.xp = Number.isFinite(state.xp)
-      ? Math.max(0, Math.min(state.xp, this.player.xpToNext - 1))
+      ? Math.max(0, Math.min(state.xp, 10_000_000))
       : 0;
 
     this.kills = safeInt(state.kills, 0, 1_000_000);
@@ -4000,6 +4014,24 @@ export class DarkoriaEngine {
       ? Math.max(0.01, Math.min(1, state.hpRatio))
       : 1;
     this.player.hp = Math.max(1, Math.round(this.player.maxHp * hpRatio));
+
+    // Escolha de evolução que estava aberta volta aberta do outro lado.
+    const pendingIds = Array.isArray(state.pendingLevelUpChoiceIds)
+      ? state.pendingLevelUpChoiceIds
+      : [];
+    const pendingChoices = EVOLUTIONS.filter((evo) => pendingIds.includes(evo.id));
+    this.pendingLevelUpChoices = pendingChoices.length > 0 ? pendingChoices : null;
+
+    // XP/ouro que estavam no chão entram na conta, sem duplicar no
+    // próximo portal (o motor novo nasce sem esses itens no chão).
+    const bonusCoins = safeInt(state.uncollectedCoins ?? 0, 0, 10_000_000);
+    if (bonusCoins > 0) this.coinsCollectedInMatch += bonusCoins;
+    const bonusXp = safeInt(state.uncollectedXp ?? 0, 0, 10_000_000);
+    if (bonusXp > 0) {
+      this.gainXp(bonusXp);
+    } else if (!this.pendingLevelUpChoices) {
+      this.triggerNextLevelUpIfReady();
+    }
   }
 
   private isSafeToLandAt(x: number, y: number, radius: number): boolean {
@@ -6783,8 +6815,18 @@ export class DarkoriaEngine {
       const patrolR = boss.patrolRadius ?? 280;
       const playerAirHigh = (this.companion?.mountAltitude ?? 0) >= 120;
       const distFromHome = Math.hypot(boss.x - homeX, boss.y - homeY);
+      // Chegada pelo Zaap (centro do território) é área segura: o chefe
+      // territorial não persegue quem acabou de teleportar, e larga a
+      // perseguição se o jogador voltar para junto do obelisco.
+      const zaapCenter = this.worldSize * 0.5;
+      const playerAtZaap =
+        Boolean(this.openWorldTile?.hasZaap) &&
+        Math.hypot(this.player.x - zaapCenter, this.player.y - zaapCenter) <= 460;
+      if (playerAtZaap && boss.isChasingPlayer) {
+        boss.isChasingPlayer = false;
+      }
 
-      if (!boss.isChasingPlayer && !playerAirHigh && dist <= aggroR) {
+      if (!boss.isChasingPlayer && !playerAirHigh && !playerAtZaap && dist <= aggroR) {
         boss.isChasingPlayer = true;
         this.pushWorldNotice(`${boss.name} (${boss.territorialBossTitle ?? 'Chefe Territorial'}) entrou em perseguição!`, 4.0);
         this.addFloatingText(boss.x, boss.y - boss.radius - 26, 'PERSEGUIÇÃO ATIVA!', boss.accentColor, 1.2);

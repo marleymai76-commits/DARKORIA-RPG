@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EVOLUTIONS } from '../data/evolutions';
 import { HERO_MAP } from '../data/heroes';
 import { DarkoriaEngine } from '../game/engine';
 import { createDefaultProfile } from '../services/storage';
@@ -26,13 +27,14 @@ function makeInput(): NetworkInputCommand {
 }
 
 function makeOpenWorldEngine(
-  initialSessionState?: ReturnType<DarkoriaEngine['getSessionTransferState']>
+  initialSessionState?: ReturnType<DarkoriaEngine['getSessionTransferState']>,
+  settingsOverrides?: Partial<GameSettings>
 ): DarkoriaEngine {
   return new DarkoriaEngine({
     heroId: 'lunara',
     mapId: 'cursed_forest',
     effectiveStats: { ...HERO_MAP.lunara.baseStats },
-    settings: createTestSettings(),
+    settings: createTestSettings(settingsOverrides),
     isOpenWorld: true,
     initialSessionState,
   });
@@ -87,6 +89,48 @@ describe('XP da sessão ao atravessar portal (mundo aberto)', () => {
     expect(afterSecond.player.xp).toBe(xpBefore);
     expect(afterSecond.kills).toBe(37);
     expect(afterSecond.coinsCollectedInMatch).toBe(512);
+  });
+
+  it('XP bônus acima do limite e itens no chão não somem no portal', () => {
+    const before = makeOpenWorldEngine(undefined, { autoLevelUp: false });
+    // Escolha de evolução aberta + XP bônus acumulado acima do limite.
+    before.pendingLevelUpChoices = [EVOLUTIONS[0]];
+    before.player.level = 5;
+    before.player.xpToNext = 200;
+    before.player.xp = 650;
+    before.pickups.push(
+      {
+        id: 9902,
+        kind: 'xp_epic',
+        x: before.player.x + 900,
+        y: before.player.y,
+        value: 120,
+        bobPhase: 0,
+        magnetized: false,
+      },
+      {
+        id: 9903,
+        kind: 'coin',
+        x: before.player.x + 900,
+        y: before.player.y,
+        value: 77,
+        bobPhase: 0,
+        magnetized: false,
+      }
+    );
+
+    const after = makeOpenWorldEngine(before.getSessionTransferState(), { autoLevelUp: false });
+    expect(after.player.level).toBe(5);
+    expect(after.player.xp).toBe(770);
+    expect(after.coinsCollectedInMatch).toBe(77);
+    expect(after.pendingLevelUpChoices?.map((e) => e.id)).toContain(EVOLUTIONS[0].id);
+
+    // Segundo portal: nada duplica.
+    const afterSecond = makeOpenWorldEngine(after.getSessionTransferState(), {
+      autoLevelUp: false,
+    });
+    expect(afterSecond.player.xp).toBe(770);
+    expect(afterSecond.coinsCollectedInMatch).toBe(77);
   });
 
   it('sessão nova (sem transferência) começa do zero', () => {

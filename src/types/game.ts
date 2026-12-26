@@ -861,6 +861,8 @@ export interface Season2PlayerState {
   unlockedZaaps: string[]; // tile IDs e.g. ['s2_06']
   defeatedTerritorialBosses: string[];
   discoveredSecrets: string[];
+  /** Fases secundárias da Temporada 2 concluídas (ids s2_side_XX). */
+  completedSideStages?: string[];
   unlockedDungeons: string[];
   season1CompletedAt?: number | null;
   season2Unlocked?: boolean;

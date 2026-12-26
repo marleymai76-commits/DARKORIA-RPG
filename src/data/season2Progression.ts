@@ -197,7 +197,7 @@ export const SEASON2_NEW_CHARACTERS: Season2CharacterDef[] = [
     name: 'Arquimaga Seraphina',
     title: 'Guardiã dos Observatórios Celestes',
     faction: 'aliado',
-    territoryNumber: 11,
+    territoryNumber: 4,
     bio: 'Estuda os ecos astrais que despertaram nos céus após a queda de Azrak na Primeira Temporada.',
   },
   {
@@ -229,44 +229,48 @@ export const SEASON2_NEW_CHARACTERS: Season2CharacterDef[] = [
     name: 'Capitã Nyssa',
     title: 'Navegadora dos Arquipélagos',
     faction: 'aliado',
-    territoryNumber: 13,
+    territoryNumber: 12,
     bio: 'Conecta as ilhas exteriores e costas tempestuosas às rotas de suprimento da região central.',
   },
 ];
 
+// Tema e nível de cada monstro alinhados ao território real do mundo
+// (season2World): gelo nas Cristas, fogo no Magma, pântano na Neblina etc.,
+// sempre dentro da faixa de nível do território. A Capital (6, zona segura)
+// não tem monstros.
 const S2_MONSTER_SPECS: Array<
   [string, string, number, Season2MonsterDef['role'], Season2MonsterDef['threatTier'], Season2MonsterDef['element'], [number, number], string, string[]]
 > = [
-  ['s2_m01', 'Salamandra de Basalto', 1, 'skirmisher', 'comum', 'fogo', [42, 48], 'Réptil blindado que emerge de fissuras vulcânicas.', ['Escama Ígnea', 'Cinza Densa']],
-  ['s2_m02', 'Colosso de Escória', 1, 'brute', 'elite', 'fogo', [46, 54], 'Gigante de rocha fundida que protege crateras antigas.', ['Núcleo Magmático', 'Minério Negro']],
-  ['s2_m03', 'Aríete Glacial dos Picos', 2, 'brute', 'veterano', 'gelo', [44, 52], 'Fera de carapaça cristalina que investe nas encostas.', ['Chifre de Geada', 'Couro Ártico']],
-  ['s2_m04', 'Águia da Tempestade Alta', 2, 'flying', 'veterano', 'tempestade', [45, 53], 'Ave de rapina colossal dos desfiladeiros verticais.', ['Pena Elétrica', 'Garra do Pico']],
-  ['s2_m05', 'Escorpião Duna-Óssea', 3, 'assassin', 'comum', 'terra', [43, 50], 'Predador subterrâneo das ruínas soterradas do deserto.', ['Ferrão de Sílex', 'Quitina Seca']],
-  ['s2_m06', 'Guardião de Arenito', 3, 'guardian', 'elite', 'astral', [48, 56], 'Estátua viva que vigia obeliscos esquecidos.', ['Fragmento Solar', 'Areia Rúnica']],
-  ['s2_m07', 'Espectro do Mangue Negro', 4, 'caster', 'veterano', 'sombra', [44, 51], 'Assombração que drena energia entre raízes podres.', ['Essência Turva', 'Véu do Pântano']],
-  ['s2_m08', 'Sanguessuga Abissal', 4, 'skirmisher', 'comum', 'sombra', [42, 49], 'Criatura anfíbia agressiva dos charcos sombrios.', ['Icor Ácido', 'Glândula Negra']],
-  ['s2_m09', 'Lobo das Geleiras Eternas', 5, 'assassin', 'veterano', 'gelo', [46, 54], 'Caçador silencioso de matilhas brancas no norte.', ['Presa Invernal', 'Pele Prateada']],
-  ['s2_m10', 'Sentinela de Gelo Negro', 5, 'guardian', 'elite', 'gelo', [50, 58], 'Constructo ancestral forjado em permafrost rúnico.', ['Cristal Boreal', 'Runa Fria']],
-  ['s2_m11', 'Gárgula dos Arcos Reais', 6, 'flying', 'veterano', 'terra', [45, 52], 'Estátua corrompida que ronda os telhados da periferia.', ['Pedra Talhada', 'Pó de Bronze']],
-  ['s2_m12', 'Bandoleiro de Cinza', 6, 'skirmisher', 'comum', 'fogo', [40, 47], 'Mercenário oportunista que ataca caravanas comerciais.', ['Selo Roubado', 'Aço Bruto']],
-  ['s2_m13', 'Alabardeiro Renegado', 7, 'brute', 'veterano', 'terra', [44, 52], 'Soldado desertor das guarnições fortificadas.', ['Placa de Ferro', 'Insígnia Quebrada']],
-  ['s2_m14', 'Batedor de Cerco', 7, 'assassin', 'elite', 'fogo', [47, 55], 'Especialista em emboscadas ao longo das muralhas.', ['Flecha Incendiária', 'Couro Reforçado']],
-  ['s2_m15', 'Xamã da Névoa Fúngica', 8, 'caster', 'veterano', 'natureza', [46, 54], 'Conjurador que manipula esporos luminosos letais.', ['Esporo Vivo', 'Seiva Bruta']],
-  ['s2_m16', 'Mantis das Copas Altas', 8, 'assassin', 'elite', 'natureza', [49, 57], 'Inseto predador camuflado nas selvas desconhecidas.', ['Lâmina Quitina', 'Âmbar Verde']],
-  ['s2_m17', 'Afogado da Maré Cinza', 9, 'skirmisher', 'comum', 'gelo', [43, 50], 'Marujo perdido que retorna com a névoa costeira.', ['Âncora Oxidada', 'Sal Arcano']],
-  ['s2_m18', 'Leviatã Costeiro Menor', 9, 'brute', 'elite', 'tempestade', [50, 58], 'Serpente marinha blindada que emerge nas falésias.', ['Placa Marítima', 'Pérola Tempestade']],
-  ['s2_m19', 'Ente de Casca Dourada', 10, 'guardian', 'elite', 'natureza', [48, 56], 'Guardião monumental dos santuários da Floresta Ancestral.', ['Madeira Sagrada', 'Runa Verde']],
-  ['s2_m20', 'Espectro Dracônico da Mata', 10, 'flying', 'lendario', 'astral', [52, 60], 'Eco espiritual de antigos guardiões sem vínculo com ovos.', ['Eco Astral', 'Pó de Escama Antiga']],
-  ['s2_m21', 'Cavaleiro do Selo Partido', 11, 'guardian', 'elite', 'sombra', [52, 60], 'Guarda de elite que patrulha os pátios do Coração do Poder.', ['Aço Consagrado', 'Fragmento de Selo']],
-  ['s2_m22', 'Inquisidor do Eclipse', 11, 'caster', 'lendario', 'sombra', [54, 62], 'Mago de combate devotado à ruptura dos templos.', ['Tomo Sombrio', 'Cristal Eclipse']],
-  ['s2_m23', 'Autômato de Obsidiana', 12, 'brute', 'elite', 'astral', [50, 58], 'Máquina bélica de uma civilização perdida.', ['Engrenagem Rúnica', 'Núcleo Frio']],
-  ['s2_m24', 'Oráculo Corrompido', 12, 'caster', 'veterano', 'sombra', [48, 56], 'Sacerdote espectral que ecoa profecias distorcidas.', ['Máscara Antiga', 'Fio de Éter']],
-  ['s2_m25', 'Corsário dos Recifes', 13, 'skirmisher', 'comum', 'tempestade', [45, 52], 'Invasor das ilhas e arquipélagos do sul.', ['Dobroes Gastos', 'Seda Marinha']],
-  ['s2_m26', 'Grifo dos Penhascos', 13, 'flying', 'elite', 'tempestade', [51, 59], 'Predador alado que domina as correntes oceânicas.', ['Garra Celeste', 'Pluma Real']],
-  ['s2_m27', 'Horror de Cristal Roxo', 14, 'caster', 'elite', 'sombra', [52, 60], 'Aberração nascida da magia descontrolada.', ['Lasca Corrompida', 'Icor Etéreo']],
-  ['s2_m28', 'Quimera de Éter Distorcido', 15, 'brute', 'lendario', 'astral', [56, 65], 'Fera lendária composta por energia elemental instável.', ['Tendão Arcano', 'Coração Instável']],
-  ['s2_m29', 'Serafim de Pedra Caído', 16, 'flying', 'lendario', 'astral', [58, 66], 'Guardião alado que desce dos anéis celestes.', ['Asa Petrificada', 'Luz Estelar']],
-  ['s2_m30', 'Arauto da Aurora Quebrada', 16, 'caster', 'lendario', 'tempestade', [60, 68], 'Campeão do eclipse que prepara a ascensão de Vaelor.', ['Coroa Astral', 'Centelha Celeste']],
+  ['s2_m01', 'Salamandra de Basalto', 2, 'skirmisher', 'comum', 'fogo', [26, 29], 'Réptil blindado que emerge de fissuras vulcânicas.', ['Escama Ígnea', 'Cinza Densa']],
+  ['s2_m02', 'Colosso de Escória', 2, 'brute', 'elite', 'fogo', [29, 32], 'Gigante de rocha fundida que protege crateras antigas.', ['Núcleo Magmático', 'Minério Negro']],
+  ['s2_m03', 'Aríete Glacial dos Picos', 3, 'brute', 'veterano', 'gelo', [28, 31], 'Fera de carapaça cristalina que investe nas encostas.', ['Chifre de Geada', 'Couro Ártico']],
+  ['s2_m04', 'Águia da Tempestade Alta', 3, 'flying', 'veterano', 'tempestade', [30, 34], 'Ave de rapina colossal dos desfiladeiros verticais.', ['Pena Elétrica', 'Garra do Pico']],
+  ['s2_m05', 'Escorpião Duna-Óssea', 9, 'assassin', 'comum', 'terra', [28, 31], 'Predador subterrâneo das ruínas soterradas do deserto.', ['Ferrão de Sílex', 'Quitina Seca']],
+  ['s2_m06', 'Guardião de Arenito', 9, 'guardian', 'elite', 'terra', [31, 34], 'Estátua viva que vigia obeliscos esquecidos.', ['Fragmento Solar', 'Areia Rúnica']],
+  ['s2_m07', 'Espectro do Mangue Negro', 5, 'caster', 'veterano', 'sombra', [24, 28], 'Assombração que drena energia entre raízes podres.', ['Essência Turva', 'Véu do Pântano']],
+  ['s2_m08', 'Sanguessuga Abissal', 5, 'skirmisher', 'comum', 'sombra', [22, 25], 'Criatura anfíbia agressiva dos charcos sombrios.', ['Icor Ácido', 'Glândula Negra']],
+  ['s2_m09', 'Lobo das Geleiras Eternas', 1, 'assassin', 'veterano', 'gelo', [25, 28], 'Caçador silencioso de matilhas brancas no norte.', ['Presa Invernal', 'Pele Prateada']],
+  ['s2_m10', 'Sentinela de Gelo Negro', 1, 'guardian', 'elite', 'gelo', [28, 30], 'Constructo ancestral forjado em permafrost rúnico.', ['Cristal Boreal', 'Runa Fria']],
+  ['s2_m11', 'Gárgula dos Arcos Reais', 13, 'flying', 'veterano', 'terra', [30, 33], 'Estátua corrompida que ronda os telhados da periferia.', ['Pedra Talhada', 'Pó de Bronze']],
+  ['s2_m12', 'Bandoleiro de Cinza', 14, 'skirmisher', 'comum', 'fogo', [32, 35], 'Mercenário oportunista que ataca caravanas comerciais.', ['Selo Roubado', 'Aço Bruto']],
+  ['s2_m13', 'Alabardeiro Renegado', 7, 'brute', 'veterano', 'terra', [20, 23], 'Soldado desertor das guarnições fortificadas.', ['Placa de Ferro', 'Insígnia Quebrada']],
+  ['s2_m14', 'Batedor de Cerco', 7, 'assassin', 'elite', 'fogo', [23, 26], 'Especialista em emboscadas ao longo das muralhas.', ['Flecha Incendiária', 'Couro Reforçado']],
+  ['s2_m15', 'Xamã da Névoa Fúngica', 10, 'caster', 'veterano', 'natureza', [24, 28], 'Conjurador que manipula esporos luminosos letais.', ['Esporo Vivo', 'Seiva Bruta']],
+  ['s2_m16', 'Mantis das Copas Altas', 14, 'assassin', 'elite', 'natureza', [35, 38], 'Inseto predador camuflado nas selvas desconhecidas.', ['Lâmina Quitina', 'Âmbar Verde']],
+  ['s2_m17', 'Afogado da Maré Cinza', 8, 'skirmisher', 'comum', 'gelo', [30, 33], 'Marujo perdido que retorna com a névoa costeira.', ['Âncora Oxidada', 'Sal Arcano']],
+  ['s2_m18', 'Leviatã Costeiro Menor', 8, 'brute', 'elite', 'tempestade', [33, 36], 'Serpente marinha blindada que emerge nas falésias.', ['Placa Marítima', 'Pérola Tempestade']],
+  ['s2_m19', 'Ente de Casca Dourada', 10, 'guardian', 'elite', 'natureza', [28, 32], 'Guardião monumental dos santuários da Floresta Ancestral.', ['Madeira Sagrada', 'Runa Verde']],
+  ['s2_m20', 'Espectro Dracônico da Mata', 4, 'flying', 'lendario', 'astral', [36, 40], 'Eco espiritual de antigos guardiões sem vínculo com ovos.', ['Eco Astral', 'Pó de Escama Antiga']],
+  ['s2_m21', 'Cavaleiro do Selo Partido', 11, 'guardian', 'elite', 'sombra', [36, 40], 'Guarda de elite que patrulha os pátios do Coração do Poder.', ['Aço Consagrado', 'Fragmento de Selo']],
+  ['s2_m22', 'Inquisidor do Eclipse', 11, 'caster', 'lendario', 'sombra', [38, 42], 'Mago de combate devotado à ruptura dos templos.', ['Tomo Sombrio', 'Cristal Eclipse']],
+  ['s2_m23', 'Autômato de Obsidiana', 4, 'brute', 'elite', 'astral', [34, 38], 'Máquina bélica de uma civilização perdida.', ['Engrenagem Rúnica', 'Núcleo Frio']],
+  ['s2_m24', 'Oráculo Corrompido', 13, 'caster', 'veterano', 'sombra', [33, 36], 'Sacerdote espectral que ecoa profecias distorcidas.', ['Máscara Antiga', 'Fio de Éter']],
+  ['s2_m25', 'Corsário dos Recifes', 12, 'skirmisher', 'comum', 'tempestade', [32, 35], 'Invasor das ilhas e arquipélagos do sul.', ['Dobroes Gastos', 'Seda Marinha']],
+  ['s2_m26', 'Grifo dos Penhascos', 12, 'flying', 'elite', 'tempestade', [35, 38], 'Predador alado que domina as correntes oceânicas.', ['Garra Celeste', 'Pluma Real']],
+  ['s2_m27', 'Horror de Cristal Roxo', 15, 'caster', 'elite', 'sombra', [35, 38], 'Aberração nascida da magia descontrolada.', ['Lasca Corrompida', 'Icor Etéreo']],
+  ['s2_m28', 'Quimera de Éter Distorcido', 15, 'brute', 'lendario', 'astral', [38, 42], 'Fera lendária composta por energia elemental instável.', ['Tendão Arcano', 'Coração Instável']],
+  ['s2_m29', 'Serafim de Pedra Caído', 16, 'flying', 'lendario', 'astral', [40, 44], 'Guardião alado que desce dos anéis celestes.', ['Asa Petrificada', 'Luz Estelar']],
+  ['s2_m30', 'Arauto da Aurora Quebrada', 16, 'caster', 'lendario', 'tempestade', [41, 45], 'Campeão do eclipse que prepara a ascensão de Vaelor.', ['Coroa Astral', 'Centelha Celeste']],
 ];
 
 export const SEASON2_UNIQUE_MONSTERS: Season2MonsterDef[] = S2_MONSTER_SPECS.map(
@@ -294,23 +298,28 @@ const SIDE_STAGE_TEMPLATES = [
   'Emboscada na Penumbra',
 ];
 
-const TERRITORY_NAMES: Record<number, string> = {
-  1: 'Caldeira de Basalto',
-  2: 'Cordilheira Colossal',
-  3: 'Deserto das Dunas Mortas',
-  4: 'Pântano dos Sussurros',
-  5: 'Geleiras de Inverno Eterno',
-  6: 'Capital Ancestral',
-  7: 'Fortalezas do Reino',
-  8: 'Floresta Desconhecida',
-  9: 'Costa das Tempestades',
-  10: 'Floresta Ancestral',
-  11: 'Coração do Poder',
-  12: 'Ruínas Perdidas',
-  13: 'Arquipélago dos Ventos',
-  14: 'Vale Corrompido',
-  15: 'Refúgio das Lendas',
-  16: 'Cidadela Celeste',
+// Nomes e faixas de nível iguais aos territórios reais do mundo
+// (season2World), para a fase secundária apontar para o lugar certo.
+export const SEASON2_TERRITORY_INFO: Record<
+  number,
+  { name: string; levelRange: [number, number] }
+> = {
+  1: { name: 'Cristas de Kryonis', levelRange: [25, 30] },
+  2: { name: 'Abismo do Magma Vivo', levelRange: [26, 32] },
+  3: { name: 'Cordilheira Titânica', levelRange: [28, 34] },
+  4: { name: 'Observatório Celeste', levelRange: [34, 40] },
+  5: { name: 'Pântano da Neblina Eterna', levelRange: [22, 28] },
+  6: { name: 'Capital Ancestral — Aurelia', levelRange: [1, 1] },
+  7: { name: 'Fortalezas do Reino', levelRange: [20, 26] },
+  8: { name: 'Penhasco dos Mares Antigos', levelRange: [30, 36] },
+  9: { name: 'Dunas de Solaris-Khan', levelRange: [28, 34] },
+  10: { name: 'Floresta Ancestral de Sylvanor', levelRange: [24, 32] },
+  11: { name: 'Coração do Poder', levelRange: [32, 42] },
+  12: { name: 'Arquipélago Brumoso', levelRange: [32, 38] },
+  13: { name: 'Ruínas de Valenkor', levelRange: [30, 36] },
+  14: { name: 'Mata Inexplorada de Veridia', levelRange: [32, 38] },
+  15: { name: 'Fenda do Eclipse Arcano', levelRange: [35, 42] },
+  16: { name: 'Santuário dos Anciões Alados', levelRange: [38, 45] },
 };
 
 const QUEST_GIVERS = [
@@ -321,19 +330,23 @@ const QUEST_GIVERS = [
   'Capitã Nyssa',
 ];
 
+// Fases secundárias só nos 15 territórios de combate (a Capital é segura).
+const S2_STAGE_TERRITORIES = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+
 export const SEASON2_SIDE_STAGES: Season2SideStageDef[] = Array.from({ length: 84 }, (_, idx) => {
   const num = idx + 1;
-  const territoryNumber = (idx % 16) + 1;
+  const territoryNumber = S2_STAGE_TERRITORIES[idx % S2_STAGE_TERRITORIES.length];
   const territoryId = `s2_${String(territoryNumber).padStart(2, '0')}`;
-  const territoryName = TERRITORY_NAMES[territoryNumber] ?? `Território ${territoryNumber}`;
-  const template = SIDE_STAGE_TEMPLATES[Math.floor(idx / 16) % SIDE_STAGE_TEMPLATES.length];
+  const territoryInfo = SEASON2_TERRITORY_INFO[territoryNumber];
+  const territoryName = territoryInfo?.name ?? `Território ${territoryNumber}`;
+  const template = SIDE_STAGE_TEMPLATES[Math.floor(idx / 15) % SIDE_STAGE_TEMPLATES.length];
   const act: Season2SideStageDef['act'] =
     num <= 28
       ? 'Ato I · Fronteiras'
       : num <= 56
         ? 'Ato II · Coração Ancestral'
         : 'Ato III · Ruptura Celeste';
-  const tier = Math.floor(idx / 16) + 1;
+  const tier = Math.floor(idx / 15) + 1;
   const hasDungeon = num % 7 === 0;
 
   return {
@@ -346,7 +359,9 @@ export const SEASON2_SIDE_STAGES: Season2SideStageDef[] = Array.from({ length: 8
     objective: `Derrotar ameaças locais e proteger o posto avançado em ${territoryName}.`,
     parallelLore: `Relato paralelo #${num}: forças do Eclipse pressionam ${territoryName} enquanto as Terras Seladas se recuperam da queda de Azrak.`,
     questGiver: QUEST_GIVERS[idx % QUEST_GIVERS.length],
-    recommendedLevel: 40 + Math.floor(num * 0.32),
+    recommendedLevel: territoryInfo
+      ? Math.round((territoryInfo.levelRange[0] + territoryInfo.levelRange[1]) / 2)
+      : 25,
     dungeonName: hasDungeon ? `Cripta de ${territoryName}` : undefined,
     rewardSummary: {
       coins: 280 + num * 12,
