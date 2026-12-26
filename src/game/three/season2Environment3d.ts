@@ -73,7 +73,7 @@ export function buildSeason2Environment3D(
   // Shared sculpted PBR materials (zero flat cartoonish plastic materials)
   const stoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b3847,
+      color: 0x554f68,
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
       bumpScale: 0.22,
@@ -83,7 +83,7 @@ export function buildSeason2Environment3D(
   );
   const marbleMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc4b89f,
+      color: 0xd8c9aa,
       map: textures.stoneColor,
       bumpMap: textures.stoneBump,
       bumpScale: 0.14,
@@ -107,7 +107,7 @@ export function buildSeason2Environment3D(
   );
   const goldTrimMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd97706,
+      color: 0xf59e0b,
       roughness: 0.34,
       metalness: 0.78,
     })
@@ -121,7 +121,7 @@ export function buildSeason2Environment3D(
   );
   const canvasMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x9a3412,
+      color: 0xc2410c,
       roughness: 0.86,
       metalness: 0.04,
       side: THREE.DoubleSide,
@@ -136,7 +136,7 @@ export function buildSeason2Environment3D(
   );
   const foliageMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x16422d,
+      color: 0x1f6b47,
       roughness: 0.84,
       metalness: 0.06,
     })
