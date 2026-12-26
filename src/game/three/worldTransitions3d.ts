@@ -5,6 +5,7 @@ import { WorldEdgeDirection, WorldMapTile } from '../../types/game';
 import type { DarkoriaEngine } from '../engine';
 import { buildSculptedNpcRig, NpcRig3D } from './glbNpcLoader';
 import { toWorldSize, toWorldX, toWorldZ } from './materials';
+import { buildPortalGate3D, PORTAL_GATE_LABEL_Y } from './portalGate3d';
 import { buildZaapObelisk3D, ZAAP_OBELISK_LABEL_Y } from './zaapObelisk3d';
 
 /**
@@ -37,23 +38,6 @@ export class WorldTransitions3D {
   constructor(tile: WorldMapTile, worldSize: number, isMobileEco = false) {
     this.group.name = `world_transitions_${tile.id}`;
     const biomeColorHex = WORLD_BIOME_META[tile.biome]?.color ?? '#a855f7';
-    const runeColor = new THREE.Color(biomeColorHex);
-
-    const stoneMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x262936,
-        roughness: 0.72,
-        metalness: 0.25,
-      })
-    );
-
-    const trimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x6b5b3e,
-        roughness: 0.42,
-        metalness: 0.68,
-      })
-    );
 
     // 1. Walkable border transition runes for every existing neighbor edge
     const edgeDefs: Array<{
@@ -78,103 +62,43 @@ export class WorldTransitions3D {
       gate.position.set(toWorldX(def.x), 0, toWorldZ(def.y));
       gate.rotation.y = def.rotY;
 
-      const pad = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(3.2, 3.85, 0.26, 8)),
-        stoneMat
-      );
-      pad.position.y = 0.13;
-      pad.receiveShadow = true;
-      gate.add(pad);
-
-      const glowMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: runeColor,
-          emissive: runeColor,
-          emissiveIntensity: 1.45,
-          roughness: 0.25,
-          metalness: 0.1,
-          transparent: true,
-          opacity: 0.88,
-        })
-      );
-      this.pulseMaterials.push({ mat: glowMat, baseEmissive: 1.45, phase: def.phase });
-
-      const floorRing = new THREE.Mesh(
-        this.trackGeo(new THREE.RingGeometry(2.1, 2.7, 24)),
-        glowMat
-      );
-      floorRing.rotation.x = -Math.PI / 2;
-      floorRing.position.y = 0.28;
-      gate.add(floorRing);
-
-      const pillarBaseGeo = this.trackGeo(new THREE.BoxGeometry(0.95, 0.55, 0.95));
-      const pillarShaftGeo = this.trackGeo(new THREE.CylinderGeometry(0.28, 0.4, 3.2, 6));
-      const pillarCapGeo = this.trackGeo(new THREE.OctahedronGeometry(0.36, 0));
-
-      for (const side of [-1, 1]) {
-        const px = side * 3.1;
-        const base = new THREE.Mesh(pillarBaseGeo, stoneMat);
-        base.position.set(px, 0.275, 0);
-        base.castShadow = true;
-        base.receiveShadow = true;
-        gate.add(base);
-
-        const shaft = new THREE.Mesh(pillarShaftGeo, stoneMat);
-        shaft.position.set(px, 2.05, 0);
-        shaft.castShadow = true;
-        gate.add(shaft);
-
-        const collar = new THREE.Mesh(
-          this.trackGeo(new THREE.TorusGeometry(0.35, 0.08, 6, 12)),
-          trimMat
-        );
-        collar.rotation.x = Math.PI / 2;
-        collar.position.set(px, 3.45, 0);
-        gate.add(collar);
-
-        const crystal = new THREE.Mesh(pillarCapGeo, glowMat);
-        crystal.position.set(px, 4.05, 0);
-        gate.add(crystal);
-        this.floatingBeacons.push({ mesh: crystal, baseY: 4.05, phase: def.phase + side * 0.6 });
+      // Portal de travessia modernizado: arco de pedra com runas, vórtice
+      // girando na cor do destino e partículas subindo. Destino selado
+      // brilha em vermelho/laranja.
+      const targetTile = getWorldTileById(neighbor);
+      const isLockedFrontier = targetTile?.prototypePlayable === false;
+      const destColorHex = isLockedFrontier
+        ? '#EF4444'
+        : (targetTile && WORLD_BIOME_META[targetTile.biome]?.color) || biomeColorHex;
+      const portal = buildPortalGate3D({
+        color: new THREE.Color(destColorHex),
+        eco: isMobileEco,
+        castShadows: !isMobileEco,
+        regGeo: (g) => this.trackGeo(g),
+        regMat: (m) => this.trackMat(m),
+        regTex: (t) => {
+          this.textures.push(t);
+          return t;
+        },
+      });
+      gate.add(portal.group);
+      this.pulseMaterials.push({ mat: portal.glowMat, baseEmissive: 1.6, phase: def.phase });
+      this.animatedRings.push({ mesh: portal.vortex, speed: 1.15, phase: def.phase });
+      if (portal.vortexInner) {
+        this.animatedRings.push({ mesh: portal.vortexInner, speed: -1.7, phase: def.phase });
+      }
+      this.spinningGroups.push({ mesh: portal.spinGroups[0], speed: 0.45 });
+      this.spinningGroups.push({ mesh: portal.spinGroups[1], speed: -0.6 });
+      for (const crystal of portal.crystals) {
+        this.floatingBeacons.push({
+          mesh: crystal.mesh,
+          baseY: crystal.baseY,
+          phase: def.phase + crystal.mesh.position.x * 0.3,
+        });
       }
 
-      const chevron = new THREE.Group();
-      chevron.position.set(0, 1.35, -0.4);
-      const armGeo = this.trackGeo(new THREE.BoxGeometry(1.5, 0.16, 0.24));
-      const leftArm = new THREE.Mesh(armGeo, glowMat);
-      leftArm.position.set(-0.55, 0, 0.35);
-      leftArm.rotation.y = Math.PI / 4;
-      const rightArm = new THREE.Mesh(armGeo, glowMat);
-      rightArm.position.set(0.55, 0, 0.35);
-      rightArm.rotation.y = -Math.PI / 4;
-      chevron.add(leftArm, rightArm);
-      gate.add(chevron);
-      this.floatingBeacons.push({ mesh: chevron, baseY: 1.35, phase: def.phase });
-
-      const veil = new THREE.Mesh(
-        this.trackGeo(new THREE.PlaneGeometry(5.2, 2.9)),
-        this.trackMat(
-          new THREE.MeshBasicMaterial({
-            color: runeColor,
-            transparent: true,
-            opacity: 0.24,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        )
-      );
-      veil.position.set(0, 1.8, 0);
-      gate.add(veil);
-
-      // Clear floating destination signpost sprite above the portal
-      const targetTile = getWorldTileById(neighbor);
+      // Nome do destino flutuando acima do arco.
       if (targetTile) {
-        const isLockedFrontier = targetTile.prototypePlayable === false;
-        if (isLockedFrontier) {
-          glowMat.color.set('#F59E0B');
-          glowMat.emissive.set('#DC2626');
-          veil.material.color.set('#EF4444');
-        }
         const arrow =
           def.dir === 'north' ? '↑' : def.dir === 'south' ? '↓' : def.dir === 'east' ? '→' : '←';
         const subText = isLockedFrontier
@@ -185,7 +109,7 @@ export class WorldTransitions3D {
         const signTex = this.createPortalLabelTexture(
           `${isLockedFrontier ? '🔒' : arrow} ${targetTile.name}`,
           subText,
-          isLockedFrontier ? '#F59E0B' : biomeColorHex
+          isLockedFrontier ? '#F59E0B' : destColorHex
         );
         const signMat = this.trackMat(
           new THREE.SpriteMaterial({
@@ -195,11 +119,11 @@ export class WorldTransitions3D {
           })
         );
         const signSprite = new THREE.Sprite(signMat);
-        signSprite.position.set(0, 5.15, 0);
+        signSprite.position.set(0, PORTAL_GATE_LABEL_Y, 0);
         signSprite.scale.set(6.8, 1.75, 1);
         signSprite.renderOrder = 20;
         gate.add(signSprite);
-        this.floatingBeacons.push({ mesh: signSprite, baseY: 5.15, phase: def.phase + 0.4 });
+        this.floatingBeacons.push({ mesh: signSprite, baseY: PORTAL_GATE_LABEL_Y, phase: def.phase + 0.4 });
       }
 
       this.group.add(gate);
