@@ -361,9 +361,11 @@ export class DarkoriaScene3D {
     this.initialFogDensity = clampedFogDensity;
     this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, clampedFogDensity);
 
-    // Studio IBL reflections for realistic metallic armor, weapons & wet ground sheen
+    // Studio IBL reflections for realistic metallic armor, weapons & wet ground sheen.
+    // No eco ele sai: amostragem de ambiente em todo material PBR pesa na
+    // GPU de entrada (Mali-G68) e o hemisfério compensa o brilho.
     this.envTexture = this.createEnvTexture();
-    this.scene.environment = this.envTexture;
+    this.scene.environment = quality === 'mobile_eco' ? null : this.envTexture;
 
     // Angled Isometric 3D Camera (shallow 38° FOV for rich tabletop ARPG depth)
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, engine.worldSize > 3000 ? 240 : 165);
@@ -483,7 +485,9 @@ export class DarkoriaScene3D {
     // contrário de intensity=0): eco fica com o essencial, balanced no
     // celular perde o preenchimento facial e um slot de luz de combate.
     if (quality === 'mobile_eco') {
+      this.rimLight.visible = false;
       this.backRimLight.visible = false;
+      this.hemiLight.intensity += 0.35;
       this.heroRimLight.visible = false;
       this.heroFaceFillLight.visible = false;
       this.combatLightPool[1].light.visible = false;

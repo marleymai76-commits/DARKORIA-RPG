@@ -94,9 +94,9 @@ export class DragonElementalFx {
       this.points = new THREE.Points(geo, mat);
       this.points.frustumCulled = false;
       this.group.add(this.points);
-      // Aetherion tem luz dourada própria em qualquer preset (até eco);
-      // os outros só no high, para não pesar no celular fraco.
-      if (preset === 'high' || isAetherion(species)) {
+      // Aetherion tem luz dourada própria no balanced/high; no eco o brilho
+      // fica nas partículas/auréola, sem luz pontual extra em todo shader.
+      if (preset === 'high' || (isAetherion(species) && preset !== 'mobile_eco')) {
         const light = new THREE.PointLight(
           this.cfg.light,
           isAetherion(species) ? 14 : 6,

@@ -135,8 +135,9 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
       quality: 'balanced',
       isSoftwareGl: false,
     });
-    // 2 * 0.58 = 1.16, mas o teto do 'balanced' no celular é 1.1
-    expect(throttledMobile).toBe(1.1);
+    // Teto do 'balanced' no celular (1.1) vezes o multiplicador do tier:
+    // descer de tier baixa a resolução de verdade mesmo com DPR alto.
+    expect(throttledMobile).toBe(0.65);
 
     const ecoMobile = computeResponsiveDpr({
       devicePixelRatio: 2.75,
@@ -146,7 +147,7 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
       quality: 'mobile_eco',
       isSoftwareGl: false,
     });
-    expect(ecoMobile).toBe(0.9);
+    expect(ecoMobile).toBe(0.8);
 
     const floorDpr = computeResponsiveDpr({
       devicePixelRatio: 1,
@@ -156,7 +157,7 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
       quality: 'mobile_eco',
       isSoftwareGl: false,
     });
-    expect(floorDpr).toBe(0.55);
+    expect(floorDpr).toBe(0.5);
   });
 
   it('reconhece GPU de entrada do Galaxy A25 (Mali-G68) como fraca', () => {
@@ -186,5 +187,39 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
     expect(state.tier).toBeGreaterThanOrEqual(2);
     expect(state.allowBloom).toBe(false);
     expect(state.scaleMultiplier).toBeLessThanOrEqual(0.68);
+  });
+});
+
+describe('Galaxy A25 (Mali-G68, DPR 2.75) no preset econômico', () => {
+  it('resolução cai de verdade a cada tier adaptativo', () => {
+    const dprAt = (mult: number) =>
+      computeResponsiveDpr({
+        devicePixelRatio: 2.75,
+        userResolutionScale: 1.0,
+        adaptiveScaleMultiplier: mult,
+        isMobileDevice: true,
+        quality: 'mobile_eco',
+        isSoftwareGl: false,
+      });
+    expect(dprAt(1.0)).toBe(0.8);
+    expect(dprAt(0.8)).toBe(0.65);
+    expect(dprAt(0.68)).toBe(0.55);
+    expect(dprAt(0.58)).toBe(0.5);
+  });
+
+  it('celular fraco já nasce um degrau abaixo e sobe se houver folga', () => {
+    const scaler = new AdaptiveMobileScaler({
+      quality: 'mobile_eco',
+      targetFps: 60,
+      userBloomEnabled: true,
+      userShadowsEnabled: true,
+      isSoftwareGl: false,
+      isMobileDevice: true,
+    });
+    expect(scaler.getState().tier).toBe(1);
+    expect(scaler.getState().scaleMultiplier).toBe(0.8);
+    expect(scaler.getState().vfxDensityMultiplier).toBeLessThanOrEqual(0.25);
+    for (let i = 0; i < 900; i++) scaler.recordFrame(0.012, false);
+    expect(scaler.getState().tier).toBe(0);
   });
 });

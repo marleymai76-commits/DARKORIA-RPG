@@ -944,7 +944,7 @@ export function createProceduralTexturePack(
 
   // 1. High-Resolution Seamless Multi-Layer Organic Terrain (1024px on High, 512px on Balanced/Eco to prevent 1-3s startup hitches)
   // Uses toroidal wraparound drawing (dx/dy in {-size, 0, size}) for 100% seamless, non-repetitive micro-detail
-  const size = quality === 'high' ? 1024 : 512;
+  const size = quality === 'high' ? 1024 : quality === 'balanced' ? 512 : 256;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
