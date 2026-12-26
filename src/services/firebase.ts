@@ -791,6 +791,9 @@ export async function syncCloudProfile(
         buybackBuffer: normalizedEco.buybackBuffer.slice(0, 8),
       },
       battlePass: normalizeBattlePassState(profile.battlePass),
+      worldExploration: profile.worldExploration,
+      season2: profile.season2,
+      explorationJournal: profile.explorationJournal,
       deliveredOrderIds: (() => {
         try {
           const raw = window.localStorage.getItem('darkoria_delivered_order_ids_v1');

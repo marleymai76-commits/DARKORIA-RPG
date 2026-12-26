@@ -11,6 +11,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CAMPAIGN_CHAPTERS, isChapterCompleted } from '../data/campaign';
+import {
+  buildExplorationJournal,
+  claimExplorationMilestone,
+  EXPLORATION_MILESTONES,
+  milestoneReward,
+} from '../data/explorationJournal';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import type { ActiveSeasonalEventPayload } from '../data/globalEventLocations';
 import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion';
@@ -21,13 +27,20 @@ import { ThreatChroniclesPanel } from './ThreatChroniclesPanel';
 import { EXPANDED_BESTIARY_CREATURES } from '../data/bestiaryExpansion';
 import { MONSTERS } from '../data/enemies';
 
-export type JournalTab = 'chronicles' | 'chapters' | 'fragments' | 'bestiary' | 'threats';
+export type JournalTab =
+  | 'exploration'
+  | 'chronicles'
+  | 'chapters'
+  | 'fragments'
+  | 'bestiary'
+  | 'threats';
 
 interface AdventureJournalScreenProps {
   profile: PlayerProfile;
   initialTab?: JournalTab;
   initialThreatCoords?: string | null;
   onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
+  onUpdateProfile?: (nextProfile: PlayerProfile) => void;
   onBack: () => void;
 }
 
@@ -63,9 +76,11 @@ export function AdventureJournalScreen({
   initialTab,
   initialThreatCoords,
   onSelectSeasonalEvent,
+  onUpdateProfile,
   onBack,
 }: AdventureJournalScreenProps) {
-  const [tab, setTab] = useState<JournalTab>(initialTab ?? 'chronicles');
+  const [tab, setTab] = useState<JournalTab>(initialTab ?? 'exploration');
+  const exploration = buildExplorationJournal(profile);
   const [filter, setFilter] = useState<CategoryFilter>('all');
 
   useEffect(() => {
@@ -124,6 +139,21 @@ export function AdventureJournalScreen({
 
         {/* Codex Tabs */}
         <div className="max-w-5xl mx-auto mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('exploration');
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'exploration'
+                ? 'bg-emerald-500 border-emerald-300 text-[#04150D]'
+                : 'bg-[#151024] border-emerald-500/40 text-emerald-200 hover:text-white'
+            }`}
+          >
+            Exploração {exploration.overallPct}%
+            {exploration.claimableCount > 0 ? ` · ${exploration.claimableCount} prêmio(s)` : ''}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -225,6 +255,128 @@ export function AdventureJournalScreen({
             </div>
           </div>
         </section>
+
+
+        {tab === 'exploration' && (
+          <section className="space-y-4">
+            <div className="rounded-2xl bg-[#120F1D] border border-emerald-500/35 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-lg font-bold text-emerald-200">
+                  Exploração de Darkoria
+                </h2>
+                <span className="font-mono-num text-2xl font-bold text-emerald-300">
+                  {exploration.overallPct}%
+                </span>
+              </div>
+              <div className="h-3 rounded-full bg-black/50 border border-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 transition-all"
+                  style={{ width: `${exploration.overallPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-slate-300">
+                {exploration.totalDone} de {exploration.totalItems} descobertas únicas.
+                Nada aqui se repete: cada lugar, segredo, chefe e morador conta uma vez só.
+              </p>
+              {exploration.objective ? (
+                <div className="rounded-xl bg-[#0B0814] border border-amber-400/40 p-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Objetivo atual · {exploration.objective.mapName} ({exploration.objective.mapPct}%)
+                  </div>
+                  <div className="font-display font-bold text-amber-100 mt-0.5">
+                    {exploration.objective.title}
+                  </div>
+                  <p className="text-xs text-slate-300 mt-0.5">{exploration.objective.detail}</p>
+                </div>
+              ) : (
+                <p className="text-sm text-emerald-300 font-bold">
+                  Você explorou tudo. Darkoria inteiro conhece o seu nome. 🏆
+                </p>
+              )}
+            </div>
+
+            {exploration.maps.map((map) => (
+              <article
+                key={map.id}
+                className={`rounded-2xl bg-[#120F1D] border p-4 space-y-2.5 ${map.locked ? 'opacity-60' : ''}`}
+                style={{ borderColor: `${map.accentColor}55` }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="font-display font-bold text-amber-100 truncate">
+                      {map.locked ? '🔒 ' : ''}{map.name}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">{map.subtitle}</p>
+                  </div>
+                  <span
+                    className="font-mono-num text-xl font-bold shrink-0"
+                    style={{ color: map.accentColor }}
+                  >
+                    {map.pct}%
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full bg-black/50 border border-white/10 overflow-hidden">
+                  <div
+                    className="h-full transition-all"
+                    style={{ width: `${map.pct}%`, backgroundColor: map.accentColor }}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXPLORATION_MILESTONES.map((milestone) => {
+                    const claimed = map.claimedMilestones.includes(milestone);
+                    const claimable = map.claimableMilestones.includes(milestone);
+                    const reward = milestoneReward(milestone);
+                    return (
+                      <button
+                        key={milestone}
+                        type="button"
+                        disabled={!claimable}
+                        onClick={() => {
+                          const res = claimExplorationMilestone(profile, map.id, milestone);
+                          if (res) {
+                            audioEngine.playUiClick();
+                            onUpdateProfile?.(res.profile);
+                          }
+                        }}
+                        className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-bold ${
+                          claimable
+                            ? 'bg-amber-500 border-amber-300 text-[#0B0812] cursor-pointer animate-pulse'
+                            : claimed
+                              ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
+                              : 'bg-black/40 border-white/15 text-slate-400'
+                        }`}
+                      >
+                        {milestone}%{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''} · {reward.coins} ouro
+                        {reward.crystals > 0 ? ` + ${reward.crystals} cristais` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+                {map.locked ? (
+                  <p className="text-xs text-slate-400">
+                    Termine a Primeira Temporada para liberar este território.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {map.items.map((item) => (
+                      <li key={item.id} className="flex items-start gap-2 text-xs">
+                        <span className={item.done ? 'text-emerald-300' : 'text-slate-500'}>
+                          {item.done ? '✓' : '○'}
+                        </span>
+                        <span className={item.done ? 'text-slate-400 line-through' : 'text-slate-200'}>
+                          {item.label}
+                          {!item.done && item.hint ? (
+                            <span className="text-slate-500"> — {item.hint}</span>
+                          ) : null}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            ))}
+          </section>
+        )}
 
         {tab === 'chronicles' && (
           <>
