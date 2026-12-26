@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { MapDefinition, MapId } from '../../types/game';
-import { ProceduralTexturePack } from './materials';
+import type { MapDefinition, MapId } from '../../types/game';
+import type { ProceduralTexturePack } from './materials';
 
 export type MapCourtyardQuality = 'high' | 'balanced' | 'mobile_eco';
 
@@ -62,7 +62,7 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     pavingA: 0x4b4266,
     pavingB: 0x6b5a8f,
     trim: 0xd4a24a,
-    patchA: 0x3f7a4d,
+    patchA: 0x358a4d,
     patchB: 0x7c3aed,
     mushroom: 0xa855f7,
     urn: 0x6d5a7a,
@@ -71,7 +71,7 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     pavingA: 0x5b4a68,
     pavingB: 0x7d688d,
     trim: 0xd97706,
-    patchA: 0x66713d,
+    patchA: 0x72852e,
     patchB: 0x8b5cf6,
     mushroom: 0xc084fc,
     urn: 0x8a6d4f,
