@@ -1,8 +1,33 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { buildSculptedNpcRig, NpcRoleKey } from '../game/three/glbNpcLoader';
 import { SEASON2_WORLD_TILES } from '../data/season2World';
 import { WORLD_MAP_TILES } from '../data/worldMap';
+
+// O rig cria textura procedural dos olhos via canvas; no Node, mock mínimo
+// (mesmo padrão de modelsOverhaul3d.test.ts).
+beforeAll(() => {
+  if (typeof document !== 'undefined') return;
+  const noop = () => undefined;
+  const ctxProxy = new Proxy(
+    {
+      fillStyle: '#000000',
+      strokeStyle: '#000000',
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createLinearGradient: () => ({ addColorStop: noop }),
+    } as Record<string, unknown>,
+    {
+      get(target, prop) {
+        if (prop in target) return target[prop as string];
+        return noop;
+      },
+    }
+  );
+  (globalThis as unknown as { document: unknown }).document = {
+    createElement: (tag: string) =>
+      tag === 'canvas' ? { width: 64, height: 64, getContext: () => ctxProxy } : {},
+  };
+});
 
 function buildNpc(role: NpcRoleKey) {
   return buildSculptedNpcRig({
