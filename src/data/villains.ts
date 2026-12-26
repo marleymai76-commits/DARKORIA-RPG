@@ -129,6 +129,47 @@ export function calculateDynamicEnemyScaling(
   };
 }
 
+
+export interface MonsterDifficultyResult {
+  hpMult: number;
+  damageMult: number;
+  speedMult: number;
+  xpMult: number;
+  coinMult: number;
+  /** Teto de dano por golpe, como fração do HP máximo do jogador. */
+  damageCapRatio: number;
+}
+
+/**
+ * Dificuldade dos monstros comuns e elites (2026-12-26, pedido do jogador:
+ * "aumentar mais o grau de dificuldade dos monstros" -> "bem mais fortes").
+ * Multiplicador EXTRA sobre as fórmulas de spawn existentes, só para
+ * comum/elite — chefes e mini-chefes seguem resolveBossFightStats (PR #37).
+ * Escala com o poder efetivo (rampa logarítmica): iniciante (poder ~100)
+ * enfrenta comum com ~1.9x de vida e ~1.45x de dano (jogável: goblin de
+ * 34 -> ~65 HP, dano 8 -> ~12 contra 165 HP); conta forte (poder >5000)
+ * enfrenta ~3x de vida e ~2.1x de dano. Elite ganha um degrau a mais.
+ * O dano por golpe tem teto (12% do HP do jogador no comum, 18% no elite)
+ * para a escala dinâmica antiga (até 3.4x) não virar morte instantânea em
+ * enxame. Recompensa acompanha: XP +50% a +90% e moedas +60%.
+ */
+export function resolveMonsterDifficulty(input: {
+  heroEffectivePower: number;
+  category: 'comum' | 'elite';
+}): MonsterDifficultyResult {
+  const power = Math.max(1, input.heroEffectivePower || 100);
+  const ramp = Math.max(0, Math.min(1, Math.log10(power / 100) / 1.5));
+  const elite = input.category === 'elite';
+  return {
+    hpMult: +((1.9 + 1.1 * ramp) * (elite ? 1.3 : 1)).toFixed(3),
+    damageMult: +((1.45 + 0.65 * ramp) * (elite ? 1.18 : 1)).toFixed(3),
+    speedMult: elite ? 1.12 : 1.08,
+    xpMult: +(1.5 + 0.4 * ramp + (elite ? 0.15 : 0)).toFixed(3),
+    coinMult: 1.6,
+    damageCapRatio: elite ? 0.18 : 0.12,
+  };
+}
+
 export type BossFightKind = 'boss' | 'mini_boss' | 'territorial_boss';
 
 export interface BossFightStatsInput {
