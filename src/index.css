@@ -32,6 +32,8 @@
     color: #f3efea;
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    /* Sem pull-to-refresh: descer o dedo no jogo não recarrega a página. */
+    overscroll-behavior: none;
   }
 }
 

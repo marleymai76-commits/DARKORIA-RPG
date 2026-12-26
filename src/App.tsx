@@ -177,6 +177,7 @@ import {
 } from './services/storage';
 import type { DragonMountMode } from './data/dragonMount';
 import type { OpenWorldSessionTransferState } from './game/engine';
+import { clearResumeSession, loadResumeSession } from './game/sessionResume';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -299,9 +300,34 @@ const AdminCommandCenter = lazy(() =>
 );
 
 export default function App() {
-  const [profile, setProfile] = useState<PlayerProfile>(() =>
-    playerRepository.loadProfile()
-  );
+  // Se a página recarregou no meio da partida, volta de onde estava:
+  // mesmo mapa/lugar, personagem, dragão, vida e progresso — sem login.
+  const [boot] = useState(() => {
+    const loaded = playerRepository.loadProfile();
+    const resume = loadResumeSession(loaded.playerId);
+    if (!resume) return { profile: loaded, resume: null };
+    const s2 = loaded.season2 ?? createDefaultSeason2PlayerState();
+    return {
+      resume,
+      profile: {
+        ...loaded,
+        selectedHeroId: resume.heroId,
+        selectedMapId: resume.mapId,
+        currentCoords: resume.coords ?? loaded.currentCoords,
+        campaign: {
+          ...loaded.campaign,
+          activeDragonId: resume.dragonId ?? loaded.campaign.activeDragonId,
+        },
+        season2: {
+          ...s2,
+          activeContinent: resume.continent,
+          currentTerritoryNumber:
+            resume.territoryNumber ?? s2.currentTerritoryNumber,
+        },
+      } as PlayerProfile,
+    };
+  });
+  const [profile, setProfile] = useState<PlayerProfile>(boot.profile);
 
   const handleGrantReward = (coins: number, crystals: number) => {
     if (coins <= 0 && crystals <= 0) return;
@@ -325,7 +351,7 @@ export default function App() {
     // só na abertura do jogo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [screen, setScreen] = useState<ScreenId>('splash');
+  const [screen, setScreen] = useState<ScreenId>(boot.resume ? 'gameplay' : 'splash');
   const [inventoryInitialSlot, setInventoryInitialSlot] = useState<EquipmentSlot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
@@ -346,26 +372,28 @@ export default function App() {
   const [activeGuildTag, setActiveGuildTag] = useState<string>('');
   const [activeMultiplayerMatch, setActiveMultiplayerMatch] =
     useState<ActiveMultiplayerMatch | null>(null);
-  const [openWorldActive, setOpenWorldActive] = useState(false);
+  const [openWorldActive, setOpenWorldActive] = useState(
+    boot.resume?.mode === 'open_world'
+  );
   const [openWorldInitialSpawn, setOpenWorldInitialSpawn] = useState<{
     x: number;
     y: number;
     facingAngle?: number;
-  } | null>(null);
+  } | null>(boot.resume ? { ...boot.resume.spawn } : null);
   const [openWorldMountTransfer, setOpenWorldMountTransfer] = useState<{
     mounted: boolean;
     mode: DragonMountMode;
     altitude: number;
-  } | null>(null);
+  } | null>(boot.resume?.mount ?? null);
   const [openWorldSessionTransfer, setOpenWorldSessionTransfer] =
-    useState<OpenWorldSessionTransferState | null>(null);
+    useState<OpenWorldSessionTransferState | null>(boot.resume?.session ?? null);
   const [mapTransition, setMapTransition] = useState<MapTransitionState | null>(null);
   const mapTransitionSeqRef = useRef(0);
   const [activeCampaignStageConfig, setActiveCampaignStageConfig] = useState<{
     stageId: string;
     difficulty: CampaignDifficulty;
     isFirstClear: boolean;
-  } | null>(null);
+  } | null>(boot.resume?.campaign ?? null);
   const [pendingCampaignCoop, setPendingCampaignCoop] = useState<{
     stageId: string;
     difficulty: CampaignDifficulty;
@@ -1492,6 +1520,7 @@ export default function App() {
   };
 
   const handleOpenWorldNpcAction = (role: WorldNpcRole) => {
+    clearResumeSession();
     if (role === 'mercador') {
       setOpenWorldActive(false);
       setScreen('shop');
@@ -1778,6 +1807,8 @@ export default function App() {
   };
 
   const handleMatchFinished = (rawResult: MatchResult) => {
+    // Partida acabou: não restaurar esta sessão ao recarregar.
+    clearResumeSession();
     if (activeMultiplayerMatch) {
       multiplayerService.returnToRoomLobby();
     }
@@ -6124,9 +6155,9 @@ export default function App() {
                   ) ?? null)
               : null
           }
-          openWorldInitialSpawn={openWorldActive ? openWorldInitialSpawn : null}
-          initialMountState={openWorldActive ? openWorldMountTransfer : null}
-          initialSessionState={openWorldActive ? openWorldSessionTransfer : null}
+          openWorldInitialSpawn={openWorldInitialSpawn}
+          initialMountState={openWorldMountTransfer}
+          initialSessionState={openWorldSessionTransfer}
           onWorldTileTransition={handleWorldTileTransition}
           onWorldZaapTeleport={handleWorldZaapTeleport}
           onSeason2BossDefeated={(bossId) => {
@@ -6187,6 +6218,7 @@ export default function App() {
             setScreen('journal');
           }}
           onExitToMenu={() => {
+            clearResumeSession();
             if (activeMultiplayerMatch) {
               multiplayerService.leaveRoom();
             }
@@ -6200,6 +6232,7 @@ export default function App() {
             setScreen('menu');
           }}
           onExitToMultiplayer={() => {
+            clearResumeSession();
             setActiveMultiplayerMatch(null);
             setActiveCampaignStageConfig(null);
             setScreen('multiplayer');

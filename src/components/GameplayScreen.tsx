@@ -34,6 +34,7 @@ import {
   rollDynamicSectorEvent,
 } from '../data/worldQuestsAndEvents';
 import { DarkoriaEngine, OpenWorldSessionTransferState } from '../game/engine';
+import { saveResumeSession } from '../game/sessionResume';
 import { renderFallbackMinimap } from '../game/renderer';
 import { glbAssetManager } from '../game/three/glbAssetManager';
 import {
@@ -327,6 +328,49 @@ export function GameplayScreen({
   const settingsRef = useRef(profile.settings);
   const profileRef = useRef(profile);
   profileRef.current = profile;
+
+  // Guarda a sessão para voltar de onde estava se a página recarregar
+  // (gesto de atualizar, aba recarregada pelo celular etc.), sem login.
+  useEffect(() => {
+    if (activeMultiplayerMatch) return;
+    const persist = () => {
+      const engine = engineRef.current;
+      if (!engine || finishedOnceRef.current) return;
+      const current = profileRef.current;
+      saveResumeSession({
+        version: 1,
+        savedAt: Date.now(),
+        playerId: current.playerId,
+        heroId: current.selectedHeroId,
+        dragonId: current.campaign.activeDragonId ?? null,
+        mode: openWorldTile ? 'open_world' : campaignStageConfig ? 'campaign' : 'hunt',
+        mapId: current.selectedMapId,
+        continent: current.season2?.activeContinent ?? 'darkoria_classic',
+        territoryNumber: current.season2?.currentTerritoryNumber ?? null,
+        coords: openWorldTile ? { ...openWorldTile.coords } : current.currentCoords ?? null,
+        spawn: {
+          x: engine.player.x,
+          y: engine.player.y,
+          facingAngle: engine.player.facingAngle,
+        },
+        mount: engine.getActiveMountTransferState(),
+        session: engine.getSessionTransferState(),
+        campaign: campaignStageConfig ? { ...campaignStageConfig } : null,
+      });
+    };
+    persist();
+    const timer = window.setInterval(persist, 2000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') persist();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', persist);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', persist);
+    };
+  }, [activeMultiplayerMatch, campaignStageConfig, openWorldTile]);
 
   const hero = HERO_MAP[profile.selectedHeroId];
   const map = MAP_LOOKUP[profile.selectedMapId];
@@ -930,7 +974,7 @@ export function GameplayScreen({
       openWorldTile: openWorldTile ?? null,
       initialSpawn: openWorldInitialSpawn ?? undefined,
       initialMountState: initialMountState ?? undefined,
-      initialSessionState: openWorldTile ? initialSessionState ?? undefined : undefined,
+      initialSessionState: initialSessionState ?? undefined,
       onOpenWorldResourceGathered: (payload) => {
         onOpenWorldResourceGatheredRef.current?.(payload);
       },

@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import './index.css';
 import { initTelemetry } from './services/telemetry';
+import { installPullToRefreshGuard } from './game/pullToRefreshGuard';
 
 declare global {
   interface Window {
@@ -15,6 +16,9 @@ window.__DARKORIA_MOUNTED__ = true;
 
 // Telemetria leve/privada: desligada sem VITE_TELEMETRY_ENDPOINT (ver services/telemetry.ts).
 initTelemetry();
+
+// Descer o dedo no jogo não pode atualizar a página e cair no login.
+installPullToRefreshGuard();
 
 window.addEventListener('vite:preloadError', () => {
   try {
