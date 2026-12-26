@@ -51,7 +51,8 @@ describe('DARKORIA — NPC com corpo de personagem (sem cone/objeto)', () => {
         expect(found, `${role}:${expected}`).toContain(expected);
       }
 
-      const box = new THREE.Box3().setFromObject(npc.root);
+      // Mede só o corpo (sem o marcador flutuante acima da cabeça).
+      const box = new THREE.Box3().setFromObject(npc.bodyPivot);
       const height = box.max.y - box.min.y;
       const width = box.max.x - box.min.x;
       // Mesma escala do herói (2,0), sem pedestal: pés no chão.
