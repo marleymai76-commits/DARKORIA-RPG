@@ -157,9 +157,9 @@ export function resolveMapCourtyardBudget(
       ? {
           pavingSlabs: 112,
           stonework: 112,
-          groundPatches: 20,
-          mushrooms: 12,
-          urns: 14,
+          groundPatches: 6,
+          mushrooms: 9,
+          urns: 8,
           fallenColumns: 10,
           banners: 8,
         }
@@ -167,18 +167,18 @@ export function resolveMapCourtyardBudget(
         ? {
             pavingSlabs: 160,
             stonework: 144,
-            groundPatches: 28,
-            mushrooms: 18,
-            urns: 20,
+            groundPatches: 8,
+            mushrooms: 12,
+            urns: 12,
             fallenColumns: 14,
             banners: 12,
           }
         : {
             pavingSlabs: 216,
             stonework: 176,
-            groundPatches: 36,
-            mushrooms: 26,
-            urns: 28,
+            groundPatches: 10,
+            mushrooms: 16,
+            urns: 16,
             fallenColumns: 20,
             banners: 16,
           };
@@ -264,7 +264,7 @@ interface StoneworkTransform {
 export function buildMapCourtyardStyle3D(
   options: BuildMapCourtyardStyleOptions
 ): MapCourtyardStyleHandle {
-  const { map, arenaSize, quality, textures, obstacles, castShadows } = options;
+  const { map, arenaSize, quality, textures, castShadows } = options;
   const budget = resolveMapCourtyardBudget(quality, arenaSize);
   const palette = resolveMapCourtyardPalette(
     map.id,
@@ -337,36 +337,22 @@ export function buildMapCourtyardStyle3D(
   const clampToArena = (value: number, margin: number) =>
     THREE.MathUtils.clamp(value, -halfArena + margin, halfArena - margin);
 
-  const pointNearObstacle = (minPad: number, maxPad: number): { x: number; z: number } | null => {
-    if (obstacles.length === 0) return null;
-    const obstacle = obstacles[Math.floor(rand() * obstacles.length)];
-    const angle = rand() * Math.PI * 2;
-    const dist = obstacle.r + minPad + rand() * Math.max(0.1, maxPad - minPad);
-    return {
-      x: clampToArena(obstacle.x + Math.cos(angle) * dist, 1.1),
-      z: clampToArena(obstacle.z + Math.sin(angle) * dist, 1.1),
-    };
-  };
-
-  const randomArenaPoint = (margin = 2): { x: number; z: number } => ({
-    x: (rand() * 2 - 1) * Math.max(4, halfArena - margin),
-    z: (rand() * 2 - 1) * Math.max(4, halfArena - margin),
-  });
-
-  const keepOutsideCenter = (point: { x: number; z: number }, radius = 8.4) => {
-    const dist = Math.hypot(point.x, point.z);
-    if (dist >= radius) return point;
-    const angle = dist > 0.001 ? Math.atan2(point.z, point.x) : rand() * Math.PI * 2;
-    return {
-      x: clampToArena(Math.cos(angle) * (radius + rand() * 2.2), 1.4),
-      z: clampToArena(Math.sin(angle) * (radius + rand() * 2.2), 1.4),
-    };
+  // Enfeite só na faixa da borda: centro e caminhos livres para lutar,
+  // como nas referências aprovadas (detalhe no canto, piso limpo no meio).
+  const edgeAnchor = (insetMin = 1.2, insetSpan = 2.4): { x: number; z: number } => {
+    const side = Math.floor(rand() * 4);
+    const along = (rand() * 2 - 1) * Math.max(6, halfArena - 3.2);
+    const inset = halfArena - insetMin - rand() * insetSpan;
+    if (side === 0) return { x: along, z: -inset };
+    if (side === 1) return { x: along, z: inset };
+    if (side === 2) return { x: -inset, z: along };
+    return { x: inset, z: along };
   };
 
   // ---------------------------------------------------------------------------
   // 1. Lajes irregulares do pátio/caminhos (juntas aparecem nos vãos)
   // ---------------------------------------------------------------------------
-  const slabGeo = trackGeo(new THREE.CylinderGeometry(0.56, 0.62, 0.07, 9, 1));
+  const slabGeo = trackGeo(new THREE.BoxGeometry(1.34, 0.07, 1.02));
   const slabMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -384,43 +370,38 @@ export function buildMapCourtyardStyle3D(
   slabMesh.receiveShadow = true;
 
   for (let i = 0; i < budget.pavingSlabs; i++) {
-    const mode = i % 10;
+    // Só caminhos cardeais e anel ao redor do selo: nada de laje solta
+    // espalhada pelo centro (na foto virava tampa no meio da luta).
     let x = 0;
     let z = 0;
+    let rotationY = 0;
 
-    if (mode < 4) {
-      // Caminhos cardeais largos, como o pátio da prévia do castelo.
+    if (i % 10 < 6) {
       const alongRaw = (rand() * 2 - 1) * Math.max(8, halfArena - 2.4);
       const along = Math.abs(alongRaw) < 8.6
         ? Math.sign(alongRaw || (rand() > 0.5 ? 1 : -1)) * (8.6 + rand() * 3)
         : alongRaw;
-      const lateral = (rand() * 2 - 1) * 2.45;
+      const lateral = (rand() * 2 - 1) * 2.1;
       if (i % 2 === 0) {
         x = lateral;
         z = along;
+        rotationY = Math.PI / 2;
       } else {
         x = along;
         z = lateral;
       }
-    } else if (mode < 7) {
-      // Anel calçado ao redor do selo central.
+    } else {
       const angle = rand() * Math.PI * 2;
       const radius = 10.4 + rand() * Math.max(4, Math.min(19, halfArena - 12));
-      x = Math.cos(angle) * radius + (rand() - 0.5) * 1.4;
-      z = Math.sin(angle) * radius + (rand() - 0.5) * 1.4;
-    } else {
-      const point = keepOutsideCenter(randomArenaPoint(2.2));
-      x = point.x;
-      z = point.z;
+      x = Math.cos(angle) * radius;
+      z = Math.sin(angle) * radius;
+      rotationY = -angle;
     }
 
     x = clampToArena(x, 1.2);
     z = clampToArena(z, 1.2);
-    const trimMix = i % 13 === 0 ? 0.12 : 0;
-    const color = variedColor(palette.pavingA, palette.pavingB, rand(), 0.76 + rand() * 0.18).lerp(
-      colorB.setHex(palette.trim),
-      trimMix
-    );
+    const color = variedColor(palette.pavingA, palette.pavingB, rand(), 0.94 + rand() * 0.16)
+      .lerp(colorB.setHex(0xd8d2c4), 0.22);
     setInstance(
       slabMesh,
       i,
@@ -428,11 +409,11 @@ export function buildMapCourtyardStyle3D(
       0.035,
       z,
       0,
-      rand() * Math.PI * 2,
+      rotationY + (rand() - 0.5) * 0.14,
       0,
-      0.82 + rand() * 0.42,
+      0.88 + rand() * 0.3,
       1,
-      0.72 + rand() * 0.36,
+      0.88 + rand() * 0.3,
       color
     );
   }
@@ -614,24 +595,22 @@ export function buildMapCourtyardStyle3D(
   patchMesh.name = 'courtyard_vivid_ground_patches';
   patchMesh.receiveShadow = true;
   for (let i = 0; i < budget.groundPatches; i++) {
-    const near = i % 20 < 14 ? pointNearObstacle(0.35, 2.2) : null;
-    const point = keepOutsideCenter(near ?? randomArenaPoint(1.8), 8.1);
-    const base = i % 9 === 0
-      ? variedColor(palette.patchB, palette.accent, 0.25 + rand() * 0.3, 0.62 + rand() * 0.16)
-      : variedColor(palette.patchA, palette.patchB, rand() * 0.55, 0.66 + rand() * 0.18);
-    const color = base.lerp(colorB.setHex(palette.pavingA), 0.42);
+    // Musgo miúdo só encostado na borda, cor apagada misturada à pedra:
+    // sem disco roxo/rosa plano no meio do mapa.
+    const point = edgeAnchor(1.0, 2.0);
+    const color = variedColor(palette.patchA, palette.pavingA, 0.55 + rand() * 0.3, 0.72 + rand() * 0.14);
     setInstance(
       patchMesh,
       i,
       point.x,
-      0.01,
+      0.008,
       point.z,
       0,
       rand() * Math.PI * 2,
       0,
-      0.5 + rand() * 0.62,
-      0.7 + rand() * 0.6,
-      0.42 + rand() * 0.5,
+      0.28 + rand() * 0.2,
+      0.55 + rand() * 0.4,
+      0.24 + rand() * 0.18,
       color
     );
   }
@@ -642,19 +621,19 @@ export function buildMapCourtyardStyle3D(
   // ---------------------------------------------------------------------------
   // Cogumelo pequeno de verdade: caule alto e visível, chapéu arredondado
   // menor que o herói e brilho discreto (antes virava disco roxo gigante).
-  const mushroomStemGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.18, 0.8, 8));
-  mushroomStemGeo.translate(0, 0.4, 0);
+  const mushroomStemGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.15, 0.62, 8));
+  mushroomStemGeo.translate(0, 0.31, 0);
   const mushroomCapGeo = trackGeo(
-    new THREE.SphereGeometry(0.34, isEco ? 10 : 13, 7, 0, Math.PI * 2, 0, Math.PI * 0.58)
+    new THREE.SphereGeometry(0.26, isEco ? 10 : 13, 7, 0, Math.PI * 2, 0, Math.PI * 0.58)
   );
   mushroomCapGeo.scale(1, 0.8, 1);
-  mushroomCapGeo.translate(0, 0.76, 0);
+  mushroomCapGeo.translate(0, 0.58, 0);
   const mushroomStemMat = trackMat(new THREE.MeshLambertMaterial({ color: 0xffffff }));
   const mushroomCapMat = trackMat(
     new THREE.MeshLambertMaterial({
       color: 0xffffff,
       emissive: palette.mushroom,
-      emissiveIntensity: isEco ? 0.07 : quality === 'balanced' ? 0.12 : 0.18,
+      emissiveIntensity: isEco ? 0.03 : quality === 'balanced' ? 0.05 : 0.07,
     })
   );
   const mushroomStemMesh = new THREE.InstancedMesh(
@@ -670,27 +649,17 @@ export function buildMapCourtyardStyle3D(
   mushroomStemMesh.name = 'courtyard_mushroom_stems';
   mushroomCapMesh.name = 'courtyard_mushroom_caps';
 
-  // Cachos encostados em obstáculos ou na faixa da borda, longe do centro
-  // e dos caminhos — enfeite de canto, como nas referências.
-  const edgeAnchor = (): { x: number; z: number } => {
-    const side = Math.floor(rand() * 4);
-    const along = (rand() * 2 - 1) * Math.max(6, halfArena - 3.2);
-    const inset = halfArena - 1.6 - rand() * 3.4;
-    if (side === 0) return { x: along, z: -inset };
-    if (side === 1) return { x: along, z: inset };
-    if (side === 2) return { x: -inset, z: along };
-    return { x: inset, z: along };
-  };
-  let mushroomAnchor = pointNearObstacle(0.5, 1.9) ?? edgeAnchor();
+  // Cachos só na faixa da borda, longe do centro e dos caminhos.
+  let mushroomAnchor = edgeAnchor(1.1, 2.2);
   for (let i = 0; i < budget.mushrooms; i++) {
     if (i % 3 === 0) {
-      mushroomAnchor = pointNearObstacle(0.45, 1.9) ?? edgeAnchor();
+      mushroomAnchor = edgeAnchor(1.1, 2.2);
     }
     const angle = rand() * Math.PI * 2;
     const dist = rand() * 0.5;
     const x = clampToArena(mushroomAnchor.x + Math.cos(angle) * dist, 1);
     const z = clampToArena(mushroomAnchor.z + Math.sin(angle) * dist, 1);
-    const scale = 0.55 + rand() * 0.45;
+    const scale = 0.5 + rand() * 0.35;
     const scaleY = scale * (0.9 + rand() * 0.35);
     const rotation = rand() * Math.PI * 2;
     setInstance(
@@ -709,7 +678,7 @@ export function buildMapCourtyardStyle3D(
     );
     const capHex = i % 5 === 0 ? palette.secondary : i % 3 === 0 ? palette.accent : palette.mushroom;
     const capColor = variedColor(capHex, palette.mushroom, rand() * 0.45, 0.78 + rand() * 0.16)
-      .lerp(colorB.setHex(palette.pavingB), 0.3);
+      .lerp(colorB.setHex(palette.pavingB), 0.45);
     setInstance(
       mushroomCapMesh,
       i,
@@ -759,11 +728,11 @@ export function buildMapCourtyardStyle3D(
       x = dir.x * distance + lateral.x * offset;
       z = dir.z * distance + lateral.z * offset;
     } else {
-      const point = pointNearObstacle(0.55, 1.65) ?? randomArenaPoint(2.2);
+      const point = edgeAnchor(1.3, 1.8);
       x = point.x;
       z = point.z;
     }
-    const scale = 0.82 + rand() * 0.48;
+    const scale = 0.62 + rand() * 0.28;
     setInstance(
       urnMesh,
       i,
@@ -776,7 +745,7 @@ export function buildMapCourtyardStyle3D(
       scale,
       scale * (0.9 + rand() * 0.28),
       scale,
-      variedColor(palette.urn, i % 4 === 0 ? palette.trim : palette.pavingB, rand() * 0.55)
+      variedColor(0x8a7a63, 0xb08d4f, rand() * 0.6).lerp(colorB.setHex(palette.pavingA), 0.25)
     );
   }
   finishInstanced(urnMesh);
@@ -793,11 +762,7 @@ export function buildMapCourtyardStyle3D(
   fallenColumnMesh.castShadow = castShadows && !isEco;
   fallenColumnMesh.receiveShadow = true;
   for (let i = 0; i < budget.fallenColumns; i++) {
-    const near = pointNearObstacle(0.75, 2.1);
-    const point = near ?? {
-      x: clampToArena((rand() * 2 - 1) * halfArena, 2),
-      z: (rand() > 0.5 ? 1 : -1) * (halfArena - 1.7 - rand() * 2.4),
-    };
+    const point = edgeAnchor(1.6, 2.0);
     const scale = 0.78 + rand() * 0.55;
     setInstance(
       fallenColumnMesh,

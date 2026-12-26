@@ -220,7 +220,7 @@ export function buildMapLandmarks3D(
   for (let i = 0; i < totalSlots; i++) {
     const kind = artSpec.envProps[i % artSpec.envProps.length];
     const angle = (i / totalSlots) * Math.PI * 2 + 0.18 + (rand() - 0.5) * 0.18;
-    const dist = halfSpan - 1.4 + rand() * 3.8;
+    const dist = halfSpan + 1.7 + rand() * 3.0;
     const px = Math.cos(angle) * dist;
     const pz = Math.sin(angle) * dist;
 
@@ -240,7 +240,7 @@ export function buildMapLandmarks3D(
       phase: rand() * Math.PI * 2,
       rand,
     });
-    const s = 0.82 + rand() * 0.55;
+    const s = 0.68 + rand() * 0.32;
     prop.scale.setScalar(s);
     prop.position.set(px, 0, pz);
     prop.rotation.y = rand() * Math.PI * 2;
@@ -578,29 +578,29 @@ function buildEnvProp(
 
   if (kind === 'giant_mushroom') {
     const stemMat = ctx.regMat(new THREE.MeshLambertMaterial({ color: 0xe7dcc8 }));
-    const stemGeo = ctx.regGeo(new THREE.CylinderGeometry(0.16, 0.27, 1.45, 8));
+    const stemGeo = ctx.regGeo(new THREE.CylinderGeometry(0.1, 0.16, 0.85, 8));
     const stem = new THREE.Mesh(stemGeo, stemMat);
-    stem.position.y = 0.72;
+    stem.position.y = 0.42;
     g.add(stem);
     const capMat = ctx.regMat(
       new THREE.MeshLambertMaterial({
-        color: ctx.accentHex,
+        color: new THREE.Color(ctx.accentHex).lerp(new THREE.Color(0xd8cfc0), 0.45),
         emissive: ctx.accentHex,
-        emissiveIntensity: 0.16,
+        emissiveIntensity: 0.05,
       })
     );
     const capGeo = ctx.regGeo(
-      new THREE.SphereGeometry(0.72, 13, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)
+      new THREE.SphereGeometry(0.42, 13, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)
     );
     const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.y = 1.38;
+    cap.position.y = 0.82;
     cap.scale.y = 0.78;
     g.add(cap);
-    const spotGeo = ctx.regGeo(new THREE.SphereGeometry(0.09, 7, 5));
+    const spotGeo = ctx.regGeo(new THREE.SphereGeometry(0.055, 7, 5));
     for (const [sx, sy, sz] of [
-      [-0.28, 1.72, 0.14],
-      [0.22, 1.78, -0.16],
-      [0.06, 1.64, 0.38],
+      [-0.16, 1.02, 0.08],
+      [0.13, 1.05, -0.09],
+      [0.04, 0.97, 0.22],
     ]) {
       const spot = new THREE.Mesh(spotGeo, stemMat);
       spot.position.set(sx, sy, sz);
@@ -625,10 +625,11 @@ function buildEnvProp(
         10
       )
     );
-    const urn = new THREE.Mesh(urnGeo, ctx.trimMat);
+    const urnMat = ctx.regMat(new THREE.MeshStandardMaterial({ color: 0x9a7b4f, roughness: 0.55, metalness: 0.35 }));
+    const urn = new THREE.Mesh(urnGeo, urnMat);
     g.add(urn);
     const rimGeo = ctx.regGeo(new THREE.TorusGeometry(0.46, 0.055, 6, 18));
-    const rim = new THREE.Mesh(rimGeo, ctx.glowMat);
+    const rim = new THREE.Mesh(rimGeo, urnMat);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 1.24;
     g.add(rim);
