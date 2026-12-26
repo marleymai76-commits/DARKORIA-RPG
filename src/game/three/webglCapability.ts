@@ -117,8 +117,8 @@ function probeDeviceHardware(): DeviceHardwareProfile {
 
   const isLowEndMobile = isMobile && tier === 'mobile_eco';
   const maxRecommendedDpr =
-    tier === 'mobile_eco' ? 0.9 : tier === 'balanced' ? (isMobile ? 1.1 : 1.25) : isMobile ? 1.35 : 2.0;
-  const vfxBudgetScale = tier === 'mobile_eco' ? 0.45 : tier === 'balanced' ? 0.7 : 1.0;
+    tier === 'mobile_eco' ? 0.8 : tier === 'balanced' ? (isMobile ? 1.1 : 1.25) : isMobile ? 1.35 : 2.0;
+  const vfxBudgetScale = tier === 'mobile_eco' ? 0.3 : tier === 'balanced' ? 0.7 : 1.0;
 
   cachedHardwareProfile = {
     tier,

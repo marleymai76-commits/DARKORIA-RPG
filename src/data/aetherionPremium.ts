@@ -28,7 +28,7 @@ export const AETHERION_PREMIUM = {
   wingFlapAmplitudeMultiplier: 1.45,
   wingFlapSpeedMultiplier: 1.25,
   /** Brilho premium mesmo no preset econômico do celular fraco. */
-  ecoParticleCount: 36,
+  ecoParticleCount: 24,
   balancedParticleCount: 110,
   highParticleCount: 220,
 } as const;

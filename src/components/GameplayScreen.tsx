@@ -1763,9 +1763,9 @@ export function GameplayScreen({
         const isMobileViewport = viewportLayoutRef.current.isTouch || cssW <= 920;
         // Overlay 2D em tela cheia a cada frame: DPR alto aqui pesa tanto
         // quanto o 3D em aparelho fraco (números de dano não precisam de 1.5x).
-        const maxHudDpr =
-          isEcoPerformanceMode(settingsRef.current.performanceMode)
-            ? 0.85
+        const ecoHud = isEcoPerformanceMode(settingsRef.current.performanceMode);
+        const maxHudDpr = ecoHud
+            ? 0.7
             : isMobileViewport
               ? 1.0
               : 2;
@@ -1808,7 +1808,7 @@ export function GameplayScreen({
         const minimapCanvas = minimapCanvasRef.current;
         minimapFrame += 1;
         // Minimapa não precisa redesenhar a 60 FPS; a cada 3 frames no celular.
-        if (minimapCanvas && (!isMobileViewport || minimapFrame % 3 === 0)) {
+        if (minimapCanvas && (!isMobileViewport || minimapFrame % (ecoHud ? 5 : 3) === 0)) {
           try {
             const mCssSize = minimapCanvas.clientWidth || 72;
             const mDpr = Math.min(isMobileViewport ? 1 : 2, Math.max(1, window.devicePixelRatio || 1));
@@ -1838,7 +1838,7 @@ export function GameplayScreen({
         }
 
         hudSyncAccum += dt;
-        if (hudSyncAccum >= 0.08 || engine.pendingLevelUpChoices || monitor.getMode() === 'failed') {
+        if (hudSyncAccum >= (ecoHud ? 0.14 : 0.08) || engine.pendingLevelUpChoices || monitor.getMode() === 'failed') {
           hudSyncAccum = 0;
           try {
             setHud(engine.getHudSnapshot());

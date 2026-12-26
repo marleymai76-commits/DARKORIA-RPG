@@ -5670,10 +5670,13 @@ export class DarkoriaEngine {
   private getSafeConcurrentEnemyCap(): number {
     const baseCap =
       isEcoPerformanceMode(this.settings.performanceMode)
-        ? 24
+        ? 18
         : ANDROID_MONSTER_PERF_BUDGET.maxConcurrentMonsters; // 36 mobile-safe cap
     return this.isSurvivalMode
-      ? Math.min(44, baseCap + Math.floor((this.survivalWave - 1) * 1.5))
+      ? Math.min(
+          isEcoPerformanceMode(this.settings.performanceMode) ? 26 : 44,
+          baseCap + Math.floor((this.survivalWave - 1) * 1.5)
+        )
       : baseCap;
   }
 
@@ -8729,9 +8732,9 @@ export class DarkoriaEngine {
   }
 
   private spawnBurst(x: number, y: number, color: string, count: number): void {
-    const maxParticles = isEcoPerformanceMode(this.settings.performanceMode) ? 60 : 140;
+    const maxParticles = isEcoPerformanceMode(this.settings.performanceMode) ? 40 : 140;
     const adjusted =
-      isEcoPerformanceMode(this.settings.performanceMode) ? Math.ceil(count * 0.5) : count;
+      isEcoPerformanceMode(this.settings.performanceMode) ? Math.ceil(count * 0.35) : count;
     for (let i = 0; i < adjusted; i++) {
       if (this.particles.length >= maxParticles) break;
       const a = Math.random() * Math.PI * 2;

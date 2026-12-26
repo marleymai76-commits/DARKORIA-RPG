@@ -53,7 +53,7 @@ export function computeResponsiveDpr(params: {
   const resolved = resolvePerformancePreset(params.quality);
   const maxDpr =
     resolved === 'mobile_eco'
-      ? 0.9
+      ? 0.8
       : resolved === 'balanced'
         ? params.isMobileDevice
           ? 1.1
@@ -61,11 +61,16 @@ export function computeResponsiveDpr(params: {
         : params.isMobileDevice
           ? 1.35
           : 2.0;
-  const baseDpr = Math.max(0.55, (params.devicePixelRatio || 1) * (params.userResolutionScale || 1));
+  // O teto do preset entra ANTES do multiplicador adaptativo: antes o DPR
+  // bruto do aparelho (2.75 no Galaxy A25) multiplicava primeiro e o teto
+  // cortava depois, então descer de tier não baixava a resolução de verdade
+  // em nenhum celular de DPR alto — o jogo travava "mesmo na resolução baixa".
+  const cappedDpr = Math.min(params.devicePixelRatio || 1, maxDpr);
+  const baseDpr = cappedDpr * (params.userResolutionScale || 1);
   const scaled = baseDpr * Math.max(0.5, Math.min(1.0, params.adaptiveScaleMultiplier));
   // Quantize to 0.05 steps to avoid micro-thrashing render target reallocations
   const quantized = Math.round(scaled * 20) / 20;
-  return Math.min(maxDpr, Math.max(0.55, quantized));
+  return Math.min(maxDpr, Math.max(0.5, quantized));
 }
 
 /**
@@ -95,6 +100,11 @@ export class AdaptiveMobileScaler {
   constructor(config: AdaptiveScalerConfig) {
     this.cfg = { ...config };
     this.resolvedQuality = resolvePerformancePreset(config.quality);
+    // Celular fraco já nasce um degrau abaixo (resolução menor de cara);
+    // se houver folga real, a histerese sobe de volta sozinha.
+    if (this.resolvedQuality === 'mobile_eco' && config.isMobileDevice) {
+      this.tier = 1;
+    }
     const budgetMs = 1000 / Math.max(30, config.targetFps);
     this.emaFrameMs = budgetMs;
     this.downgradeThresholdMs = config.targetFps === 30 ? 38.0 : 1000 / 45;
@@ -126,7 +136,7 @@ export class AdaptiveMobileScaler {
     const allowDynamicShadows = canShadows && this.tier < 2;
     const shadowUpdateInterval = this.tier === 0 ? 1 : this.tier === 1 ? 2 : 3;
     const baseVfxDensity =
-      this.resolvedQuality === 'mobile_eco' ? 0.45 : this.resolvedQuality === 'balanced' ? 0.7 : 1.0;
+      this.resolvedQuality === 'mobile_eco' ? 0.3 : this.resolvedQuality === 'balanced' ? 0.7 : 1.0;
 
     return {
       tier: this.tier,
