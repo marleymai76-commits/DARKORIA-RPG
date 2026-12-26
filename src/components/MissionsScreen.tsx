@@ -1,12 +1,22 @@
 import { useState } from 'react';
-import { ArrowLeft, Calendar, CheckCircle2, Coins, Flame, Gem, Gift } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckCircle2, Coins, Flame, Gem, Gift, ScrollText } from 'lucide-react';
 import { audioEngine } from '../services/audio';
 import { PlayerProfile } from '../types/game';
+import {
+  DAILY_OBJECTIVE_MILESTONES,
+  buildDailyObjective,
+  dailyObjectiveMilestoneReward,
+  type DailyObjectiveMilestone,
+} from '../data/strategyPhaseOne';
 
 interface MissionsScreenProps {
   profile: PlayerProfile;
   onClaimMission: (missionId: string) => Promise<boolean> | boolean;
   onClaimWeeklyMission: (missionId: string) => Promise<boolean> | boolean;
+  onClaimDailyObjectiveMilestone?: (
+    milestone: DailyObjectiveMilestone
+  ) => Promise<boolean> | boolean;
+  onClaimDragonChest?: () => Promise<boolean> | boolean;
   onOpenFreeDiamonds?: () => void;
   onBack: () => void;
 }
@@ -15,6 +25,8 @@ export function MissionsScreen({
   profile,
   onClaimMission,
   onClaimWeeklyMission,
+  onClaimDailyObjectiveMilestone,
+  onClaimDragonChest,
   onOpenFreeDiamonds,
   onBack,
 }: MissionsScreenProps) {
@@ -31,6 +43,8 @@ export function MissionsScreen({
   ).length;
 
   const activeMissions = tab === 'daily' ? profile.missions : weeklyList;
+  const objective = buildDailyObjective(profile);
+  const [busyObjective, setBusyObjective] = useState<string | null>(null);
 
   return (
     <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
@@ -80,6 +94,158 @@ export function MissionsScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-4">
+        {/* Objetivo do dia — Fase 1 da estratégia */}
+        <section className="rounded-2xl border border-amber-400/50 bg-gradient-to-b from-[#1B142E] to-[#120F1D] p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-amber-100 flex items-center gap-2">
+              <ScrollText className="w-5 h-5 text-amber-400" />
+              Objetivo do dia · Contratos das cidades
+            </h2>
+            <span className="font-mono-num text-sm font-bold text-amber-200">
+              {objective.points}/100 pontos
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">
+            Três contratos curtos por dia. Perder um dia não pune: amanhã chegam
+            contratos novos e o Baú do Dragão continua acumulando.
+          </p>
+          <div className="relative h-3.5 rounded-full bg-black/60 border border-white/10 overflow-visible">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all"
+              style={{ width: `${objective.points}%` }}
+            />
+            {DAILY_OBJECTIVE_MILESTONES.map((m) => (
+              <span
+                key={m}
+                className="absolute -top-1 w-2.5 h-5 rounded bg-amber-200 border border-amber-600"
+                style={{ left: `calc(${m}% - 5px)` }}
+                title={`${m} pontos`}
+              />
+            ))}
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {objective.contracts.map((contract) => (
+              <article
+                key={contract.id}
+                className={`rounded-xl border p-3 space-y-1.5 ${
+                  contract.done
+                    ? 'border-emerald-400/50 bg-emerald-950/30'
+                    : 'border-white/12 bg-black/30'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  {contract.city} · {contract.points} pts
+                </div>
+                <h3 className="font-display text-sm font-bold text-slate-50">
+                  {contract.done ? '✓ ' : ''}{contract.title}
+                </h3>
+                <p className="text-xs text-slate-300">{contract.description}</p>
+                <div className="h-2 rounded-full bg-black/60 overflow-hidden">
+                  <div
+                    className={`h-full ${contract.done ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                    style={{
+                      width: `${Math.min(100, (contract.progress / Math.max(1, contract.target)) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <div className="font-mono-num text-[11px] text-slate-300">
+                  {contract.progress}/{contract.target}
+                  {contract.done ? ' · Concluído' : ''}
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {DAILY_OBJECTIVE_MILESTONES.map((milestone) => {
+              const reward = dailyObjectiveMilestoneReward(milestone);
+              const claimed = objective.claimedMilestones.includes(milestone);
+              const claimable = objective.claimableMilestones.includes(milestone);
+              return (
+                <button
+                  key={milestone}
+                  type="button"
+                  disabled={!claimable || busyObjective !== null}
+                  onClick={async () => {
+                    if (!claimable || busyObjective !== null) return;
+                    setBusyObjective(`milestone_${milestone}`);
+                    setClaimError(null);
+                    try {
+                      audioEngine.playChestOpen();
+                      const ok = await onClaimDailyObjectiveMilestone?.(milestone);
+                      if (!ok) {
+                        setClaimError(
+                          'Não foi possível resgatar o prêmio do dia agora: o servidor pode estar acordando. Espere alguns segundos e tente de novo — seus pontos continuam aqui.'
+                        );
+                      }
+                    } finally {
+                      setBusyObjective(null);
+                    }
+                  }}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                    claimable
+                      ? 'bg-amber-500 border-amber-300 text-[#0B0812] cursor-pointer animate-pulse'
+                      : claimed
+                        ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
+                        : 'bg-black/40 border-white/15 text-slate-400'
+                  } disabled:cursor-not-allowed`}
+                >
+                  <Gift className="w-4 h-4" />
+                  {milestone} pts{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''} ·{' '}
+                  {reward.coins} ouro + {reward.crystals} cristais + {reward.essence} essência
+                  {reward.fragments > 0 ? ` + ${reward.fragments} frag.` : ''}
+                </button>
+              );
+            })}
+          </div>
+          <div className="rounded-xl border border-orange-400/40 bg-orange-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <h3 className="font-display text-sm font-bold text-orange-100">
+                🐲 Baú do Dragão {objective.chest.full ? '· CHEIO (12h)' : ''}
+              </h3>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Acumulou {objective.chest.hoursAccumulated.toFixed(1).replace('.', ',')}h
+                (teto de 12h, anda offline): {objective.chest.reward.coins} ouro
+                {objective.chest.reward.crystals > 0
+                  ? ` + ${objective.chest.reward.crystals} cristais`
+                  : ''}
+                {` + ${objective.chest.reward.essence} essência`}
+                {objective.chest.reward.fragments > 0
+                  ? ` + ${objective.chest.reward.fragments} frag. ancestral`
+                  : ''}
+                .
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={objective.chest.hoursAccumulated < 1 || busyObjective !== null}
+              onClick={async () => {
+                if (busyObjective !== null) return;
+                setBusyObjective('dragon_chest');
+                setClaimError(null);
+                try {
+                  audioEngine.playChestOpen();
+                  const ok = await onClaimDragonChest?.();
+                  if (!ok) {
+                    setClaimError(
+                      'Não foi possível abrir o Baú do Dragão agora: o servidor pode estar acordando. Espere alguns segundos e tente de novo — o baú continua acumulando.'
+                    );
+                  }
+                } finally {
+                  setBusyObjective(null);
+                }
+              }}
+              className="min-h-[44px] px-5 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-45 text-[#160B02] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <Gift className="w-4 h-4" />
+              {busyObjective === 'dragon_chest'
+                ? 'Abrindo...'
+                : objective.chest.hoursAccumulated < 1
+                  ? 'Acumulando… volte em 1h'
+                  : 'Abrir Baú do Dragão'}
+            </button>
+          </div>
+        </section>
+
         {/* Daily / Weekly Tabs */}
         <div className="grid grid-cols-2 gap-2.5 max-w-md">
           <button

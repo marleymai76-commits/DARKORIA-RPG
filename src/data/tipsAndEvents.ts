@@ -90,7 +90,7 @@ export const GAME_TIPS_CATALOG: GameNoticeItem[] = [
     kind: 'tip',
     title: 'Acelerar Incubação',
     message:
-      'Ovos Épicos, Lendários e Míticos têm tempo de incubação. Ampulhetas Astrais reduzem 30 min sem gastar Cristais.',
+      'Tempo para chocar por raça: Ignar 1 dia, Glacius e Sylvara 3, Noxar 7, Aetherion 14. Cuidar do ovo todo dia acelera -12h; perder um dia não pune.',
   },
 ];
 

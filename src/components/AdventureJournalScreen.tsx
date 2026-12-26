@@ -18,6 +18,7 @@ import {
   milestoneReward,
 } from '../data/explorationJournal';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
+import { buildDragonJourney } from '../data/strategyPhaseOne';
 import type { ActiveSeasonalEventPayload } from '../data/globalEventLocations';
 import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion';
 import { audioEngine } from '../services/audio';
@@ -81,6 +82,7 @@ export function AdventureJournalScreen({
 }: AdventureJournalScreenProps) {
   const [tab, setTab] = useState<JournalTab>(initialTab ?? 'exploration');
   const exploration = buildExplorationJournal(profile);
+  const journey = buildDragonJourney(profile);
   const [filter, setFilter] = useState<CategoryFilter>('all');
 
   useEffect(() => {
@@ -256,6 +258,64 @@ export function AdventureJournalScreen({
           </div>
         </section>
 
+
+        {/* Jornada do dragão — Temporada 1: ovo → crescer; Temporada 2: voar e destruir */}
+        <section className="rounded-2xl bg-[#120F1D] border border-amber-400/45 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold text-amber-100">
+              🥚 Jornada do seu dragão
+            </h2>
+            <span className="font-mono-num text-2xl font-bold text-amber-300">
+              {journey.pct}%
+            </span>
+          </div>
+          <div className="h-3 rounded-full bg-black/50 border border-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all"
+              style={{ width: `${journey.pct}%` }}
+            />
+          </div>
+          <ol className="space-y-2">
+            {journey.steps.map((step, index) => (
+              <li
+                key={step.id}
+                className={`rounded-xl border p-3 ${
+                  step.status === 'current'
+                    ? 'border-amber-400/70 bg-amber-950/30'
+                    : step.status === 'done'
+                      ? 'border-emerald-400/35 bg-emerald-950/20'
+                      : 'border-white/10 bg-black/25 opacity-75'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                      step.status === 'done'
+                        ? 'bg-emerald-500 text-[#04150D]'
+                        : step.status === 'current'
+                          ? 'bg-amber-400 text-[#0B0812]'
+                          : 'bg-slate-700 text-slate-200'
+                    }`}
+                  >
+                    {step.status === 'done' ? '✓' : index + 1}
+                  </span>
+                  <span className="font-display text-sm font-bold text-slate-50">
+                    {step.title}
+                    {step.status === 'current' ? ' · você está aqui' : ''}
+                  </span>
+                </div>
+                <p className="mt-1 pl-8 text-xs leading-relaxed text-slate-300">
+                  {step.detail}
+                </p>
+              </li>
+            ))}
+          </ol>
+          <p className="text-[11px] text-slate-400">
+            Tempo para chocar por raça: Ignar (Raro) 1 dia · Glacius e Sylvara
+            (Épico) 3 dias · Noxar (Lendário) 7 dias · Aetherion (Mítico) 14 dias.
+            Cuidar do ovo todo dia acelera -12h; perder um dia não pune.
+          </p>
+        </section>
 
         {tab === 'exploration' && (
           <section className="space-y-4">

@@ -55,6 +55,7 @@ import {
   withSeason2AdminTestAccess,
 } from '../data/season2Progression';
 import { buildExplorationJournal } from '../data/explorationJournal';
+import { buildDailyObjective, buildDragonJourney } from '../data/strategyPhaseOne';
 import { resolveHeroVisualLoadout } from '../data/heroVisualLoadout';
 import { audioEngine } from '../services/audio';
 import type { CloudSyncStatus } from '../services/firebaseLazy';
@@ -1098,6 +1099,44 @@ export function MainMenu({
             <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
             Convide e ganhe
           </button>
+          {(() => {
+            const journey = buildDragonJourney(profile);
+            return (
+              <button
+                type="button"
+                onClick={() => onNavigate('journal')}
+                aria-label={`${journey.headline}. ${journey.currentStep.detail} Abrir a Jornada do dragão no Diário`}
+                title="Jornada do dragão — toque para ver as etapas no Diário"
+                className="darkoria-ref-glass-btn pointer-events-auto mt-1.5 flex min-h-[32px] max-w-full items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-amber-100 cursor-pointer"
+              >
+                <Flame className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                <span className="truncate">
+                  🥚 {journey.pct}% · {journey.headline}
+                </span>
+              </button>
+            );
+          })()}
+          {(() => {
+            const objective = buildDailyObjective(profile);
+            const claimable =
+              objective.claimableMilestones.length +
+              (objective.chest.full ? 1 : 0);
+            return (
+              <button
+                type="button"
+                onClick={() => onNavigate('missions')}
+                aria-label={`Objetivo do dia: ${objective.points} de 100 pontos nos contratos das cidades${claimable > 0 ? `, ${claimable} prêmio(s) para resgatar` : ''}. Abrir Missões`}
+                title="Objetivo do dia — contratos das cidades e Baú do Dragão"
+                className="darkoria-ref-glass-btn pointer-events-auto mt-1.5 flex min-h-[32px] max-w-full items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-orange-100 cursor-pointer"
+              >
+                <ScrollText className="w-3.5 h-3.5 shrink-0 text-orange-300" />
+                <span className="truncate">
+                  Objetivo do dia {objective.points}/100
+                  {claimable > 0 ? ` · ${claimable} prêmio(s)!` : ''}
+                </span>
+              </button>
+            );
+          })()}
           {(() => {
             const exploration = buildExplorationJournal(profile);
             if (!exploration.objective) return null;

@@ -106,6 +106,7 @@ interface MyDragonsScreenProps {
     method: 'hourglass' | 'crystals'
   ) => Promise<boolean | void> | void;
   onCompleteBindingDuel?: (eggId: DragonId) => Promise<boolean | void> | void;
+  onCareEggDaily?: (eggId: DragonId) => Promise<boolean | void> | void;
   onBuyTrackingScroll?: () => void;
   onUseTrackingScroll?: () => void;
   onClaimAchievement: (achievementId: string) => void;
@@ -157,6 +158,7 @@ export function MyDragonsScreen({
   onStartDragonRitual,
   onAccelerateIncubation,
   onCompleteBindingDuel,
+  onCareEggDaily,
   onBuyTrackingScroll,
   onUseTrackingScroll,
   onClaimAchievement,
@@ -1441,6 +1443,7 @@ export function MyDragonsScreen({
             onStartDragonRitual={onStartDragonRitual}
             onAccelerateIncubation={onAccelerateIncubation}
             onCompleteBindingDuel={onCompleteBindingDuel}
+            onCareEggDaily={onCareEggDaily}
             onEquipDragon={(id) => onSelectActiveDragon(id)}
             onExploreRegion={onExploreRegion}
             onNavigate={onNavigate}

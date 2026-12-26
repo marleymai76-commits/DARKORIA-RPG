@@ -60,9 +60,12 @@ import {
   normalizeDragonTraining,
 } from './data/dragons';
 import {
+  DAILY_EGG_CARE_REDUCTION_HOURS,
   DRAGON_ACCELERATOR_ITEM_ID,
   DRAGON_UNLOCK_REQUIREMENTS,
+  HOURGLASS_REDUCTION_HOURS,
   evaluateDragonUnlock,
+  localDateKey,
 } from './data/dragonRituals';
 import {
   TRACKING_SCROLL_DURATION_SEC,
@@ -115,6 +118,12 @@ import {
   HERO_SKILL_TREES,
 } from './data/progression';
 import { BOSS_CATEGORY_BY_ID } from './data/villains';
+import {
+  buildDailyObjective,
+  markDailyMilestoneClaimed,
+  markDragonChestClaimed,
+  type DailyObjectiveMilestone,
+} from './data/strategyPhaseOne';
 import { VALID_DRAGON_IDS } from './multiplayer/colyseusProtocol';
 import {
   type ActiveSeasonalEventPayload,
@@ -2259,8 +2268,11 @@ export default function App() {
         const left = nextBag[DRAGON_ACCELERATOR_ITEM_ID] - 1;
         if (left > 0) nextBag[DRAGON_ACCELERATOR_ITEM_ID] = left;
         else delete nextBag[DRAGON_ACCELERATOR_ITEM_ID];
-        // Ampulheta Astral reduz 30 minutos (1800s) ou conclui se restar menos
-        nextEndsAt = Math.max(now, check.incubationEndsAt - 30 * 60 * 1000);
+        // Ampulheta Astral reduz 12h ou conclui se restar menos
+        nextEndsAt = Math.max(
+          now,
+          check.incubationEndsAt - HOURGLASS_REDUCTION_HOURS * 60 * 60 * 1000
+        );
       } else {
         const cost = check.accelerateCrystalCost;
         if (nextCrystals < cost) return prev;
@@ -2291,6 +2303,43 @@ export default function App() {
       };
     });
     return true;
+  };
+
+  /** Cuidado diário do ovo: -12h no relógio e +energia. Perder um dia não pune. */
+  const handleCareEggDaily = async (eggId: DragonId): Promise<boolean> => {
+    const now = Date.now();
+    const today = localDateKey(now);
+    let cared = false;
+    setProfile((prev) => {
+      const target = prev.campaign.eggs[eggId];
+      if (!target || target.status !== 'found' || target.lastCareDate === today) return prev;
+      cared = true;
+      const reductionMs = DAILY_EGG_CARE_REDUCTION_HOURS * 60 * 60 * 1000;
+      const nextEndsAt =
+        target.ritualPaid && typeof target.incubationEndsAt === 'number'
+          ? Math.max(now, target.incubationEndsAt - reductionMs)
+          : target.incubationEndsAt;
+      const done = typeof nextEndsAt === 'number' && nextEndsAt <= now && Boolean(target.ritualPaid);
+      return {
+        ...prev,
+        campaign: {
+          ...prev.campaign,
+          eggs: {
+            ...prev.campaign.eggs,
+            [eggId]: {
+              ...target,
+              lastCareDate: today,
+              incubationEndsAt: nextEndsAt,
+              isIncubating: done ? false : target.isIncubating,
+              incubationProgress: done
+                ? target.incubationRequired
+                : Math.min(target.incubationRequired, target.incubationProgress + 10),
+            },
+          },
+        },
+      };
+    });
+    return cared;
   };
 
   const handleCompleteBindingDuel = async (eggId: DragonId): Promise<boolean> => {
@@ -2365,7 +2414,9 @@ export default function App() {
     const currentEgg = curr.campaign.eggs[eggId];
     if (!currentEgg || currentEgg.status !== 'found') return false;
     const evaluation = evaluateDragonUnlock(eggId, curr, Date.now());
-    const legacyReady = currentEgg.incubationProgress >= currentEgg.incubationRequired;
+    const legacyReady =
+      Boolean(currentEgg.hatchTimeWaived) &&
+      currentEgg.incubationProgress >= currentEgg.incubationRequired;
     if (!evaluation.readyToAwaken && !legacyReady) return false;
 
     const claimKey = `hatch_egg:${eggId}`;
@@ -4508,6 +4559,56 @@ export default function App() {
     }
   };
 
+  const handleClaimDailyObjectiveMilestone = async (
+    milestone: DailyObjectiveMilestone
+  ): Promise<boolean> => {
+    const objective = buildDailyObjective(profile);
+    if (!objective.claimableMilestones.includes(milestone)) return false;
+    const claimKey = `daily_objective:${objective.date}:${milestone}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'daily_objective_milestone',
+        payload: { milestone, date: objective.date, points: objective.points },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return false;
+      }
+      applyServerEconomySnapshot(apiRes);
+      setProfile((prev) => markDailyMilestoneClaimed(prev, milestone));
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
+  const handleClaimDragonChest = async (): Promise<boolean> => {
+    const objective = buildDailyObjective(profile);
+    if (objective.chest.hoursAccumulated < 1) return false;
+    const claimKey = 'dragon_chest';
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'dragon_chest',
+        payload: { accountLevel: profile.accountLevel },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return false;
+      }
+      applyServerEconomySnapshot(apiRes);
+      setProfile((prev) => markDragonChestClaimed(prev));
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
   const handleActivateBattlePassPremium = async (): Promise<{ ok: boolean; message: string }> => {
     const bp = normalizeBattlePassState(profile.battlePass);
     if (bp.isPremium) {
@@ -5869,6 +5970,7 @@ export default function App() {
           onHatchEgg={handleHatchEgg}
           onStartDragonRitual={handleStartDragonRitual}
           onAccelerateIncubation={handleAccelerateIncubation}
+          onCareEggDaily={handleCareEggDaily}
           onCompleteBindingDuel={handleCompleteBindingDuel}
           onEquipDragon={(id) => handleSelectActiveDragon(id)}
           onExploreRegion={handleStartRegionExpedition}
@@ -5889,6 +5991,7 @@ export default function App() {
           onHatchEgg={handleHatchEgg}
           onStartDragonRitual={handleStartDragonRitual}
           onAccelerateIncubation={handleAccelerateIncubation}
+          onCareEggDaily={handleCareEggDaily}
           onCompleteBindingDuel={handleCompleteBindingDuel}
           onBuyTrackingScroll={handleBuyTrackingScroll}
           onUseTrackingScroll={handleUseTrackingScroll}
@@ -6235,6 +6338,8 @@ export default function App() {
           profile={profile}
           onClaimMission={handleClaimMission}
           onClaimWeeklyMission={handleClaimWeeklyMission}
+          onClaimDailyObjectiveMilestone={handleClaimDailyObjectiveMilestone}
+          onClaimDragonChest={handleClaimDragonChest}
           onOpenFreeDiamonds={() => openDiamondMarket('gratuitos')}
           onBack={() => setScreen('menu')}
         />

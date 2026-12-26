@@ -34,6 +34,11 @@ import {
   createDefaultExplorationJournalState,
   normalizeExplorationJournalState,
 } from '../data/explorationJournal';
+import {
+  advanceDailyObjective,
+  createDefaultDailyObjectiveState,
+  normalizeDailyObjectiveState,
+} from '../data/strategyPhaseOne';
 import { getHeroEffectiveStats, grantHeroXp, HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import {
@@ -518,13 +523,15 @@ export function createDefaultProfile(): PlayerProfile {
     battlePass: createDefaultBattlePassState(),
     season2: createDefaultSeason2PlayerState(),
     explorationJournal: createDefaultExplorationJournalState(),
+    dailyObjective: createDefaultDailyObjectiveState(),
   };
 }
 
 function normalizeCampaignState(
   rawCampaign: Partial<CampaignState> | undefined,
   playerId: string,
-  bpUnlockedDragonIds?: ReadonlySet<DragonId>
+  bpUnlockedDragonIds?: ReadonlySet<DragonId>,
+  legacyBeforeHatchDays = false
 ): CampaignState {
   const fallback = createDefaultCampaignState(playerId);
   if (!rawCampaign || typeof rawCampaign !== 'object') return fallback;
@@ -654,6 +661,22 @@ function normalizeCampaignState(
         typeof rawEgg?.ownerPlayerId === 'string' && rawEgg.ownerPlayerId.trim()
           ? rawEgg.ownerPlayerId
           : playerId,
+      ritualPaid: Boolean(rawEgg?.ritualPaid),
+      ritualStartedAt:
+        typeof rawEgg?.ritualStartedAt === 'number' ? rawEgg.ritualStartedAt : null,
+      incubationEndsAt:
+        typeof rawEgg?.incubationEndsAt === 'number' && rawEgg.incubationEndsAt > 0
+          ? rawEgg.incubationEndsAt
+          : null,
+      bindingDuelWon: Boolean(rawEgg?.bindingDuelWon),
+      lastCareDate:
+        typeof rawEgg?.lastCareDate === 'string' ? rawEgg.lastCareDate : undefined,
+      hatchTimeWaived:
+        Boolean(rawEgg?.hatchTimeWaived) ||
+        (legacyBeforeHatchDays &&
+          status === 'found' &&
+          !rawEgg?.ritualPaid &&
+          incubationProgress >= incubationRequired),
       serverVerified,
       persistenceStatus,
       verificationSignature:
@@ -1102,7 +1125,12 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           bpUnlockedDragonIds.add(tier.premium.dragonId);
         }
       }
-      const normalizedCampaign = normalizeCampaignState(raw.campaign, playerId, bpUnlockedDragonIds);
+      const normalizedCampaign = normalizeCampaignState(
+        raw.campaign,
+        playerId,
+        bpUnlockedDragonIds,
+        raw.dailyObjective === undefined
+      );
       const normalizedEconomy = (() => {
         const eco = normalizeEconomyState(raw.economy);
         const prem = normalizePremiumPlayerState(raw.premiumEconomy);
@@ -1117,6 +1145,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         premiumEconomy: normalizePremiumPlayerState(raw.premiumEconomy),
         season2: normalizeSeason2PlayerState(raw.season2, normalizedCampaign.narrative),
         explorationJournal: normalizeExplorationJournalState(raw.explorationJournal),
+        dailyObjective: normalizeDailyObjectiveState(raw.dailyObjective),
       };
     })(),
   };
@@ -2409,5 +2438,6 @@ export function applyMatchResultToProfile(
     }
   }
 
-  return nextProfile;
+  // Fase 1 da estratégia: contratos das cidades avançam com a partida.
+  return advanceDailyObjective(nextProfile, result);
 }

@@ -49,6 +49,22 @@ export const DRAGON_RARITY_META: Record<DragonRarity, DragonRarityMeta> = {
 
 export const DRAGON_ACCELERATOR_ITEM_ID = 'drg_accel_hourglass';
 
+/**
+ * Tempo de chocar por raça/raridade (decisão do dono): raro demora bem mais.
+ * O relógio anda offline e perder um dia não pune — cuidar do ovo uma vez
+ * por dia só acelera (-12h e +energia), nunca atrasa.
+ */
+export const EGG_HATCH_TIME_DAYS: Record<DragonId, number> = {
+  ignar: 1, // Raro — a primeira raça, ~1 dia
+  glacius: 3, // Épico
+  sylvara: 3, // Épico
+  noxar: 7, // Lendário
+  aetherion: 14, // Mítico
+};
+export const DAILY_EGG_CARE_REDUCTION_HOURS = 12;
+export const HOURGLASS_REDUCTION_HOURS = 12;
+const DAY_SEC = 24 * 60 * 60;
+
 export interface DragonRitualMaterialDef {
   itemId: string;
   name: string;
@@ -171,7 +187,7 @@ export interface DragonUnlockRequirement {
   locationClue: string;
   goldCost: number;
   materials: DragonMaterialRequirement[];
-  incubationDurationSec: number; // 0 = imediata após ritual
+  incubationDurationSec: number; // dias por raça/raridade (ver EGG_HATCH_TIME_DAYS)
   incubationLabel: string;
   bindingDuelRequired: boolean;
   bindingDuelName?: string;
@@ -190,8 +206,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       'Explore o Vulcão Perdido, derrote o Guardião Magmático e libere o ninho na Câmara da Forja Profunda.',
     goldCost: 5000,
     materials: [{ itemId: 'drg_frag_ignar', qty: 10 }],
-    incubationDurationSec: 0,
-    incubationLabel: 'Eclosão imediata ao concluir o ritual',
+    incubationDurationSec: EGG_HATCH_TIME_DAYS.ignar * DAY_SEC,
+    incubationLabel: 'Choca em 1 dia (Raro)',
     bindingDuelRequired: false,
     dropSourceSummary: 'Elites vulcânicos, Chefe Ígneo e Baús',
   },
@@ -208,8 +224,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       { itemId: 'drg_frag_glacius', qty: 18 },
       { itemId: 'drg_core_glacius', qty: 1 },
     ],
-    incubationDurationSec: 15 * 60,
-    incubationLabel: '15 min de incubação',
+    incubationDurationSec: EGG_HATCH_TIME_DAYS.glacius * DAY_SEC,
+    incubationLabel: 'Choca em 3 dias (Épico)',
     bindingDuelRequired: false,
     dropSourceSummary: 'Elites glaciais, Chefe da Geada, Baú Arcano e Passe',
   },
@@ -226,8 +242,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       { itemId: 'drg_frag_sylvara', qty: 20 },
       { itemId: 'drg_core_sylvara', qty: 1 },
     ],
-    incubationDurationSec: 30 * 60,
-    incubationLabel: '30 min de incubação',
+    incubationDurationSec: EGG_HATCH_TIME_DAYS.sylvara * DAY_SEC,
+    incubationLabel: 'Choca em 3 dias (Épico)',
     bindingDuelRequired: false,
     dropSourceSummary: 'Elites da floresta, Chefe Silvestre, Baú Arcano e Passe',
   },
@@ -244,8 +260,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       { itemId: 'drg_frag_noxar', qty: 30 },
       { itemId: 'drg_core_noxar', qty: 2 },
     ],
-    incubationDurationSec: 60 * 60,
-    incubationLabel: '60 min de incubação',
+    incubationDurationSec: EGG_HATCH_TIME_DAYS.noxar * DAY_SEC,
+    incubationLabel: 'Choca em 7 dias (Lendário)',
     bindingDuelRequired: true,
     bindingDuelName: 'Projeção de Noxar',
     bindingDuelPower: 2,
@@ -264,8 +280,8 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
       { itemId: 'drg_frag_aetherion', qty: 45 },
       { itemId: 'drg_core_aetherion', qty: 3 },
     ],
-    incubationDurationSec: 120 * 60,
-    incubationLabel: '120 min de incubação épica',
+    incubationDurationSec: EGG_HATCH_TIME_DAYS.aetherion * DAY_SEC,
+    incubationLabel: 'Choca em 14 dias (Mítico)',
     bindingDuelRequired: true,
     bindingDuelName: 'Guardião Etéreo',
     bindingDuelPower: 3,
@@ -307,6 +323,9 @@ export interface DragonUnlockEvaluation {
   readyToAwaken: boolean;
   hourglassesOwned: number;
   accelerateCrystalCost: number;
+  hatchTimeDays: number;
+  canCareToday: boolean;
+  careReductionHours: number;
 }
 
 export function getAccelerateCostCrystals(remainingSec: number): number {
@@ -317,13 +336,24 @@ export function getAccelerateCostCrystals(remainingSec: number): number {
 
 export function formatIncubationTimer(remainingSec: number): string {
   const safe = Math.max(0, Math.ceil(remainingSec));
-  const h = Math.floor(safe / 3600);
+  const days = Math.floor(safe / 86400);
+  const h = Math.floor((safe % 86400) / 3600);
   const m = Math.floor((safe % 3600) / 60);
   const s = safe % 60;
+  if (days > 0) {
+    return `${days}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+  }
   if (h > 0) {
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
   }
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function localDateKey(nowMs: number = Date.now()): string {
+  const d = new Date(nowMs);
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
 }
 
 export function evaluateDragonUnlock(
@@ -396,8 +426,9 @@ export function evaluateDragonUnlock(
   const readyToAwaken =
     !alreadyUnlocked &&
     ((ritualStarted && incubationComplete && (!req.bindingDuelRequired || bindingDuelWon)) ||
+      // Ovo que já estava pronto antes da regra de dias não perde o nascimento.
       (egg.status === 'found' &&
-        !ritualStarted &&
+        Boolean(egg.hatchTimeWaived) &&
         egg.incubationProgress >= egg.incubationRequired));
 
   const hourglassesOwned = Math.max(0, Math.floor(bag[DRAGON_ACCELERATOR_ITEM_ID] ?? 0));
@@ -425,6 +456,12 @@ export function evaluateDragonUnlock(
     readyToAwaken,
     hourglassesOwned,
     accelerateCrystalCost,
+    hatchTimeDays: EGG_HATCH_TIME_DAYS[dragonId],
+    canCareToday:
+      !alreadyUnlocked &&
+      egg.status === 'found' &&
+      egg.lastCareDate !== localDateKey(nowMs),
+    careReductionHours: DAILY_EGG_CARE_REDUCTION_HOURS,
   };
 }
 

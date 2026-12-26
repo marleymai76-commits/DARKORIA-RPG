@@ -19,6 +19,7 @@ interface AncientTreasuresScreenProps {
     method: 'hourglass' | 'crystals'
   ) => Promise<boolean | void> | void;
   onCompleteBindingDuel?: (eggId: DragonId) => Promise<boolean | void> | void;
+  onCareEggDaily?: (eggId: DragonId) => Promise<boolean | void> | void;
   onEquipDragon?: (dragonId: DragonId) => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -34,6 +35,7 @@ export function AncientTreasuresScreen({
   onStartDragonRitual,
   onAccelerateIncubation,
   onCompleteBindingDuel,
+  onCareEggDaily,
   onEquipDragon,
   onExploreRegion,
   onNavigate,
@@ -106,6 +108,7 @@ export function AncientTreasuresScreen({
           onStartDragonRitual={onStartDragonRitual}
           onAccelerateIncubation={onAccelerateIncubation}
           onCompleteBindingDuel={onCompleteBindingDuel}
+          onCareEggDaily={onCareEggDaily}
           onEquipDragon={onEquipDragon}
           onExploreRegion={onExploreRegion}
           onNavigate={onNavigate}
