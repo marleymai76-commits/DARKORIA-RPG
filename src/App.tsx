@@ -178,6 +178,7 @@ import {
 import type { DragonMountMode } from './data/dragonMount';
 import type { OpenWorldSessionTransferState } from './game/engine';
 import { clearResumeSession, loadResumeSession } from './game/sessionResume';
+import { applyUnlockGrants, fetchUnlockGrants } from './services/adminUnlock';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -451,6 +452,26 @@ export default function App() {
   useEffect(() => {
     syncDiamondsUI(latestProfileRef.current.crystals);
   }, [screen]);
+
+  // Concessões do admin (desbloquear herói/dragão) aplicadas ao entrar.
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.emailVerified) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await firebaseUser.getIdToken();
+        const grants = await fetchUnlockGrants(token, latestProfileRef.current.playerId);
+        if (!cancelled && grants.length > 0) {
+          setProfile((prev) => applyUnlockGrants(prev, grants));
+        }
+      } catch {
+        // Sem concessão ou servidor dormindo: tenta na próxima entrada.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, adminModalOpen]);
 
   useEffect(() => {
     firebaseUserRef.current = firebaseUser;
