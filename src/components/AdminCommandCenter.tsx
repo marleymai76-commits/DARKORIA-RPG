@@ -461,7 +461,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
     const res = await fetch(apiUrl('/api/admin/unlock'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHdr },
-      body: JSON.stringify({ playerId: targetPlayerId, ...payload }),
+      body: JSON.stringify({ playerId: targetPlayerId, targetUid: selectedUser.uid, ...payload }),
     });
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
     if (!res.ok || !data.ok) {

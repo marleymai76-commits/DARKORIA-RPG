@@ -1,4 +1,5 @@
 import { HeroId } from '../types/game';
+import { isEcoPerformanceMode } from './three/webglCapability';
 import {
   DarkoriaEngine,
   EnemyEntity,
@@ -24,7 +25,7 @@ export function renderDarkoriaFrame(
 ): void {
   const visuals = getVisualState(engine);
   visuals.update(engine, width, height);
-  const eco = engine.settings.performanceMode === 'mobile_eco';
+  const eco = isEcoPerformanceMode(engine.settings.performanceMode);
 
   ctx.save();
 

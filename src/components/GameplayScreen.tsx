@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isEcoPerformanceMode } from '../game/three/webglCapability';
 import {
   AlertTriangle,
   Crown,
@@ -1758,7 +1759,7 @@ export function GameplayScreen({
         // Overlay 2D em tela cheia a cada frame: DPR alto aqui pesa tanto
         // quanto o 3D em aparelho fraco (números de dano não precisam de 1.5x).
         const maxHudDpr =
-          settingsRef.current.performanceMode === 'mobile_eco'
+          isEcoPerformanceMode(settingsRef.current.performanceMode)
             ? 0.85
             : isMobileViewport
               ? 1.0

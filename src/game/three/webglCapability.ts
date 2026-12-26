@@ -147,6 +147,11 @@ export function detectDeviceHardwareTier(): DeviceHardwareProfile {
   return probeDeviceHardware();
 }
 
+/** Eco efetivo: manual ou 'auto' em aparelho fraco (vale p/ motor/HUD, não só cena 3D). */
+export function isEcoPerformanceMode(mode: GraphicsSettingMode | undefined | null): boolean {
+  return resolvePerformancePreset(mode) === 'mobile_eco';
+}
+
 export function resolvePerformancePreset(
   mode: GraphicsSettingMode | undefined | null
 ): ResolvedGraphicsTier {
