@@ -1034,6 +1034,7 @@ export interface NetworkInputCommand {
   mountBoost?: boolean;
   mountJump?: boolean;
   mountSkill?: boolean;
+  mountAttack?: boolean;
 }
 
 export interface ExpeditionHudState {

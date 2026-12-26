@@ -325,6 +325,7 @@ export function GameplayScreen({
   const mountBoostHeldRef = useRef(false);
   const mountJumpQueuedRef = useRef(false);
   const mountSkillQueuedRef = useRef(false);
+  const mountAttackQueuedRef = useRef(false);
   const finishedOnceRef = useRef(false);
   const settingsRef = useRef(profile.settings);
   const profileRef = useRef(profile);
@@ -1498,6 +1499,9 @@ export function GameplayScreen({
         const mountSkill = mountSkillQueuedRef.current;
         mountSkillQueuedRef.current = false;
 
+        const mountAttack = mountAttackQueuedRef.current;
+        mountAttackQueuedRef.current = false;
+
         const altitudeDelta =
           (mountAscendHeldRef.current ? 1 : 0) - (mountDescendHeldRef.current ? 1 : 0);
 
@@ -1523,6 +1527,7 @@ export function GameplayScreen({
             mountBoost: mountBoostHeldRef.current,
             mountJump,
             mountSkill,
+            mountAttack,
           });
         } catch (stepErr) {
           const msg = stepErr instanceof Error ? stepErr.message : String(stepErr);
@@ -2107,6 +2112,10 @@ export function GameplayScreen({
 
   const handleTriggerMountSkill = useCallback(() => {
     mountSkillQueuedRef.current = true;
+  }, []);
+
+  const handleTriggerMountAttack = useCallback(() => {
+    mountAttackQueuedRef.current = true;
   }, []);
 
   const handleBasicAttackStart = useCallback(() => {
@@ -2788,7 +2797,9 @@ export function GameplayScreen({
         onVectorChange={handleJoystickVectorChange}
       />
 
-      {/* 3. Right-Thumb Mobile ARPG Action Cluster — Dual-Hand & One-Hand modes with custom scale/opacity/swap/offset */}
+      {/* 3. Botões do personagem — somem montado no dragão (dono: muitos
+          botões na tela); ficam só os do dragão. Ao apear, voltam. */}
+      {!hud.dragonMount?.mounted && (
       <ActionControlsCluster
         heroId={hero.id}
         heroAccentColor={hero.accentColor}
@@ -2813,6 +2824,7 @@ export function GameplayScreen({
         onTriggerDefendStart={handleDefendStart}
         onTriggerDefendEnd={handleDefendEnd}
       />
+      )}
 
       {/* Dragon Mount & Aerial Controls Cluster */}
       {!hud.isPaused &&
@@ -2842,6 +2854,7 @@ export function GameplayScreen({
             onBoostEnd={handleMountBoostEnd}
             onMountJump={handleMountJump}
             onTriggerMountSkill={handleTriggerMountSkill}
+            onTriggerMountAttack={handleTriggerMountAttack}
           />
         )}
 

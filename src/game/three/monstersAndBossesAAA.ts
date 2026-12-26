@@ -2159,13 +2159,6 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
   lodNearRing.rotation.x = Math.PI / 2;
   lodNearRing.scale.set(lodR * 2, lodR * 2, 0.22);
   lodNear.add(lodNearRing);
-  for (let k = 0; k < 3; k++) {
-    const a = (k * Math.PI * 2) / 3;
-    const pip = new THREE.Mesh(geos.crystalMonolithGeo, lodMat);
-    pip.scale.setScalar(0.08 * lodR);
-    pip.position.set(Math.cos(a) * lodR, 0.04, Math.sin(a) * lodR);
-    lodNear.add(pip);
-  }
   const lodMid = new THREE.Group();
   const lodMidRing = new THREE.Mesh(geos.orbRingGeo, lodMat);
   lodMidRing.rotation.x = Math.PI / 2;
@@ -2173,11 +2166,55 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
   lodMid.add(lodMidRing);
 
   const lodFar = new THREE.Group();
-  const farSilhouetteGeo = isWingedDragon ? geos.dragonTorsoGeo : geos.muscularTorsoGeo;
-  const farSilhouette = new THREE.Mesh(farSilhouetteGeo, primaryMat);
+  // Silhueta distante é criatura de verdade (cabeça, patas/braços, cauda ou
+  // asas por tipo), nunca um cone/pirâmide solto (dono: "Esses monstros ai
+  // esta feio"). Poucas peças com geometria compartilhada: leve no celular.
+  const farSilhouette = new THREE.Group();
   const proxyScale = Math.max(0.55, radiusM * 0.9);
-  farSilhouette.scale.set(proxyScale * baseScaleX, proxyScale * baseScaleY, proxyScale * baseScaleZ);
-  farSilhouette.position.y = 0.72 * proxyScale;
+  const farPart = (
+    geo: THREE.BufferGeometry,
+    x: number, y: number, z: number,
+    sx = 1, sy = 1, sz = 1, rz = 0, rx = 0
+  ) => {
+    const part = new THREE.Mesh(geo, primaryMat);
+    part.position.set(x * proxyScale, y * proxyScale, z * proxyScale);
+    part.scale.set(sx * proxyScale, sy * proxyScale, sz * proxyScale);
+    part.rotation.z = rz;
+    part.rotation.x = rx;
+    farSilhouette.add(part);
+    return part;
+  };
+  if (mType === 'shadow_wolf' && !isBoss) {
+    farPart(geos.wolfTorsoGeo, 0, 0.62, 0);
+    farPart(geos.wolfHeadGeo, 0, 0.82, 0.62);
+    farPart(geos.wolfTailGeo, 0, 0.72, -0.62, 1, 1, 1, 0, 0.7);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1])
+      farPart(geos.wolfLegGeo, sx * 0.2, 0.28, sz * 0.34);
+  } else if (mType === 'giant_spider' && !isBoss) {
+    farPart(geos.spiderThoraxGeo, 0, 0.55, 0.18);
+    farPart(geos.spiderAbdomenGeo, 0, 0.62, -0.42);
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++)
+      farPart(geos.spiderLegUpperGeo, sx * 0.55, 0.42, 0.3 - i * 0.3, 1, 1, 1, sx * 0.9);
+  } else if (isWingedDragon) {
+    farPart(geos.dragonTorsoGeo, 0, 0.78, 0);
+    farPart(geos.dragonSkullGeo, 0, 1.18, 0.55);
+    farPart(geos.dragonTailGeo, 0, 0.66, -0.7, 1, 1, 1, 0, 0.9);
+    for (const sx of [-1, 1]) {
+      farPart(geos.dragonWingInnerGeo, sx * 0.62, 1.05, -0.05, sx, 1, 1, sx * 0.35);
+      farPart(geos.limbUpperGeo, sx * 0.26, 0.34, 0.3);
+      farPart(geos.limbUpperGeo, sx * 0.26, 0.34, -0.34);
+    }
+  } else {
+    farPart(geos.muscularTorsoGeo, 0, 0.92, 0);
+    farPart(geos.humanoidCraniumGeo, 0, 1.52, 0.04);
+    for (const sx of [-1, 1]) {
+      farPart(geos.limbUpperGeo, sx * 0.44, 0.98, 0, 1, 1, 1, sx * 0.28);
+      farPart(geos.limbUpperGeo, sx * 0.2, 0.36, 0);
+      if (mType === 'gargoyle' || mType === 'demon')
+        farPart(geos.dragonWingInnerGeo, sx * 0.55, 1.18, -0.18, sx * 0.8, 0.8, 0.8, sx * 0.4);
+    }
+  }
+  farSilhouette.scale.set(baseScaleX, baseScaleY, baseScaleZ);
   lodFar.add(farSilhouette);
 
   enemyLod.addLevel(lodNear, 0);
