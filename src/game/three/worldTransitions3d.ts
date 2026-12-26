@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { zaapObeliskAnchorPx } from '../../data/buildingColliders';
 import { getWorldTileById, WORLD_BIOME_META } from '../../data/worldMap';
 import { WorldEdgeDirection, WorldMapTile } from '../../types/game';
 import type { DarkoriaEngine } from '../engine';
 import { buildSculptedNpcRig, NpcRig3D } from './glbNpcLoader';
 import { toWorldSize, toWorldX, toWorldZ } from './materials';
+import { buildZaapObelisk3D, ZAAP_OBELISK_LABEL_Y } from './zaapObelisk3d';
 
 /**
  * 3D Dofus-style Open World border transition runes, sculpted Zaap Portal,
@@ -18,6 +20,7 @@ export class WorldTransitions3D {
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
   private readonly animatedRings: Array<{ mesh: THREE.Object3D; speed: number; phase: number }> = [];
+  private readonly spinningGroups: Array<{ mesh: THREE.Object3D; speed: number }> = [];
   private readonly floatingBeacons: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
   private readonly pulseMaterials: Array<{ mat: THREE.MeshStandardMaterial; baseEmissive: number; phase: number }> = [];
   private readonly npcRigs: NpcRig3D[] = [];
@@ -202,86 +205,33 @@ export class WorldTransitions3D {
       this.group.add(gate);
     }
 
-    // 2. Sculpted central Portal Zaap if enabled on this tile
-    if (tile.hasZaap) {
+    // 2. Obelisco Zaap modernizado (pedra alta e pontuda, runas, cristal,
+    // anel girando e feixe de luz), no ponto onde o jogador usa o portal.
+    const zaapAnchor = zaapObeliskAnchorPx(tile, worldSize);
+    if (zaapAnchor) {
       const zaapColor = new THREE.Color(tile.isSafeZone ? '#38bdf8' : '#a855f7');
-      const zaapGroup = new THREE.Group();
-      zaapGroup.name = `zaap_portal_${tile.id}`;
-      const zx = worldSize / 2;
-      const zy = tile.isSafeZone ? worldSize / 2 - 190 : worldSize / 2 - 220;
-      zaapGroup.position.set(toWorldX(zx), 0, toWorldZ(zy));
-
-      const dais1 = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(3.4, 4.1, 0.34, 12)),
-        stoneMat
-      );
-      dais1.position.y = 0.17;
-      dais1.receiveShadow = true;
-      zaapGroup.add(dais1);
-
-      const dais2 = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(2.5, 3.0, 0.28, 12)),
-        trimMat
-      );
-      dais2.position.y = 0.45;
-      zaapGroup.add(dais2);
-
-      const zaapGlowMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: zaapColor,
-          emissive: zaapColor,
-          emissiveIntensity: 1.65,
-          roughness: 0.2,
-          metalness: 0.2,
-        })
-      );
-      this.pulseMaterials.push({ mat: zaapGlowMat, baseEmissive: 1.65, phase: 0.3 });
-
-      const outerArch = new THREE.Mesh(
-        this.trackGeo(new THREE.TorusGeometry(2.35, 0.24, 10, 28)),
-        stoneMat
-      );
-      outerArch.position.y = 2.95;
-      outerArch.castShadow = true;
-      zaapGroup.add(outerArch);
-
-      const innerRing = new THREE.Mesh(
-        this.trackGeo(new THREE.TorusGeometry(1.92, 0.11, 8, 28)),
-        zaapGlowMat
-      );
-      innerRing.position.y = 2.95;
-      zaapGroup.add(innerRing);
-      this.animatedRings.push({ mesh: innerRing, speed: 0.9, phase: 0 });
-
-      const coreVortex = new THREE.Mesh(
-        this.trackGeo(new THREE.CircleGeometry(1.75, 24)),
-        this.trackMat(
-          new THREE.MeshBasicMaterial({
-            color: zaapColor,
-            transparent: true,
-            opacity: 0.24,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        )
-      );
-      coreVortex.position.y = 2.95;
-      zaapGroup.add(coreVortex);
-
-      const orbitRing = new THREE.Mesh(
-        this.trackGeo(new THREE.TorusGeometry(2.85, 0.06, 6, 32)),
-        zaapGlowMat
-      );
-      orbitRing.position.y = 0.72;
-      orbitRing.rotation.x = Math.PI / 2;
-      zaapGroup.add(orbitRing);
-      this.animatedRings.push({ mesh: orbitRing, speed: -0.6, phase: 1.2 });
-
-      this.group.add(zaapGroup);
+      const obelisk = buildZaapObelisk3D({
+        color: zaapColor,
+        eco: isMobileEco,
+        castShadows: !isMobileEco,
+        regGeo: (g) => this.trackGeo(g),
+        regMat: (m) => this.trackMat(m),
+      });
+      obelisk.group.name = `zaap_portal_${tile.id}`;
+      obelisk.group.position.set(toWorldX(zaapAnchor.x), 0, toWorldZ(zaapAnchor.y));
+      this.pulseMaterials.push({ mat: obelisk.glowMat, baseEmissive: 1.7, phase: 0.3 });
+      this.spinningGroups.push({ mesh: obelisk.spinRing, speed: 0.55 });
+      this.floatingBeacons.push({
+        mesh: obelisk.crystal,
+        baseY: obelisk.crystalBaseY,
+        phase: 0.3,
+      });
+      this.group.add(obelisk.group);
     }
 
     // 3. NPCs da cidade com corpo de personagem de verdade (antes era um
-    // totem/cone escuro). Portal Zaap e quadro de missões continuam objeto.
+    // totem/cone escuro). O Zaap é o obelisco acima (só o nome flutua aqui);
+    // o quadro de missões continua objeto.
     const npcSkinMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: 0xc9976f, roughness: 0.62, metalness: 0.04 })
     );
@@ -305,12 +255,15 @@ export class WorldTransitions3D {
       npcGroup.name = `hub_npc_${npc.id}`;
       npcGroup.position.set(toWorldX(npc.xPct * worldSize), 0, toWorldZ(npc.yPct * worldSize));
 
-      const pedestal = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(1.5, 1.9, 0.28, 8)),
-        stoneMat
-      );
-      pedestal.position.y = 0.14;
-      npcGroup.add(pedestal);
+      const isZaapNpc = npc.role === 'zaap' || npc.id.includes('zaap');
+      if (!isZaapNpc) {
+        const pedestal = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(1.5, 1.9, 0.28, 8)),
+          stoneMat
+        );
+        pedestal.position.y = 0.14;
+        npcGroup.add(pedestal);
+      }
 
       const npcGlowMat = this.trackMat(
         new THREE.MeshStandardMaterial({
@@ -323,17 +276,20 @@ export class WorldTransitions3D {
       );
       this.pulseMaterials.push({ mat: npcGlowMat, baseEmissive: 1.35, phase: i * 0.8 });
 
-      const ring = new THREE.Mesh(
-        this.trackGeo(new THREE.RingGeometry(1.15, 1.45, 20)),
-        npcGlowMat
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.3;
-      npcGroup.add(ring);
+      if (!isZaapNpc) {
+        const ring = new THREE.Mesh(
+          this.trackGeo(new THREE.RingGeometry(1.15, 1.45, 20)),
+          npcGlowMat
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.3;
+        npcGroup.add(ring);
+      }
 
-      const isObjectNpc =
-        npc.role === 'zaap' || npc.id.includes('quest_board') || npc.id.includes('zaap');
-      if (isObjectNpc) {
+      const isObjectNpc = npc.id.includes('quest_board');
+      if (isZaapNpc) {
+        // Sem totem: o obelisco já marca o ponto; aqui fica só o nome.
+      } else if (isObjectNpc) {
         const totem = new THREE.Mesh(
           this.trackGeo(new THREE.CylinderGeometry(0.45, 0.62, 1.85, 8)),
           stoneMat
@@ -384,7 +340,7 @@ export class WorldTransitions3D {
           new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
         )
       );
-      label.position.set(0, 3.15, 0);
+      label.position.set(0, isZaapNpc ? ZAAP_OBELISK_LABEL_Y : 3.15, 0);
       label.scale.set(3.6, 0.9, 1);
       label.renderOrder = 20;
       npcGroup.add(label);
@@ -509,6 +465,9 @@ export class WorldTransitions3D {
     }
     for (const r of this.animatedRings) {
       r.mesh.rotation.z = elapsedSec * r.speed + r.phase;
+    }
+    for (const g of this.spinningGroups) {
+      g.mesh.rotation.y = elapsedSec * g.speed;
     }
     for (const b of this.floatingBeacons) {
       b.mesh.position.y = b.baseY + Math.sin(elapsedSec * 2.4 + b.phase) * 0.22;
@@ -747,6 +706,7 @@ export class WorldTransitions3D {
     this.materials.length = 0;
     this.textures.length = 0;
     this.animatedRings.length = 0;
+    this.spinningGroups.length = 0;
     this.floatingBeacons.length = 0;
     this.pulseMaterials.length = 0;
     this.resourceMeshes.clear();

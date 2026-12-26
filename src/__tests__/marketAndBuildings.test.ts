@@ -104,6 +104,7 @@ describe('DARKORIA — mercado de verdade, colisão de construção e NPCs', () 
     const bastilha = getWorldTileByCoords(0, 0);
     expect(bastilha).toBeTruthy();
     const colliders = buildBuildingColliders(bastilha, 2200);
-    expect(colliders.length).toBe(2);
+    // 2 barracas do Eldrin + base do Obelisco Zaap.
+    expect(colliders.length).toBe(3);
   });
 });

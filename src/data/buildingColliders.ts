@@ -76,6 +76,29 @@ function ringOfColumns(
   return out;
 }
 
+/** Raio da base do Obelisco Zaap (degraus), em metros. */
+export const ZAAP_OBELISK_COLLIDER_RADIUS_M = 1.7;
+
+/**
+ * Onde o Obelisco Zaap fica no mapa (px do motor): no ponto do NPC Zaap,
+ * que é onde o jogador usa o portal; nos mapas com Zaap mas sem NPC,
+ * no centro-norte onde o portal sempre foi desenhado. Visual 3D e
+ * colisão usam esta mesma âncora para nunca desencontrar.
+ */
+export function zaapObeliskAnchorPx(
+  tile: WorldMapTile | null | undefined,
+  worldSize: number
+): { x: number; y: number } | null {
+  if (!tile || !Number.isFinite(worldSize) || worldSize <= 0) return null;
+  const zaapNpc = (tile.npcs ?? []).find((npc) => npc.role === 'zaap');
+  if (zaapNpc) return { x: zaapNpc.xPct * worldSize, y: zaapNpc.yPct * worldSize };
+  if (!tile.hasZaap) return null;
+  return {
+    x: worldSize / 2,
+    y: tile.isSafeZone ? worldSize / 2 - 190 : worldSize / 2 - 220,
+  };
+}
+
 export function buildBuildingColliders(
   tile: WorldMapTile | null | undefined,
   worldSize: number
@@ -83,6 +106,20 @@ export function buildBuildingColliders(
   if (!tile || !Number.isFinite(worldSize) || worldSize <= 0) return [];
   const ws = worldSize;
   const colliders: BuildingCollider[] = [];
+
+  // Base do Obelisco Zaap barra a passagem, sem bloquear o uso do portal
+  // (o botão de viajar aparece a até 125px; encostado na base são ~76px).
+  const zaapAnchor = zaapObeliskAnchorPx(tile, ws);
+  if (zaapAnchor) {
+    colliders.push({
+      x: zaapAnchor.x,
+      y: zaapAnchor.y,
+      halfW: ZAAP_OBELISK_COLLIDER_RADIUS_M * PX_PER_M,
+      halfH: ZAAP_OBELISK_COLLIDER_RADIUS_M * PX_PER_M,
+      rotation: 0,
+      circle: true,
+    });
+  }
 
   // Barracas de mercado junto de cada NPC mercador (T1 e T2).
   for (const npc of tile.npcs ?? []) {
