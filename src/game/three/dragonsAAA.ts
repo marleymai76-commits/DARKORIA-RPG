@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DRAGON_EGG_MAP } from '../../data/dragons';
+import { dragonWingFlap, isAetherion } from '../../data/aetherionPremium';
 import { DragonEvolutionStage, DragonId } from '../../types/game';
 import { CompanionDragonEntity } from '../engine';
 import { computeBloomEmissiveIntensity } from './materials';
@@ -956,13 +957,15 @@ export function buildDistinctDragonAAARig(
   shadow.scale.setScalar(1.35 + (tier - 1) * 0.18);
   root.add(shadow);
 
-  const auraGeo = trackGeo(new THREE.RingGeometry(0.46, 0.62, isMobileEco ? 20 : 32));
+  const auraGeo = trackGeo(
+    new THREE.RingGeometry(0.46, isAetherion(spec.key) ? 0.95 : 0.62, isMobileEco ? 20 : 32)
+  );
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: isLendario ? imperialGoldCol : glowCol,
       transparent: true,
-      opacity: 0.34 + (tier - 1) * 0.06,
+      opacity: (isAetherion(spec.key) ? 0.62 : 0.34) + (tier - 1) * 0.06,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1353,7 +1356,7 @@ export function buildDistinctDragonAAARig(
     crestSpire.rotation.x = -0.35;
     headPivot.add(crestSpire);
   }
-  const crownHalo = isLendario
+  const crownHalo = isLendario || spec.key === 'aetherion'
     ? makeMesh(
         trackGeo(new THREE.TorusGeometry(0.28, 0.018, 6, 22)),
         eyeGlowMat,
@@ -2128,46 +2131,34 @@ export function buildDistinctDragonAAARig(
       bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, roll, 10, safeDt);
 
       // 2-Stage Articulated Wing Flap, Glide Spread & Ground-Fold Kinematics
-      const flapSpeed = isSanctuary
-        ? 1.55
-        : isSkill || isTakeoff
-          ? 12.2
-          : isBoosting && isFly
-            ? 10.4
-            : isAtk
-              ? 9.5
-              : isGlide
-                ? 1.6
-                : isWalk || isMountedIdleGround || isMountTransition
-                  ? 1.9
-                  : isFly
-                    ? 7.2
-                    : 5.4;
-      const flapAmp = isSanctuary
-        ? 0.055
-        : isGlide
-          ? 0.05
-          : isWalk || isMountedIdleGround || isMountTransition
-            ? 0.055
-            : isLand
-              ? 0.26
-              : isSkill || isTakeoff
-                ? 0.58
-                : isFly
-                  ? 0.48
-                  : 0.44;
+      // Batida de asa de verdade, visível de cima, em todo estado.
+      // Aetherion bate mais amplo e mais rápido (premium).
+      const flapState = isSanctuary
+        ? 'sanctuary'
+        : isSkill || isTakeoff || isAtk || isLand
+          ? 'skill'
+          : isGlide
+            ? 'glide'
+            : isWalk || isMountedIdleGround || isMountTransition
+              ? 'ground'
+              : isFly
+                ? 'fly'
+                : 'idle';
+      const flap = dragonWingFlap(spec.key, flapState);
+      const flapSpeed = flap.speed;
+      const flapAmp = flap.amplitude;
       const flapSin = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2);
       const outerLag = Math.sin(safeElapsed * flapSpeed + wingCycle * 0.2 - 0.65);
 
       const wingRestRoll = isSanctuary
         ? 0.52
         : isWalk || isMountedIdleGround || isMountTransition
-          ? 0.68
+          ? 0.5
           : isGlide
             ? 0.04
             : isLand
               ? 0.28
-              : 0.12;
+              : 0.05;
       const wingSweepYaw = isSanctuary
         ? 0.34
         : isWalk || isMountedIdleGround || isMountTransition
@@ -2281,7 +2272,12 @@ export function buildDistinctDragonAAARig(
       if (flameStream.visible) {
         breathFlameMat.opacity = 0.65 + Math.sin(elapsedSec * 26) * 0.2;
         const fPulse = 0.92 + Math.sin(elapsedSec * 22) * 0.16;
-        flameStream.scale.set(fPulse, fPulse, 1.0 + Math.sin(elapsedSec * 18) * 0.12);
+        const premiumBreath = isAetherion(spec.key) ? 1.7 : 1.0;
+        flameStream.scale.set(
+          fPulse * premiumBreath,
+          fPulse * premiumBreath,
+          (1.0 + Math.sin(elapsedSec * 18) * 0.12) * premiumBreath
+        );
       }
 
       // Sync 3-tier LOD visibility & shadow casting

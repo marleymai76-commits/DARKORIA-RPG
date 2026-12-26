@@ -393,16 +393,17 @@ export const DRAGON_EGGS: DragonEggDefinition[] = [
       'O mais antigo dos cinco guardiões, Aetherion desce dos céus com raios sagrados purificadores e ergue escudos de luz dourada sobre seu portador.',
     signatureAbilityName: 'Julgamento e Égide Solar',
     signatureAbilitySummary:
-      'Dispara raios sagrados de alto dano e envolve o jogador em uma barreira protetora dourada.',
+      'Sopro de luz dourada pela boca, chuva de lanças solares, raios sagrados de dano massivo e barreira protetora dourada. O dragão premium, o mais forte de DARKORIA.',
     incubationRequired: 180,
     incubationRequirementHint:
       'Complete batalhas heroicas e canalize Essência Elemental para despertar a Luz Primordial.',
+    // Premium/mítico: bem mais forte que os outros quatro dragões.
     baseStats: {
-      attackDamage: 32,
-      attackCooldown: 1.2,
-      skillCooldown: 7.2,
-      flightSpeed: 325,
-      elementalPower: 28,
+      attackDamage: 46,
+      attackCooldown: 1.05,
+      skillCooldown: 6.4,
+      flightSpeed: 365,
+      elementalPower: 40,
     },
     milestones: [
       {
