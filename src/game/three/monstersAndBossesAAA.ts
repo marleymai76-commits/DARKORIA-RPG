@@ -2219,7 +2219,7 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
   enemyLod.addLevel(lodNear, 0);
   enemyLod.addLevel(lodMid, 16);
-  enemyLod.addLevel(lodFar, 42);
+  enemyLod.addLevel(lodFar, 30);
   enemyLod.position.y = 0.025;
   root.add(enemyLod);
   baseRig.lod = enemyLod;
