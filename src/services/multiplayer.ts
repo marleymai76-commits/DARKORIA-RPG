@@ -22,6 +22,7 @@ import {
 import { apiUrl, getWebSocketUrl } from '../config/apiConfig';
 import { ensureServerSession, getAuthHeaders } from './clientAuth';
 import { filterChatText } from './chatFilter';
+import { dedupePresenceByPlayer, dedupedOnlineCount } from '../multiplayer/presence';
 
 /**
  * Authoritative multiplayer client service (REST Expedition Validation + Live WebSocket Real-Time Engine).
@@ -579,13 +580,19 @@ class DarkoriaMultiplayerService {
           ? (msg.seasonalEvents as SeasonalEventsBroadcastPayload)
           : this.snapshot.seasonalEvents;
 
+      const rawPresencePlayers = presence?.players ?? [];
+      const dedupedPresencePlayers = dedupePresenceByPlayer(rawPresencePlayers);
       this.snapshot = {
         ...this.snapshot,
         connected: true,
         reconnecting: false,
         clientId: typeof msg.clientId === 'string' ? msg.clientId : this.snapshot.clientId,
-        onlineCount: presence?.onlineCount ?? 1,
-        onlinePlayers: presence?.players ?? [],
+        onlineCount: dedupedOnlineCount(
+          presence?.onlineCount ?? dedupedPresencePlayers.length,
+          rawPresencePlayers.length,
+          dedupedPresencePlayers.length
+        ),
+        onlinePlayers: dedupedPresencePlayers,
         rooms: Array.isArray(msg.rooms) ? (msg.rooms as MultiplayerRoomSummary[]) : [],
         worldBoss: (msg.worldBoss as WorldBossLiveState | undefined) ?? this.snapshot.worldBoss,
         globalChat,
@@ -608,12 +615,19 @@ class DarkoriaMultiplayerService {
     }
 
     if (type === 'presence_update') {
+      const rawPlayers = Array.isArray(msg.players)
+        ? (msg.players as OnlinePlayerSummary[])
+        : null;
+      const dedupedPlayers = rawPlayers ? dedupePresenceByPlayer(rawPlayers) : null;
       this.snapshot = {
         ...this.snapshot,
-        onlineCount: typeof msg.onlineCount === 'number' ? msg.onlineCount : this.snapshot.onlineCount,
-        onlinePlayers: Array.isArray(msg.players)
-          ? (msg.players as OnlinePlayerSummary[])
-          : this.snapshot.onlinePlayers,
+        onlineCount:
+          typeof msg.onlineCount === 'number'
+            ? rawPlayers && dedupedPlayers
+              ? dedupedOnlineCount(msg.onlineCount, rawPlayers.length, dedupedPlayers.length)
+              : msg.onlineCount
+            : this.snapshot.onlineCount,
+        onlinePlayers: dedupedPlayers ?? this.snapshot.onlinePlayers,
       };
       this.emitSnapshot();
       return;
