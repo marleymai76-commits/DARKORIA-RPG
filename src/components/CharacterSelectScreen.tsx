@@ -67,8 +67,7 @@ import {
 import { DEFAULT_PREMIUM_PRODUCTS } from '../data/premiumEconomy';
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { HeroAvatar } from './HeroAvatar';
-import { LobbyHeroStage3D } from './LobbyHeroStage3D';
-import { resolveHeroVisualLoadout } from '../game/three/realisticAnatomy3d';
+import { HeroArtShowcase } from './HeroArtShowcase';
 
 interface CharacterSelectScreenProps {
   profile: PlayerProfile;
@@ -158,10 +157,6 @@ export function CharacterSelectScreen({
   const heroXpPct = isHeroMaxLevel
     ? 100
     : Math.min(100, Math.round((heroXpNow / Math.max(1, heroXpNext)) * 100));
-  const visualLoadout = useMemo(
-    () => resolveHeroVisualLoadout(profile.equipped, profile.inventory),
-    [profile.equipped, profile.inventory]
-  );
 
   const skillNodes = HERO_SKILL_TREES[inspectId];
   const heroTreeRanks = profile.skillTrees?.[inspectId] ?? {};
@@ -355,17 +350,10 @@ export function CharacterSelectScreen({
                   inspected.rarity === 'epico' ? 'p-[2px] darkoria-hero-epic-frame' : ''
                 }`}
               >
-                <LobbyHeroStage3D
+                <HeroArtShowcase
                   heroId={inspected.id}
-                  accentColor={inspected.accentColor}
                   activeDragonId={profile.campaign.activeDragonId}
-                  activeDragonLevel={
-                    profile.campaign.activeDragonId
-                      ? profile.campaign.dragons[profile.campaign.activeDragonId]?.level ?? 1
-                      : 1
-                  }
-                  equippedLoadout={visualLoadout}
-                  showActionControls
+                  className="rounded-2xl"
                 />
               </div>
               <div className="flex-1 min-w-0 text-center sm:text-left flex flex-col justify-between">
