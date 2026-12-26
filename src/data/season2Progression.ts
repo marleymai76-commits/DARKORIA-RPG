@@ -1,4 +1,4 @@
-import type { NarrativeCampaignState, Season2PlayerState } from '../types/game.ts';
+import type { MonsterTypeId, NarrativeCampaignState, Season2PlayerState } from '../types/game.ts';
 import { CAMPAIGN_CHAPTERS, CAMPAIGN_STAGE_ORDER } from './campaign.ts';
 
 export const SEASON1_FINAL_STAGE_ID = 'cap7_s4';
@@ -346,3 +346,87 @@ export const SEASON2_CONTENT_SUMMARY = {
   newCharactersCount: SEASON2_NEW_CHARACTERS.length,
   dungeonsCount: SEASON2_SIDE_STAGES.filter((s) => Boolean(s.dungeonName)).length,
 } as const;
+
+// =========================================================================
+// MONSTROS DA T2 LIGADOS À JOGABILIDADE (2026-12-26)
+// Cada monstro inédito aparece de verdade nos grupos do seu território no
+// mundo aberto: nome, cor do elemento e força próprios. O corpo 3D usa o
+// arquétipo base do papel (bruto, conjurador, assassino...) até existirem
+// modelos próprios — sem pesar no celular fraco.
+// =========================================================================
+
+
+const SEASON2_ROLE_ARCHETYPE: Record<Season2MonsterDef['role'], MonsterTypeId> = {
+  skirmisher: 'skeleton',
+  brute: 'orc',
+  caster: 'elemental',
+  assassin: 'shadow_wolf',
+  flying: 'gargoyle',
+  guardian: 'zombie',
+};
+
+const SEASON2_ELEMENT_COLORS: Record<
+  Season2MonsterDef['element'],
+  { primaryColor: string; accentColor: string }
+> = {
+  fogo: { primaryColor: '#7C2D12', accentColor: '#F97316' },
+  gelo: { primaryColor: '#164E63', accentColor: '#7DD3FC' },
+  sombra: { primaryColor: '#2E1065', accentColor: '#C084FC' },
+  natureza: { primaryColor: '#14532D', accentColor: '#4ADE80' },
+  astral: { primaryColor: '#713F12', accentColor: '#FDE68A' },
+  terra: { primaryColor: '#44403C', accentColor: '#D6A35C' },
+  tempestade: { primaryColor: '#1E3A8A', accentColor: '#93C5FD' },
+};
+
+const SEASON2_THREAT_STATS: Record<
+  Season2MonsterDef['threatTier'],
+  { hpMult: number; damageMult: number; xpMult: number; radiusMult: number; groupCount: number }
+> = {
+  comum: { hpMult: 2.2, damageMult: 1.35, xpMult: 2.4, radiusMult: 1.05, groupCount: 6 },
+  veterano: { hpMult: 3.4, damageMult: 1.6, xpMult: 3.8, radiusMult: 1.15, groupCount: 5 },
+  elite: { hpMult: 5.5, damageMult: 1.9, xpMult: 6.5, radiusMult: 1.3, groupCount: 3 },
+  lendario: { hpMult: 9, damageMult: 2.2, xpMult: 12, radiusMult: 1.5, groupCount: 2 },
+};
+
+export interface Season2MonsterVariant {
+  def: Season2MonsterDef;
+  baseType: MonsterTypeId;
+  primaryColor: string;
+  accentColor: string;
+  hpMult: number;
+  damageMult: number;
+  xpMult: number;
+  radiusMult: number;
+  groupCount: number;
+  isElite: boolean;
+}
+
+export function resolveSeason2MonsterVariant(
+  season2MonsterId?: string | null
+): Season2MonsterVariant | null {
+  if (!season2MonsterId) return null;
+  const def = SEASON2_UNIQUE_MONSTERS.find((m) => m.id === season2MonsterId);
+  if (!def) return null;
+  const threat = SEASON2_THREAT_STATS[def.threatTier];
+  const colors = SEASON2_ELEMENT_COLORS[def.element];
+  return {
+    def,
+    baseType: SEASON2_ROLE_ARCHETYPE[def.role],
+    primaryColor: colors.primaryColor,
+    accentColor: colors.accentColor,
+    hpMult: threat.hpMult,
+    damageMult: threat.damageMult,
+    xpMult: threat.xpMult,
+    radiusMult: threat.radiusMult,
+    groupCount: threat.groupCount,
+    isElite: def.threatTier === 'elite' || def.threatTier === 'lendario',
+  };
+}
+
+export function getSeason2MonstersForTerritory(territoryNumber: number): Season2MonsterDef[] {
+  return SEASON2_UNIQUE_MONSTERS.filter((m) => m.territoryNumber === territoryNumber);
+}
+
+export function getSeason2CharactersForTerritory(territoryNumber: number): Season2CharacterDef[] {
+  return SEASON2_NEW_CHARACTERS.filter((c) => c.territoryNumber === territoryNumber);
+}
