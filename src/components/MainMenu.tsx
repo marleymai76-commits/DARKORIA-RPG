@@ -1099,62 +1099,10 @@ export function MainMenu({
             <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
             Convide e ganhe
           </button>
-          {(() => {
-            const journey = buildDragonJourney(profile);
-            return (
-              <button
-                type="button"
-                onClick={() => onNavigate('journal')}
-                aria-label={`${journey.headline}. ${journey.currentStep.detail} Abrir a Jornada do dragão no Diário`}
-                title="Jornada do dragão — toque para ver as etapas no Diário"
-                className="darkoria-ref-glass-btn pointer-events-auto mt-1.5 flex min-h-[32px] max-w-full items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-amber-100 cursor-pointer"
-              >
-                <Flame className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                <span className="truncate">
-                  🥚 {journey.pct}% · {journey.headline}
-                </span>
-              </button>
-            );
-          })()}
-          {(() => {
-            const objective = buildDailyObjective(profile);
-            const claimable =
-              objective.claimableMilestones.length +
-              (objective.chest.full ? 1 : 0);
-            return (
-              <button
-                type="button"
-                onClick={() => onNavigate('missions')}
-                aria-label={`Objetivo do dia: ${objective.points} de 100 pontos nos contratos das cidades${claimable > 0 ? `, ${claimable} prêmio(s) para resgatar` : ''}. Abrir Missões`}
-                title="Objetivo do dia — contratos das cidades e Baú do Dragão"
-                className="darkoria-ref-glass-btn pointer-events-auto mt-1.5 flex min-h-[32px] max-w-full items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-orange-100 cursor-pointer"
-              >
-                <ScrollText className="w-3.5 h-3.5 shrink-0 text-orange-300" />
-                <span className="truncate">
-                  Objetivo do dia {objective.points}/100
-                  {claimable > 0 ? ` · ${claimable} prêmio(s)!` : ''}
-                </span>
-              </button>
-            );
-          })()}
-          {(() => {
-            const exploration = buildExplorationJournal(profile);
-            if (!exploration.objective) return null;
-            return (
-              <button
-                type="button"
-                onClick={() => onNavigate('journal')}
-                aria-label={`Objetivo atual: ${exploration.objective.title}. Abrir Diário de Exploração`}
-                title="Objetivo atual — toque para abrir o Diário de Exploração"
-                className="darkoria-ref-glass-btn pointer-events-auto mt-1.5 flex min-h-[32px] max-w-full items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-emerald-100 cursor-pointer"
-              >
-                <Compass className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
-                <span className="truncate">
-                  {exploration.overallPct}% explorado · {exploration.objective.title}
-                </span>
-              </button>
-            );
-          })()}
+          {/* Jornada/objetivo/exploração NÃO ficam aqui: empilhados sob o
+              título, cobriam a testa/rosto do herói (foto do dono em
+              2026-12-26). Vivem na faixa compacta do rodapé, acima dos
+              botões de jogar — rosto e dragão livres. */}
         </div>
 
         {/* RIGHT VERTICAL RAIL: Compact Dark Glassmorphism Quick Actions */}
@@ -1425,6 +1373,64 @@ export function MainMenu({
       {/* BOTTOM REGION: Clear Mode Banners + INVENTÁRIO/EQUIP./BUILDS + Gold JOGAR CTA */}
       <footer className="relative z-30 w-full min-w-0 pointer-events-none bg-gradient-to-t from-[#06070C]/92 via-[#080A12]/65 to-transparent">
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
+          {/* Faixa de progresso (jornada do dragão, objetivo do dia e
+              exploração): uma linha só, acima dos botões de jogar, para
+              nunca cobrir o rosto do herói nem o dragão no centro. */}
+          {(() => {
+            const journey = buildDragonJourney(profile);
+            const objective = buildDailyObjective(profile);
+            const exploration = buildExplorationJournal(profile);
+            const claimable =
+              objective.claimableMilestones.length +
+              (objective.chest.full ? 1 : 0);
+            const chipClass =
+              'darkoria-ref-glass-btn pointer-events-auto flex min-h-[38px] [@media(max-height:500px)]:min-h-[30px] min-w-0 items-center justify-center gap-1 rounded-full px-1.5 text-[10.5px] sm:text-[11px] font-bold cursor-pointer';
+            return (
+              <nav
+                aria-label="Progresso: jornada do dragão, objetivo do dia e exploração"
+                className="grid w-full min-w-0 grid-cols-3 gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onNavigate('journal')}
+                  aria-label={`${journey.headline}. ${journey.currentStep.detail} Abrir a Jornada do dragão no Diário`}
+                  title="Jornada do dragão — toque para ver as etapas no Diário"
+                  className={`${chipClass} text-amber-100`}
+                >
+                  <Flame className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                  <span className="truncate">🥚 {journey.pct}% Jornada</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('missions')}
+                  aria-label={`Objetivo do dia: ${objective.points} de 100 pontos nos contratos das cidades${claimable > 0 ? `, ${claimable} prêmio(s) para resgatar` : ''}. Abrir Missões`}
+                  title="Objetivo do dia — contratos das cidades e Baú do Dragão"
+                  className={`${chipClass} text-orange-100`}
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0 text-orange-300" />
+                  <span className="truncate">
+                    Objetivo {objective.points}/100
+                    {claimable > 0 ? ` · ${claimable}🎁` : ''}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('journal')}
+                  aria-label={
+                    exploration.objective
+                      ? `Exploração: ${exploration.overallPct}% explorado. Objetivo atual: ${exploration.objective.title}. Abrir Diário de Exploração`
+                      : `Exploração: ${exploration.overallPct}% explorado. Abrir Diário de Exploração`
+                  }
+                  title="Diário de Exploração — % por mapa e objetivo atual"
+                  className={`${chipClass} text-emerald-100`}
+                >
+                  <Compass className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
+                  <span className="truncate">{exploration.overallPct}% explorado</span>
+                </button>
+              </nav>
+            );
+          })()}
+
           {/* Active World Event Banner docked cleanly above the mode bar (zero CTA overlap) */}
           {activeSeasonalEvents.length > 0 && (
             <div className="flex justify-center md:justify-start min-w-0 w-full">
