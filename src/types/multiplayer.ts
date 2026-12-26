@@ -26,6 +26,8 @@ export interface OnlinePlayerSummary {
   dragonStage: DragonEvolutionStage | null;
   roomId: string | null;
   status: 'lobby' | 'in_room' | 'in_match';
+  /** Última atividade da conexão; usado para ficar só com a sessão mais recente da conta. */
+  lastSeenAt?: number;
 }
 
 export interface RoomMemberInfo {

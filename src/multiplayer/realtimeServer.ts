@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { createDefaultPubSubAdapter } from './pubsubAdapter.ts';
 import { filterChatText, isChatSpam } from '../services/chatFilter.ts';
+import { dedupePresenceByPlayer } from './presence.ts';
 
 export function buildMapRoomKey(x: number, y: number): string {
   const cx = Math.max(-3, Math.min(3, Math.round(Number(x) || 0)));
@@ -152,6 +153,9 @@ interface ServerClient {
   mapMountPhase?: string | null;
   mapMountAltitude?: number;
   status: 'lobby' | 'in_room' | 'in_match';
+  connectedAt: number;
+  authenticatedAt: number;
+  lastSeenAt: number;
   lastChatAt: number;
   lastChatText?: string;
   lastHitAt: number;
@@ -450,10 +454,25 @@ export function attachRealtimeMultiplayerServer(
     }
   }
 
+  // Uma entrada por conta: a mesma pessoa em duas abas/aparelhos, ou com
+  // uma sessão antiga/zumbi ainda aberta, conta uma vez só — a mais recente.
+  // Conexão sem sinal de vida há mais de 45s (heartbeat pinga a cada 20s)
+  // é zumbi e não entra na presença.
+  function dedupedOnlineClients(): ServerClient[] {
+    const now = Date.now();
+    return dedupePresenceByPlayer(
+      Array.from(clients.values()).filter(
+        (c) =>
+          c.authenticated &&
+          c.ws.readyState === WebSocket.OPEN &&
+          now - c.lastSeenAt <= 45000
+      )
+    );
+  }
+
   function serializePresence(): { onlineCount: number; players: OnlinePlayerSummary[] } {
     const players: OnlinePlayerSummary[] = [];
-    for (const c of clients.values()) {
-      if (!c.authenticated) continue;
+    for (const c of dedupedOnlineClients()) {
       players.push({
         clientId: c.clientId,
         playerId: c.playerId,
@@ -469,6 +488,7 @@ export function attachRealtimeMultiplayerServer(
         dragonStage: c.dragonStage,
         roomId: c.roomId,
         status: c.status,
+        lastSeenAt: c.lastSeenAt,
       });
     }
     players.sort((a, b) => b.powerScore - a.powerScore);
@@ -632,6 +652,9 @@ export function attachRealtimeMultiplayerServer(
       mapFacing: 0,
       mapAnim: 'idle',
       status: 'lobby',
+      connectedAt: Date.now(),
+      authenticatedAt: 0,
+      lastSeenAt: Date.now(),
       lastChatAt: 0,
       lastHitAt: 0,
       lastPvpHitAt: 0,
@@ -642,6 +665,7 @@ export function attachRealtimeMultiplayerServer(
 
     ws.on('pong', () => {
       client.isAlive = true;
+      client.lastSeenAt = Date.now();
     });
 
     ws.on('close', () => {
@@ -669,6 +693,8 @@ export function attachRealtimeMultiplayerServer(
 
       const type = typeof msg.type === 'string' ? msg.type : '';
       if (!type) return;
+      client.lastSeenAt = Date.now();
+      client.isAlive = true;
 
       // 0. Latency Ping / Pong
       if (type === 'ping') {
@@ -881,6 +907,8 @@ export function attachRealtimeMultiplayerServer(
 
         client.guildTag = sanitizeText(msg.guildTag, 6, '').toUpperCase();
         client.authenticated = true;
+        client.authenticatedAt = Date.now();
+        client.lastSeenAt = client.authenticatedAt;
 
         // If already in a room, sync member metadata
         if (client.roomId) {
@@ -1462,15 +1490,14 @@ export function attachRealtimeMultiplayerServer(
 
   return {
     getStats: () => ({
-      onlineCount: Array.from(clients.values()).filter((c) => c.authenticated).length,
+      onlineCount: serializePresence().onlineCount,
       roomCount: rooms.size,
       worldBossHp: worldBoss.hp,
     }),
     getLiveAdminSnapshot: (): RealtimeAdminSnapshot => {
       const players: RealtimeAdminSnapshot['players'] = [];
       const quadrants: RealtimeAdminSnapshot['quadrants'] = {};
-      for (const c of clients.values()) {
-        if (!c.authenticated) continue;
+      for (const c of dedupedOnlineClients()) {
         players.push({
           clientId: c.clientId,
           playerId: c.playerId,
