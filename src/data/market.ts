@@ -870,7 +870,7 @@ export const MARKET_CATALOG: MarketItemDefinition[] = [
     category: 'dragons',
     subLabel: 'Incubação & Evolução',
     rarity: 'lendario',
-    description: 'Cai de chefes. Acelera a incubação do ovo em 30 minutos.',
+    description: 'Cai de chefes. Acelera a incubação do ovo em 12 horas.',
     effectSummary: 'Acelerador de incubação — drop de chefe no mapa',
     price: 999,
     currency: 'crystals',

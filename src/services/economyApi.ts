@@ -52,7 +52,9 @@ export type ProgressionClaimAction =
   | 'bp_buy_level'
   | 'bp_claim_reward'
   | 'bp_claim_bonus_chest'
-  | 'bp_claim_all';
+  | 'bp_claim_all'
+  | 'daily_objective_milestone'
+  | 'dragon_chest';
 
 function makeIdempotencyKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -394,6 +396,9 @@ export const economyApiService = {
       chest?: EndgameDragonChestReward;
       bonusChests?: EndgameDragonChestReward[];
       claimedCount?: number;
+      milestone?: number;
+      chestReward?: { coins: number; crystals: number; essence: number; fragments: number };
+      chestHours?: number;
     }
   > {
     return postEconomy('/api/progression/claim', {

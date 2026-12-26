@@ -522,6 +522,10 @@ export interface EggProgressState {
   ritualStartedAt?: number | null;
   incubationEndsAt?: number | null;
   bindingDuelWon?: boolean;
+  /** Último dia local em que o jogador cuidou do ovo (acelera a eclosão). */
+  lastCareDate?: string;
+  /** Ovo já pronto antes da regra de dias: não perde o nascimento. */
+  hatchTimeWaived?: boolean;
 }
 
 export type DragonTrainingAttribute = 'attack' | 'resistance' | 'speed' | 'elemental';
@@ -869,6 +873,22 @@ export interface ExplorationJournalState {
   claimedMilestones: string[];
 }
 
+/**
+ * Fase 1 da estratégia — Objetivo do dia.
+ * Contratos das cidades renovam por dia sem punir quem perde um dia;
+ * o baú do dragão acumula offline (teto de 12h) entre resgates.
+ */
+export interface DailyObjectiveState {
+  /** Dia local dos contratos atuais (YYYY-MM-DD). */
+  date: string;
+  /** Progresso por id do contrato do dia. */
+  contractProgress: Record<string, number>;
+  /** Marcos da barra diária já resgatados hoje: 40 | 70 | 100. */
+  claimedMilestones: number[];
+  /** Início do acúmulo do baú do dragão (epoch ms). */
+  dragonChestSince: number;
+}
+
 export interface PlayerProfile {
   schemaVersion: number;
   playerId: string;
@@ -918,6 +938,9 @@ export interface PlayerProfile {
   premiumEconomy?: PremiumPlayerState;
   season2?: Season2PlayerState;
   explorationJournal?: ExplorationJournalState;
+  dailyObjective?: DailyObjectiveState;
+  /** Portais de travessia apagados: chave da aresta -> quando reacende (ms). */
+  portalCooldowns?: Record<string, number>;
 }
 
 export type WorldSideQuestId =
@@ -1486,6 +1509,8 @@ export type DiamondLedgerOrigin =
   | 'combate'
   | 'campanha'
   | 'recompensa_diaria'
+  | 'objetivo_do_dia'
+  | 'bau_do_dragao'
   | 'admin';
 
 export type DiamondLedgerStatus = 'confirmed' | 'pending' | 'declined' | 'refunded';

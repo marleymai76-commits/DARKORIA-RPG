@@ -21,6 +21,11 @@ import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { canTraverseSeason2Edge } from '../data/season2World';
+import {
+  PORTAL_COOLDOWN_HOURS,
+  formatPortalCountdown,
+  portalReigniteAt,
+} from '../data/strategyPhaseOne';
 import { getDefaultWorldCoords, getWorldCoordsKey, getWorldTileByCoords, getWorldTileById } from '../data/worldMap';
 import {
   DynamicSectorEventDef,
@@ -272,10 +277,12 @@ export function GameplayScreen({
   const [nearbyPortalGate, setNearbyPortalGate] = useState<{
     dir: WorldEdgeDirection;
     tile: WorldMapTile;
+    reacendeEm: number | null;
   } | null>(null);
   const nearbyPortalGateRef = useRef<{
     dir: WorldEdgeDirection;
     tile: WorldMapTile;
+    reacendeEm: number | null;
   } | null>(null);
   nearbyPortalGateRef.current = nearbyPortalGate;
   const isTransitionOverlayActiveRef = useRef(isTransitionOverlayActive);
@@ -318,6 +325,8 @@ export function GameplayScreen({
   const mountSkillQueuedRef = useRef(false);
   const finishedOnceRef = useRef(false);
   const settingsRef = useRef(profile.settings);
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
 
   const hero = HERO_MAP[profile.selectedHeroId];
   const map = MAP_LOOKUP[profile.selectedMapId];
@@ -1221,6 +1230,7 @@ export function GameplayScreen({
             setHud(engine.getHudSnapshot());
           } else if (
             nearbyPortalGateRef.current &&
+            !nearbyPortalGateRef.current.reacendeEm &&
             !worldTransitionTriggeredRef.current &&
             !isTransitionOverlayActiveRef.current &&
             !npcModalOpenRef.current &&
@@ -1498,7 +1508,7 @@ export function GameplayScreen({
             { dir: 'east', x: ws - 102, y: mid },
             { dir: 'west', x: 102, y: mid },
           ];
-          let found: { dir: WorldEdgeDirection; tile: WorldMapTile } | null = null;
+          let found: { dir: WorldEdgeDirection; tile: WorldMapTile; reacendeEm: number | null } | null = null;
           let nearLockedTargetId: string | null = null;
           for (const p of portalDefs) {
             const targetId = openWorldTile.neighbors[p.dir];
@@ -1518,13 +1528,29 @@ export function GameplayScreen({
                   break;
                 }
                 if (check.targetTile) {
-                  found = { dir: p.dir, tile: check.targetTile };
+                  found = {
+                    dir: p.dir,
+                    tile: check.targetTile,
+                    reacendeEm: portalReigniteAt(
+                      profileRef.current,
+                      openWorldTile.id,
+                      check.targetTile.id
+                    ),
+                  };
                   break;
                 }
               } else {
                 const targetTile = getWorldTileById(targetId);
                 if (targetTile) {
-                  found = { dir: p.dir, tile: targetTile };
+                  found = {
+                    dir: p.dir,
+                    tile: targetTile,
+                    reacendeEm: portalReigniteAt(
+                      profileRef.current,
+                      openWorldTile.id,
+                      targetTile.id
+                    ),
+                  };
                   break;
                 }
               }
@@ -1534,7 +1560,11 @@ export function GameplayScreen({
             sealedBorderNoticeIdRef.current = null;
           }
           const prev = nearbyPortalGateRef.current;
-          if (found?.dir !== prev?.dir || found?.tile.id !== prev?.tile.id) {
+          if (
+            found?.dir !== prev?.dir ||
+            found?.tile.id !== prev?.tile.id ||
+            found?.reacendeEm !== prev?.reacendeEm
+          ) {
             setNearbyPortalGate(found);
           }
         } else if (nearbyPortalGateRef.current !== null) {
@@ -2816,47 +2846,69 @@ export function GameplayScreen({
       {/* Explicit Portal Travel Confirmation Button (Portal-Only Map Transitions) */}
       {nearbyPortalGate && !isTransitionOverlayActive && !npcModalOpen && !mapModalOpen && (
         <div
-          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-40"
+          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-40 max-w-[94vw]"
           style={{ bottom: 'calc(116px + env(safe-area-inset-bottom, 0px))' }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              if (worldTransitionTriggeredRef.current) return;
-              worldTransitionTriggeredRef.current = true;
-              const gate = nearbyPortalGate;
-              setNearbyPortalGate(null);
-              audioEngine.playUiClick();
-              onWorldTileTransitionRef.current?.(
-                gate.tile.coords,
-                gate.dir,
-                engineRef.current?.getActiveMountTransferState() ?? null,
-                gate.tile,
-                engineRef.current?.getSessionTransferState() ?? null
-              );
-            }}
-            className="flex items-center gap-2.5 rounded-2xl border-2 border-amber-400/85 bg-[#120d22]/95 px-4 py-2.5 text-amber-100 shadow-[0_10px_28px_rgba(0,0,0,0.85),0_0_20px_rgba(245,158,11,0.35)] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
-          >
-            <span className="text-base leading-none text-amber-300" aria-hidden="true">
-              {nearbyPortalGate.dir === 'north'
-                ? '↑'
-                : nearbyPortalGate.dir === 'south'
-                  ? '↓'
-                  : nearbyPortalGate.dir === 'east'
-                    ? '→'
-                    : '←'}
-            </span>
-            <span className="flex flex-col items-start leading-tight">
-              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
-                {nearbyPortalGate.tile.continentId === 'despertar_dos_ceus'
-                  ? `Atravessar Portal T2 · Território ${String(nearbyPortalGate.tile.territoryNumber ?? '').padStart(2, '0')}`
-                  : `Atravessar Portal [${nearbyPortalGate.tile.coords.x}, ${nearbyPortalGate.tile.coords.y}]`}
+          {nearbyPortalGate.reacendeEm ? (
+            <div
+              role="status"
+              className="flex items-center gap-2.5 rounded-2xl border-2 border-slate-500/70 bg-[#0d0d16]/95 px-4 py-2.5 text-slate-200 shadow-[0_10px_28px_rgba(0,0,0,0.85)]"
+            >
+              <span className="text-base leading-none" aria-hidden="true">🌑</span>
+              <span className="flex flex-col items-start leading-tight">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                  Portal apagado · reacende em{' '}
+                  {formatPortalCountdown(nearbyPortalGate.reacendeEm)}
+                </span>
+                <span className="font-display text-xs sm:text-sm font-bold text-slate-100">
+                  Volte pelo Zaap ou por outro portal
+                </span>
               </span>
-              <span className="font-display text-xs sm:text-sm font-bold text-slate-50">
-                {nearbyPortalGate.tile.name}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (worldTransitionTriggeredRef.current) return;
+                worldTransitionTriggeredRef.current = true;
+                const gate = nearbyPortalGate;
+                setNearbyPortalGate(null);
+                audioEngine.playUiClick();
+                onWorldTileTransitionRef.current?.(
+                  gate.tile.coords,
+                  gate.dir,
+                  engineRef.current?.getActiveMountTransferState() ?? null,
+                  gate.tile,
+                  engineRef.current?.getSessionTransferState() ?? null
+                );
+              }}
+              className="flex items-center gap-2.5 rounded-2xl border-2 border-amber-400/85 bg-[#120d22]/95 px-4 py-2.5 text-amber-100 shadow-[0_10px_28px_rgba(0,0,0,0.85),0_0_20px_rgba(245,158,11,0.35)] active:scale-95 transition-transform cursor-pointer"
+            >
+              <span className="text-base leading-none text-amber-300" aria-hidden="true">
+                {nearbyPortalGate.dir === 'north'
+                  ? '↑'
+                  : nearbyPortalGate.dir === 'south'
+                    ? '↓'
+                    : nearbyPortalGate.dir === 'east'
+                      ? '→'
+                      : '←'}
               </span>
-            </span>
-          </button>
+              <span className="flex flex-col items-start leading-tight">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
+                  {nearbyPortalGate.tile.continentId === 'despertar_dos_ceus'
+                    ? `Atravessar Portal T2 · Território ${String(nearbyPortalGate.tile.territoryNumber ?? '').padStart(2, '0')}`
+                    : `Atravessar Portal [${nearbyPortalGate.tile.coords.x}, ${nearbyPortalGate.tile.coords.y}]`}
+                </span>
+                <span className="font-display text-xs sm:text-sm font-bold text-slate-50">
+                  {nearbyPortalGate.tile.name}
+                </span>
+                <span className="text-[10px] font-semibold text-amber-200/90">
+                  ⚠ Depois de atravessar, este portal apaga por {PORTAL_COOLDOWN_HOURS}h.
+                  Volte pelo Zaap ou outro portal.
+                </span>
+              </span>
+            </button>
+          )}
         </div>
       )}
 

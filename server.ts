@@ -82,6 +82,14 @@ import {
 } from './src/data/battlePass.ts';
 import { ACHIEVEMENTS, createWeeklyMissions, getIsoWeekKey } from './src/data/progression.ts';
 import {
+  DAILY_OBJECTIVE_MILESTONES,
+  DRAGON_CHEST_CAP_MS,
+  DRAGON_CHEST_WELCOME_MS,
+  dailyObjectiveMilestoneReward,
+  dragonChestReward,
+  type DailyObjectiveMilestone,
+} from './src/data/strategyPhaseOne.ts';
+import {
   DRAGON_EGG_MAP,
   getDragonTrainingCost,
   grantDragonXp,
@@ -295,6 +303,8 @@ interface ServerProgressionRecord {
   claimedDailyMissions: Record<string, string[]>;
   claimedWeeklyMissions: Record<string, string[]>;
   claimedAchievements: string[];
+  claimedDailyObjectiveMilestones: Record<string, number[]>;
+  lastDragonChestClaimAt: number | null;
   fiveDragonsMasteryClaimed: boolean;
   battlePass: BattlePassState;
 }
@@ -313,6 +323,8 @@ function getOrCreateProgressionRecord(playerId: string): ServerProgressionRecord
       claimedDailyMissions: {},
       claimedWeeklyMissions: {},
       claimedAchievements: [],
+      claimedDailyObjectiveMilestones: {},
+      lastDragonChestClaimAt: null,
       fiveDragonsMasteryClaimed: false,
       battlePass: createDefaultBattlePassState(),
     };
@@ -558,6 +570,15 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
           claimedDailyMissions: rawProg.claimedDailyMissions ?? {},
           claimedWeeklyMissions: rawProg.claimedWeeklyMissions ?? {},
           claimedAchievements: Array.isArray(rawProg.claimedAchievements) ? rawProg.claimedAchievements : [],
+          claimedDailyObjectiveMilestones:
+            rawProg.claimedDailyObjectiveMilestones &&
+            typeof rawProg.claimedDailyObjectiveMilestones === 'object'
+              ? rawProg.claimedDailyObjectiveMilestones
+              : {},
+          lastDragonChestClaimAt:
+            typeof rawProg.lastDragonChestClaimAt === 'number'
+              ? rawProg.lastDragonChestClaimAt
+              : null,
           fiveDragonsMasteryClaimed: Boolean(rawProg.fiveDragonsMasteryClaimed),
           battlePass: normalizeBattlePassState(rawProg.battlePass),
         });
@@ -3803,6 +3824,96 @@ async function startServer() {
       res.json({
         ok: true,
         missionId: missionDef.id,
+        serverBalances: serializeWalletBalances(wallet),
+      });
+      return;
+    }
+
+    if (action === 'daily_objective_milestone') {
+      const milestone = Number(args.milestone) as DailyObjectiveMilestone;
+      const date = typeof args.date === 'string' ? args.date : '';
+      const points = Math.floor(Number(args.points) || 0);
+      // Aceita a data local do jogador a ±1 dia da data do servidor (fuso).
+      const serverDayMs = Date.parse(`${getServerDateKey()}T00:00:00Z`);
+      const clientDayMs = Date.parse(`${date}T00:00:00Z`);
+      const dateOk =
+        Number.isFinite(clientDayMs) &&
+        Math.abs(clientDayMs - serverDayMs) <= 24 * 60 * 60 * 1000;
+      if (
+        !DAILY_OBJECTIVE_MILESTONES.includes(milestone) ||
+        !dateOk ||
+        points < milestone
+      ) {
+        res.status(400).json({ ok: false, error: 'invalid_daily_objective_payload' });
+        return;
+      }
+      const claimed = prog.claimedDailyObjectiveMilestones[date] ?? [];
+      if (claimed.includes(milestone)) {
+        res.status(409).json({ ok: false, error: 'daily_objective_already_claimed' });
+        return;
+      }
+      prog.claimedDailyObjectiveMilestones[date] = [...claimed, milestone];
+      const reward = dailyObjectiveMilestoneReward(milestone);
+      wallet.coins += reward.coins;
+      wallet.essences += reward.essence;
+      wallet.fragments += reward.fragments;
+      const beforeMilestone = wallet.crystals;
+      wallet.crystals += reward.crystals;
+      if (reward.crystals > 0) {
+        premiumEconomyController?.recordExternalCrystalEvent({
+          playerId,
+          type: 'earn',
+          origin: 'objetivo_do_dia',
+          amount: reward.crystals,
+          balanceBefore: beforeMilestone,
+          balanceAfter: wallet.crystals,
+          status: 'confirmed',
+          itemId: `daily_objective_${milestone}`,
+          itemName: `Objetivo do dia ${milestone} pontos`,
+        });
+      }
+      res.json({
+        ok: true,
+        milestone,
+        serverBalances: serializeWalletBalances(wallet),
+      });
+      return;
+    }
+
+    if (action === 'dragon_chest') {
+      const now = Date.now();
+      const since =
+        prog.lastDragonChestClaimAt ?? now - DRAGON_CHEST_WELCOME_MS;
+      const elapsedMs = Math.max(0, now - since);
+      if (elapsedMs < 60 * 60 * 1000) {
+        res.status(409).json({ ok: false, error: 'dragon_chest_not_ready' });
+        return;
+      }
+      const hours = Math.min(DRAGON_CHEST_CAP_MS, elapsedMs) / (60 * 60 * 1000);
+      const reward = dragonChestReward(hours, Number(args.accountLevel) || 1);
+      prog.lastDragonChestClaimAt = now;
+      wallet.coins += reward.coins;
+      wallet.essences += reward.essence;
+      wallet.fragments += reward.fragments;
+      const beforeChest = wallet.crystals;
+      wallet.crystals += reward.crystals;
+      if (reward.crystals > 0) {
+        premiumEconomyController?.recordExternalCrystalEvent({
+          playerId,
+          type: 'earn',
+          origin: 'bau_do_dragao',
+          amount: reward.crystals,
+          balanceBefore: beforeChest,
+          balanceAfter: wallet.crystals,
+          status: 'confirmed',
+          itemId: 'dragon_chest',
+          itemName: 'Baú do Dragão',
+        });
+      }
+      res.json({
+        ok: true,
+        chestReward: reward,
+        chestHours: hours,
         serverBalances: serializeWalletBalances(wallet),
       });
       return;

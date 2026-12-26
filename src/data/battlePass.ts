@@ -713,7 +713,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     premium: {
       kind: 'bag_item',
       label: '2× Ampulheta Astral',
-      subtitle: 'Acelera em 30 min a incubação de um ovo já encontrado no mundo',
+      subtitle: 'Acelera em 12h a incubação de um ovo já encontrado no mundo',
       rarity: 'epico',
       bagItemId: 'drg_accel_hourglass',
       amount: 2,

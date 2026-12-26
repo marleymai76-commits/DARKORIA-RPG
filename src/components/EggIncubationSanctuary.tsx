@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
 import {
+  DRAGON_RARITY_META,
+  DRAGON_UNLOCK_REQUIREMENTS,
+  EGG_HATCH_TIME_DAYS,
   evaluateDragonUnlock,
   formatIncubationTimer,
 } from '../data/dragonRituals';
@@ -52,6 +55,7 @@ export interface EggIncubationSanctuaryProps {
     method: 'hourglass' | 'crystals'
   ) => Promise<boolean | void> | void;
   onCompleteBindingDuel?: (eggId: DragonId) => Promise<boolean | void> | void;
+  onCareEggDaily?: (eggId: DragonId) => Promise<boolean | void> | void;
   onEquipDragon?: (dragonId: DragonId) => void;
   onExploreRegion: (regionId: CampaignRegionId) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -89,6 +93,7 @@ export function EggIncubationSanctuary({
   onStartDragonRitual,
   onAccelerateIncubation,
   onCompleteBindingDuel,
+  onCareEggDaily,
   onEquipDragon,
   onExploreRegion,
   onNavigate,
@@ -143,10 +148,7 @@ export function EggIncubationSanctuary({
       );
   const crackStage = getCrackStageInfo(progressPct, effectiveSelectedStatus);
   const ritualEval = evaluateDragonUnlock(selectedId, profile, nowMs);
-  const canHatch =
-    ritualEval.readyToAwaken ||
-    (effectiveSelectedStatus === 'found' &&
-      selectedEgg.incubationProgress >= selectedEgg.incubationRequired);
+  const canHatch = ritualEval.readyToAwaken;
 
   const foundCount = DRAGON_EGGS.filter(
     (d) => profile.campaign.eggs[d.id].status !== 'not_found'
@@ -643,6 +645,67 @@ export function EggIncubationSanctuary({
                 </div>
               </div>
 
+              {/* Tempo de chocar por raça + cuidado diário */}
+              <div className="rounded-lg bg-[#140F22] border border-emerald-400/30 p-3 space-y-2">
+                <div className="text-[11px] font-bold text-emerald-200">
+                  Tempo para chocar: {ritualEval.hatchTimeDays}{' '}
+                  {ritualEval.hatchTimeDays === 1 ? 'dia' : 'dias'} ({ritualEval.rarityMeta.label})
+                  {ritualEval.ritualStarted && !ritualEval.incubationComplete
+                    ? ` · faltam ${formatIncubationTimer(ritualEval.remainingIncubationSec)}`
+                    : ''}
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-300">
+                  {DRAGON_EGGS.map((d) => (
+                    <span
+                      key={d.id}
+                      className={`px-1.5 py-0.5 rounded border ${
+                        d.id === selectedId
+                          ? 'border-emerald-400/60 bg-emerald-950/50 text-emerald-100 font-bold'
+                          : 'border-white/10 bg-black/30'
+                      }`}
+                    >
+                      {d.dragonName} ({DRAGON_RARITY_META[DRAGON_UNLOCK_REQUIREMENTS[d.id].rarity].label}):{' '}
+                      {EGG_HATCH_TIME_DAYS[d.id]}d
+                    </span>
+                  ))}
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  O relógio anda mesmo offline. Cuidar do ovo uma vez por dia acelera
+                  (-{ritualEval.careReductionHours}h e +energia). Perder um dia não pune:
+                  só não ganha o bônus daquele dia.
+                </p>
+                {effectiveSelectedStatus === 'found' && (
+                  <button
+                    type="button"
+                    disabled={busyAction || !ritualEval.canCareToday || !onCareEggDaily}
+                    onClick={async () => {
+                      if (!onCareEggDaily || busyAction) return;
+                      setBusyAction(true);
+                      try {
+                        const ok = await onCareEggDaily(selectedId);
+                        if (ok) {
+                          audioEngine.playIncubatePulse();
+                          setPulseNonce((n) => n + 1);
+                          setHeartbeatHint(
+                            `Você cuidou do ovo de ${selectedDef.dragonName}: -${ritualEval.careReductionHours}h e +energia. Volte amanhã para cuidar de novo!`
+                          );
+                        }
+                      } finally {
+                        setBusyAction(false);
+                      }
+                    }}
+                    className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <HeartPulse className="w-4 h-4" />
+                    <span>
+                      {ritualEval.canCareToday
+                        ? `CUIDAR DO OVO HOJE (-${ritualEval.careReductionHours}H)`
+                        : 'CUIDADO DE HOJE FEITO ✓ VOLTE AMANHÃ'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
               {/* Ações do Ritual / Cronômetro / Duelo de Vinculação */}
               {!ritualEval.ritualStarted ? (
                 <button
@@ -697,7 +760,7 @@ export function EggIncubationSanctuary({
                           const ok = await onAccelerateIncubation(selectedId, 'hourglass');
                           if (ok) {
                             audioEngine.playIncubatePulse();
-                            setHeartbeatHint('Ampulheta Astral utilizada (-30 min de incubação)!');
+                            setHeartbeatHint('Ampulheta Astral utilizada (-12h de incubação)!');
                           }
                         } finally {
                           setBusyAction(false);
@@ -706,7 +769,7 @@ export function EggIncubationSanctuary({
                       className="min-h-[38px] px-2.5 rounded-lg bg-[#1F1733] hover:bg-[#2C2047] disabled:opacity-40 border border-amber-400/45 text-[11px] font-semibold text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <Hourglass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>Ampulheta ({ritualEval.hourglassesOwned}) -30m</span>
+                      <span>Ampulheta ({ritualEval.hourglassesOwned}) -12h</span>
                     </button>
                     <button
                       type="button"
