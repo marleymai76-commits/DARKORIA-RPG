@@ -113,12 +113,18 @@ function findDragonBone(
   return found;
 }
 
-const STAGE_TARGET_HEIGHT: Record<DragonEvolutionStage, number> = {
+/**
+ * Altura-alvo do dragão na gameplay (2026-12-26, dono: "o dragão adulto
+ * precisa ser grande" / "na visão jogando estão do mesmo tamanho").
+ * Herói tem ~1,85: filhote pequeno, jovem médio, adulto bem maior que o
+ * herói, ancestral e lendário ainda maiores, sem tampar a tela.
+ */
+export const DRAGON_STAGE_TARGET_HEIGHT: Record<DragonEvolutionStage, number> = {
   filhote: 0.95,
-  jovem: 1.35,
-  adulto: 1.75,
-  ancestral: 2.05,
-  lendario: 2.3,
+  jovem: 1.45,
+  adulto: 2.65,
+  ancestral: 3.15,
+  lendario: 3.65,
 };
 
 export function attachGlbDragonSupport(
@@ -247,9 +253,9 @@ export function attachGlbDragonSupport(
         cloned.updateMatrixWorld(true);
         const rawBox = new THREE.Box3().setFromObject(cloned);
         const rawSize = rawBox.isEmpty()
-          ? new THREE.Vector3(2, STAGE_TARGET_HEIGHT[evolutionStage], 2)
+          ? new THREE.Vector3(2, DRAGON_STAGE_TARGET_HEIGHT[evolutionStage], 2)
           : rawBox.getSize(new THREE.Vector3());
-        const targetH = STAGE_TARGET_HEIGHT[evolutionStage] ?? 1.5;
+        const targetH = DRAGON_STAGE_TARGET_HEIGHT[evolutionStage] ?? 1.5;
         const scale = THREE.MathUtils.clamp(
           targetH / Math.max(0.1, rawSize.y),
           0.001,
