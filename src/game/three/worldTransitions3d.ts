@@ -256,33 +256,39 @@ export class WorldTransitions3D {
       npcGroup.position.set(toWorldX(npc.xPct * worldSize), 0, toWorldZ(npc.yPct * worldSize));
 
       const isZaapNpc = npc.role === 'zaap' || npc.id.includes('zaap');
-      if (!isZaapNpc) {
-        const pedestal = new THREE.Mesh(
-          this.trackGeo(new THREE.CylinderGeometry(1.5, 1.9, 0.28, 8)),
-          stoneMat
-        );
-        pedestal.position.y = 0.14;
-        npcGroup.add(pedestal);
-      }
 
       const npcGlowMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: npcColor,
           emissive: npcColor,
-          emissiveIntensity: 1.35,
+          emissiveIntensity: 0.9,
           roughness: 0.25,
           metalness: 0.3,
         })
       );
-      this.pulseMaterials.push({ mat: npcGlowMat, baseEmissive: 1.35, phase: i * 0.8 });
+      this.pulseMaterials.push({ mat: npcGlowMat, baseEmissive: 0.9, phase: i * 0.8 });
 
       if (!isZaapNpc) {
-        const ring = new THREE.Mesh(
-          this.trackGeo(new THREE.RingGeometry(1.15, 1.45, 20)),
-          npcGlowMat
+        // Anel de interação discreto no chão, do tamanho dos pés do NPC —
+        // sem pedestal e sem anel gigante escondendo o corpo.
+        const ringMat = this.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: npcColor,
+            emissive: npcColor,
+            emissiveIntensity: 0.65,
+            roughness: 0.4,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.55,
+          })
         );
+        const ring = new THREE.Mesh(
+          this.trackGeo(new THREE.RingGeometry(0.52, 0.66, 24)),
+          ringMat
+        );
+        ring.name = `npc_floor_ring_${npc.id}`;
         ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.3;
+        ring.position.y = 0.03;
         npcGroup.add(ring);
       }
 
@@ -290,25 +296,39 @@ export class WorldTransitions3D {
       if (isZaapNpc) {
         // Sem totem: o obelisco já marca o ponto; aqui fica só o nome.
       } else if (isObjectNpc) {
-        const totem = new THREE.Mesh(
-          this.trackGeo(new THREE.CylinderGeometry(0.45, 0.62, 1.85, 8)),
-          stoneMat
+        // Quadro de missões com cara de quadro: dois postes e painel de madeira.
+        for (const side of [-1, 1] as const) {
+          const post = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.07, 0.09, 1.9, 8)),
+            npcWoodMat
+          );
+          post.name = 'quest_board_post';
+          post.position.set(side * 0.62, 0.95, 0);
+          post.castShadow = !isMobileEco;
+          npcGroup.add(post);
+        }
+        const panel = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.78, 0.78, 1.05, 4)),
+          npcWoodMat
         );
-        totem.position.y = 1.1;
-        totem.castShadow = true;
-        npcGroup.add(totem);
+        panel.name = 'quest_board_panel';
+        panel.scale.set(1, 1, 0.16);
+        panel.rotation.y = Math.PI / 4;
+        panel.position.y = 1.35;
+        panel.castShadow = !isMobileEco;
+        npcGroup.add(panel);
 
         const beaconGem = new THREE.Mesh(
-          this.trackGeo(new THREE.OctahedronGeometry(0.42, 0)),
+          this.trackGeo(new THREE.OctahedronGeometry(0.16, 0)),
           npcGlowMat
         );
-        beaconGem.position.y = 2.6;
+        beaconGem.position.y = 2.15;
         npcGroup.add(beaconGem);
-        this.floatingBeacons.push({ mesh: beaconGem, baseY: 2.6, phase: i * 1.1 });
+        this.floatingBeacons.push({ mesh: beaconGem, baseY: 2.15, phase: i * 1.1 });
       } else {
         // Corpo de personagem com as cores do NPC, de frente para o sul
-        // (lado de onde o jogador chega), sobre o pedestal.
-        const cloakColor = npcColor.clone().lerp(new THREE.Color(0x14101f), 0.55);
+        // (lado de onde o jogador chega), em pé no chão como o herói.
+        const cloakColor = npcColor.clone().lerp(new THREE.Color(0x14101f), 0.35);
         const rig = buildSculptedNpcRig({
           role: npc.role,
           accentColorHex: npcColor.getHex(),
@@ -324,7 +344,7 @@ export class WorldTransitions3D {
           castShadows: !isMobileEco,
           isMobileEco,
         });
-        rig.root.position.y = 0.28;
+        rig.root.position.y = 0;
         npcGroup.add(rig.root);
         this.npcRigs.push(rig);
       }
@@ -340,8 +360,8 @@ export class WorldTransitions3D {
           new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
         )
       );
-      label.position.set(0, isZaapNpc ? ZAAP_OBELISK_LABEL_Y : 3.15, 0);
-      label.scale.set(3.6, 0.9, 1);
+      label.position.set(0, isZaapNpc ? ZAAP_OBELISK_LABEL_Y : 2.5, 0);
+      label.scale.set(isZaapNpc ? 3.6 : 2.7, isZaapNpc ? 0.9 : 0.68, 1);
       label.renderOrder = 20;
       npcGroup.add(label);
 

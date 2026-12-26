@@ -482,13 +482,13 @@ export class OpenWorldObjects3D {
         depthWrite: false,
       })
     );
-    this.npcRing = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(3.6, 3.6)), npcRingMat);
+    this.npcRing = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(1.6, 1.6)), npcRingMat);
     this.npcRing.rotation.x = -Math.PI / 2;
     this.npcRing.position.y = 0.04;
     this.npcGroup.add(this.npcRing);
 
     const npcBlobShadow = new THREE.Mesh(blobShadowGeo, blobShadowMat);
-    npcBlobShadow.scale.set(1.55, 1, 1.55);
+    npcBlobShadow.scale.set(0.9, 1, 0.9);
     npcBlobShadow.position.y = 0.035;
     this.npcGroup.add(npcBlobShadow);
 
