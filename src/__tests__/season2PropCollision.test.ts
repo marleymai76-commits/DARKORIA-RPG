@@ -5,6 +5,7 @@ import {
 } from '../data/buildingColliders';
 import { season2PropLayout } from '../data/season2PropLayout';
 import { getSeason2TileByNumber } from '../data/season2World';
+import { isSeason2PropOccludingCamera } from '../game/three/season2Environment3d';
 
 describe('DARKORIA — colisão com rochas/props da Temporada 2', () => {
   it('Abismo do Magma: toda rocha de obsidiana tem colisor no mesmo ponto', () => {
@@ -37,6 +38,27 @@ describe('DARKORIA — colisão com rochas/props da Temporada 2', () => {
     for (const c of colliders) resolveBuildingCollider(boss, c);
     const dist = Math.hypot(boss.x - prop.xPct * ws, boss.y - prop.yPct * ws);
     expect(dist).toBeGreaterThanOrEqual(prop.radiusM * 32 + 56 - 1);
+  });
+
+  it('pedra só fica transparente entre a câmera e o jogador, nunca ao lado dele', () => {
+    // Câmera ao sul e acima do jogador, como na luta da foto.
+    const player = { x: 0, z: 0 };
+    const camera = { x: 0, y: 20.5, z: 15.8 };
+    const rock = { wx: 0, wz: 6, centerY: 2.6, topY: 8.9, radius: 4.3 };
+    // Pedra bem no caminho câmera -> jogador: tampa a vista.
+    expect(isSeason2PropOccludingCamera(camera, player, rock)).toBe(true);
+    // Jogador ao lado da pedra (pedra a leste): não tampa, fica sólida.
+    expect(
+      isSeason2PropOccludingCamera(camera, player, { ...rock, wx: 6.5 })
+    ).toBe(false);
+    // Pedra atrás do jogador (norte): nunca tampa.
+    expect(
+      isSeason2PropOccludingCamera(camera, player, { ...rock, wz: -6 })
+    ).toBe(false);
+    // Pedra colada no jogador, mas fora do segmento: não some.
+    expect(
+      isSeason2PropOccludingCamera(camera, player, { wx: 5, wz: 0.6, centerY: 2.6, topY: 8.9, radius: 4.3 })
+    ).toBe(false);
   });
 
   it('props fora dos caminhos cardeais e do centro', () => {

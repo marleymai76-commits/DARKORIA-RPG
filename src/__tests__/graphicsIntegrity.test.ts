@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  BLACK_FRAME_PROBE_INTERVAL_SEC,
+  decideBlackFrameRecovery,
   GraphicsIntegrityMonitor,
   isMatrix4Finite,
   isVector3Finite,
@@ -94,6 +96,40 @@ describe('GraphicsIntegrityMonitor & Proteções Matemáticas WebGL', () => {
     monitor.markContextRestored();
     expect(monitor.isContextLost()).toBe(false);
     expect(monitor.getSnapshot().healthy).toBe(true);
+  });
+
+  it('escalada anti-tela-preta: composer -> reset de emergência -> reconstrução com cooldown', () => {
+    // Sonda frequente: recuperação começa em menos de meio segundo.
+    expect(BLACK_FRAME_PROBE_INTERVAL_SEC).toBeLessThanOrEqual(0.5);
+    expect(
+      decideBlackFrameRecovery({
+        usingComposer: true,
+        emergencyResetAttempted: false,
+        msSinceLastRebuild: 0,
+      })
+    ).toBe('downgrade_direct');
+    expect(
+      decideBlackFrameRecovery({
+        usingComposer: false,
+        emergencyResetAttempted: false,
+        msSinceLastRebuild: 0,
+      })
+    ).toBe('emergency_reset');
+    // Ainda preto após o reset e dentro do cooldown: espera, sem reconstruir em ciclo.
+    expect(
+      decideBlackFrameRecovery({
+        usingComposer: false,
+        emergencyResetAttempted: true,
+        msSinceLastRebuild: 1000,
+      })
+    ).toBe('wait');
+    expect(
+      decideBlackFrameRecovery({
+        usingComposer: false,
+        emergencyResetAttempted: true,
+        msSinceLastRebuild: 60_000,
+      })
+    ).toBe('rebuild_scene');
   });
 
   it('garante proteção GLSL contra NaN de Fresnel/Normalização no shader de água (anti-veneno de Bloom HDR)', () => {

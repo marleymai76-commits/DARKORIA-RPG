@@ -184,6 +184,38 @@ export type GraphicsRecoveryDirective =
   | 'rebuild_scene'
   | 'unrecoverable';
 
+/** Intervalo da sonda de quadro preto: rápido o bastante para a tela se
+ * recuperar sozinha em menos de meio segundo, sem ler pixels todo quadro. */
+export const BLACK_FRAME_PROBE_INTERVAL_SEC = 0.35;
+/** Espera mínima entre reconstruções completas por quadro preto, para uma
+ * pedra tampando a câmera não virar um ciclo de reconstrução sem fim. */
+export const BLACK_FRAME_REBUILD_COOLDOWN_MS = 4000;
+
+export type BlackFrameRecoveryAction =
+  | 'downgrade_direct'
+  | 'emergency_reset'
+  | 'rebuild_scene'
+  | 'wait';
+
+/**
+ * Escalada de recuperação quando a sonda lê só pixels pretos:
+ * 1) sai do composer HDR (bloom envenenado por NaN apaga a tela inteira);
+ * 2) reset de emergência (fundo/névoa/luzes/câmera e VFX oculto por instantes);
+ * 3) reconstrução completa da cena, com cooldown entre tentativas.
+ */
+export function decideBlackFrameRecovery(input: {
+  usingComposer: boolean;
+  emergencyResetAttempted: boolean;
+  msSinceLastRebuild: number;
+}): BlackFrameRecoveryAction {
+  if (input.usingComposer) return 'downgrade_direct';
+  if (!input.emergencyResetAttempted) return 'emergency_reset';
+  if (input.msSinceLastRebuild >= BLACK_FRAME_REBUILD_COOLDOWN_MS) {
+    return 'rebuild_scene';
+  }
+  return 'wait';
+}
+
 export type GraphicsDiagnosticsListener = (snapshot: GraphicsDiagnosticsSnapshot) => void;
 
 export class GraphicsIntegrityMonitor {
