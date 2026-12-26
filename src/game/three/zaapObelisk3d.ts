@@ -33,9 +33,9 @@ export interface ZaapObeliskBuild {
 /** Altura total aproximada até o cristal, para posicionar o rótulo. */
 export const ZAAP_OBELISK_LABEL_Y = 8.8;
 
-const STONE_DARK = 0x2b2f3d;
-const STONE = 0x3a4054;
-const STONE_LIGHT = 0x4b5269;
+const STONE_DARK = 0x4a4a52;
+const STONE = 0x6e6a63;
+const STONE_LIGHT = 0x8d877c;
 const GOLD = 0xc9973f;
 
 export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBuild {
@@ -93,7 +93,7 @@ export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBu
   const shaftBaseY = 1.03;
   const shaftHeight = 5.4;
   const shaft = new THREE.Mesh(
-    regGeo(new THREE.CylinderGeometry(0.58, 1.0, shaftHeight, 4, 1)),
+    regGeo(new THREE.CylinderGeometry(0.72, 1.18, shaftHeight, 4, 1)),
     stoneMat
   );
   shaft.name = 'zaap_shaft';
@@ -135,7 +135,7 @@ export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBu
       const t = i / (runesPerFace - 1);
       const y = shaftBaseY + 0.85 + t * (shaftHeight - 1.7);
       // Apótema da face naquela altura (fuste afunila) + respiro.
-      const radiusAtY = 1.0 + (0.58 - 1.0) * ((y - shaftBaseY) / shaftHeight);
+      const radiusAtY = 1.18 + (0.72 - 1.18) * ((y - shaftBaseY) / shaftHeight);
       const offset = radiusAtY * Math.SQRT1_2 + 0.045;
       dummy.position.set(Math.sin(faceAngle) * offset, y, Math.cos(faceAngle) * offset);
       dummy.rotation.set(0, faceAngle, i % 2 === 0 ? 0 : Math.PI / 4);
@@ -149,7 +149,7 @@ export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBu
   group.add(runes);
 
   // Anel rúnico no chão ao redor da base.
-  const floorRing = new THREE.Mesh(regGeo(new THREE.RingGeometry(2.75, 3.15, 36)), glowMat);
+  const floorRing = new THREE.Mesh(regGeo(new THREE.RingGeometry(2.85, 3.05, 36)), glowMat);
   floorRing.name = 'zaap_floor_ring';
   floorRing.rotation.x = -Math.PI / 2;
   floorRing.position.y = 0.06;
@@ -159,26 +159,22 @@ export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBu
   const spinRing = new THREE.Group();
   spinRing.name = 'zaap_spin_ring';
   spinRing.position.y = shaftBaseY + 2.9;
-  const ringMesh = new THREE.Mesh(regGeo(new THREE.TorusGeometry(1.75, 0.07, 8, 40)), glowMat);
+  const ringMesh = new THREE.Mesh(regGeo(new THREE.TorusGeometry(1.45, 0.045, 6, 36)), glowMat);
   ringMesh.rotation.x = Math.PI / 2;
   spinRing.add(ringMesh);
   const ringGemGeo = regGeo(new THREE.OctahedronGeometry(0.24, 0));
   for (let i = 0; i < 4; i++) {
     const a = (Math.PI * 2 * i) / 4;
     const gem = new THREE.Mesh(ringGemGeo, glowMat);
-    gem.position.set(Math.cos(a) * 1.75, 0, Math.sin(a) * 1.75);
+    gem.position.set(Math.cos(a) * 1.45, 0, Math.sin(a) * 1.45);
     gem.scale.y = 1.6;
     spinRing.add(gem);
   }
   group.add(spinRing);
 
   if (!eco) {
-    // Segundo anel inclinado, girando junto, e cristais nos cantos da base.
-    const tiltRing = new THREE.Mesh(regGeo(new THREE.TorusGeometry(2.15, 0.045, 6, 40)), glowMat);
-    tiltRing.name = 'zaap_tilt_ring';
-    tiltRing.rotation.x = Math.PI / 2.6;
-    spinRing.add(tiltRing);
-
+    // Cristais nos cantos da base (sem segundo anel: de cima ele virava
+    // um arco grosso escondendo a pedra do obelisco).
     const cornerPedestalGeo = regGeo(new THREE.BoxGeometry(0.42, 0.72, 0.42));
     const cornerGemGeo = regGeo(new THREE.OctahedronGeometry(0.3, 0));
     for (const sx of [-1, 1]) {
@@ -198,21 +194,21 @@ export function buildZaapObelisk3D(opts: ZaapObeliskBuildOptions): ZaapObeliskBu
 
   // Cristal flutuando acima da ponta.
   const crystalBaseY = shaftBaseY + shaftHeight + 1.75;
-  const crystal = new THREE.Mesh(regGeo(new THREE.OctahedronGeometry(0.46, 0)), glowMat);
+  const crystal = new THREE.Mesh(regGeo(new THREE.OctahedronGeometry(0.32, 0)), glowMat);
   crystal.name = 'zaap_crystal';
   crystal.position.y = crystalBaseY;
-  crystal.scale.y = 1.8;
+  crystal.scale.y = 2.1;
   group.add(crystal);
 
   if (!eco) {
     // Feixe de luz do cristal para o céu, para enxergar o portal de longe.
     const beam = new THREE.Mesh(
-      regGeo(new THREE.CylinderGeometry(0.32, 0.85, 7.5, 12, 1, true)),
+      regGeo(new THREE.CylinderGeometry(0.18, 0.45, 7.5, 10, 1, true)),
       regMat(
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.16,
+          opacity: 0.1,
           side: THREE.DoubleSide,
           depthWrite: false,
           blending: THREE.AdditiveBlending,

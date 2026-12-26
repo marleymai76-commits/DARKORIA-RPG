@@ -6,6 +6,7 @@ import {
 } from '../../data/season2World';
 import { WorldMapTile } from '../../types/game';
 import { capitalMarketStallLayouts, merchantStallLayouts } from '../../data/marketLayout';
+import { season2PropLayout } from '../../data/season2PropLayout';
 import { ChunkStreamer3D, QualityTier3D } from './chunkStreamer3d';
 import { buildMarketStalls3D, MarketStallPlacement } from './marketStall3d';
 import {
@@ -69,6 +70,35 @@ export function buildSeason2Environment3D(
   };
 
   const animatedWaters: AnimatedWaterHandle[] = [];
+  // Props grandes que podem tampar a câmera (rocha preta na frente do
+  // jogador deixava a tela preta por segundos na luta com a Titã):
+  // quando ficam entre a câmera e o jogador, ficam transparentes.
+  const occluders: Array<{
+    wx: number;
+    wz: number;
+    radius: number;
+    mats: THREE.MeshStandardMaterial[];
+    opacity: number;
+  }> = [];
+  const registerOccluder = (obj: THREE.Object3D, engX: number, engY: number, radiusM: number) => {
+    const mats: THREE.MeshStandardMaterial[] = [];
+    obj.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        const cloned = (child.material as THREE.MeshStandardMaterial).clone();
+        cloned.transparent = true;
+        trackMat(cloned);
+        child.material = cloned;
+        mats.push(cloned);
+      }
+    });
+    occluders.push({
+      wx: toWorldX(engX, effectiveWs),
+      wz: toWorldZ(engY, effectiveWs),
+      radius: radiusM,
+      mats,
+      opacity: 1,
+    });
+  };
   const glowingRings: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
   const rand = makeDeterministicRng((tile.territoryNumber ?? 6) * 7919 + 4242);
 
@@ -144,7 +174,6 @@ export function buildSeason2Environment3D(
   const brazierBowlGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.22, 0.55, 8));
   const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.92, 6.2, 9));
   const canopyGeo = trackGeo(new THREE.DodecahedronGeometry(2.55, 1));
-  const roadSlabGeo = trackGeo(new THREE.BoxGeometry(4.4, 0.08, 4.4));
 
   const placeInChunk = (
     obj: THREE.Object3D,
@@ -247,23 +276,86 @@ export function buildSeason2Environment3D(
   };
 
   // Helper: Arterial Cobblestone Road segments across the chunk grid
-  const buildCrossRoads = (roadMat: THREE.Material) => {
+  // Calçamento de pedra dos caminhos cardeais: lajes pequenas em grade
+  // alinhada, tom de pedra variado por laje, juntas finas — sem a faixa
+  // roxa/lilás plana de lajes gigantes que o dono fotografou na Capital.
+  // Instanciado em segmentos (poucos draw calls, some por chunk).
+  const buildCrossRoads = (_roadMat: THREE.Material) => {
+    void _roadMat;
     const mid = effectiveWs * 0.5;
-    const steps = 16;
-    for (let i = 0; i < steps; i++) {
-      const t = (i + 0.5) / steps;
-      const coord = t * effectiveWs;
-      const slabNS = new THREE.Mesh(roadSlabGeo, roadMat);
-      slabNS.position.y = 0.03;
-      slabNS.scale.set(1.15, 1, 2.35);
-      slabNS.receiveShadow = true;
-      placeInChunk(slabNS, mid, coord, 'lod1_structure');
-
-      const slabEW = new THREE.Mesh(roadSlabGeo, roadMat);
-      slabEW.position.y = 0.03;
-      slabEW.scale.set(2.35, 1, 1.15);
-      slabEW.receiveShadow = true;
-      placeInChunk(slabEW, coord, mid, 'lod1_structure');
+    const roadLengthM = effectiveWs * WORLD_SCALE;
+    const slabGeo = trackGeo(new THREE.BoxGeometry(1.62, 0.09, 2.24));
+    const slabMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.stoneColor,
+        bumpMap: textures.stoneBump,
+        bumpScale: 0.12,
+        roughness: 0.85,
+        metalness: 0.08,
+      })
+    );
+    const stoneTones = [0x8a8378, 0x7d766c, 0x948b7d, 0x716b62, 0x857c6e];
+    const segments = 4;
+    const stepAlong = 2.32;
+    const stepsPerSegment = Math.max(4, Math.floor(roadLengthM / segments / stepAlong));
+    const dummy = new THREE.Object3D();
+    const tone = new THREE.Color();
+    for (let axis = 0; axis < 2; axis++) {
+      for (let seg = 0; seg < segments; seg++) {
+        const count = stepsPerSegment * 3;
+        const mesh = new THREE.InstancedMesh(slabGeo, slabMat, count);
+        mesh.name = 'season2_road_paving';
+        mesh.receiveShadow = true;
+        let idx = 0;
+        for (let s = 0; s < stepsPerSegment; s++) {
+          for (let row = -1; row <= 1; row++) {
+            const along =
+              -roadLengthM / 2 +
+              seg * (roadLengthM / segments) +
+              (s + 0.5) * stepAlong +
+              (row === 0 ? 0 : stepAlong * 0.5);
+            const across = row * 1.7;
+            dummy.position.set(axis === 0 ? across : along, 0.045, axis === 0 ? along : across);
+            dummy.rotation.set(0, axis === 0 ? 0 : Math.PI / 2, 0);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(idx, dummy.matrix);
+            tone.setHex(stoneTones[Math.floor(rand() * stoneTones.length)]);
+            mesh.setColorAt(idx, tone);
+            idx++;
+          }
+        }
+        mesh.count = idx;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        const segCenterPx = ((seg + 0.5) / segments) * effectiveWs;
+        placeInChunk(
+          mesh,
+          axis === 0 ? mid : segCenterPx,
+          axis === 0 ? segCenterPx : mid,
+          'lod1_structure'
+        );
+        // Matrizes são locais ao segmento: recentra no meio do segmento.
+        mesh.position.x = axis === 0 ? 0 : toWorldX(segCenterPx, effectiveWs);
+        mesh.position.z = axis === 0 ? toWorldZ(segCenterPx, effectiveWs) : 0;
+        for (let s = 0; s < stepsPerSegment; s++) {
+          for (let row = -1; row <= 1; row++) {
+            const i = s * 3 + (row + 1);
+            const alongLocal =
+              (s + 0.5) * stepAlong +
+              (row === 0 ? 0 : stepAlong * 0.5) -
+              (stepsPerSegment * stepAlong) / 2;
+            const across = row * 1.7;
+            dummy.position.set(axis === 0 ? across : alongLocal, 0.045, axis === 0 ? alongLocal : across);
+            dummy.rotation.set(0, axis === 0 ? 0 : Math.PI / 2, 0);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(i, dummy.matrix);
+          }
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
   };
 
@@ -294,18 +386,18 @@ export function buildSeason2Environment3D(
     );
     const baseHeight = sec.requiresFlight ? 2.15 : 0;
     const pedestal = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(1.6, 2.2, 0.75, 10)),
+      trackGeo(new THREE.BoxGeometry(2.4, 0.75, 2.4)),
       stoneMat
     );
     pedestal.position.y = baseHeight + 0.38;
     secGroup.add(pedestal);
     const arch = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(1.75, 0.22, 8, 22, Math.PI)),
+      trackGeo(new THREE.TorusGeometry(1.45, 0.09, 6, 22, Math.PI)),
       goldTrimMat
     );
     arch.position.y = baseHeight + 1.85;
     secGroup.add(arch);
-    const crystal = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.55, 0)), secMat);
+    const crystal = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.38, 0)), secMat);
     crystal.position.y = baseHeight + 2.05;
     secGroup.add(crystal);
     glowingRings.push({ mesh: crystal, baseY: baseHeight + 2.05, phase: sec.xPct * 10 });
@@ -467,14 +559,14 @@ export function buildSeason2Environment3D(
     }
   } else if (tile.id === 's2_10') {
     // TERRITÓRIO 10 — FLORESTA ANCESTRAL (Árvores Colossais, Ruínas com Musgo, Masmorra)
-    const canopyCount = quality === 'mobile_eco' ? 32 : 52;
-    for (let i = 0; i < canopyCount; i++) {
-      const engX = (0.1 + rand() * 0.8) * effectiveWs;
-      const engY = (0.1 + rand() * 0.8) * effectiveWs;
-      if (Math.hypot(engX - effectiveWs * 0.5, engY - effectiveWs * 0.5) < 340) continue;
+    const treeLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < treeLayout.length; i++) {
+      const prop = treeLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
 
       const tree = new THREE.Group();
-      const s = 0.85 + rand() * 0.95;
+      const s = prop.scale;
       const trunk = new THREE.Mesh(trunkGeo, barkMat);
       trunk.scale.set(s, s * 1.15, s);
       trunk.position.y = 3.1 * s;
@@ -491,6 +583,7 @@ export function buildSeason2Environment3D(
       crownB.position.set(0.6 * s, 8.2 * s, -0.4 * s);
       tree.add(crownB);
 
+      registerOccluder(tree, engX, engY, prop.radiusM + 1.6);
       placeInChunk(tree, engX, engY, i % 3 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
 
@@ -589,17 +682,17 @@ export function buildSeason2Environment3D(
       iceBridge.receiveShadow = true;
       placeInChunk(iceBridge, effectiveWs * 0.52, effectiveWs * by, 'lod1_structure');
     }
-    const spireCount = quality === 'mobile_eco' ? 18 : 30;
-    for (let i = 0; i < spireCount; i++) {
-      const engX = (0.1 + rand() * 0.8) * effectiveWs;
-      const engY = (0.1 + rand() * 0.8) * effectiveWs;
-      if (Math.abs(engX - effectiveWs * 0.52) < 340) continue;
-      if (Math.hypot(engX - effectiveWs * 0.5, engY - effectiveWs * 0.5) < 360) continue;
-      const h = 4.5 + rand() * 6.5;
-      const shard = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.5 + rand() * 1.1, h, 6)), iceMat);
+    const spireLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < spireLayout.length; i++) {
+      const prop = spireLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
+      const h = 4.5 + prop.scale * 3.2;
+      const shard = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.5 * prop.scale, h, 6)), iceMat);
       shard.position.y = h * 0.45;
       shard.rotation.z = (rand() - 0.5) * 0.24;
       shard.castShadow = castShadows;
+      registerOccluder(shard, engX, engY, prop.radiusM + 0.8);
       placeInChunk(shard, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_02') {
@@ -623,16 +716,17 @@ export function buildSeason2Environment3D(
       lavaSeg.position.y = -0.08;
       placeInChunk(lavaSeg, lx, ly, 'lod1_structure');
     }
-    const obsidianRockCount = quality === 'mobile_eco' ? 18 : 30;
-    for (let i = 0; i < obsidianRockCount; i++) {
-      const engX = (0.1 + rand() * 0.8) * effectiveWs;
-      const engY = (0.1 + rand() * 0.8) * effectiveWs;
-      if (Math.hypot(engX - effectiveWs * 0.5, engY - effectiveWs * 0.5) < 380) continue;
-      const s = 1.1 + rand() * 1.4;
+    const rockLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < rockLayout.length; i++) {
+      const prop = rockLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
+      const s = prop.scale;
       const rock = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(1.9 * s, 0)), darkIronMat);
       rock.position.y = 1.3 * s;
       rock.scale.y = 1.65;
       rock.castShadow = castShadows;
+      registerOccluder(rock, engX, engY, prop.radiusM + 0.8);
       placeInChunk(rock, engX, engY, i % 3 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_03') {
@@ -650,17 +744,18 @@ export function buildSeason2Environment3D(
       plateau.receiveShadow = true;
       placeInChunk(plateau, effectiveWs * px, effectiveWs * py, 'lod1_structure');
     }
-    const cragCount = quality === 'mobile_eco' ? 16 : 26;
-    for (let i = 0; i < cragCount; i++) {
-      const engX = (0.1 + rand() * 0.8) * effectiveWs;
-      const engY = (0.1 + rand() * 0.8) * effectiveWs;
-      if (Math.hypot(engX - effectiveWs * 0.5, engY - effectiveWs * 0.5) < 420) continue;
+    const cragLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < cragLayout.length; i++) {
+      const prop = cragLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
       const crag = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(2.2 + rand() * 1.4, 6.5 + rand() * 5.0, 7)),
+        trackGeo(new THREE.ConeGeometry(2.4 * prop.scale, 5.5 + prop.scale * 3.4, 7)),
         stoneMat
       );
       crag.position.y = 3.2;
       crag.castShadow = castShadows;
+      registerOccluder(crag, engX, engY, prop.radiusM + 0.8);
       placeInChunk(crag, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_04') {
@@ -718,15 +813,17 @@ export function buildSeason2Environment3D(
     boardwalk.receiveShadow = true;
     placeInChunk(boardwalk, effectiveWs * 0.5, effectiveWs * 0.5, 'lod1_structure');
 
-    const treeCount = quality === 'mobile_eco' ? 20 : 34;
-    for (let i = 0; i < treeCount; i++) {
-      const engX = (0.1 + rand() * 0.8) * effectiveWs;
-      const engY = (0.1 + rand() * 0.8) * effectiveWs;
-      if (Math.abs(engY - effectiveWs * 0.5) < 360) continue;
+    const deadTreeLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < deadTreeLayout.length; i++) {
+      const prop = deadTreeLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
       const deadTrunk = new THREE.Mesh(trunkGeo, barkMat);
+      deadTrunk.scale.setScalar(prop.scale);
       deadTrunk.position.y = 2.8;
       deadTrunk.rotation.z = (rand() - 0.5) * 0.22;
       deadTrunk.castShadow = castShadows;
+      registerOccluder(deadTrunk, engX, engY, prop.radiusM + 0.6);
       placeInChunk(deadTrunk, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_08') {
@@ -766,15 +863,17 @@ export function buildSeason2Environment3D(
         metalness: 0.05,
       })
     );
-    const obeliskCount = quality === 'mobile_eco' ? 10 : 18;
-    for (let i = 0; i < obeliskCount; i++) {
-      const engX = (0.12 + rand() * 0.76) * effectiveWs;
-      const engY = (0.12 + rand() * 0.76) * effectiveWs;
-      if (Math.hypot(engX - effectiveWs * 0.5, engY - effectiveWs * 0.5) < 380) continue;
+    const obeliskLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < obeliskLayout.length; i++) {
+      const prop = obeliskLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
       const obelisk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.45, 1.2, 7.4, 4)), sandMat);
+      obelisk.scale.setScalar(prop.scale);
       obelisk.position.y = 3.2;
       obelisk.rotation.z = (rand() - 0.5) * 0.34;
       obelisk.castShadow = castShadows;
+      registerOccluder(obelisk, engX, engY, prop.radiusM + 0.6);
       placeInChunk(obelisk, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
     const solarRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(11.5, 12.4, 0.35, 24)), goldTrimMat);
@@ -842,12 +941,13 @@ export function buildSeason2Environment3D(
         roughness: 0.72,
       })
     );
-    const jungleCount = quality === 'mobile_eco' ? 26 : 44;
-    for (let i = 0; i < jungleCount; i++) {
-      const engX = (0.1 + rand() * 0.8) * effectiveWs;
-      const engY = (0.1 + rand() * 0.8) * effectiveWs;
-      if (Math.hypot(engX - effectiveWs * 0.5, engY - effectiveWs * 0.5) < 360) continue;
+    const jungleLayout = season2PropLayout(tile.id);
+    for (let i = 0; i < jungleLayout.length; i++) {
+      const prop = jungleLayout[i];
+      const engX = prop.xPct * effectiveWs;
+      const engY = prop.yPct * effectiveWs;
       const tree = new THREE.Group();
+      tree.scale.setScalar(prop.scale);
       const trunk = new THREE.Mesh(trunkGeo, barkMat);
       trunk.position.y = 3.1;
       tree.add(trunk);
@@ -855,6 +955,7 @@ export function buildSeason2Environment3D(
       glowCrown.position.y = 6.9;
       glowCrown.scale.set(1.2, 0.85, 1.2);
       tree.add(glowCrown);
+      registerOccluder(tree, engX, engY, prop.radiusM + 1.6);
       placeInChunk(tree, engX, engY, i % 3 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_15') {
@@ -939,6 +1040,22 @@ export function buildSeason2Environment3D(
     streamer,
     update(elapsedSec, focusWorldX, focusWorldZ, currentQuality, adaptiveTier) {
       streamer.update(focusWorldX, focusWorldZ, currentQuality, adaptiveTier);
+      // Câmera fica ao sul e acima do jogador: prop grande nesse corredor
+      // vira transparente para a tela nunca ficar preta no meio da luta.
+      for (let i = 0; i < occluders.length; i++) {
+        const occ = occluders[i];
+        const dz = occ.wz - focusWorldZ;
+        const occluding =
+          dz > -1 && dz < 15 && Math.abs(occ.wx - focusWorldX) < occ.radius + 2.2;
+        const target = occluding ? 0.22 : 1;
+        if (Math.abs(occ.opacity - target) > 0.01) {
+          occ.opacity += (target - occ.opacity) * 0.35;
+          for (let m = 0; m < occ.mats.length; m++) occ.mats[m].opacity = occ.opacity;
+        } else if (occ.opacity !== target) {
+          occ.opacity = target;
+          for (let m = 0; m < occ.mats.length; m++) occ.mats[m].opacity = target;
+        }
+      }
       for (let i = 0; i < animatedWaters.length; i++) {
         animatedWaters[i].update(elapsedSec);
       }
