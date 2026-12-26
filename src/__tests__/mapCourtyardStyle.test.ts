@@ -58,7 +58,7 @@ describe('DARKORIA — estilo de mapa das prévias aprovadas', () => {
 
       for (const hex of [palette.patchA, palette.patchB, palette.mushroom, palette.trim]) {
         const hsl = { h: 0, s: 0, l: 0 };
-        new THREE.Color(hex).getHSL(hsl);
+        new THREE.Color(hex).getHSL(hsl, THREE.SRGBColorSpace);
         expect(hsl.s).toBeGreaterThan(0.32);
         expect(hsl.l).toBeGreaterThan(0.18);
         expect(hsl.l).toBeLessThan(0.82);
