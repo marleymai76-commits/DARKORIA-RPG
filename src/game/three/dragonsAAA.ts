@@ -1909,7 +1909,7 @@ export function buildDistinctDragonAAARig(
   bodyPivot.add(saddleAnchor);
 
   const tierScale =
-    tier === 1 ? 0.56 : tier === 2 ? 0.74 : tier === 3 ? 1.0 : tier === 4 ? 1.16 : 1.34;
+    tier === 1 ? 0.56 : tier === 2 ? 0.78 : tier === 3 ? 1.45 : tier === 4 ? 1.72 : 2.0;
   const baseShadowScale = 1.28 + (tier - 1) * 0.22;
 
   // Real 3-Tier THREE.LOD (LOD0 full detail 0m, LOD1 mid simplified 16m, LOD2 far silhouette + no shadow 32m)

@@ -55,6 +55,7 @@ import {
   getLootRarityColor,
   MINI_BOSS_BY_MAP,
   resolveBossFightStats,
+  resolveIdleDanger,
   resolveMonsterDifficulty,
   rollEliteModifiers,
   rollNightmareStageEquipment,
@@ -695,6 +696,9 @@ export class DarkoriaEngine {
     onSpawned?: (enemy: EnemyEntity) => void;
   }> = [];
   private passiveRegenTimer = 0;
+  /** Segundos sem nenhum comando do jogador (perigo de ficar parado). */
+  private idleSec = 0;
+  private idleWarned = false;
   private lastFps = 60;
   private eggAlreadyOwned = false;
   private eggServerVerified = false;
@@ -3315,7 +3319,11 @@ export class DarkoriaEngine {
     // 1. Companion Dragon Auto-Attack (disabled in SafeZone or airborne PvP; 2x faster under Frenzy)
     const areaRules = this.getMountAreaRules();
     const allowDragonCombat =
-      !this.isSafeZone && !(this.isPvpArena && this.isPlayerAirborneMounted()) && areaRules.canUseMountedCombat !== false;
+      !this.isSafeZone &&
+      !(this.isPvpArena && this.isPlayerAirborneMounted()) &&
+      areaRules.canUseMountedCombat !== false &&
+      // Parado e cercado, o dragão não luta sozinho pelo jogador ausente.
+      !this.idleDanger().autoCombatPaused;
     comp.attackTimer -= combatDt;
     if (comp.attackTimer <= 0 && nearest && allowDragonCombat) {
       comp.attackTimer = stats.attackCooldown / dAspdMult;
@@ -3375,7 +3383,7 @@ export class DarkoriaEngine {
           break;
         }
       }
-    } else if (nearest || needsSupport) {
+    } else if ((nearest || needsSupport) && !this.idleDanger().autoCombatPaused) {
       for (const idx of [2, 1, 0] as const) {
         if (isSlotUnlocked(idx) && comp.skillCooldowns[idx] <= -0.65) {
           castSlotIdx = idx;
@@ -4412,6 +4420,37 @@ export class DarkoriaEngine {
       my /= len;
     }
 
+    // Perigo de ficar parado: qualquer comando zera a pressão do enxame.
+    const aimInputLen = Math.hypot(
+      Number.isFinite(input.aimX) ? Number(input.aimX) : 0,
+      Number.isFinite(input.aimY) ? Number(input.aimY) : 0
+    );
+    const hasCommand =
+      len > 0.08 ||
+      aimInputLen > 0.15 ||
+      Boolean(
+        input.dodge ||
+          input.basicAttack ||
+          input.castSpecial ||
+          input.castSkillIndex ||
+          input.commandDragon ||
+          input.commandDragonSkill ||
+          input.defend ||
+          input.mountSkill ||
+          input.mountBoost ||
+          input.mountJump
+      );
+    if (hasCommand || this.isSafeZone || this.isFinished || p.hp <= 0) {
+      this.idleSec = 0;
+      this.idleWarned = false;
+    } else {
+      this.idleSec += dt;
+      if (!this.idleWarned && this.idleSec >= 2.5 && this.countNearbyEnemies() > 0) {
+        this.idleWarned = true;
+        this.addFloatingText(p.x, p.y - 64, '⚠ MEXA-SE! O ENXAME ESTÁ TE CERCANDO', '#FCA5A5', 1.15);
+      }
+    }
+
     // Cooldowns (2-charge Dodge recharge + Dragon Frenzy), loot banner & player debuffs
     if (this.dodgeCharges < this.dodgeMaxCharges) {
       this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
@@ -4468,7 +4507,14 @@ export class DarkoriaEngine {
       }
     }
     // Passive HP regeneration from equipped Amulet / Helm / Relics
-    if (this.loadoutHpRegenPerSec > 0 && !this.isFinished && p.hp > 0 && p.hp < p.maxHp) {
+    // (pausa cercado e parado: regeneração não pode segurar o enxame sozinha)
+    if (
+      this.loadoutHpRegenPerSec > 0 &&
+      !this.isFinished &&
+      p.hp > 0 &&
+      p.hp < p.maxHp &&
+      !this.idleDanger().regenPaused
+    ) {
       this.loadoutRegenBuffer += this.loadoutHpRegenPerSec * dt;
       if (this.loadoutRegenBuffer >= 1) {
         const healAmt = Math.floor(this.loadoutRegenBuffer);
@@ -4609,7 +4655,7 @@ export class DarkoriaEngine {
     if (p.swingAnimTimer > 0) p.swingAnimTimer = Math.max(0, p.swingAnimTimer - dt);
     if (p.specialCooldown > 0) p.specialCooldown = Math.max(0, p.specialCooldown - dt);
 
-    if (this.hero.id === 'theron' && p.hp < p.maxHp) {
+    if (this.hero.id === 'theron' && p.hp < p.maxHp && !this.idleDanger().regenPaused) {
       this.passiveRegenTimer += dt;
       if (this.passiveRegenTimer >= 2.5) {
         this.passiveRegenTimer = 0;
@@ -4639,7 +4685,10 @@ export class DarkoriaEngine {
           this.performDirectionalBasicAttack();
           p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
         } else {
-          const target = this.findNearestEnemy(p.x, p.y, p.range);
+          // Parado e cercado, o ataque automático para: quem não joga, não farma.
+          const target = this.idleDanger().autoCombatPaused
+            ? null
+            : this.findNearestEnemy(p.x, p.y, p.range);
           if (target) {
             this.performAutoAttack(target);
             p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
@@ -7927,9 +7976,27 @@ export class DarkoriaEngine {
     }
   }
 
+  private countNearbyEnemies(radius = 190): number {
+    const p = this.player;
+    let count = 0;
+    for (const e of this.enemies) {
+      if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) count++;
+    }
+    return count;
+  }
+
+  private idleDanger() {
+    return resolveIdleDanger({
+      idleSec: this.idleSec,
+      nearbyEnemies: this.countNearbyEnemies(),
+    });
+  }
+
   private damagePlayer(rawDamage: number, attacker?: EnemyEntity): void {
     const p = this.player;
     if (p.iFrames > 0 || p.invulnerableTimer > 0 || this.isFinished) return;
+    const idleDanger = this.idleDanger();
+    rawDamage = Math.round(rawDamage * idleDanger.damageTakenMult);
 
     // Noxar Passive Aura ("Manto Noturno"): +10% evasion chance
     if (this.dragonSynergyDef?.dragonId === 'noxar' && Math.random() < 0.1) {
@@ -7970,7 +8037,7 @@ export class DarkoriaEngine {
       finalDmg -= absorbed;
       if (finalDmg <= 0) {
         p.hitFlashTimer = 0.08;
-        p.iFrames = 0.25;
+        p.iFrames = Math.min(0.25, idleDanger.iFramesSec);
         this.addFloatingText(p.x, p.y - 30, `ABSORVIDO (${absorbed})`, '#FEF08A', 0.9);
         return;
       }
@@ -7978,7 +8045,7 @@ export class DarkoriaEngine {
 
     p.hp = Math.max(0, p.hp - finalDmg);
     p.hitFlashTimer = 0.2;
-    p.iFrames = 0.48;
+    p.iFrames = idleDanger.iFramesSec;
 
     audioEngine.playPlayerHurt();
     this.triggerShake(0.18, 6);

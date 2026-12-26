@@ -170,6 +170,56 @@ export function resolveMonsterDifficulty(input: {
   };
 }
 
+export interface IdleDangerResult {
+  /** 0 = sem pressão; 1 = cercado e parado há muito tempo. */
+  pressure: number;
+  damageTakenMult: number;
+  iFramesSec: number;
+  /** Ataque automático do herói e habilidades autônomas do dragão pausam. */
+  autoCombatPaused: boolean;
+  regenPaused: boolean;
+}
+
+/**
+ * Perigo de ficar parado (2026-12-26, relato do jogador: "se eu não mecher
+ * mesmo assim o dragão e o personagem não morre"). Causa: ataque automático
+ * do herói + habilidades autônomas do dragão (cura/escudo) + iFrames de
+ * 0,48s limitavam o dano do enxame a ~2 golpes/s, então parado no meio dos
+ * inimigos o jogador farmava sem risco. Quem joga (move, ataca, esquiva,
+ * defende ou conjura) nunca entra aqui: a pressão só cresce sem nenhum
+ * comando, com inimigo perto, depois de 2,5s de graça. Parado e cercado:
+ * dano recebido até 2,1x, iFrames caem para 0,24s (enxame acerta o dobro),
+ * regeneração pausa e, a partir de 3,5s, o combate automático para — o
+ * enxame derruba em segundos. Um comando qualquer zera a pressão na hora.
+ */
+export function resolveIdleDanger(input: {
+  idleSec: number;
+  nearbyEnemies: number;
+}): IdleDangerResult {
+  const idle = Math.max(0, input.idleSec || 0);
+  const nearby = Math.max(0, Math.floor(input.nearbyEnemies || 0));
+  if (idle < 2.5 || nearby === 0) {
+    return {
+      pressure: 0,
+      damageTakenMult: 1,
+      iFramesSec: 0.48,
+      autoCombatPaused: false,
+      regenPaused: false,
+    };
+  }
+  const pressure = Math.min(
+    1,
+    (idle - 2.5) / 6 + Math.min(0.35, (nearby - 1) * 0.07)
+  );
+  return {
+    pressure: +pressure.toFixed(3),
+    damageTakenMult: +(1 + 1.1 * pressure).toFixed(3),
+    iFramesSec: +(0.48 - 0.24 * pressure).toFixed(3),
+    autoCombatPaused: idle >= 3.5,
+    regenPaused: true,
+  };
+}
+
 export type BossFightKind = 'boss' | 'mini_boss' | 'territorial_boss';
 
 export interface BossFightStatsInput {
