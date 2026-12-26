@@ -578,29 +578,29 @@ function buildEnvProp(
 
   if (kind === 'giant_mushroom') {
     const stemMat = ctx.regMat(new THREE.MeshLambertMaterial({ color: 0xe7dcc8 }));
-    const stemGeo = ctx.regGeo(new THREE.CylinderGeometry(0.18, 0.3, 1.25, 7));
+    const stemGeo = ctx.regGeo(new THREE.CylinderGeometry(0.16, 0.27, 1.45, 8));
     const stem = new THREE.Mesh(stemGeo, stemMat);
-    stem.position.y = 0.62;
+    stem.position.y = 0.72;
     g.add(stem);
     const capMat = ctx.regMat(
       new THREE.MeshLambertMaterial({
         color: ctx.accentHex,
         emissive: ctx.accentHex,
-        emissiveIntensity: 0.42,
+        emissiveIntensity: 0.16,
       })
     );
     const capGeo = ctx.regGeo(
-      new THREE.SphereGeometry(0.98, 11, 7, 0, Math.PI * 2, 0, Math.PI * 0.56)
+      new THREE.SphereGeometry(0.72, 13, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)
     );
     const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.y = 1.18;
-    cap.scale.y = 0.72;
+    cap.position.y = 1.38;
+    cap.scale.y = 0.78;
     g.add(cap);
-    const spotGeo = ctx.regGeo(new THREE.SphereGeometry(0.11, 7, 5));
+    const spotGeo = ctx.regGeo(new THREE.SphereGeometry(0.09, 7, 5));
     for (const [sx, sy, sz] of [
-      [-0.38, 1.58, 0.18],
-      [0.3, 1.66, -0.22],
-      [0.08, 1.48, 0.52],
+      [-0.28, 1.72, 0.14],
+      [0.22, 1.78, -0.16],
+      [0.06, 1.64, 0.38],
     ]) {
       const spot = new THREE.Mesh(spotGeo, stemMat);
       spot.position.set(sx, sy, sz);

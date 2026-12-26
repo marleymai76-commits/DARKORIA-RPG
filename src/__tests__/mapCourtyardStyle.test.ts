@@ -44,7 +44,9 @@ describe('DARKORIA — estilo de mapa das prévias aprovadas', () => {
     expect(eco.totalInstances).toBeLessThan(balanced.totalInstances);
     expect(balanced.totalInstances).toBeLessThan(high.totalInstances);
     expect(eco.pavingSlabs).toBeGreaterThan(90);
-    expect(eco.mushrooms).toBeGreaterThan(16);
+    expect(eco.mushrooms).toBeGreaterThan(8);
+    expect(eco.mushrooms).toBeLessThanOrEqual(14);
+    expect(eco.groundPatches).toBeLessThanOrEqual(24);
   });
 
   it('dá paleta viva e própria para cada bioma, sem apagar a identidade sombria', () => {
@@ -104,6 +106,32 @@ describe('DARKORIA — estilo de mapa das prévias aprovadas', () => {
 
     const stonework = meshes.find((mesh) => mesh.name === 'courtyard_borders_stairs_terraces')!;
     expect(stonework.count).toBeGreaterThan(70);
+
+    // Regressão da foto de 26/12: cogumelo e mancha não podem virar disco
+    // gigante no chão. Chapéu pequeno, caule visível, mancha baixa e miúda.
+    const caps = meshes.find((mesh) => mesh.name === 'courtyard_mushroom_caps')!;
+    const stems = meshes.find((mesh) => mesh.name === 'courtyard_mushroom_stems')!;
+    const patches = meshes.find((mesh) => mesh.name === 'courtyard_vivid_ground_patches')!;
+    const matrix = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    for (let i = 0; i < caps.count; i++) {
+      caps.getMatrixAt(i, matrix);
+      matrix.decompose(pos, quat, scale);
+      // Diâmetro do chapéu (raio base 0,34) abaixo de 0,75 — menor que o herói.
+      expect(0.34 * 2 * scale.x).toBeLessThan(0.75);
+      stems.getMatrixAt(i, matrix);
+      matrix.decompose(pos, quat, scale);
+      // Caule com altura visível (base 0,8).
+      expect(0.8 * scale.y).toBeGreaterThan(0.35);
+    }
+    for (let i = 0; i < patches.count; i++) {
+      patches.getMatrixAt(i, matrix);
+      matrix.decompose(pos, quat, scale);
+      expect(scale.x * 2).toBeLessThan(2.4);
+      expect(scale.z * 2).toBeLessThan(2.0);
+    }
 
     handle.dispose();
   });
