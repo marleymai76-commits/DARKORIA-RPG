@@ -70,6 +70,35 @@ export function buildSeason2Environment3D(
   };
 
   const animatedWaters: AnimatedWaterHandle[] = [];
+  // Props grandes que podem tampar a câmera (rocha preta na frente do
+  // jogador deixava a tela preta por segundos na luta com a Titã):
+  // quando ficam entre a câmera e o jogador, ficam transparentes.
+  const occluders: Array<{
+    wx: number;
+    wz: number;
+    radius: number;
+    mats: THREE.MeshStandardMaterial[];
+    opacity: number;
+  }> = [];
+  const registerOccluder = (obj: THREE.Object3D, engX: number, engY: number, radiusM: number) => {
+    const mats: THREE.MeshStandardMaterial[] = [];
+    obj.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        const cloned = (child.material as THREE.MeshStandardMaterial).clone();
+        cloned.transparent = true;
+        trackMat(cloned);
+        child.material = cloned;
+        mats.push(cloned);
+      }
+    });
+    occluders.push({
+      wx: toWorldX(engX, effectiveWs),
+      wz: toWorldZ(engY, effectiveWs),
+      radius: radiusM,
+      mats,
+      opacity: 1,
+    });
+  };
   const glowingRings: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
   const rand = makeDeterministicRng((tile.territoryNumber ?? 6) * 7919 + 4242);
 
@@ -554,6 +583,7 @@ export function buildSeason2Environment3D(
       crownB.position.set(0.6 * s, 8.2 * s, -0.4 * s);
       tree.add(crownB);
 
+      registerOccluder(tree, engX, engY, prop.radiusM + 1.6);
       placeInChunk(tree, engX, engY, i % 3 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
 
@@ -662,6 +692,7 @@ export function buildSeason2Environment3D(
       shard.position.y = h * 0.45;
       shard.rotation.z = (rand() - 0.5) * 0.24;
       shard.castShadow = castShadows;
+      registerOccluder(shard, engX, engY, prop.radiusM + 0.8);
       placeInChunk(shard, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_02') {
@@ -695,6 +726,7 @@ export function buildSeason2Environment3D(
       rock.position.y = 1.3 * s;
       rock.scale.y = 1.65;
       rock.castShadow = castShadows;
+      registerOccluder(rock, engX, engY, prop.radiusM + 0.8);
       placeInChunk(rock, engX, engY, i % 3 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_03') {
@@ -723,6 +755,7 @@ export function buildSeason2Environment3D(
       );
       crag.position.y = 3.2;
       crag.castShadow = castShadows;
+      registerOccluder(crag, engX, engY, prop.radiusM + 0.8);
       placeInChunk(crag, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_04') {
@@ -790,6 +823,7 @@ export function buildSeason2Environment3D(
       deadTrunk.position.y = 2.8;
       deadTrunk.rotation.z = (rand() - 0.5) * 0.22;
       deadTrunk.castShadow = castShadows;
+      registerOccluder(deadTrunk, engX, engY, prop.radiusM + 0.6);
       placeInChunk(deadTrunk, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_08') {
@@ -839,6 +873,7 @@ export function buildSeason2Environment3D(
       obelisk.position.y = 3.2;
       obelisk.rotation.z = (rand() - 0.5) * 0.34;
       obelisk.castShadow = castShadows;
+      registerOccluder(obelisk, engX, engY, prop.radiusM + 0.6);
       placeInChunk(obelisk, engX, engY, i % 2 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
     const solarRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(11.5, 12.4, 0.35, 24)), goldTrimMat);
@@ -920,6 +955,7 @@ export function buildSeason2Environment3D(
       glowCrown.position.y = 6.9;
       glowCrown.scale.set(1.2, 0.85, 1.2);
       tree.add(glowCrown);
+      registerOccluder(tree, engX, engY, prop.radiusM + 1.6);
       placeInChunk(tree, engX, engY, i % 3 === 0 ? 'lod1_structure' : 'lod0_detail');
     }
   } else if (tile.id === 's2_15') {
@@ -1004,6 +1040,22 @@ export function buildSeason2Environment3D(
     streamer,
     update(elapsedSec, focusWorldX, focusWorldZ, currentQuality, adaptiveTier) {
       streamer.update(focusWorldX, focusWorldZ, currentQuality, adaptiveTier);
+      // Câmera fica ao sul e acima do jogador: prop grande nesse corredor
+      // vira transparente para a tela nunca ficar preta no meio da luta.
+      for (let i = 0; i < occluders.length; i++) {
+        const occ = occluders[i];
+        const dz = occ.wz - focusWorldZ;
+        const occluding =
+          dz > -1 && dz < 15 && Math.abs(occ.wx - focusWorldX) < occ.radius + 2.2;
+        const target = occluding ? 0.22 : 1;
+        if (Math.abs(occ.opacity - target) > 0.01) {
+          occ.opacity += (target - occ.opacity) * 0.35;
+          for (let m = 0; m < occ.mats.length; m++) occ.mats[m].opacity = occ.opacity;
+        } else if (occ.opacity !== target) {
+          occ.opacity = target;
+          for (let m = 0; m < occ.mats.length; m++) occ.mats[m].opacity = target;
+        }
+      }
       for (let i = 0; i < animatedWaters.length; i++) {
         animatedWaters[i].update(elapsedSec);
       }
