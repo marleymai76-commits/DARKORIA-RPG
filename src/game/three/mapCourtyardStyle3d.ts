@@ -157,8 +157,8 @@ export function resolveMapCourtyardBudget(
       ? {
           pavingSlabs: 112,
           stonework: 112,
-          groundPatches: 44,
-          mushrooms: 24,
+          groundPatches: 20,
+          mushrooms: 12,
           urns: 14,
           fallenColumns: 10,
           banners: 8,
@@ -167,8 +167,8 @@ export function resolveMapCourtyardBudget(
         ? {
             pavingSlabs: 160,
             stonework: 144,
-            groundPatches: 64,
-            mushrooms: 36,
+            groundPatches: 28,
+            mushrooms: 18,
             urns: 20,
             fallenColumns: 14,
             banners: 12,
@@ -176,8 +176,8 @@ export function resolveMapCourtyardBudget(
         : {
             pavingSlabs: 216,
             stonework: 176,
-            groundPatches: 88,
-            mushrooms: 52,
+            groundPatches: 36,
+            mushrooms: 26,
             urns: 28,
             fallenColumns: 20,
             banners: 16,
@@ -366,7 +366,7 @@ export function buildMapCourtyardStyle3D(
   // ---------------------------------------------------------------------------
   // 1. Lajes irregulares do pátio/caminhos (juntas aparecem nos vãos)
   // ---------------------------------------------------------------------------
-  const slabGeo = trackGeo(new THREE.CylinderGeometry(0.72, 0.8, 0.09, 7, 1));
+  const slabGeo = trackGeo(new THREE.CylinderGeometry(0.56, 0.62, 0.07, 9, 1));
   const slabMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -416,8 +416,8 @@ export function buildMapCourtyardStyle3D(
 
     x = clampToArena(x, 1.2);
     z = clampToArena(z, 1.2);
-    const trimMix = i % 13 === 0 ? 0.28 : 0;
-    const color = variedColor(palette.pavingA, palette.pavingB).lerp(
+    const trimMix = i % 13 === 0 ? 0.12 : 0;
+    const color = variedColor(palette.pavingA, palette.pavingB, rand(), 0.76 + rand() * 0.18).lerp(
       colorB.setHex(palette.trim),
       trimMix
     );
@@ -425,14 +425,14 @@ export function buildMapCourtyardStyle3D(
       slabMesh,
       i,
       x,
-      0.045,
+      0.035,
       z,
       0,
       rand() * Math.PI * 2,
       0,
-      0.88 + rand() * 0.72,
+      0.82 + rand() * 0.42,
       1,
-      0.78 + rand() * 0.62,
+      0.72 + rand() * 0.36,
       color
     );
   }
@@ -605,28 +605,33 @@ export function buildMapCourtyardStyle3D(
   // ---------------------------------------------------------------------------
   // 3. Manchas vivas de grama/musgo/flores por região
   // ---------------------------------------------------------------------------
-  const patchGeo = trackGeo(new THREE.CylinderGeometry(1, 1.08, 0.035, 9, 1));
+  // Manchas de musgo/grama: montinhos baixos e arredondados, pequenos e
+  // com a cor misturada à pedra — nunca discos planos gigantes no chão.
+  const patchGeo = trackGeo(new THREE.SphereGeometry(1, isEco ? 10 : 14, 6));
+  patchGeo.scale(1, 0.14, 1);
   const patchMat = trackMat(new THREE.MeshLambertMaterial({ color: 0xffffff }));
   const patchMesh = new THREE.InstancedMesh(patchGeo, patchMat, budget.groundPatches);
   patchMesh.name = 'courtyard_vivid_ground_patches';
+  patchMesh.receiveShadow = true;
   for (let i = 0; i < budget.groundPatches; i++) {
-    const near = i % 20 < 11 ? pointNearObstacle(0.35, 2.4) : null;
+    const near = i % 20 < 14 ? pointNearObstacle(0.35, 2.2) : null;
     const point = keepOutsideCenter(near ?? randomArenaPoint(1.8), 8.1);
-    const color = i % 7 === 0
-      ? variedColor(palette.patchB, palette.accent, 0.35 + rand() * 0.4)
-      : variedColor(palette.patchA, palette.patchB);
+    const base = i % 9 === 0
+      ? variedColor(palette.patchB, palette.accent, 0.25 + rand() * 0.3, 0.62 + rand() * 0.16)
+      : variedColor(palette.patchA, palette.patchB, rand() * 0.55, 0.66 + rand() * 0.18);
+    const color = base.lerp(colorB.setHex(palette.pavingA), 0.42);
     setInstance(
       patchMesh,
       i,
       point.x,
-      0.018,
+      0.01,
       point.z,
       0,
       rand() * Math.PI * 2,
       0,
-      0.85 + rand() * 1.75,
-      1,
-      0.68 + rand() * 1.35,
+      0.5 + rand() * 0.62,
+      0.7 + rand() * 0.6,
+      0.42 + rand() * 0.5,
       color
     );
   }
@@ -635,18 +640,21 @@ export function buildMapCourtyardStyle3D(
   // ---------------------------------------------------------------------------
   // 4. Cogumelos coloridos em cachos (tronco + chapéu, 2 draw calls)
   // ---------------------------------------------------------------------------
-  const mushroomStemGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.17, 0.56, 7));
-  mushroomStemGeo.translate(0, 0.28, 0);
+  // Cogumelo pequeno de verdade: caule alto e visível, chapéu arredondado
+  // menor que o herói e brilho discreto (antes virava disco roxo gigante).
+  const mushroomStemGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.18, 0.8, 8));
+  mushroomStemGeo.translate(0, 0.4, 0);
   const mushroomCapGeo = trackGeo(
-    new THREE.SphereGeometry(0.44, isEco ? 9 : 11, 6, 0, Math.PI * 2, 0, Math.PI * 0.56)
+    new THREE.SphereGeometry(0.34, isEco ? 10 : 13, 7, 0, Math.PI * 2, 0, Math.PI * 0.58)
   );
-  mushroomCapGeo.translate(0, 0.52, 0);
+  mushroomCapGeo.scale(1, 0.8, 1);
+  mushroomCapGeo.translate(0, 0.76, 0);
   const mushroomStemMat = trackMat(new THREE.MeshLambertMaterial({ color: 0xffffff }));
   const mushroomCapMat = trackMat(
     new THREE.MeshLambertMaterial({
       color: 0xffffff,
       emissive: palette.mushroom,
-      emissiveIntensity: isEco ? 0.26 : quality === 'balanced' ? 0.4 : 0.52,
+      emissiveIntensity: isEco ? 0.07 : quality === 'balanced' ? 0.12 : 0.18,
     })
   );
   const mushroomStemMesh = new THREE.InstancedMesh(
@@ -662,19 +670,28 @@ export function buildMapCourtyardStyle3D(
   mushroomStemMesh.name = 'courtyard_mushroom_stems';
   mushroomCapMesh.name = 'courtyard_mushroom_caps';
 
-  let mushroomAnchor = keepOutsideCenter(pointNearObstacle(0.5, 2.2) ?? randomArenaPoint(2.4));
+  // Cachos encostados em obstáculos ou na faixa da borda, longe do centro
+  // e dos caminhos — enfeite de canto, como nas referências.
+  const edgeAnchor = (): { x: number; z: number } => {
+    const side = Math.floor(rand() * 4);
+    const along = (rand() * 2 - 1) * Math.max(6, halfArena - 3.2);
+    const inset = halfArena - 1.6 - rand() * 3.4;
+    if (side === 0) return { x: along, z: -inset };
+    if (side === 1) return { x: along, z: inset };
+    if (side === 2) return { x: -inset, z: along };
+    return { x: inset, z: along };
+  };
+  let mushroomAnchor = pointNearObstacle(0.5, 1.9) ?? edgeAnchor();
   for (let i = 0; i < budget.mushrooms; i++) {
     if (i % 3 === 0) {
-      mushroomAnchor = keepOutsideCenter(
-        pointNearObstacle(0.45, 2.3) ?? randomArenaPoint(2.4)
-      );
+      mushroomAnchor = pointNearObstacle(0.45, 1.9) ?? edgeAnchor();
     }
     const angle = rand() * Math.PI * 2;
-    const dist = rand() * 0.85;
+    const dist = rand() * 0.5;
     const x = clampToArena(mushroomAnchor.x + Math.cos(angle) * dist, 1);
     const z = clampToArena(mushroomAnchor.z + Math.sin(angle) * dist, 1);
-    const scale = 0.72 + rand() * 1.05;
-    const scaleY = scale * (0.82 + rand() * 0.5);
+    const scale = 0.55 + rand() * 0.45;
+    const scaleY = scale * (0.9 + rand() * 0.35);
     const rotation = rand() * Math.PI * 2;
     setInstance(
       mushroomStemMesh,
@@ -691,6 +708,8 @@ export function buildMapCourtyardStyle3D(
       variedColor(0xd8cfc0, palette.pavingB, rand() * 0.35)
     );
     const capHex = i % 5 === 0 ? palette.secondary : i % 3 === 0 ? palette.accent : palette.mushroom;
+    const capColor = variedColor(capHex, palette.mushroom, rand() * 0.45, 0.78 + rand() * 0.16)
+      .lerp(colorB.setHex(palette.pavingB), 0.3);
     setInstance(
       mushroomCapMesh,
       i,
@@ -703,7 +722,7 @@ export function buildMapCourtyardStyle3D(
       scale,
       scaleY,
       scale,
-      variedColor(capHex, palette.mushroom, rand() * 0.45)
+      capColor
     );
   }
   finishInstanced(mushroomStemMesh);

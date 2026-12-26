@@ -604,16 +604,16 @@ export function applyAntiTilingGroundShader(
   palette: BiomePalette3D | ResolvedScenePalette3D
 ): GroundFissureHandle {
   const soilCol = new THREE.Color(palette.stoneDark).multiplyScalar(0.98);
-  const trailCol = new THREE.Color(palette.stoneLight).multiplyScalar(1.38);
-  const mossCol = new THREE.Color(palette.macroTintA).multiplyScalar(1.48);
-  const deepTintCol = new THREE.Color(palette.macroTintB).multiplyScalar(1.28);
+  const trailCol = new THREE.Color(palette.stoneLight).multiplyScalar(1.1);
+  const mossCol = new THREE.Color(palette.macroTintA).multiplyScalar(1.14);
+  const deepTintCol = new THREE.Color(palette.macroTintB).multiplyScalar(1.06);
   const glowCol = new THREE.Color(palette.accentNum);
   const fissureGain = 'fissureGain' in palette ? palette.fissureGain : 1.0;
 
   // Calibrate linear HDR emissive color for purple/biome arcane ground fissures (> 0.85 bloom threshold)
   const fissureHdr = new THREE.Color(palette.crackGlow).lerp(new THREE.Color(0xffffff), 0.14);
   fissureHdr.multiplyScalar(
-    computeBloomEmissiveIntensity(fissureHdr, 1.52, 2.2, 4.8) * fissureGain
+    computeBloomEmissiveIntensity(fissureHdr, 0.8, 0.75, 1.5) * fissureGain
   );
 
   const timeUniform = { value: 0 };
@@ -713,17 +713,17 @@ export function applyAntiTilingGroundShader(
         // deformadas pelo mesmo warp orgânico para não virar grade quadrada.
         vec2 slabUv = mat2(0.86, 0.5, -0.5, 0.86) * wwp;
         vec2 slabCell = abs(fract(slabUv / 1.65) - 0.5);
-        float slabJoint = 1.0 - smoothstep(0.42, 0.5, max(slabCell.x, slabCell.y));
+        float slabJoint = 1.0 - smoothstep(0.462, 0.5, max(slabCell.x, slabCell.y));
         float slabTone = dkHash(floor(slabUv / 1.65));
 
         // Layer 1: Rich dark earth base blended with high-res micro canvas detail
         vec3 baseLayer = mix(diffuseColor.rgb * 0.84 + uSoilCol * 0.46, diffuseColor.rgb * 1.0 + uDeepTintCol * 0.3, smoothstep(0.28, 0.75, soilMask));
 
         // Layer 2: Winding weathered stone trail
-        vec3 stoneTrail = diffuseColor.rgb * 0.9 + uTrailCol * 0.62;
-        vec3 terrainCol = mix(baseLayer, stoneTrail, trailMask * 0.82);
-        terrainCol *= 0.94 + slabTone * 0.13 * trailMask;
-        terrainCol *= 1.0 - slabJoint * trailMask * 0.42;
+        vec3 stoneTrail = diffuseColor.rgb * 0.9 + uTrailCol * 0.4;
+        vec3 terrainCol = mix(baseLayer, stoneTrail, trailMask * 0.72);
+        terrainCol *= 0.97 + slabTone * 0.06 * trailMask;
+        terrainCol *= 1.0 - slabJoint * trailMask * 0.24;
 
         // Layer 3: Organic moss & twilight lichen beds along trail edges & basins
         float mossEdge = smoothstep(0.46, 0.78, mossNoise) * (1.0 - trailMask * 0.62);
@@ -731,16 +731,16 @@ export function applyAntiTilingGroundShader(
 
         // Layer 4: Sharp meandering dark cracks & deep fissures
         float crackA = dkRidged(wp * 0.22 + warp * 0.28);
-        float crackLine = smoothstep(0.86, 0.96, crackA);
-        terrainCol = mix(terrainCol, terrainCol * 0.24, crackLine * 0.82);
+        float crackLine = smoothstep(0.925, 0.985, crackA);
+        terrainCol = mix(terrainCol, terrainCol * 0.4, crackLine * 0.5);
 
-        // Subtle diffuse glow tint around fissure lips + razor-thin HDR emissive fissure core
+        // Veio arcano fino e discreto: linha estreita, sem faixa clara larga
         float centralFocus = 1.0 - smoothstep(7.0, 40.0, distCenter);
-        float arcaneVein = smoothstep(0.915, 0.985, crackA) * (0.42 + centralFocus * 0.58);
-        terrainCol += uGlowTint * arcaneVein * 0.22;
+        float arcaneVein = smoothstep(0.962, 0.996, crackA) * (0.3 + centralFocus * 0.45);
+        terrainCol += uGlowTint * arcaneVein * 0.07;
 
-        float fissurePulse = 0.84 + 0.16 * sin(uTime * 2.1 + wp.x * 0.22 - wp.y * 0.18);
-        float dkArcaneFissure = clamp(smoothstep(0.942, 0.992, crackA) * (0.55 + centralFocus * 0.45) * fissurePulse, 0.0, 1.5);
+        float fissurePulse = 0.88 + 0.12 * sin(uTime * 2.1 + wp.x * 0.22 - wp.y * 0.18);
+        float dkArcaneFissure = clamp(smoothstep(0.974, 0.998, crackA) * (0.4 + centralFocus * 0.4) * fissurePulse, 0.0, 0.55);
 
         // Subtle battlefield lighting focus (brighter combat center, deeper shadowed border)
         terrainCol *= (0.84 + centralFocus * 0.3);
@@ -764,7 +764,7 @@ export function applyAntiTilingGroundShader(
   };
   const cacheCh = 'chapterId' in palette && palette.chapterId ? palette.chapterId : 'biome';
   material.customProgramCacheKey = () =>
-    `darkoria_ground_v5_${cacheCh}_${palette.accentNum}_${palette.crackGlow}`;
+    `darkoria_ground_v6_${cacheCh}_${palette.accentNum}_${palette.crackGlow}`;
 
   return {
     update: (elapsedSec: number) => {
