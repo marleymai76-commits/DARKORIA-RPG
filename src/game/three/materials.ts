@@ -74,9 +74,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xa855f7,
     secondaryHex: '#22C55E',
     secondaryNum: 0x22c55e,
-    stoneBase: '#2b3442',
-    stoneLight: '#46536a',
-    stoneDark: '#171d29',
+    stoneBase: '#3d4a5e',
+    stoneLight: '#5d6f8a',
+    stoneDark: '#28313f',
     mortarColor: '#0d1018',
     crackGlow: '#8b5cf6',
     macroTintA: 0x2e4a3a,
@@ -95,9 +95,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xf59e0b,
     secondaryHex: '#C084FC',
     secondaryNum: 0xc084fc,
-    stoneBase: '#3a324d',
-    stoneLight: '#5a4c72',
-    stoneDark: '#241d33',
+    stoneBase: '#4e4468',
+    stoneLight: '#74648f',
+    stoneDark: '#372d4d',
     mortarColor: '#171221',
     crackGlow: '#f59e0b',
     macroTintA: 0x54402c,
@@ -116,9 +116,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x38bdf8,
     secondaryHex: '#818CF8',
     secondaryNum: 0x818cf8,
-    stoneBase: '#21334d',
-    stoneLight: '#36577c',
-    stoneDark: '#142238',
+    stoneBase: '#314a6b',
+    stoneLight: '#4a719c',
+    stoneDark: '#22344d',
     mortarColor: '#0b1524',
     crackGlow: '#38bdf8',
     macroTintA: 0x17415e,
@@ -137,9 +137,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xef4444,
     secondaryHex: '#F59E0B',
     secondaryNum: 0xf59e0b,
-    stoneBase: '#3a2230',
-    stoneLight: '#5a3547',
-    stoneDark: '#24131d',
+    stoneBase: '#513243',
+    stoneLight: '#75485e',
+    stoneDark: '#38222e',
     mortarColor: '#150a11',
     crackGlow: '#ef4444',
     macroTintA: 0x57202a,
@@ -158,9 +158,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xf97316,
     secondaryHex: '#EF4444',
     secondaryNum: 0xef4444,
-    stoneBase: '#40251e',
-    stoneLight: '#654034',
-    stoneDark: '#281512',
+    stoneBase: '#59362c',
+    stoneLight: '#855847',
+    stoneDark: '#3d2620',
     mortarColor: '#1a0d0b',
     crackGlow: '#f97316',
     macroTintA: 0x6b2a18,
@@ -179,9 +179,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x38bdf8,
     secondaryHex: '#E0F2FE',
     secondaryNum: 0xe0f2fe,
-    stoneBase: '#2b4764',
-    stoneLight: '#4a7196',
-    stoneDark: '#1a3047',
+    stoneBase: '#3e6084',
+    stoneLight: '#6390b8',
+    stoneDark: '#2a4662',
     mortarColor: '#101f30',
     crackGlow: '#7dd3fc',
     macroTintA: 0x24567e,
@@ -200,9 +200,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x9333ea,
     secondaryHex: '#C084FC',
     secondaryNum: 0xc084fc,
-    stoneBase: '#2b2145',
-    stoneLight: '#45356e',
-    stoneDark: '#1a1230',
+    stoneBase: '#3e3162',
+    stoneLight: '#5c4a8c',
+    stoneDark: '#2a2049',
     mortarColor: '#0f0a1e',
     crackGlow: '#a855f7',
     macroTintA: 0x35205c,
@@ -221,9 +221,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0x10b981,
     secondaryHex: '#34D399',
     secondaryNum: 0x34d399,
-    stoneBase: '#234034',
-    stoneLight: '#386653',
-    stoneDark: '#152a20',
+    stoneBase: '#33584a',
+    stoneLight: '#4d856c',
+    stoneDark: '#234034',
     mortarColor: '#0d1a13',
     crackGlow: '#34d399',
     macroTintA: 0x1f563b,
@@ -242,9 +242,9 @@ export const BIOME_PALETTES: Record<MapId, BiomePalette3D> = {
     accentNum: 0xf59e0b,
     secondaryHex: '#FEF3C7',
     secondaryNum: 0xfef3c7,
-    stoneBase: '#4b3d2b',
-    stoneLight: '#716044',
-    stoneDark: '#30261a',
+    stoneBase: '#66553d',
+    stoneLight: '#8f7a58',
+    stoneDark: '#473a2a',
     mortarColor: '#1e170f',
     crackGlow: '#fbbf24',
     macroTintA: 0x66502c,
@@ -717,13 +717,13 @@ export function applyAntiTilingGroundShader(
         float slabTone = dkHash(floor(slabUv / 2.7));
 
         // Layer 1: Rich dark earth base blended with high-res micro canvas detail
-        vec3 baseLayer = mix(diffuseColor.rgb * 0.84 + uSoilCol * 0.46, diffuseColor.rgb * 1.0 + uDeepTintCol * 0.3, smoothstep(0.28, 0.75, soilMask));
+        vec3 baseLayer = mix(diffuseColor.rgb * 1.04 + uSoilCol * 0.34, diffuseColor.rgb * 1.14 + uDeepTintCol * 0.26, smoothstep(0.28, 0.75, soilMask));
 
         // Layer 2: Winding weathered stone trail
-        vec3 stoneTrail = diffuseColor.rgb * 0.9 + uTrailCol * 0.4;
-        vec3 terrainCol = mix(baseLayer, stoneTrail, trailMask * 0.72);
+        vec3 stoneTrail = diffuseColor.rgb * 1.02 + uTrailCol * 0.5;
+        vec3 terrainCol = mix(baseLayer, stoneTrail, trailMask * 0.8);
         terrainCol *= 0.985 + slabTone * 0.03 * trailMask;
-        terrainCol *= 1.0 - slabJoint * trailMask * 0.09;
+        terrainCol *= 1.0 - slabJoint * trailMask * 0.06;
 
         // Layer 3: Organic moss & twilight lichen beds along trail edges & basins
         float mossEdge = smoothstep(0.46, 0.78, mossNoise) * (1.0 - trailMask * 0.62);
@@ -1092,14 +1092,14 @@ export function createProceduralTexturePack(
 
       // Deep soil shadow socket around stone
       trace(cCtx);
-      cCtx.strokeStyle = 'rgba(4, 3, 9, 0.86)';
-      cCtx.lineWidth = 5.6 * scaleFactor;
+      cCtx.strokeStyle = 'rgba(10, 8, 16, 0.38)';
+      cCtx.lineWidth = 3.2 * scaleFactor;
       cCtx.stroke();
       cCtx.fillStyle = fill;
       cCtx.fill();
 
       // Subtle bevel rim catchlight
-      cCtx.strokeStyle = 'rgba(255, 255, 255, 0.17)';
+      cCtx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
       cCtx.lineWidth = 2.0 * scaleFactor;
       cCtx.stroke();
 
@@ -1133,7 +1133,7 @@ export function createProceduralTexturePack(
     }
 
     const drawCrack = (ox: number, oy: number) => {
-      cCtx.strokeStyle = 'rgba(6, 5, 12, 0.68)';
+      cCtx.strokeStyle = 'rgba(10, 8, 16, 0.34)';
       cCtx.lineWidth = (1.3 + rand() * 1.2) * scaleFactor;
       cCtx.beginPath();
       cCtx.moveTo(points[0][0] + ox, points[0][1] + oy);

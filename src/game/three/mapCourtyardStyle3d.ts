@@ -59,8 +59,8 @@ export interface MapCourtyardStyleHandle {
 
 const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'secondary'>> = {
   cursed_forest: {
-    pavingA: 0x4b4266,
-    pavingB: 0x6b5a8f,
+    pavingA: 0x5d5478,
+    pavingB: 0x7d6fa3,
     trim: 0xd4a24a,
     patchA: 0x358a4d,
     patchB: 0x7c3aed,
@@ -68,8 +68,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x6d5a7a,
   },
   eldoria_ruins: {
-    pavingA: 0x5b4a68,
-    pavingB: 0x7d688d,
+    pavingA: 0x6e5c7d,
+    pavingB: 0x8f7ba1,
     trim: 0xd97706,
     patchA: 0x72852e,
     patchB: 0x8b5cf6,
@@ -77,8 +77,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x8a6d4f,
   },
   abyssal_cavern: {
-    pavingA: 0x2d4a68,
-    pavingB: 0x47779c,
+    pavingA: 0x3d5d7d,
+    pavingB: 0x5989ad,
     trim: 0x38bdf8,
     patchA: 0x1f7a78,
     patchB: 0x2563eb,
@@ -86,8 +86,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x4b6478,
   },
   deep_dungeon: {
-    pavingA: 0x56303e,
-    pavingB: 0x7a4658,
+    pavingA: 0x68404f,
+    pavingB: 0x8d5769,
     trim: 0xdc2626,
     patchA: 0x6d2436,
     patchB: 0x7c3aed,
@@ -95,8 +95,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x775044,
   },
   lost_volcano: {
-    pavingA: 0x5a3428,
-    pavingB: 0x83503a,
+    pavingA: 0x6e4436,
+    pavingB: 0x96634c,
     trim: 0xf97316,
     patchA: 0x8a3b1d,
     patchB: 0x5f6b2f,
@@ -104,8 +104,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x7a4a34,
   },
   frozen_valley: {
-    pavingA: 0x6f93ad,
-    pavingB: 0xa8c9dc,
+    pavingA: 0x6d90ac,
+    pavingB: 0x7498b4,
     trim: 0x60a5fa,
     patchA: 0x4d8fb8,
     patchB: 0x7dd3fc,
@@ -113,8 +113,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x7d94a8,
   },
   shadow_forest: {
-    pavingA: 0x3d2b63,
-    pavingB: 0x5f4494,
+    pavingA: 0x4e3a78,
+    pavingB: 0x7056a6,
     trim: 0xa855f7,
     patchA: 0x4c2a85,
     patchB: 0x1f7a68,
@@ -122,8 +122,8 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
     urn: 0x5c4a78,
   },
   ancestral_forest: {
-    pavingA: 0x40584a,
-    pavingB: 0x66806a,
+    pavingA: 0x506b5a,
+    pavingB: 0x78947c,
     trim: 0xd4a24a,
     patchA: 0x2e8b57,
     patchB: 0x84cc16,
@@ -132,7 +132,7 @@ const BASE_PALETTES: Record<MapId, Omit<MapCourtyardPalette, 'accent' | 'seconda
   },
   celestial_temple: {
     pavingA: 0x77684d,
-    pavingB: 0xa38a62,
+    pavingB: 0xb19872,
     trim: 0xf59e0b,
     patchA: 0x7a7a35,
     patchB: 0xd97706,
@@ -155,7 +155,7 @@ export function resolveMapCourtyardBudget(
   const base =
     quality === 'mobile_eco'
       ? {
-          pavingSlabs: 112,
+          pavingSlabs: 168,
           stonework: 112,
           groundPatches: 6,
           mushrooms: 9,
@@ -165,7 +165,7 @@ export function resolveMapCourtyardBudget(
         }
       : quality === 'balanced'
         ? {
-            pavingSlabs: 160,
+            pavingSlabs: 200,
             stonework: 144,
             groundPatches: 8,
             mushrooms: 12,
@@ -174,7 +174,7 @@ export function resolveMapCourtyardBudget(
             banners: 12,
           }
         : {
-            pavingSlabs: 216,
+            pavingSlabs: 240,
             stonework: 176,
             groundPatches: 10,
             mushrooms: 16,
@@ -350,16 +350,19 @@ export function buildMapCourtyardStyle3D(
   };
 
   // ---------------------------------------------------------------------------
-  // 1. Lajes irregulares do pátio/caminhos (juntas aparecem nos vãos)
+  // 1. Calçamento contínuo dos caminhos cardeais (grade alinhada, juntas finas)
+  //    Laje solta e clara demais virava "papel branco" na foto de 26/12:
+  //    aqui as lajes formam piso de pedra contínuo, tom médio do bioma,
+  //    sem rotação aleatória e sem clareamento para branco.
   // ---------------------------------------------------------------------------
-  const slabGeo = trackGeo(new THREE.BoxGeometry(1.34, 0.07, 1.02));
+  const slabGeo = trackGeo(new THREE.BoxGeometry(2.24, 0.09, 1.62));
   const slabMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xcfc8bc,
       bumpMap: textures.stoneBump,
-      bumpScale: 0.07,
-      roughness: 0.72,
-      metalness: 0.08,
+      bumpScale: 0.04,
+      roughness: 0.95,
+      metalness: 0,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -369,54 +372,46 @@ export function buildMapCourtyardStyle3D(
   slabMesh.name = 'courtyard_paving_slabs';
   slabMesh.receiveShadow = true;
 
-  for (let i = 0; i < budget.pavingSlabs; i++) {
-    // Só caminhos cardeais e anel ao redor do selo: nada de laje solta
-    // espalhada pelo centro (na foto virava tampa no meio da luta).
-    let x = 0;
-    let z = 0;
-    let rotationY = 0;
-
-    if (i % 10 < 6) {
-      const alongRaw = (rand() * 2 - 1) * Math.max(8, halfArena - 2.4);
-      const along = Math.abs(alongRaw) < 8.6
-        ? Math.sign(alongRaw || (rand() > 0.5 ? 1 : -1)) * (8.6 + rand() * 3)
-        : alongRaw;
-      const lateral = (rand() * 2 - 1) * 2.1;
-      if (i % 2 === 0) {
-        x = lateral;
-        z = along;
-        rotationY = Math.PI / 2;
-      } else {
-        x = along;
-        z = lateral;
+  const pathStart = 8.2;
+  const pathEnd = Math.max(pathStart + 4, halfArena - 1.6);
+  const stepsPerDirection = Math.max(6, Math.floor(budget.pavingSlabs / 12));
+  const stepAlong = (pathEnd - pathStart) / stepsPerDirection;
+  const slabScaleAlong = stepAlong / 2.32;
+  let slabIndex = 0;
+  for (let dir = 0; dir < 4 && slabIndex < budget.pavingSlabs; dir++) {
+    for (let s = 0; s < stepsPerDirection && slabIndex < budget.pavingSlabs; s++) {
+      for (let row = -1; row <= 1 && slabIndex < budget.pavingSlabs; row++) {
+        const along = pathStart + (s + 0.5) * stepAlong + (row === 0 ? 0 : stepAlong * 0.5);
+        if (along > pathEnd) continue;
+        const lateral = row * 1.7;
+        const x = dir === 0 ? along : dir === 1 ? -along : lateral;
+        const z = dir === 2 ? along : dir === 3 ? -along : lateral;
+        const rotationY = dir < 2 ? 0 : Math.PI / 2;
+        const color = variedColor(
+          palette.pavingA,
+          palette.pavingB,
+          rand(),
+          0.9 + rand() * 0.12
+        );
+        setInstance(
+          slabMesh,
+          slabIndex,
+          clampToArena(x, 1.2),
+          0.045,
+          clampToArena(z, 1.2),
+          0,
+          rotationY,
+          0,
+          slabScaleAlong,
+          1,
+          1,
+          color
+        );
+        slabIndex++;
       }
-    } else {
-      const angle = rand() * Math.PI * 2;
-      const radius = 10.4 + rand() * Math.max(4, Math.min(19, halfArena - 12));
-      x = Math.cos(angle) * radius;
-      z = Math.sin(angle) * radius;
-      rotationY = -angle;
     }
-
-    x = clampToArena(x, 1.2);
-    z = clampToArena(z, 1.2);
-    const color = variedColor(palette.pavingA, palette.pavingB, rand(), 0.94 + rand() * 0.16)
-      .lerp(colorB.setHex(0xd8d2c4), 0.22);
-    setInstance(
-      slabMesh,
-      i,
-      x,
-      0.035,
-      z,
-      0,
-      rotationY + (rand() - 0.5) * 0.14,
-      0,
-      0.88 + rand() * 0.3,
-      1,
-      0.88 + rand() * 0.3,
-      color
-    );
   }
+  slabMesh.count = slabIndex;
   finishInstanced(slabMesh);
 
   // ---------------------------------------------------------------------------

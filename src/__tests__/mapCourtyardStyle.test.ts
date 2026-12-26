@@ -139,4 +139,34 @@ describe('DARKORIA — estilo de mapa das prévias aprovadas', () => {
 
     handle.dispose();
   });
+
+  it('laje do calçamento nunca vira papel branco em nenhum bioma (foto 26/12)', () => {
+    for (const map of MAPS) {
+      const handle = buildMapCourtyardStyle3D({
+        map,
+        arenaSize: 68.75,
+        quality: 'mobile_eco',
+        seed: 777,
+        palette: { accentNum: 0xa855f7, secondaryNum: 0x34d399 },
+        textures: dummyTexturePack(),
+        obstacles: [],
+        castShadows: false,
+      });
+      const slabs = handle.group.children.find(
+        (child): child is THREE.InstancedMesh =>
+          child instanceof THREE.InstancedMesh && child.name === 'courtyard_paving_slabs'
+      )!;
+      expect(slabs.count).toBeGreaterThan(90);
+      const color = new THREE.Color();
+      const hsl = { h: 0, s: 0, l: 0 };
+      for (let i = 0; i < slabs.count; i++) {
+        slabs.getColorAt(i, color);
+        color.getHSL(hsl, THREE.SRGBColorSpace);
+        // Tom médio de pedra: nunca perto do branco, nunca preto.
+        expect(hsl.l).toBeLessThan(0.62);
+        expect(hsl.l).toBeGreaterThan(0.18);
+      }
+      handle.dispose();
+    }
+  });
 });
