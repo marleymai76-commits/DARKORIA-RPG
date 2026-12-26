@@ -454,7 +454,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
       typeof selectedUser?.profileData.playerId === 'string'
         ? selectedUser.profileData.playerId.trim()
         : '';
-    if (!targetPlayerId) {
+    if (!targetPlayerId || !selectedUser) {
       throw new Error('Este jogador ainda não tem perfil salvo para desbloquear.');
     }
     const authHdr = await getBearerHeader();
