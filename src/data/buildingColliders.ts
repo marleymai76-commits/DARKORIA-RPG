@@ -1,4 +1,5 @@
 import { capitalMarketStallLayouts, merchantStallLayouts } from './marketLayout';
+import { season2PropLayout } from './season2PropLayout';
 import type { WorldMapTile } from '../types/game';
 
 /**
@@ -138,6 +139,13 @@ export function buildBuildingColliders(
         circle: false,
       });
     }
+  }
+
+  // Props grandes decorativos da T2 (rochas, picos, árvores, obeliscos):
+  // colisão no mesmo ponto do visual, para chefe/monstro/jogador não
+  // entrar dentro da pedra. A resolução desliza pela borda, sem travar.
+  for (const prop of season2PropLayout(tile.id)) {
+    colliders.push(circle(prop.xPct, prop.yPct, prop.radiusM, ws));
   }
 
   switch (tile.id) {

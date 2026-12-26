@@ -255,7 +255,13 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
   };
 
   const isBoss = enemy.kind === 'boss';
-  const radiusM = toWorldSize(enemy.radius);
+  // Chefe territorial: silhueta de titã bípede (corpo, cabeça, braços) na
+  // cor do elemento dele, com escala contida — antes herdava o dragão do
+  // mapa gigante e a asa/bloco escuro engolia a câmera na luta.
+  const isTerritorialBoss = Boolean(enemy.isTerritorialBoss);
+  const radiusM = isTerritorialBoss
+    ? Math.min(toWorldSize(enemy.radius), 1.3)
+    : toWorldSize(enemy.radius);
   const scaleJitter = isBoss ? 1.0 : 0.92 + rand() * 0.18;
   const widthJitter = isBoss ? 1.0 : 0.94 + rand() * 0.13;
   const baseScaleX = scaleJitter * widthJitter;
@@ -310,7 +316,7 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
 
   // Shared per-rig creature PBR materials
   const mType: MonsterTypeId = enemy.monsterType ?? 'goblin';
-  const bossId: BossId = enemy.bossId ?? 'drakor';
+  const bossId: BossId = isTerritorialBoss ? 'ancient_colossus' : (enemy.bossId ?? 'drakor');
 
   const useScaleOnPrimary =
     isBoss && (bossId === 'drakor' || bossId === 'pyrox' || bossId === 'azrak' || bossId === 'infernal_guardian');
@@ -1123,7 +1129,7 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
     } else if (bossId === 'ancient_colossus' || bossId === 'thornax') {
       // ANCIENT COLOSSUS / THORNAX: Living Elder-Wood & Stone Forest Titan with Antlers & Glowing Spore Core
       const barkMat = regCore({
-        color: bossId === 'thornax' ? 0x1b3324 : 0x2c3a2b,
+        color: isTerritorialBoss ? primaryHex : bossId === 'thornax' ? 0x1b3324 : 0x2c3a2b,
         bumpMap: pbr.stoneBarkBump,
         bumpScale: 0.055,
         roughnessMap: pbr.stoneBarkRoughness,
