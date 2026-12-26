@@ -50,6 +50,7 @@ import {
   getLootRarityColor,
   MINI_BOSS_BY_MAP,
   resolveBossFightStats,
+  resolveMonsterDifficulty,
   rollEliteModifiers,
   rollNightmareStageEquipment,
   rollVillainLoot,
@@ -1983,8 +1984,15 @@ export class DarkoriaEngine {
       dynScale.damageMult;
     const timeScale = 1 + (this.elapsedSec / Math.max(1, this.totalDurationSec)) * 0.9;
     const catMeta = ENEMY_CATEGORY_META.elite;
-    const hp = Math.round(def.hp * difficultyMult * timeScale * catMeta.hpMult);
-    const dmg = Math.round(def.damage * dmgMult * catMeta.damageMult);
+    const monsterDiff = resolveMonsterDifficulty({
+      heroEffectivePower: this.heroEffectivePower,
+      category: 'elite',
+    });
+    const hp = Math.round(def.hp * difficultyMult * timeScale * catMeta.hpMult * monsterDiff.hpMult);
+    const dmg = Math.min(
+      Math.round(def.damage * dmgMult * catMeta.damageMult * monsterDiff.damageMult),
+      Math.max(8, Math.round(this.player.maxHp * monsterDiff.damageCapRatio))
+    );
     const modifiers = rollEliteModifiers(Math.min(3, dynScale.maxModifiers));
 
     const elite: EnemyEntity = {
@@ -2008,8 +2016,8 @@ export class DarkoriaEngine {
       hp,
       maxHp: hp,
       damage: dmg,
-      speed: Math.round(def.speed * 1.1),
-      xpValue: Math.round(def.xpValue * catMeta.xpMult),
+      speed: Math.round(def.speed * 1.1 * monsterDiff.speedMult),
+      xpValue: Math.round(def.xpValue * catMeta.xpMult * monsterDiff.xpMult),
       facingAngle: 0,
       walkPhase: 0,
       hitFlashTimer: 0,
@@ -5561,8 +5569,19 @@ export class DarkoriaEngine {
       : 0;
     const modifiers = shouldPromoteElite ? rollEliteModifiers(modCount) : [];
 
-    const hp = Math.round(def.hp * difficultyMult * timeScale * catMeta.hpMult);
-    const dmg = Math.round(def.damage * dmgDiffMult * (0.9 + timeScale * 0.25) * catMeta.damageMult);
+    const monsterDiff = resolveMonsterDifficulty({
+      heroEffectivePower: this.heroEffectivePower,
+      category: shouldPromoteElite ? 'elite' : 'comum',
+    });
+    const hp = Math.round(
+      def.hp * difficultyMult * timeScale * catMeta.hpMult * monsterDiff.hpMult
+    );
+    const dmg = Math.min(
+      Math.round(
+        def.damage * dmgDiffMult * (0.9 + timeScale * 0.25) * catMeta.damageMult * monsterDiff.damageMult
+      ),
+      Math.max(8, Math.round(this.player.maxHp * monsterDiff.damageCapRatio))
+    );
 
     const entity: EnemyEntity = {
       id: this.nextEntityId++,
@@ -5583,9 +5602,9 @@ export class DarkoriaEngine {
       hp,
       maxHp: hp,
       damage: dmg,
-      speed: def.speed,
-      // Balanced per-kill XP against ~2x swarm density so clearing hordes stays rewarding without breaking progression
-      xpValue: Math.max(1, Math.round(def.xpValue * catMeta.xpMult * 0.72)),
+      speed: Math.round(def.speed * monsterDiff.speedMult),
+      // XP acompanha a dificuldade maior dos monstros (2026-12-26)
+      xpValue: Math.max(1, Math.round(def.xpValue * catMeta.xpMult * 0.72 * monsterDiff.xpMult)),
       facingAngle: 0,
       walkPhase: Math.random() * Math.PI * 2,
       hitFlashTimer: 0,
@@ -7820,13 +7839,18 @@ export class DarkoriaEngine {
     });
 
     const def = enemy.monsterType ? MONSTER_MAP[enemy.monsterType] : null;
-    if (Math.random() < (def?.coinDropChance ?? 0.35) * invasionBonus) {
+    const monsterCoinMult =
+      enemy.enemyCategory === 'comum' || enemy.enemyCategory === 'elite' ? 1.6 : 1;
+    if (
+      Math.random() <
+      Math.min(0.85, (def?.coinDropChance ?? 0.35) * invasionBonus * (monsterCoinMult > 1 ? 1.25 : 1))
+    ) {
       this.pickups.push({
         id: this.nextEntityId++,
         kind: 'coin',
         x: enemy.x + (Math.random() - 0.5) * 26,
         y: enemy.y + (Math.random() - 0.5) * 26,
-        value: Math.round((4 + Math.random() * 5) * invasionBonus * seasonalGoldMult),
+        value: Math.round((4 + Math.random() * 5) * invasionBonus * seasonalGoldMult * monsterCoinMult),
         bobPhase: Math.random() * Math.PI * 2,
         magnetized: false,
       });
