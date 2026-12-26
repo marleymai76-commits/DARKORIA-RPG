@@ -6,8 +6,10 @@ import {
   MonumentKind,
   WorldMapArtSpec,
 } from '../../data/worldMapArt';
+import { merchantStallLayouts } from '../../data/marketLayout';
 import type { WorldMapTile } from '../../types/game';
-import { ProceduralTexturePack, toWorldSize } from './materials';
+import { buildMarketStalls3D } from './marketStall3d';
+import { ProceduralTexturePack, toWorldSize, toWorldX, toWorldZ } from './materials';
 
 export interface MapLandmarks3DHandle {
   group: THREE.Group;
@@ -245,6 +247,25 @@ export function buildMapLandmarks3D(
     prop.position.set(px, 0, pz);
     prop.rotation.y = rand() * Math.PI * 2;
     group.add(prop);
+  }
+
+  // ------------------------------------------------------------------
+  // 3B. BARRACAS DE MERCADO junto do NPC mercador (ex.: Eldrin na Bastilha)
+  // ------------------------------------------------------------------
+  for (const npc of worldTile.npcs ?? []) {
+    if (npc.role !== 'mercador') continue;
+    const npcX = npc.xPct * worldSize;
+    const npcY = npc.yPct * worldSize;
+    const stalls = buildMarketStalls3D(
+      merchantStallLayouts().map((layout) => ({
+        x: toWorldX(npcX + layout.dxPx, worldSize),
+        z: toWorldZ(npcY + layout.dyPx, worldSize),
+        rotationY: layout.rotationY,
+        variant: layout.variant,
+      })),
+      { eco: isMobileEco, castShadows: !isMobileEco, regGeo, regMat }
+    );
+    group.add(stalls);
   }
 
   // ------------------------------------------------------------------

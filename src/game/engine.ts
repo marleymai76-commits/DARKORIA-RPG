@@ -21,6 +21,11 @@ import {
   isDragonMountUnlocked,
   MountAreaRules,
 } from '../data/dragonMount';
+import {
+  buildBuildingColliders,
+  BuildingCollider,
+  resolveBuildingCollider,
+} from '../data/buildingColliders';
 import { BIOME_MONSTER_POOLS, BOSS_MAP, MONSTER_MAP, MONSTERS } from '../data/enemies';
 import { EVOLUTIONS } from '../data/evolutions';
 import { ENCHANTMENT_COLORS } from '../data/equipment';
@@ -573,6 +578,8 @@ export class DarkoriaEngine {
 
   public player: PlayerEntity;
   public obstacles: Obstacle[] = [];
+  /** Paredes/torres/barracas: ninguém atravessa construção. */
+  public buildingColliders: BuildingCollider[] = [];
   public enemies: EnemyEntity[] = [];
   public projectiles: ProjectileEntity[] = [];
   public pickups: PickupEntity[] = [];
@@ -2378,6 +2385,7 @@ export class DarkoriaEngine {
   }
 
   private generateObstacles(): void {
+    this.buildingColliders = buildBuildingColliders(this.openWorldTile, this.worldSize);
     const center = this.worldSize / 2;
     const isLargeS2 = this.worldSize > 3000;
     const isSeason2 = Boolean(this.openWorldTile && isSeason2TileId(this.openWorldTile.id));
@@ -2458,6 +2466,12 @@ export class DarkoriaEngine {
         }
       }
       if (overlaps) continue;
+
+      // Pedra/árvore aleatória nunca nasce dentro de construção ou barraca.
+      const probe = { x, y, radius: radius + 70 };
+      if (this.buildingColliders.some((c) => resolveBuildingCollider({ ...probe }, c))) {
+        continue;
+      }
 
       this.obstacles.push({
         x,
@@ -3904,6 +3918,11 @@ export class DarkoriaEngine {
           entity.x += (dx / dist) * push;
           entity.y += (dy / dist) * push;
         }
+      }
+
+      // Construções altas também barram o voo (castelo, torres, barracas).
+      for (const collider of this.buildingColliders) {
+        resolveBuildingCollider(entity, collider);
       }
     }
   }
@@ -8407,6 +8426,11 @@ export class DarkoriaEngine {
           entity.x += (dx / dist) * push;
           entity.y += (dy / dist) * push;
         }
+      }
+
+      // Construções (castelo, torres, hospedaria, barracas): parede é parede.
+      for (const collider of this.buildingColliders) {
+        resolveBuildingCollider(entity, collider);
       }
     }
     if (entity.x < pad) entity.x = pad;
