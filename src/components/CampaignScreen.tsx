@@ -207,6 +207,27 @@ export function CampaignScreen({
           </div>
         </div>
 
+        {/* Continuar a jornada: direto para onde o jogador parou */}
+        {onStartCampaignStage && (
+          <div className="max-w-6xl mx-auto mt-3">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playEpicStart();
+                onStartCampaignStage(nextStage.id, selectedDifficulty);
+              }}
+              className="w-full min-h-[52px] px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-400 hover:brightness-110 text-[#0B0812] font-display font-extrabold text-sm sm:text-base tracking-wider flex items-center justify-center gap-2.5 cursor-pointer shadow-[0_0_26px_rgba(245,158,11,0.35)]"
+            >
+              <Play className="w-5 h-5 fill-current shrink-0" />
+              <span className="truncate">
+                {narrative.azrakDefeated
+                  ? 'CONTINUAR A JORNADA · CONFRONTO FINAL'
+                  : `CONTINUAR A JORNADA · ${nextStage.name.toUpperCase()}`}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Mode Switch Tabs */}
         <div className="max-w-6xl mx-auto mt-3 flex flex-wrap items-center gap-2">
           <button
@@ -350,8 +371,8 @@ export function CampaignScreen({
                         <Play className="w-4 h-4 fill-current" />
                         <span>
                           {narrative.azrakDefeated
-                            ? 'REJOGAR CONFRONTO FINAL'
-                            : `CONTINUAR CAMPANHA · ${nextStage.name.toUpperCase()}`}
+                            ? 'CONTINUAR A JORNADA · CONFRONTO FINAL'
+                            : `CONTINUAR A JORNADA · ${nextStage.name.toUpperCase()}`}
                         </span>
                       </button>
                     )}
