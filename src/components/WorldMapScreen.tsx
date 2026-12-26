@@ -22,6 +22,7 @@ import {
   evaluateSeason2Unlock,
   SEASON2_CONTENT_SUMMARY,
   SEASON2_LOCK_MESSAGE,
+  withSeason2AdminTestAccess,
 } from '../data/season2Progression';
 import {
   SEASON2_CONTINENT_ID,
@@ -45,6 +46,7 @@ const DRAGON_REGION_BIOMES: Record<DragonId, WorldBiomeId[]> = {
 
 interface WorldMapScreenProps {
   profile: PlayerProfile;
+  isAdmin?: boolean;
   onStartRegionExpedition: (regionId: CampaignRegionId) => void;
   onEnterSeason2Territory?: (territoryNumber: number) => void;
   onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
@@ -54,6 +56,7 @@ interface WorldMapScreenProps {
 
 export function WorldMapScreen({
   profile,
+  isAdmin = false,
   onStartRegionExpedition,
   onEnterSeason2Territory,
   onSelectSeasonalEvent,
@@ -83,8 +86,12 @@ export function WorldMapScreen({
     [profile.season2]
   );
   const s2Access = useMemo(
-    () => evaluateSeason2Unlock(profile.campaign.narrative, profile.season2),
-    [profile.campaign.narrative, profile.season2]
+    () =>
+      withSeason2AdminTestAccess(
+        evaluateSeason2Unlock(profile.campaign.narrative, profile.season2),
+        isAdmin
+      ),
+    [profile.campaign.narrative, profile.season2, isAdmin]
   );
   const selectedS2Tile = useMemo(
     () => getSeason2TileById(selectedS2Id) ?? getSeason2TileById('s2_06'),

@@ -23,6 +23,8 @@ export interface Season2UnlockEvaluation {
   missingObjectives: string[];
   permanentlyUnlockedAt: number | null;
   message: string;
+  /** Acesso temporário de teste do administrador; não conclui a Temporada 1. */
+  adminTestAccess?: boolean;
 }
 
 /**
@@ -98,6 +100,26 @@ export function evaluateSeason2Unlock(
     missingObjectives,
     permanentlyUnlockedAt: officialCompletion ? candidateTimestamp : null,
     message: unlocked ? 'Segunda Temporada desbloqueada na sua conta.' : SEASON2_LOCK_MESSAGE,
+  };
+}
+
+/**
+ * Libera a entrada para teste somente quando o chamador já verificou que a
+ * conta é administradora (servidor DARKORIA_ADMIN_EMAILS ou admins/{uid}).
+ * Não altera o progresso oficial: season1Completed continua falso e nenhum
+ * timestamp permanente é criado para quem ainda não concluiu a Temporada 1.
+ */
+export function withSeason2AdminTestAccess(
+  access: Season2UnlockEvaluation,
+  isAdminVerified: boolean
+): Season2UnlockEvaluation {
+  if (access.unlocked || !isAdminVerified) return access;
+  return {
+    ...access,
+    unlocked: true,
+    adminTestAccess: true,
+    permanentlyUnlockedAt: null,
+    message: 'Acesso de teste liberado para administrador.',
   };
 }
 

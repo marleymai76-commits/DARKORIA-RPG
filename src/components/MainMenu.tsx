@@ -49,7 +49,11 @@ import {
   getClaimableAchievementsCount,
   getEquippedTitle,
 } from '../data/progression';
-import { evaluateSeason2Unlock, SEASON2_LOCK_MESSAGE } from '../data/season2Progression';
+import {
+  evaluateSeason2Unlock,
+  SEASON2_LOCK_MESSAGE,
+  withSeason2AdminTestAccess,
+} from '../data/season2Progression';
 import { resolveHeroVisualLoadout } from '../data/heroVisualLoadout';
 import { audioEngine } from '../services/audio';
 import type { CloudSyncStatus } from '../services/firebaseLazy';
@@ -1146,7 +1150,10 @@ export function MainMenu({
           </button>
 
           {(() => {
-            const s2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
+            const s2Access = withSeason2AdminTestAccess(
+              evaluateSeason2Unlock(profile.campaign.narrative, profile.season2),
+              isAdmin
+            );
             return (
               <button
                 type="button"
@@ -1156,9 +1163,11 @@ export function MainMenu({
                   s2Access.unlocked ? 'darkoria-ref-rim-gold text-amber-200' : 'text-amber-100/90'
                 }`}
                 title={
-                  s2Access.unlocked
-                    ? LOBBY_I18N_PT_PT['lobby.right.season2'].tooltip
-                    : `${SEASON2_LOCK_MESSAGE} (${s2Access.completedStageCount}/${s2Access.totalRequiredStages})`
+                  s2Access.adminTestAccess
+                    ? 'Acesso de teste liberado para administrador'
+                    : s2Access.unlocked
+                        ? LOBBY_I18N_PT_PT['lobby.right.season2'].tooltip
+                        : `${SEASON2_LOCK_MESSAGE} (${s2Access.completedStageCount}/${s2Access.totalRequiredStages})`
                 }
                 aria-label={LOBBY_I18N_PT_PT['lobby.right.season2'].ariaLabel}
               >

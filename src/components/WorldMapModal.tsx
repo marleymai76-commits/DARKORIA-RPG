@@ -19,6 +19,7 @@ import {
 import {
   evaluateSeason2Unlock,
   SEASON2_LOCK_MESSAGE,
+  withSeason2AdminTestAccess,
 } from '../data/season2Progression';
 import {
   getSeason2TileById,
@@ -61,6 +62,7 @@ interface WorldMapModalProps {
   season2State?: Season2PlayerState | null;
   narrativeCampaign?: NarrativeCampaignState | null;
   currentTileId?: string | null;
+  isAdmin?: boolean;
 }
 
 const GRID_ROWS = (() => {
@@ -92,10 +94,15 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   season2State,
   narrativeCampaign,
   currentTileId,
+  isAdmin = false,
 }) => {
   const s2Access = useMemo(
-    () => evaluateSeason2Unlock(narrativeCampaign, season2State),
-    [narrativeCampaign, season2State]
+    () =>
+      withSeason2AdminTestAccess(
+        evaluateSeason2Unlock(narrativeCampaign, season2State),
+        isAdmin
+      ),
+    [narrativeCampaign, season2State, isAdmin]
   );
   const isCurrentlySeason2 =
     Boolean(currentTileId?.startsWith('s2_')) ||
