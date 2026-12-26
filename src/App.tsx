@@ -21,6 +21,7 @@ import {
 import { Crown, Sparkles, X } from 'lucide-react';
 import {
   evaluateSeason2Unlock,
+  withSeason2AdminTestAccess,
   SEASON2_UNLOCK_NOTIFICATION_BODY,
   SEASON2_UNLOCK_NOTIFICATION_TITLE,
   type Season2UnlockEvaluation,
@@ -383,6 +384,7 @@ export default function App() {
   } = useGlobalSeasonalEvents(profile.playerId);
 
   const latestProfileRef = useRef<PlayerProfile>(profile);
+  const isAdminVerifiedRef = useRef(false);
   const firebaseUserRef = useRef<User | null>(firebaseUser);
   const activeGuildIdRef = useRef<string>(activeGuildId);
   const activeGuildTagRef = useRef<string>(activeGuildTag);
@@ -966,7 +968,10 @@ export default function App() {
               ...prevS2,
               season1CompletedAt: s2Eval.permanentlyUnlockedAt,
               season2Unlocked: s2Eval.unlocked,
-              activeContinent: s2Eval.unlocked ? prevS2.activeContinent : 'darkoria_classic',
+              activeContinent:
+                s2Eval.unlocked || isAdminVerifiedRef.current
+                  ? prevS2.activeContinent
+                  : 'darkoria_classic',
             },
           };
         });
@@ -1172,7 +1177,8 @@ export default function App() {
     setOpenWorldSessionTransfer(null);
 
     if (desiredContinent === 'despertar_dos_ceus') {
-      const localS2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
+      const officialS2Access = evaluateSeason2Unlock(profile.campaign.narrative, profile.season2);
+      const localS2Access = withSeason2AdminTestAccess(officialS2Access, isAdminVerified);
       if (!localS2Access.unlocked) {
         setOpenWorldActive(false);
         setSeason2LockAccessOverride(localS2Access);
@@ -1196,13 +1202,14 @@ export default function App() {
             currentTerritoryNumber: targetS2Tile.territoryNumber ?? 6,
             discoveredTerritories: Array.from(discovered),
             unlockedZaaps: Array.from(zaaps),
-            season2Unlocked: true,
-            season1CompletedAt: localS2Access.permanentlyUnlockedAt ?? s2.season1CompletedAt ?? Date.now(),
+            // Teste de admin não marca a Temporada 1 como concluída.
+            season2Unlocked: officialS2Access.unlocked,
+            season1CompletedAt: officialS2Access.permanentlyUnlockedAt ?? null,
           },
         };
       });
       void campaignApiService
-        .requestEnterSeason2(profile.playerId, s2Num, profile.campaign.narrative)
+        .requestEnterSeason2(profile.playerId, s2Num, profile.campaign.narrative, isAdminVerified)
         .then((accessRes) => {
           if (!accessRes.allowed) {
             setOpenWorldActive(false);
@@ -1277,9 +1284,12 @@ export default function App() {
     const nextTile = explicitTargetTile ?? getWorldTileByCoords(nextCoords.x, nextCoords.y);
     if (!nextTile || nextTile.prototypePlayable === false) return;
     if (isSeason2TileId(nextTile.id)) {
-      const s2Access = evaluateSeason2Unlock(
-        latestProfileRef.current.campaign.narrative,
-        latestProfileRef.current.season2
+      const s2Access = withSeason2AdminTestAccess(
+        evaluateSeason2Unlock(
+          latestProfileRef.current.campaign.narrative,
+          latestProfileRef.current.season2
+        ),
+        isAdminVerifiedRef.current
       );
       if (!s2Access.unlocked) {
         setSeason2LockAccessOverride(s2Access);
@@ -1341,9 +1351,12 @@ export default function App() {
   ) => {
     if (tile.prototypePlayable === false) return;
     if (isSeason2TileId(tile.id)) {
-      const s2Access = evaluateSeason2Unlock(
-        latestProfileRef.current.campaign.narrative,
-        latestProfileRef.current.season2
+      const s2Access = withSeason2AdminTestAccess(
+        evaluateSeason2Unlock(
+          latestProfileRef.current.campaign.narrative,
+          latestProfileRef.current.season2
+        ),
+        isAdminVerifiedRef.current
       );
       if (!s2Access.unlocked) {
         setSeason2LockAccessOverride(s2Access);
@@ -5727,6 +5740,7 @@ export default function App() {
     void (async () => {
       const ok = await checkIsAdminVerified(firebaseUser);
       if (!active) return;
+      isAdminVerifiedRef.current = ok;
       setIsAdminVerified(ok);
       if (!ok) setAdminModalOpen(false);
     })();
@@ -5835,6 +5849,7 @@ export default function App() {
       {screen === 'world_map' && (
         <WorldMapScreen
           profile={profile}
+          isAdmin={isAdminVerified}
           onStartRegionExpedition={handleStartRegionExpedition}
           onEnterSeason2Territory={(territoryNumber) =>
             handleStartOpenWorld('despertar_dos_ceus', territoryNumber)
@@ -5976,6 +5991,7 @@ export default function App() {
           matchKey={matchKey}
           activeMultiplayerMatch={activeMultiplayerMatch}
           activeGuildTag={activeGuildTag}
+          isAdmin={isAdminVerified}
           campaignStageConfig={activeCampaignStageConfig}
           openWorldTile={
             openWorldActive

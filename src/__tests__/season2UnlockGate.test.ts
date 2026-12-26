@@ -16,6 +16,7 @@ import {
   SEASON2_NEW_CHARACTERS,
   SEASON2_SIDE_STAGES,
   SEASON2_UNIQUE_MONSTERS,
+  withSeason2AdminTestAccess,
 } from '../data/season2Progression';
 import { SEASON2_WORLD_TILES } from '../data/season2World';
 import { WORLD_MAP_TILES } from '../data/worldMap';
@@ -190,6 +191,21 @@ describe('DARKORIA — Progressão Obrigatória Entre Temporadas (T1 → T2)', (
     expect(completedProfile.crystals).toBe(450);
     expect(completedProfile.campaign.dragons.ignar.unlocked).toBe(true);
     expect(WORLD_MAP_TILES.length).toBe(49);
+  });
+
+  it('admin verificado testa a T2 sem concluir a T1; jogador comum continua bloqueado', () => {
+    const locked = evaluateSeason2Unlock(createDefaultNarrativeCampaignState());
+    const common = withSeason2AdminTestAccess(locked, false);
+    expect(common.unlocked).toBe(false);
+    expect(common.adminTestAccess).toBeUndefined();
+
+    const admin = withSeason2AdminTestAccess(locked, true);
+    expect(admin.unlocked).toBe(true);
+    expect(admin.adminTestAccess).toBe(true);
+    // Não finge conclusão oficial nem cria desbloqueio permanente.
+    expect(admin.season1Completed).toBe(false);
+    expect(admin.permanentlyUnlockedAt).toBeNull();
+    expect(admin.completedStageCount).toBe(0);
   });
 
   it('garante estrutura da Temporada 2: 3x monstros únicos, 3x fases secundárias e zero ovos/dragões', () => {

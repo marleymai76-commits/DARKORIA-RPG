@@ -242,25 +242,22 @@ export function createAdminController(deps: AdminRouteDeps) {
     }
   }
 
-  async function requireAdmin(
-    req: Request,
-    res: Response
-  ): Promise<{ uid: string; email: string } | null> {
+  async function authenticateAdmin(
+    req: Request
+  ): Promise<
+    | { ok: true; admin: { uid: string; email: string } }
+    | { ok: false; status: number; error: string; message: string }
+  > {
+    const dedicated = String(req.headers['x-darkoria-firebase-id-token'] || '').trim();
     const authHeader = String(req.headers.authorization || '');
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = dedicated || (authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
     if (!token) {
-      res.status(401).json({ ok: false, error: 'missing_token', message: 'Token de administrador ausente.' });
-      return null;
+      return { ok: false, status: 401, error: 'missing_token', message: 'Token de administrador ausente.' };
     }
 
     const decoded = await deps.verifyFirebaseIdToken(token);
     if (!decoded || !decoded.emailVerified || !decoded.email) {
-      res.status(403).json({
-        ok: false,
-        error: 'forbidden',
-        message: 'Acesso negado: conta não verificada.',
-      });
-      return null;
+      return { ok: false, status: 403, error: 'forbidden', message: 'Acesso negado: conta não verificada.' };
     }
 
     const normalizedEmail = decoded.email.trim().toLowerCase();
@@ -272,15 +269,33 @@ export function createAdminController(deps: AdminRouteDeps) {
     }
 
     if (!authorized) {
-      res.status(403).json({
+      return {
         ok: false,
+        status: 403,
         error: 'not_admin',
         message: 'Acesso restrito exclusivamente ao administrador.',
-      });
-      return null;
+      };
     }
 
-    return { uid: decoded.uid, email: normalizedEmail };
+    return { ok: true, admin: { uid: decoded.uid, email: normalizedEmail } };
+  }
+
+  async function requireAdmin(
+    req: Request,
+    res: Response
+  ): Promise<{ uid: string; email: string } | null> {
+    const result = await authenticateAdmin(req);
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, error: result.error, message: result.message });
+      return null;
+    }
+    return result.admin;
+  }
+
+  /** True somente para admin verificado no servidor (sem expor e-mail). */
+  async function isAdminRequest(req: Request): Promise<boolean> {
+    const result = await authenticateAdmin(req);
+    return result.ok;
   }
 
   function addDirectoryToArchive(archive: Archiver, absDir: string, relBase: string): void {
@@ -566,6 +581,7 @@ export function createAdminController(deps: AdminRouteDeps) {
 
   return {
     mountRoutes,
+    isAdminRequest,
     isPlayerBanned,
     isPlayerMuted,
     recordAudit,

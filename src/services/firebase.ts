@@ -1473,21 +1473,28 @@ export async function checkIsAdminVerified(user: User | null): Promise<boolean> 
   if (!user || !user.emailVerified || !user.email) return false;
   // 1) Servidor é a autoridade: ele confere DARKORIA_ADMIN_EMAILS.
   if (isBackendConfigured()) {
-    try {
-      const idToken = await user.getIdToken();
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
+    // O servidor gratuito dorme e pode levar ~1 min para acordar. Tenta de
+    // novo só em falha de rede/timeout; resposta HTTP (ex.: 403) encerra.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
-        const res = await fetch(apiUrl('/api/admin/me'), {
-          headers: { Authorization: `Bearer ${idToken}` },
-          signal: controller.signal,
-        });
-        if (res.ok) return true;
-      } finally {
-        clearTimeout(timer);
+        const idToken = await user.getIdToken();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const res = await fetch(apiUrl('/api/admin/me'), {
+            headers: { Authorization: `Bearer ${idToken}` },
+            signal: controller.signal,
+          });
+          if (res.ok) return true;
+          break;
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        if (attempt < 7) {
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+        }
       }
-    } catch {
-      // servidor dormindo/offline: cai para o documento no Firestore
     }
   }
   // 2) Documento admins/{uid} criado manualmente no Firebase.

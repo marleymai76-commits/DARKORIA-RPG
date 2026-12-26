@@ -11,6 +11,7 @@ import {
 import {
   evaluateSeason2Unlock,
   SEASON2_LOCK_MESSAGE,
+  withSeason2AdminTestAccess,
   type Season2UnlockEvaluation,
 } from '../data/season2Progression';
 import {
@@ -19,7 +20,7 @@ import {
   DragonId,
   NarrativeCampaignState,
 } from '../types/game';
-import { getAuthHeaders } from './clientAuth';
+import { getAuthHeaders, getFirebaseIdToken } from './clientAuth';
 import type { ServerWalletBalances } from './economyApi';
 
 export interface CampaignStartSessionResponse {
@@ -66,6 +67,7 @@ export interface Season2AccessResponse {
   message?: string;
   error?: string;
   offlineFallback?: boolean;
+  adminTestAccess?: boolean;
 }
 
 class CampaignApiService {
@@ -269,14 +271,24 @@ class CampaignApiService {
 
   public async checkSeason2Access(
     playerId: string,
-    localNarrative?: NarrativeCampaignState | null
+    localNarrative?: NarrativeCampaignState | null,
+    isAdminVerified = false
   ): Promise<Season2AccessResponse> {
-    const localEval = evaluateSeason2Unlock(localNarrative);
+    const localEval = withSeason2AdminTestAccess(
+      evaluateSeason2Unlock(localNarrative),
+      isAdminVerified
+    );
     try {
       const authHeaders = await getAuthHeaders(playerId);
+      const firebaseIdToken = isAdminVerified ? await getFirebaseIdToken() : null;
       const res = await fetch(apiUrl(`/api/season2/access/${encodeURIComponent(playerId)}`), {
         method: 'GET',
-        headers: { ...authHeaders },
+        headers: {
+          ...authHeaders,
+          ...(firebaseIdToken
+            ? { 'x-darkoria-firebase-id-token': firebaseIdToken }
+            : {}),
+        },
       });
       if (res.ok) {
         const data = (await res.json()) as {
@@ -285,10 +297,14 @@ class CampaignApiService {
           access?: Season2UnlockEvaluation;
         };
         if (data.access) {
+          const adminTestAccess = Boolean(
+            (data as { adminTestAccess?: boolean }).adminTestAccess
+          );
           return {
             ok: Boolean(data.ok),
-            allowed: Boolean(data.allowed && data.access.unlocked),
-            access: data.access,
+            allowed: Boolean(data.allowed && (data.access.unlocked || adminTestAccess)),
+            access: withSeason2AdminTestAccess(data.access, adminTestAccess),
+            adminTestAccess,
           };
         }
       }
@@ -321,9 +337,13 @@ class CampaignApiService {
   public async requestEnterSeason2(
     playerId: string,
     territoryNumber = 6,
-    localNarrative?: NarrativeCampaignState | null
+    localNarrative?: NarrativeCampaignState | null,
+    isAdminVerified = false
   ): Promise<Season2AccessResponse> {
-    const localEval = evaluateSeason2Unlock(localNarrative);
+    const localEval = withSeason2AdminTestAccess(
+      evaluateSeason2Unlock(localNarrative),
+      isAdminVerified
+    );
     if (!localEval.unlocked) {
       return {
         ok: false,
@@ -337,9 +357,16 @@ class CampaignApiService {
     try {
       await this.hydrateServerProgress(playerId, localNarrative ?? undefined);
       const authHeaders = await getAuthHeaders(playerId);
+      const firebaseIdToken = isAdminVerified ? await getFirebaseIdToken() : null;
       const res = await fetch(apiUrl('/api/season2/enter'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+          ...(firebaseIdToken
+            ? { 'x-darkoria-firebase-id-token': firebaseIdToken }
+            : {}),
+        },
         body: JSON.stringify({ playerId, territoryNumber }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -349,13 +376,21 @@ class CampaignApiService {
         territoryNumber?: number;
         message?: string;
         error?: string;
+        adminTestAccess?: boolean;
       };
-      if (res.ok && data.ok && data.allowed && data.access?.unlocked) {
+      if (
+        res.ok &&
+        data.ok &&
+        data.allowed &&
+        data.access &&
+        (data.access.unlocked || data.adminTestAccess)
+      ) {
         return {
           ok: true,
           allowed: true,
-          access: data.access,
+          access: withSeason2AdminTestAccess(data.access, Boolean(data.adminTestAccess)),
           territoryNumber: data.territoryNumber ?? territoryNumber,
+          adminTestAccess: Boolean(data.adminTestAccess),
         };
       }
       if (res.status === 403) {
@@ -378,6 +413,7 @@ class CampaignApiService {
       territoryNumber,
       message: localEval.unlocked ? undefined : SEASON2_LOCK_MESSAGE,
       offlineFallback: true,
+      adminTestAccess: Boolean(localEval.adminTestAccess),
     };
   }
 

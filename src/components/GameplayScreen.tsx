@@ -100,6 +100,7 @@ interface GameplayScreenProps {
   matchKey: number;
   activeMultiplayerMatch?: ActiveMultiplayerMatch | null;
   activeGuildTag?: string;
+  isAdmin?: boolean;
   campaignStageConfig?: {
     stageId: string;
     difficulty: CampaignDifficulty;
@@ -160,6 +161,7 @@ export function GameplayScreen({
   matchKey,
   activeMultiplayerMatch = null,
   activeGuildTag = '',
+  isAdmin = false,
   campaignStageConfig = null,
   onMatchFinished,
   onEggDiscoveredImmediate,
@@ -3310,6 +3312,7 @@ export function GameplayScreen({
             season2State={profile.season2}
             narrativeCampaign={profile.campaign.narrative}
             currentTileId={openWorldTile?.id ?? null}
+            isAdmin={isAdmin}
             onTeleportZaap={(tile) => {
               const target =
                 getWorldTileById(tile.id) ??

@@ -4800,7 +4800,7 @@ async function startServer() {
   });
 
   // Authoritative Season 2 sequential access check & entry gate
-  app.get('/api/season2/access/:playerId', (req, res) => {
+  app.get('/api/season2/access/:playerId', async (req, res) => {
     const playerId = req.params.playerId;
     if (!isValidPlayerId(playerId)) {
       res.status(400).json({ ok: false, error: 'invalid_player_id' });
@@ -4809,17 +4809,22 @@ async function startServer() {
     if (!requireAccountSession(req, res, playerId)) return;
     const state = getOrCreateCampaignLedger(playerId);
     const access = evaluateSeason2Unlock(state);
+    // Dono/admin verificado no servidor pode testar sem concluir a T1.
+    const adminTestAccess = !access.unlocked && (await adminController.isAdminRequest(req));
     res.json({
       ok: true,
       playerId,
-      allowed: access.unlocked,
+      allowed: access.unlocked || adminTestAccess,
       unlocked: access.unlocked,
+      adminTestAccess,
       access,
-      message: access.message,
+      message: adminTestAccess
+        ? 'Acesso de teste liberado para administrador.'
+        : access.message,
     });
   });
 
-  app.post('/api/season2/enter', (req, res) => {
+  app.post('/api/season2/enter', async (req, res) => {
     const { playerId, territoryNumber } = req.body ?? {};
     if (!isValidPlayerId(playerId)) {
       res.status(400).json({ ok: false, error: 'invalid_player_id' });
@@ -4828,7 +4833,8 @@ async function startServer() {
     if (!requireAccountSession(req, res, playerId)) return;
     const state = getOrCreateCampaignLedger(playerId);
     const access = evaluateSeason2Unlock(state);
-    if (!access.unlocked) {
+    const adminTestAccess = !access.unlocked && (await adminController.isAdminRequest(req));
+    if (!access.unlocked && !adminTestAccess) {
       res.status(403).json({
         ok: false,
         allowed: false,
@@ -4844,7 +4850,8 @@ async function startServer() {
     res.json({
       ok: true,
       allowed: true,
-      unlocked: true,
+      unlocked: access.unlocked,
+      adminTestAccess,
       territoryNumber: safeTerritory,
       access,
     });

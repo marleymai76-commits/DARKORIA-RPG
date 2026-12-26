@@ -152,6 +152,17 @@ export async function ensureServerSession(
   return requestPromise;
 }
 
+export async function getFirebaseIdToken(): Promise<string | null> {
+  try {
+    await waitForAuthReady();
+    const { auth } = await loadFirebase();
+    if (!auth.currentUser) return null;
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
 export async function getAuthHeaders(playerId: string): Promise<Record<string, string>> {
   const session = await ensureServerSession(playerId);
   if (!session?.sessionToken) {
