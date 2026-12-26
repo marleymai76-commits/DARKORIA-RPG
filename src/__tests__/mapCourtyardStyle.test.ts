@@ -46,7 +46,7 @@ describe('DARKORIA — estilo de mapa das prévias aprovadas', () => {
     expect(eco.pavingSlabs).toBeGreaterThan(90);
     expect(eco.mushrooms).toBeGreaterThan(8);
     expect(eco.mushrooms).toBeLessThanOrEqual(14);
-    expect(eco.groundPatches).toBeLessThanOrEqual(24);
+    expect(eco.groundPatches).toBeLessThanOrEqual(8);
   });
 
   it('dá paleta viva e própria para cada bioma, sem apagar a identidade sombria', () => {
@@ -119,18 +119,22 @@ describe('DARKORIA — estilo de mapa das prévias aprovadas', () => {
     for (let i = 0; i < caps.count; i++) {
       caps.getMatrixAt(i, matrix);
       matrix.decompose(pos, quat, scale);
-      // Diâmetro do chapéu (raio base 0,34) abaixo de 0,75 — menor que o herói.
-      expect(0.34 * 2 * scale.x).toBeLessThan(0.75);
+      // Diâmetro do chapéu (raio base 0,26) abaixo de 0,5 — bem menor que o herói.
+      expect(0.26 * 2 * scale.x).toBeLessThan(0.5);
+      // Cogumelo só na faixa da borda (arena 68,75 → metade 34,4).
+      expect(Math.max(Math.abs(pos.x), Math.abs(pos.z))).toBeGreaterThan(27);
       stems.getMatrixAt(i, matrix);
       matrix.decompose(pos, quat, scale);
       // Caule com altura visível (base 0,8).
-      expect(0.8 * scale.y).toBeGreaterThan(0.35);
+      expect(0.62 * scale.y).toBeGreaterThan(0.25);
     }
     for (let i = 0; i < patches.count; i++) {
       patches.getMatrixAt(i, matrix);
       matrix.decompose(pos, quat, scale);
-      expect(scale.x * 2).toBeLessThan(2.4);
-      expect(scale.z * 2).toBeLessThan(2.0);
+      expect(scale.x * 2).toBeLessThan(1.0);
+      expect(scale.z * 2).toBeLessThan(0.9);
+      // Mancha só encostada na borda, nunca tampa no centro.
+      expect(Math.max(Math.abs(pos.x), Math.abs(pos.z))).toBeGreaterThan(29);
     }
 
     handle.dispose();
