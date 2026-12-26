@@ -139,6 +139,7 @@ service cloud.firestore {
         && optBoundedMap(p, 'season2', 40)
         && optBoundedMap(p, 'explorationJournal', 40)
         && optBoundedMap(p, 'dailyObjective', 40)
+        && optBoundedMap(p, 'skins', 40)
         && optBoundedMap(p, 'portalCooldowns', 80)
         && (!('economy' in p) || isValidProfileEconomy(p.economy))
         && (!('stats' in p) || isValidProfileStats(p.stats));

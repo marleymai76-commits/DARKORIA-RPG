@@ -82,6 +82,10 @@ import {
   MAX_LOADOUT_PRESETS,
   MAX_STORAGE_EXPANSION_TIER,
 } from '../data/premiumEconomy';
+import {
+  createDefaultSkinCollection,
+  normalizeSkinCollection,
+} from '../data/skins';
 import { VALID_DRAGON_IDS } from '../multiplayer/colyseusProtocol';
 import {
   BuybackEntry,
@@ -525,6 +529,7 @@ export function createDefaultProfile(): PlayerProfile {
     season2: createDefaultSeason2PlayerState(),
     explorationJournal: createDefaultExplorationJournalState(),
     dailyObjective: createDefaultDailyObjectiveState(),
+    skins: createDefaultSkinCollection(),
     portalCooldowns: {},
   };
 }
@@ -1148,6 +1153,18 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         season2: normalizeSeason2PlayerState(raw.season2, normalizedCampaign.narrative),
         explorationJournal: normalizeExplorationJournalState(raw.explorationJournal),
         dailyObjective: normalizeDailyObjectiveState(raw.dailyObjective),
+        skins: normalizeSkinCollection(raw.skins, {
+          claimedFreeLevels: normalizedBattlePass.claimedFreeLevels,
+          claimedPremiumLevels: normalizedBattlePass.claimedPremiumLevels,
+          premiumOwnedProductIds:
+            normalizePremiumPlayerState(raw.premiumEconomy).ownedProductIds,
+          legacyEquippedHeroSkins:
+            normalizePremiumPlayerState(raw.premiumEconomy).equippedCosmetics
+              .heroSkins,
+          legacyEquippedEmoteId:
+            normalizePremiumPlayerState(raw.premiumEconomy).equippedCosmetics
+              .emoteId,
+        }),
         portalCooldowns: normalizePortalCooldowns(raw.portalCooldowns),
       };
     })(),

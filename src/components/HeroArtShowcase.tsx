@@ -24,10 +24,13 @@ export function HeroArtShowcase({
   heroId,
   activeDragonId,
   className = '',
+  skinFilter,
 }: {
   heroId: HeroId;
   activeDragonId?: DragonId | null;
   className?: string;
+  /** Tingimento da skin equipada sobre a arte pintada (sem deformar). */
+  skinFilter?: string;
 }) {
   const [anglePosition, setAnglePosition] = useState(0);
   const [loadedAngles, setLoadedAngles] = useState<ReadonlySet<string>>(
@@ -151,6 +154,7 @@ export function HeroArtShowcase({
         alt={hero ? `${hero.name} em arte oficial` : 'Herói em arte oficial'}
         draggable={false}
         className="absolute inset-0 h-full w-full object-contain"
+        style={skinFilter ? { filter: skinFilter } : undefined}
       />
       {LOBBY_ART_ANGLE_KEYS.filter((angle) => angle !== 'frontal').map(
         (angle) => {
@@ -169,7 +173,7 @@ export function HeroArtShowcase({
               aria-hidden="true"
               draggable={false}
               className="absolute inset-0 h-full w-full object-contain"
-              style={{ opacity: weight }}
+              style={{ opacity: weight, filter: skinFilter }}
             />
           );
         }

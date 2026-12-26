@@ -15,7 +15,8 @@ export type ScreenId =
   | 'dragons'
   | 'journal'
   | 'multiplayer'
-  | 'battle_pass';
+  | 'battle_pass'
+  | 'skins';
 
 export type HeroId = 'kael' | 'lunara' | 'morvan' | 'ryker' | 'theron';
 
@@ -941,6 +942,8 @@ export interface PlayerProfile {
   season2?: Season2PlayerState;
   explorationJournal?: ExplorationJournalState;
   dailyObjective?: DailyObjectiveState;
+  /** Coleção de skins/emotes/títulos cosméticos (só visual, nunca poder). */
+  skins?: SkinCollectionState;
   /** Portais de travessia apagados: chave da aresta -> quando reacende (ms). */
   portalCooldowns?: Record<string, number>;
 }
@@ -1566,6 +1569,22 @@ export interface EquipmentVisualCustomization {
   styleName: string;
   accentColor: string;
   appliedAt: number;
+}
+
+/**
+ * Coleção cosmética salva na conta (local + nuvem, como o resto do perfil).
+ * Skin muda só cor/brilho/detalhe: nunca corpo, rosto nem qualquer atributo.
+ */
+export interface SkinCollectionState {
+  ownedHeroSkinIds: string[];
+  ownedDragonSkinIds: string[];
+  equippedHeroSkins: Partial<Record<HeroId, string | null>>;
+  equippedDragonSkins: Partial<Record<DragonId, string | null>>;
+  ownedEmoteIds: string[];
+  equippedEmoteId: string | null;
+  ownedTitleIds: string[];
+  /** Pontos do Objetivo do dia acumulados na vida (contratos concluídos). */
+  contractPointsLifetime: number;
 }
 
 export interface PremiumPlayerState {

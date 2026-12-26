@@ -539,6 +539,13 @@ export const PLAYER_TITLES: TitleDefinition[] = [
     color: '#FDE047',
   },
   {
+    id: 'guardiao_da_temporada',
+    name: 'Guardião da Temporada',
+    description:
+      'Título cosmético do Nível 26 do Passe Dracônico (trilha premium). Só visual, sem poder.',
+    color: '#FBBF24',
+  },
+  {
     id: 'senhor_cinco_dragoes',
     name: 'Senhor dos Cinco Dragões',
     description:
@@ -915,6 +922,17 @@ export function getUnlockedTitleIds(profile: PlayerProfile): string[] {
     profile.battlePass.claimedPremiumLevels.includes(30)
   ) {
     ids.push('soberano_cinco_dragoes');
+  }
+  if (
+    Array.isArray(profile.battlePass?.claimedPremiumLevels) &&
+    profile.battlePass.claimedPremiumLevels.includes(26)
+  ) {
+    ids.push('guardiao_da_temporada');
+  }
+  if (Array.isArray(profile.skins?.ownedTitleIds)) {
+    for (const tid of profile.skins.ownedTitleIds) {
+      if (typeof tid === 'string' && tid in TITLE_MAP) ids.push(tid);
+    }
   }
   if (profile.campaign?.fiveDragonsMasteryClaimed) {
     ids.push('senhor_cinco_dragoes');

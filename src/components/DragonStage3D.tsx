@@ -8,6 +8,7 @@ import { createProceduralTexturePack } from '../game/three/materials';
 import { DragonElementalFx, type FxPreset } from '../game/three/dragonElementalFx';
 import { CompanionDragonRig3D, ModelFactory3D } from '../game/three/models3d';
 import { isSoftwareWebGL } from '../game/three/webglCapability';
+import { applySkinTintToModel, type SkinTintColors } from '../game/three/skinTint3d';
 import { DragonEvolutionStage, DragonId } from '../types/game';
 
 interface DragonStage3DProps {
@@ -19,6 +20,8 @@ interface DragonStage3DProps {
   bondNonce?: number;
   /** Preset gráfico p/ efeitos elementais do dragão (eco desliga). */
   performanceMode?: FxPreset;
+  /** Skin equipada do dragão (só cor/brilho das escamas). */
+  skinTint?: SkinTintColors | null;
   onHatchRevealed?: () => void;
   className?: string;
 }
@@ -418,6 +421,7 @@ export function DragonStage3D({
   roarNonce = 0,
   bondNonce = 0,
   performanceMode = 'auto',
+  skinTint = null,
   onHatchRevealed,
   className = '',
 }: DragonStage3DProps) {
@@ -1286,7 +1290,14 @@ export function DragonStage3D({
 
     if (!lockedEggPreview) {
       void runtime.modelFactory.preloadSceneGlbModels('kael', [], [], dragonId, effectiveStage);
-      const nextRig = runtime.modelFactory.createCompanionDragonRig(dragonId, effectiveStage);
+      const nextRig = runtime.modelFactory.createCompanionDragonRig(
+        dragonId,
+        effectiveStage,
+        () => {
+          if (skinTint) applySkinTintToModel(nextRig.root, skinTint);
+        }
+      );
+      if (skinTint) applySkinTintToModel(nextRig.root, skinTint);
       nextRig.root.traverse((obj) => {
         if (
           obj.name === 'dragonGroundShadow' ||
@@ -1327,7 +1338,10 @@ export function DragonStage3D({
         // Ignore transient compile error if context unavailable
       }
     }
-  }, [dragonId, mode, evolutionStage, lockedEggPreview, performanceMode]);
+    // skinTint entra pelas cores (primitivas): objeto novo a cada render
+    // não pode reconstruir o dragão do palco.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragonId, mode, evolutionStage, lockedEggPreview, performanceMode, skinTint?.primaryColor, skinTint?.accentColor]);
 
   const def = DRAGON_EGG_MAP[dragonId];
 

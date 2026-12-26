@@ -4,7 +4,9 @@ import type {
   PlayerProfile,
   WorldMapTile,
 } from '../types/game.ts';
+import { grantBattlePassXp } from './battlePass.ts';
 import { DRAGON_EGGS, getDragonEvolutionStage } from './dragons.ts';
+import { grantContractPoints } from './skins.ts';
 import {
   EGG_HATCH_TIME_DAYS,
   evaluateDragonUnlock,
@@ -484,6 +486,9 @@ function contractDelta(kind: CityContractKind, result: MatchResult): number {
   }
 }
 
+/** XP do Passe de Batalha por ponto novo do Objetivo do dia (100 pts = 200 XP). */
+export const BATTLE_PASS_XP_PER_DAILY_POINT = 2;
+
 /** Avança os contratos do dia com o resultado de uma partida. */
 export function advanceDailyObjective(
   profile: PlayerProfile,
@@ -492,6 +497,7 @@ export function advanceDailyObjective(
 ): PlayerProfile {
   const dateKey = getLocalDateKey(new Date(nowMs));
   const state = normalizeDailyObjectiveState(profile.dailyObjective, nowMs, dateKey);
+  const pointsBefore = buildDailyObjective(profile, nowMs).points;
   const contractProgress = { ...state.contractProgress };
   let changed =
     profile.dailyObjective?.date !== dateKey ||
@@ -509,10 +515,22 @@ export function advanceDailyObjective(
     }
   }
   if (!changed) return profile;
-  return {
+  const next: PlayerProfile = {
     ...profile,
     dailyObjective: { ...state, contractProgress },
   };
+  // Sem trabalho extra: ponto novo do Objetivo do dia vira XP do Passe
+  // de Batalha e acumula para as skins de contrato (100 pts = 1 skin
+  // por herói). Quem perde um dia não perde nada disso.
+  const pointsAfter = buildDailyObjective(next, nowMs).points;
+  const deltaPoints = Math.max(0, pointsAfter - pointsBefore);
+  if (deltaPoints <= 0) return next;
+  const withSkins = grantContractPoints(next, deltaPoints).profile;
+  const bp = grantBattlePassXp(
+    withSkins.battlePass,
+    deltaPoints * BATTLE_PASS_XP_PER_DAILY_POINT
+  );
+  return { ...withSkins, battlePass: bp.state };
 }
 
 export function markDailyMilestoneClaimed(
