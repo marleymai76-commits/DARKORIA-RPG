@@ -939,6 +939,8 @@ export interface PlayerProfile {
   season2?: Season2PlayerState;
   explorationJournal?: ExplorationJournalState;
   dailyObjective?: DailyObjectiveState;
+  /** Portais de travessia apagados: chave da aresta -> quando reacende (ms). */
+  portalCooldowns?: Record<string, number>;
 }
 
 export type WorldSideQuestId =

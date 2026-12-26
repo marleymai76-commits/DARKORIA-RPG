@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PORTAL_COOLDOWN_MS,
   advanceDailyObjective,
+  applyPortalCooldown,
+  formatPortalCountdown,
+  portalEdgeKey,
+  portalReigniteAt,
   buildDailyObjective,
   buildDragonJourney,
   cityContractsForDate,
@@ -16,7 +21,7 @@ import {
   formatIncubationTimer,
 } from '../data/dragonRituals';
 import { createDefaultProfile, normalizeProfile } from '../services/storage';
-import type { MatchResult, PlayerProfile } from '../types/game';
+import type { MatchResult, PlayerProfile, WorldMapTile } from '../types/game';
 
 function matchResult(patch: Partial<MatchResult> = {}): MatchResult {
   return {
@@ -232,5 +237,41 @@ describe('Fase 1 da estratégia — jornada do dragão e objetivo do dia', () =>
     expect(full.reward).toEqual(dragonChestReward(12, 10));
     expect(full.reward.crystals).toBe(6);
     expect(full.reward.fragments).toBe(2);
+  });
+
+  it('portal usado apaga por 3h dos dois lados e depois reacende', () => {
+    const now = new Date('2026-12-26T12:00:00').getTime();
+    const tile = (id: string, neighbors: WorldMapTile['neighbors'], hasZaap = false) =>
+      ({ id, neighbors, hasZaap }) as WorldMapTile;
+    const a = tile('a', { east: 'b' });
+    const b = tile('b', { west: 'a', east: 'c', north: 'd' });
+    const profile = createDefaultProfile();
+    const res = applyPortalCooldown(profile, a, b, now);
+    expect(res.apagado).toBe(true);
+    expect(res.reacendeEm).toBe(now + PORTAL_COOLDOWN_MS);
+    expect(portalEdgeKey('a', 'b')).toBe(portalEdgeKey('b', 'a'));
+    expect(portalReigniteAt(res.profile, 'b', 'a', now)).toBe(
+      now + PORTAL_COOLDOWN_MS
+    );
+    expect(
+      portalReigniteAt(res.profile, 'b', 'a', now + PORTAL_COOLDOWN_MS + 1)
+    ).toBeNull();
+    expect(formatPortalCountdown(now + PORTAL_COOLDOWN_MS, now)).toBe('3h 00m');
+  });
+
+  it('portal não apaga se isso prendesse o jogador sem saída', () => {
+    const now = new Date('2026-12-26T12:00:00').getTime();
+    const tile = (id: string, neighbors: WorldMapTile['neighbors'], hasZaap = false) =>
+      ({ id, neighbors, hasZaap }) as WorldMapTile;
+    const a = tile('a', { east: 'b' });
+    const deadEnd = tile('b', { west: 'a' });
+    const profile = createDefaultProfile();
+    const res = applyPortalCooldown(profile, a, deadEnd, now);
+    expect(res.apagado).toBe(false);
+    expect(portalReigniteAt(res.profile, 'b', 'a', now)).toBeNull();
+
+    // Com Zaap no destino, sempre há caminho de volta: pode apagar.
+    const withZaap = tile('b', { west: 'a' }, true);
+    expect(applyPortalCooldown(profile, a, withZaap, now).apagado).toBe(true);
   });
 });

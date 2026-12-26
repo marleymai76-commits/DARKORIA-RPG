@@ -119,6 +119,7 @@ import {
 } from './data/progression';
 import { BOSS_CATEGORY_BY_ID } from './data/villains';
 import {
+  applyPortalCooldown,
   buildDailyObjective,
   markDailyMilestoneClaimed,
   markDragonChestClaimed,
@@ -1313,6 +1314,18 @@ export default function App() {
     setOpenWorldMountTransfer(mountTransfer ?? null);
     setOpenWorldSessionTransfer(sessionTransfer ?? null);
     setOpenWorldActive(true);
+    // Portal usado apaga por 3h para este jogador (sem prender sem saída).
+    const fromProfile = latestProfileRef.current;
+    const fromTile =
+      fromProfile.season2?.activeContinent === 'despertar_dos_ceus'
+        ? getSeason2TileByNumber(fromProfile.season2.currentTerritoryNumber ?? 6)
+        : getWorldTileByCoords(
+            (fromProfile.currentCoords ?? getDefaultWorldCoords()).x,
+            (fromProfile.currentCoords ?? getDefaultWorldCoords()).y
+          );
+    const portalCooldowns = fromTile
+      ? applyPortalCooldown(fromProfile, fromTile, nextTile).profile.portalCooldowns
+      : fromProfile.portalCooldowns;
     setProfile((prev) => {
       if (isSeason2TileId(nextTile.id)) {
         const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
@@ -1322,6 +1335,7 @@ export default function App() {
         if (nextTile.hasZaap) zaaps.add(nextTile.id);
         return {
           ...prev,
+          portalCooldowns,
           selectedGameMode: 'open_world',
           season2: {
             ...s2,
@@ -1340,6 +1354,7 @@ export default function App() {
       const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
       return {
         ...prev,
+        portalCooldowns,
         selectedGameMode: 'open_world',
         currentCoords: nextTile.coords,
         discoveredMaps: Array.from(discovered),

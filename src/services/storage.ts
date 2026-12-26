@@ -38,6 +38,7 @@ import {
   advanceDailyObjective,
   createDefaultDailyObjectiveState,
   normalizeDailyObjectiveState,
+  normalizePortalCooldowns,
 } from '../data/strategyPhaseOne';
 import { getHeroEffectiveStats, grantHeroXp, HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
@@ -524,6 +525,7 @@ export function createDefaultProfile(): PlayerProfile {
     season2: createDefaultSeason2PlayerState(),
     explorationJournal: createDefaultExplorationJournalState(),
     dailyObjective: createDefaultDailyObjectiveState(),
+    portalCooldowns: {},
   };
 }
 
@@ -1146,6 +1148,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
         season2: normalizeSeason2PlayerState(raw.season2, normalizedCampaign.narrative),
         explorationJournal: normalizeExplorationJournalState(raw.explorationJournal),
         dailyObjective: normalizeDailyObjectiveState(raw.dailyObjective),
+        portalCooldowns: normalizePortalCooldowns(raw.portalCooldowns),
       };
     })(),
   };

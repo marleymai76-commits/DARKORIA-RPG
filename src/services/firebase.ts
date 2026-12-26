@@ -795,6 +795,7 @@ export async function syncCloudProfile(
       season2: profile.season2,
       explorationJournal: profile.explorationJournal,
       dailyObjective: profile.dailyObjective,
+      portalCooldowns: profile.portalCooldowns ?? {},
       deliveredOrderIds: (() => {
         try {
           const raw = window.localStorage.getItem('darkoria_delivered_order_ids_v1');

@@ -2,6 +2,7 @@ import type {
   DailyObjectiveState,
   MatchResult,
   PlayerProfile,
+  WorldMapTile,
 } from '../types/game.ts';
 import { DRAGON_EGGS, getDragonEvolutionStage } from './dragons.ts';
 import {
@@ -587,5 +588,98 @@ export function markDragonChestClaimed(
   return {
     ...profile,
     dailyObjective: { ...state, dragonChestSince: nowMs },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Portal de travessia que apaga e volta depois (decisão do dono)
+// ---------------------------------------------------------------------------
+
+/** Depois de atravessar, o portal apaga para aquele jogador por 3 horas. */
+export const PORTAL_COOLDOWN_HOURS = 3;
+export const PORTAL_COOLDOWN_MS = PORTAL_COOLDOWN_HOURS * 60 * 60 * 1000;
+
+/** O mesmo portal visto dos dois lados tem a mesma chave. */
+export function portalEdgeKey(tileIdA: string, tileIdB: string): string {
+  return [tileIdA, tileIdB].sort().join('|');
+}
+
+/** Quando o portal reacende (ms), ou null se está aceso. */
+export function portalReigniteAt(
+  profile: PlayerProfile,
+  fromTileId: string,
+  toTileId: string,
+  nowMs: number = Date.now()
+): number | null {
+  const until = profile.portalCooldowns?.[portalEdgeKey(fromTileId, toTileId)];
+  return typeof until === 'number' && until > nowMs ? until : null;
+}
+
+export function formatPortalCountdown(untilMs: number, nowMs: number = Date.now()): string {
+  const remainingSec = Math.max(0, Math.ceil((untilMs - nowMs) / 1000));
+  const h = Math.floor(remainingSec / 3600);
+  const m = Math.floor((remainingSec % 3600) / 60);
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+  return `${m} min`;
+}
+
+export function normalizePortalCooldowns(
+  raw: unknown,
+  nowMs: number = Date.now()
+): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value > nowMs &&
+      value <= nowMs + PORTAL_COOLDOWN_MS + 60 * 60 * 1000 &&
+      key.length <= 80
+    ) {
+      out[key] = value;
+    }
+    if (Object.keys(out).length >= 64) break;
+  }
+  return out;
+}
+
+/**
+ * Apaga o portal atravessado por 3h — a menos que isso prendesse o jogador:
+ * se o destino ficasse sem nenhum portal aceso e sem Zaap de saída, o portal
+ * continua aceso (sempre existe caminho de volta).
+ */
+export function applyPortalCooldown(
+  profile: PlayerProfile,
+  fromTile: WorldMapTile,
+  toTile: WorldMapTile,
+  nowMs: number = Date.now()
+): { profile: PlayerProfile; apagado: boolean; reacendeEm: number | null } {
+  const key = portalEdgeKey(fromTile.id, toTile.id);
+  const cooldowns = normalizePortalCooldowns(profile.portalCooldowns, nowMs);
+  const neighborIds = Object.values(toTile.neighbors).filter(
+    (id): id is string => Boolean(id)
+  );
+  const litExitsAfter = neighborIds.filter((neighborId) => {
+    const edge = portalEdgeKey(toTile.id, neighborId);
+    if (edge === key) return false;
+    const until = cooldowns[edge];
+    return !(typeof until === 'number' && until > nowMs);
+  });
+  const zaapEscape =
+    toTile.hasZaap ||
+    (profile.unlockedZaaps ?? []).includes(toTile.id) ||
+    (profile.season2?.unlockedZaaps ?? []).includes(toTile.id);
+  if (litExitsAfter.length === 0 && !zaapEscape) {
+    return { profile: { ...profile, portalCooldowns: cooldowns }, apagado: false, reacendeEm: null };
+  }
+  const reacendeEm = nowMs + PORTAL_COOLDOWN_MS;
+  return {
+    profile: {
+      ...profile,
+      portalCooldowns: { ...cooldowns, [key]: reacendeEm },
+    },
+    apagado: true,
+    reacendeEm,
   };
 }
