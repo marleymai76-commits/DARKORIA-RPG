@@ -230,6 +230,30 @@ export function LoginAuthPanel({
         <span>{busyAction === 'google' ? 'Conectando com Google...' : 'Continuar com Google'}</span>
       </button>
 
+
+      {/* Erro/aviso do login sempre visível (inclusive Google) */}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="mb-3 rounded-xl bg-red-950/70 border border-red-400/45 px-3 py-2.5 flex items-start gap-2 text-xs text-red-200"
+        >
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <span className="block">{errorMsg}</span>
+          </div>
+        </div>
+      )}
+
+      {infoMsg && (
+        <div
+          role="status"
+          className="mb-3 rounded-xl bg-emerald-950/70 border border-emerald-400/45 px-3 py-2.5 flex items-start gap-2 text-xs text-emerald-200"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          <span>{infoMsg}</span>
+        </div>
+      )}
+
       {/* E-mail/senha ainda não ativado no provedor: seção oculta até o lançamento. */}
       {false && (<>
       {/* Subtle Divider */}
@@ -284,29 +308,6 @@ export function LoginAuthPanel({
           Criar Conta
         </button>
       </div>
-
-      {/* Inline Feedback */}
-      {errorMsg && (
-        <div
-          role="alert"
-          className="mb-3 rounded-xl bg-red-950/70 border border-red-400/45 px-3 py-2.5 flex items-start gap-2 text-xs text-red-200"
-        >
-          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-          <div className="min-w-0 flex-1 space-y-1">
-            <span className="block">{errorMsg}</span>
-          </div>
-        </div>
-      )}
-
-      {infoMsg && (
-        <div
-          role="status"
-          className="mb-3 rounded-xl bg-emerald-950/70 border border-emerald-400/45 px-3 py-2.5 flex items-start gap-2 text-xs text-emerald-200"
-        >
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          <span>{infoMsg}</span>
-        </div>
-      )}
 
       {/* Email/Password Form */}
       <form onSubmit={(ev) => void handleEmailSubmit(ev)} className="space-y-3">
