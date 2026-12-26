@@ -12,6 +12,7 @@
  *  - Troca de preset/herói: `fx.dispose()` e recriar.
  */
 import * as THREE from 'three';
+import { dragonGlowParticleCount, isAetherion } from '../../data/aetherionPremium';
 
 export type DragonSpecies = 'ignar' | 'glacius' | 'noxar' | 'sylvara' | 'aetherion';
 export type FxPreset = 'mobile_eco' | 'balanced' | 'high' | 'auto';
@@ -39,11 +40,12 @@ export const DRAGON_FX: Record<DragonSpecies, FxConfig> = {
   aetherion: { colors: [0xffd34d, 0xfff3c4], motion: 'orbit', size: 0.05,  speed: 0.45, spread: 1.2,  height: 2.8, light: 0xf59e0b },
 };
 
-const COUNT: Record<FxPreset, number> = { mobile_eco: 0, balanced: 60, high: 140, auto: 60 };
-
-/** Partículas por preset gráfico (eco desliga; auto = balanced). */
-export function dragonFxParticleCount(preset: FxPreset): number {
-  return COUNT[preset] ?? COUNT.auto;
+/** Partículas por preset (eco desliga; Aetherion brilha até no eco). */
+export function dragonFxParticleCount(
+  preset: FxPreset,
+  species: DragonSpecies = 'ignar'
+): number {
+  return dragonGlowParticleCount(species, preset);
 }
 
 function spriteTexture(): THREE.Texture {
@@ -69,7 +71,7 @@ export class DragonElementalFx {
 
   constructor(species: DragonSpecies, preset: FxPreset = 'auto') {
     this.cfg = DRAGON_FX[species];
-    const count = dragonFxParticleCount(preset);
+    const count = dragonFxParticleCount(preset, species);
     if (count > 0) {
       const pos = new Float32Array(count * 3);
       const col = new Float32Array(count * 3);
@@ -92,8 +94,15 @@ export class DragonElementalFx {
       this.points = new THREE.Points(geo, mat);
       this.points.frustumCulled = false;
       this.group.add(this.points);
-      if (preset === 'high') {
-        const light = new THREE.PointLight(this.cfg.light, 6, 6, 1.8);
+      // Aetherion tem luz dourada própria em qualquer preset (até eco);
+      // os outros só no high, para não pesar no celular fraco.
+      if (preset === 'high' || isAetherion(species)) {
+        const light = new THREE.PointLight(
+          this.cfg.light,
+          isAetherion(species) ? 14 : 6,
+          isAetherion(species) ? 9 : 6,
+          1.8
+        );
         light.position.set(0, 1.1, 0.6);
         this.group.add(light);
       }

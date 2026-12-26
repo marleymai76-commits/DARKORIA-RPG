@@ -33,6 +33,11 @@ import {
   resolveHeroDragonSynergy,
 } from '../data/balancedHeroes';
 import { HERO_MAP } from '../data/heroes';
+import {
+  AETHERION_PREMIUM,
+  isAetherion,
+  premiumDamageMultiplier,
+} from '../data/aetherionPremium';
 import { MAP_LOOKUP } from '../data/maps';
 import {
   getCompassDirectionLabel,
@@ -720,6 +725,8 @@ export class DarkoriaEngine {
   public readonly heroEffectivePower: number;
   public readonly chapterNumber: number;
   public dragonFrenzyTimer = 0;
+  private aetherionBreathTimer = 1.2;
+  private aetherionSpearTimer = 3.5;
   private theronHitCounter = 0;
   private theronShockwaveLock = false;
   private prevToggleMountInput = false;
@@ -3329,30 +3336,135 @@ export class DarkoriaEngine {
       comp.attackTimer = stats.attackCooldown / dAspdMult;
       comp.attackAnimTimer = 0.28;
       const a = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
-      const baseCrit =
-        comp.dragonId === 'noxar' && comp.level >= 3 ? 0.34 : isElder ? 0.26 : 0.14;
+      const premium = isAetherion(comp.dragonId);
+      const baseCrit = premium
+        ? AETHERION_PREMIUM.critChance
+        : comp.dragonId === 'noxar' && comp.level >= 3
+          ? 0.34
+          : isElder
+            ? 0.26
+            : 0.14;
       const isCrit = Math.random() < Math.min(0.85, baseCrit + stats.critChanceBonus);
-      const dmg = Math.round(stats.attackDamage * dDmgMult * (isCrit ? 1.65 : 1));
+      const dmg = Math.round(
+        stats.attackDamage *
+          premiumDamageMultiplier(comp.dragonId, 'auto') *
+          dDmgMult *
+          (isCrit ? (premium ? AETHERION_PREMIUM.critDamageMultiplier : 1.65) : 1)
+      );
       this.spawnProjectile({
         fromPlayer: true,
         x: comp.x + Math.cos(a) * 18,
         y: comp.y + Math.sin(a) * 18,
         vx: Math.cos(a) * 580,
         vy: Math.sin(a) * 580,
-        radius: isLegendary ? 13 : isElder ? 12 : 10,
+        radius: premium ? 16 : isLegendary ? 13 : isElder ? 12 : 10,
         damage: dmg,
         isCrit,
         color: def.primaryColor,
         glowColor: def.glowColor,
         life: 0.95,
-        pierce: comp.dragonId === 'glacius' && comp.level >= 3 ? 2 : isElder ? 2 : 1,
-        splashRadius:
-          comp.dragonId === 'ignar'
+        pierce: premium ? 4 : comp.dragonId === 'glacius' && comp.level >= 3 ? 2 : isElder ? 2 : 1,
+        splashRadius: premium
+          ? Math.round(96 * stats.elementalAreaMultiplier)
+          : comp.dragonId === 'ignar'
             ? Math.round((isElder ? 74 : 58) * stats.elementalAreaMultiplier)
             : 0,
         homing: true,
         style: 'orb',
       });
+    }
+
+    // 1b. Poderes premium só do Aetherion: sopro de luz dourada pela boca
+    // (cone à frente) e chuva de lanças solares. Os outros dragões não têm.
+    if (isAetherion(comp.dragonId) && allowDragonCombat && nearest) {
+      this.aetherionBreathTimer -= combatDt;
+      this.aetherionSpearTimer -= combatDt;
+      if (this.aetherionBreathTimer <= 0) {
+        this.aetherionBreathTimer = AETHERION_PREMIUM.breathIntervalSec;
+        comp.skillAnimTimer = Math.max(comp.skillAnimTimer, 0.85);
+        const breathAng = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
+        comp.facingAngle = breathAng;
+        this.addFloatingText(comp.x, comp.y - 34, 'SOPRO DE LUZ DOURADA!', '#FDE047', 1.15);
+        this.spawnRing(comp.x, comp.y, 14, 170, '#F59E0B', 0.4, 6);
+        this.spawnBurst(
+          comp.x + Math.cos(breathAng) * 150,
+          comp.y + Math.sin(breathAng) * 150,
+          '#FEF08A',
+          26
+        );
+        // Rajada visível saindo da boca, em leque.
+        for (let i = -2; i <= 2; i++) {
+          const ang = breathAng + i * 0.13;
+          this.spawnProjectile({
+            fromPlayer: true,
+            x: comp.x + Math.cos(ang) * 26,
+            y: comp.y + Math.sin(ang) * 26,
+            vx: Math.cos(ang) * 720,
+            vy: Math.sin(ang) * 720,
+            radius: 15,
+            damage: Math.round(
+              stats.attackDamage * premiumDamageMultiplier(comp.dragonId, 'breath') * 0.45
+            ),
+            isCrit: true,
+            color: '#F59E0B',
+            glowColor: '#FEF08A',
+            life: 0.55,
+            pierce: 6,
+            splashRadius: 64,
+            homing: false,
+            style: 'orb',
+          });
+        }
+        for (const e of this.fillEnemySnapshot()) {
+          const dx = e.x - comp.x;
+          const dy = e.y - comp.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > AETHERION_PREMIUM.breathRange + e.radius) continue;
+          let diff = Math.atan2(dy, dx) - breathAng;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          if (Math.abs(diff) > AETHERION_PREMIUM.breathHalfAngleRad) continue;
+          const bossBonus = e.kind === 'boss' ? 1.35 : 1.0;
+          this.damageEnemy(
+            e,
+            Math.round(
+              (stats.attackDamage + stats.elementalPower) *
+                premiumDamageMultiplier(comp.dragonId, 'breath') *
+                bossBonus *
+                dDmgMult
+            ),
+            true,
+            Math.cos(breathAng) * 260,
+            Math.sin(breathAng) * 260
+          );
+        }
+      }
+      if (this.aetherionSpearTimer <= 0) {
+        this.aetherionSpearTimer = AETHERION_PREMIUM.spearIntervalSec;
+        const targets = this.fillClosestEnemies(p.x, p.y, AETHERION_PREMIUM.spearCount);
+        if (targets.length > 0) {
+          this.addFloatingText(comp.x, comp.y - 40, 'CHUVA DE LANÇAS SOLARES!', '#FEF08A', 1.15);
+          for (const t of targets) {
+            this.spawnRing(t.x, t.y, 10, 120, '#FDE047', 0.42, 6);
+            this.spawnBurst(t.x, t.y, '#F59E0B', 16);
+            for (const e of this.fillEnemySnapshot()) {
+              if (Math.hypot(e.x - t.x, e.y - t.y) <= 120 + e.radius) {
+                this.damageEnemy(
+                  e,
+                  Math.round(
+                    (stats.attackDamage * 1.4 + stats.elementalPower) *
+                      premiumDamageMultiplier(comp.dragonId, 'spear') *
+                      dDmgMult
+                  ),
+                  true,
+                  0,
+                  0
+                );
+              }
+            }
+          }
+        }
+      }
     }
 
     // 2. Tick all 3 Companion Skill Cooldowns independently (2x rate under Frenzy)
@@ -3404,7 +3516,8 @@ export class DarkoriaEngine {
         audioEngine.playDragonSkill();
       }
 
-      const bondMult = (manualCast ? 1.35 : 1.0) * dDmgMult;
+      const bondMult =
+        (manualCast ? 1.35 : 1.0) * dDmgMult * premiumDamageMultiplier(comp.dragonId, 'skill');
       const areaMult = stats.elementalAreaMultiplier * (isLegendary ? 1.15 : isElder ? 1.08 : 1);
       const protMult = stats.protectionMultiplier * dStatusMult;
       const calloutPrefix = manualCast ? 'VÍNCULO · ' : '';
