@@ -912,7 +912,7 @@ export function MyDragonsScreen({
                       <span className="font-mono-num text-sky-300 font-semibold">
                         {dragon.level >= MAX_DRAGON_LEVEL
                           ? 'NÍVEL LENDÁRIO MÁXIMO'
-                          : `${dragon.xp} / ${xpNeeded} XP`}
+                          : `${dragon.xp} / ${xpNeeded} XP · faltam ${Math.max(0, xpNeeded - dragon.xp)} XP`}
                       </span>
                     </div>
                     <div className="h-2.5 w-full rounded-md bg-black/75 overflow-hidden">

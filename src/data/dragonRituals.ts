@@ -84,7 +84,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'raro',
     dragonId: 'ignar',
     kind: 'fragment',
-    sources: ['Elites do Vulcão', 'Chefe Ígneo', 'Baús'],
+    sources: ['Elites do Vulcão', 'Chefe Ígneo', 'Mini-chefes e chefes'],
   },
   // Glacius (Épico)
   drg_frag_glacius: {
@@ -94,7 +94,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'epico',
     dragonId: 'glacius',
     kind: 'fragment',
-    sources: ['Elites Glaciais', 'Chefe da Geada', 'Baús'],
+    sources: ['Elites Glaciais', 'Chefe da Geada', 'Mini-chefes e chefes'],
   },
   drg_core_glacius: {
     itemId: 'drg_core_glacius',
@@ -103,7 +103,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'epico',
     dragonId: 'glacius',
     kind: 'core',
-    sources: ['Chefe Glacial', 'Baú Arcano', 'Passe'],
+    sources: ['Chefe Glacial', 'Mini-chefes e chefes'],
   },
   // Sylvara (Épico)
   drg_frag_sylvara: {
@@ -113,7 +113,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'epico',
     dragonId: 'sylvara',
     kind: 'fragment',
-    sources: ['Elites da Floresta', 'Chefe Silvestre', 'Baús'],
+    sources: ['Elites da Floresta', 'Chefe Silvestre', 'Mini-chefes e chefes'],
   },
   drg_core_sylvara: {
     itemId: 'drg_core_sylvara',
@@ -122,7 +122,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'epico',
     dragonId: 'sylvara',
     kind: 'core',
-    sources: ['Chefe da Floresta', 'Baú Arcano', 'Passe'],
+    sources: ['Chefe da Floresta', 'Mini-chefes e chefes'],
   },
   // Noxar (Lendário)
   drg_frag_noxar: {
@@ -132,7 +132,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'lendario',
     dragonId: 'noxar',
     kind: 'fragment',
-    sources: ['Fenda Sombria', 'Elites Abissais', 'Baú Arcano'],
+    sources: ['Fenda Sombria', 'Elites Abissais', 'Mini-chefes e chefes'],
   },
   drg_core_noxar: {
     itemId: 'drg_core_noxar',
@@ -141,7 +141,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'lendario',
     dragonId: 'noxar',
     kind: 'core',
-    sources: ['Chefe da Fenda', 'Baú Arcano', 'Passe'],
+    sources: ['Chefe da Fenda', 'Mini-chefes e chefes'],
   },
   // Aetherion (Mítico)
   drg_frag_aetherion: {
@@ -151,7 +151,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'mitico',
     dragonId: 'aetherion',
     kind: 'fragment',
-    sources: ['Chefes Supremos', 'Eventos de Fenda', 'Passe'],
+    sources: ['Chefes Supremos', 'Eventos de Fenda', 'Mini-chefes e chefes'],
   },
   drg_core_aetherion: {
     itemId: 'drg_core_aetherion',
@@ -160,7 +160,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     rarity: 'mitico',
     dragonId: 'aetherion',
     kind: 'core',
-    sources: ['Guardião Etéreo', 'Baú Arcano', 'Passe'],
+    sources: ['Guardião Etéreo', 'Mini-chefes e chefes'],
   },
   // Acelerador de Incubação (Item Raro)
   [DRAGON_ACCELERATOR_ITEM_ID]: {
@@ -169,7 +169,7 @@ export const DRAGON_RITUAL_MATERIALS: Record<string, DragonRitualMaterialDef> = 
     shortName: 'Ampulheta Astral',
     rarity: 'lendario',
     kind: 'accelerator',
-    sources: ['Baú Arcano', 'Passe de Temporada', 'Chefes'],
+    sources: ['Mini-chefes e chefes', 'Mini-chefes e chefes'],
   },
 };
 
@@ -204,12 +204,12 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     prerequisiteTitle: 'Derrotar o Guardião da área ígnea',
     locationClue:
       'Explore o Vulcão Perdido, derrote o Guardião Magmático e libere o ninho na Câmara da Forja Profunda.',
-    goldCost: 5000,
+    goldCost: 2000,
     materials: [{ itemId: 'drg_frag_ignar', qty: 10 }],
     incubationDurationSec: EGG_HATCH_TIME_DAYS.ignar * DAY_SEC,
     incubationLabel: 'Choca em 1 dia (Raro)',
     bindingDuelRequired: false,
-    dropSourceSummary: 'Elites vulcânicos, Chefe Ígneo e Baús',
+    dropSourceSummary: 'Elites vulcânicos, Chefe Ígneo',
   },
   glacius: {
     dragonId: 'glacius',
@@ -219,7 +219,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     prerequisiteTitle: 'Encontrar o altar oculto na zona glacial',
     locationClue:
       'Adentre o Vale Congelado e revele o altar oculto na Cripta do Gelo Eterno para despertar o ovo cristalino.',
-    goldCost: 15000,
+    goldCost: 6000,
     materials: [
       { itemId: 'drg_frag_glacius', qty: 18 },
       { itemId: 'drg_core_glacius', qty: 1 },
@@ -227,7 +227,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     incubationDurationSec: EGG_HATCH_TIME_DAYS.glacius * DAY_SEC,
     incubationLabel: 'Choca em 3 dias (Épico)',
     bindingDuelRequired: false,
-    dropSourceSummary: 'Elites glaciais, Chefe da Geada, Baú Arcano e Passe',
+    dropSourceSummary: 'Elites glaciais, Chefe da Geada',
   },
   sylvara: {
     dragonId: 'sylvara',
@@ -237,7 +237,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     prerequisiteTitle: 'Ativar 3 totens antigos na floresta',
     locationClue:
       'Ative os 3 totens antigos no bioma da Floresta Ancestral para revelar o Santuário da Árvore-Mãe.',
-    goldCost: 20000,
+    goldCost: 8000,
     materials: [
       { itemId: 'drg_frag_sylvara', qty: 20 },
       { itemId: 'drg_core_sylvara', qty: 1 },
@@ -245,7 +245,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     incubationDurationSec: EGG_HATCH_TIME_DAYS.sylvara * DAY_SEC,
     incubationLabel: 'Choca em 3 dias (Épico)',
     bindingDuelRequired: false,
-    dropSourceSummary: 'Elites da floresta, Chefe Silvestre, Baú Arcano e Passe',
+    dropSourceSummary: 'Elites da floresta, Chefe Silvestre',
   },
   noxar: {
     dragonId: 'noxar',
@@ -255,7 +255,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     prerequisiteTitle: 'Localizar ou invocar a Fenda Sombria',
     locationClue:
       'Encontre ou invoque a Fenda Sombria (spawn raro/evento) na Floresta Sombria e prepare-se para o duelo contra a projeção de Noxar.',
-    goldCost: 50000,
+    goldCost: 15000,
     materials: [
       { itemId: 'drg_frag_noxar', qty: 30 },
       { itemId: 'drg_core_noxar', qty: 2 },
@@ -265,7 +265,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     bindingDuelRequired: true,
     bindingDuelName: 'Projeção de Noxar',
     bindingDuelPower: 2,
-    dropSourceSummary: 'Eventos de Fenda Sombria, Chefes, Baú Arcano e Passe',
+    dropSourceSummary: 'Eventos de Fenda Sombria, Chefes',
   },
   aetherion: {
     dragonId: 'aetherion',
@@ -275,7 +275,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     prerequisiteTitle: 'Ter 3 outros dragões despertados',
     locationClue:
       'Após despertar pelo menos 3 dragões, ascenda ao Templo Celestial, reúna as Relíquias do Éter e derrote o Guardião Etéreo.',
-    goldCost: 120000,
+    goldCost: 40000,
     materials: [
       { itemId: 'drg_frag_aetherion', qty: 45 },
       { itemId: 'drg_core_aetherion', qty: 3 },
@@ -285,7 +285,7 @@ export const DRAGON_UNLOCK_REQUIREMENTS: Record<DragonId, DragonUnlockRequiremen
     bindingDuelRequired: true,
     bindingDuelName: 'Guardião Etéreo',
     bindingDuelPower: 3,
-    dropSourceSummary: 'Chefes Supremos, Fendas, Baú Arcano e Passe',
+    dropSourceSummary: 'Chefes Supremos, Fendas',
   },
 };
 

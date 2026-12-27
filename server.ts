@@ -4480,9 +4480,17 @@ async function startServer() {
     let essenceToGrant = isCampaignStageCompletion
       ? 0
       : Math.max(0, Math.min(maxEssenceCap, Math.floor(Number(r.elementalEssence) || 0)));
+    // Mesmo fallback do cliente (storage.ts): sem ele o fragmento aparecia e sumia no snapshot
+    const fragmentFallback = 1 + (won ? 1 : 0) + (boss ? 1 : 0) + (safeKills >= 40 ? 1 : 0);
     let fragmentsToGrant = isCampaignStageCompletion
       ? 0
-      : Math.max(0, Math.min(maxFragmentsCap, Math.floor(Number(r.ancestralFragments) || 0)));
+      : Math.max(
+          0,
+          Math.min(
+            maxFragmentsCap,
+            Math.floor(Number(r.ancestralFragments ?? fragmentFallback) || 0)
+          )
+        );
 
     // Standard per-match combat crafting material drops (matches storage.ts math)
     const oreDrop = Math.max(1, Math.min(5, Math.floor(safeKills / 12) + 1));
