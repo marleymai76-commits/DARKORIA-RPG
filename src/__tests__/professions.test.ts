@@ -6,7 +6,10 @@ import {
   normalizeProfessionState,
   professionLevel,
   sellCrafted,
+  PROFESSIONS,
+  RECIPES,
 } from '../data/professions';
+import { ITEM_ICONS } from '../data/itemIcons';
 
 describe('profissões e mercado', () => {
   it('coletar dá material e XP', () => {
@@ -42,5 +45,14 @@ describe('profissões e mercado', () => {
     const n = normalizeProfessionState({ xp: { ferreiro: -5 }, materials: { x: 'abc', y: 3 } });
     expect(n.xp.ferreiro).toBe(0);
     expect(n.materials).toEqual({ y: 3 });
+  });
+
+  it('todo item e material do mercado tem imagem', () => {
+    for (const recipe of RECIPES) {
+      expect(ITEM_ICONS[recipe.id], recipe.id).toMatch(/^data:image\/webp;base64,/);
+    }
+    for (const prof of PROFESSIONS) {
+      expect(ITEM_ICONS[prof.materialId], prof.materialId).toMatch(/^data:image\/webp;base64,/);
+    }
   });
 });
