@@ -36,6 +36,16 @@ import { registerPlayBillingRoutes } from './src/server/playBillingRoutes.ts';
 import { registerPremiumEconomyRoutes } from './src/server/premiumEconomyRoutes.ts';
 import { registerSeasonalEventsRoutes } from './src/server/seasonalEventsRoutes.ts';
 import { registerReferralRoutes } from './src/server/referralRoutes.ts';
+import {
+  PlayerMarketStore,
+  publicListing,
+  type ProfessionRecord,
+} from './src/server/playerMarket.ts';
+import {
+  PROFESSION_DAILY_LIMITS,
+  professionDateKey,
+  type ProfessionId,
+} from './src/data/professions.ts';
 import type { SeasonalEventsBroadcastPayload } from './src/data/globalEventLocations.ts';
 import {
   BLACKSMITH_RECIPE_MAP,
@@ -298,6 +308,8 @@ interface ServerEconomyWallet {
 
 const accountEconomyLedger = new Map<string, ServerEconomyWallet>();
 const economyIdempotencyCache = new Set<string>();
+/** Profissões autoritativas + anúncios do mercado entre jogadores. */
+const playerMarketStore = new PlayerMarketStore();
 const accountIdentityBindings = new Map<string, string>(); // playerId -> 'fb:<uid>' | 'guest'
 
 interface ServerProgressionRecord {
@@ -391,6 +403,7 @@ function serializeServerStateSnapshot() {
     dragonLedger,
     campaignLedger,
     economyLedger,
+    playerMarket: playerMarketStore.serialize(),
     progressionLedger: Object.fromEntries(accountProgressionLedger.entries()),
     idempotencyKeys: Array.from(economyIdempotencyCache).slice(-20000),
   };
@@ -566,6 +579,10 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
         });
       }
     }
+
+    // Mercado entre jogadores + profissões (snapshot antigo sem a chave
+    // simplesmente começa vazio; a semente do perfil migra na 1ª abertura).
+    playerMarketStore.loadSnapshot(raw.playerMarket);
 
     if (raw.progressionLedger && typeof raw.progressionLedger === 'object') {
       for (const [pid, rawProg] of Object.entries(raw.progressionLedger as Record<string, ServerProgressionRecord>)) {
@@ -3645,6 +3662,353 @@ async function startServer() {
       bag: wallet.bag,
       unlockedRecipes: Array.from(wallet.unlockedRecipes),
       serverBalances: serializeWalletBalances(wallet),
+    });
+  });
+
+  // =======================================================================
+  // PROFISSÕES AUTORITATIVAS + MERCADO ENTRE JOGADORES
+  // Estoque, anúncios (item em custódia) e limites diários valem no
+  // servidor; ouro da compra sai da carteira do comprador e entra na do
+  // vendedor na mesma operação, mesmo com o vendedor offline.
+  // =======================================================================
+  const professionPayload = (record: ProfessionRecord, wallet: ServerEconomyWallet) => ({
+    professions: record.state,
+    saleNotices: record.saleNotices,
+    dailyLimits: PROFESSION_DAILY_LIMITS,
+    serverDate: professionDateKey(),
+    serverBalances: serializeWalletBalances(wallet),
+  });
+
+  const claimProfessionActionKey = (
+    playerId: string,
+    action: string,
+    key: unknown
+  ): { ok: true } | { ok: false; status: number; error: string } => {
+    if (typeof key !== 'string' || key.length < 6 || key.length > 64) {
+      return { ok: false, status: 400, error: 'invalid_idempotency_key' };
+    }
+    const scoped = `${action}_${crypto
+      .createHash('sha256')
+      .update(`${playerId}:${key}`)
+      .digest('hex')
+      .slice(0, 40)}`;
+    const claimed = claimIdempotencyKey(scoped);
+    if (!claimed.ok) {
+      return {
+        ok: false,
+        status: claimed.error === 'duplicate_transaction' ? 409 : 400,
+        error: claimed.error,
+      };
+    }
+    return { ok: true };
+  };
+
+  // Estado das profissões; na 1ª vez migra o que estava no perfil (seed
+  // com tetos), depois o servidor é a fonte da verdade.
+  app.post('/api/professions/state', (req, res) => {
+    const { playerId, playerName, seed } = req.body ?? {};
+    if (!isValidPlayerId(playerId)) {
+      res.status(400).json({ ok: false, error: 'invalid_player_id' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    playerMarketStore.expireListings();
+    const { record, seeded } = playerMarketStore.seedOrGet(playerId, playerName, seed);
+    const wallet = getOrCreateEconomyWallet(playerId);
+    schedulePersistState();
+    res.json({ ok: true, seeded, ...professionPayload(record, wallet) });
+  });
+
+  app.post('/api/professions/gather', (req, res) => {
+    const { playerId, profession, idempotencyKey } = req.body ?? {};
+    if (
+      !isValidPlayerId(playerId) ||
+      !['ferreiro', 'alquimista', 'cacador'].includes(profession)
+    ) {
+      res.status(400).json({ ok: false, error: 'invalid_gather_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const idem = claimProfessionActionKey(playerId, 'gather', idempotencyKey);
+    if (!idem.ok) {
+      res.status(idem.status).json({ ok: false, error: idem.error });
+      return;
+    }
+    const result = playerMarketStore.gather(playerId, profession as ProfessionId);
+    const wallet = getOrCreateEconomyWallet(playerId);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), wallet),
+      });
+      return;
+    }
+    schedulePersistState();
+    res.json({
+      ok: true,
+      gained: result.gained,
+      materialName: result.materialName,
+      ...professionPayload(result.record, wallet),
+    });
+  });
+
+  app.post('/api/professions/craft', (req, res) => {
+    const { playerId, recipeId, idempotencyKey } = req.body ?? {};
+    if (!isValidPlayerId(playerId) || typeof recipeId !== 'string') {
+      res.status(400).json({ ok: false, error: 'invalid_craft_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const idem = claimProfessionActionKey(playerId, 'profcraft', idempotencyKey);
+    if (!idem.ok) {
+      res.status(idem.status).json({ ok: false, error: idem.error });
+      return;
+    }
+    const result = playerMarketStore.craft(playerId, recipeId);
+    const wallet = getOrCreateEconomyWallet(playerId);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), wallet),
+      });
+      return;
+    }
+    schedulePersistState();
+    res.json({ ok: true, ...professionPayload(result.record, wallet) });
+  });
+
+  // Venda direta (NPC), com teto diário de ouro validado no servidor.
+  app.post('/api/professions/sell-direct', (req, res) => {
+    const { playerId, recipeId, idempotencyKey } = req.body ?? {};
+    if (!isValidPlayerId(playerId) || typeof recipeId !== 'string') {
+      res.status(400).json({ ok: false, error: 'invalid_sell_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const idem = claimProfessionActionKey(playerId, 'profsell', idempotencyKey);
+    if (!idem.ok) {
+      res.status(idem.status).json({ ok: false, error: idem.error });
+      return;
+    }
+    const wallet = getOrCreateEconomyWallet(playerId);
+    const result = playerMarketStore.sellDirect(playerId, recipeId, wallet);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), wallet),
+      });
+      return;
+    }
+    recordWalletTx(wallet, {
+      kind: 'profession_sell_direct',
+      itemId: recipeId,
+      itemName: recipeId,
+      rarity: 'raro',
+      quantity: 1,
+      currency: 'coins',
+      totalAmount: result.gold,
+    });
+    schedulePersistState();
+    res.json({ ok: true, gold: result.gold, ...professionPayload(result.record, wallet) });
+  });
+
+  // Usar item fabricado: consome do estoque do servidor (sem duplicar com
+  // anúncio); o cliente aplica o efeito (equipamento/XP) após o ok.
+  app.post('/api/professions/use', (req, res) => {
+    const { playerId, recipeId, idempotencyKey } = req.body ?? {};
+    if (!isValidPlayerId(playerId) || typeof recipeId !== 'string') {
+      res.status(400).json({ ok: false, error: 'invalid_use_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const idem = claimProfessionActionKey(playerId, 'profuse', idempotencyKey);
+    if (!idem.ok) {
+      res.status(idem.status).json({ ok: false, error: idem.error });
+      return;
+    }
+    const result = playerMarketStore.useCrafted(playerId, recipeId);
+    const wallet = getOrCreateEconomyWallet(playerId);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), wallet),
+      });
+      return;
+    }
+    schedulePersistState();
+    res.json({ ok: true, ...professionPayload(result.record, wallet) });
+  });
+
+  app.post('/api/professions/sale-notices/ack', (req, res) => {
+    const { playerId, noticeIds } = req.body ?? {};
+    if (!isValidPlayerId(playerId) || !Array.isArray(noticeIds)) {
+      res.status(400).json({ ok: false, error: 'invalid_ack_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const ids = noticeIds.filter((id): id is string => typeof id === 'string').slice(0, 50);
+    const record = playerMarketStore.ackSaleNotices(playerId, ids);
+    schedulePersistState();
+    res.json({ ok: true, saleNotices: record.saleNotices });
+  });
+
+  // Anúncios ativos de todos os jogadores (+ os meus, sempre completos).
+  app.get('/api/player-market/listings', (req, res) => {
+    const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : '';
+    if (!isValidPlayerId(playerId)) {
+      res.status(400).json({ ok: false, error: 'invalid_player_id' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const itemId = typeof req.query.itemId === 'string' ? req.query.itemId : '';
+    const all = playerMarketStore.activeListings();
+    const filtered = itemId ? all.filter((l) => l.itemId === itemId) : all;
+    res.json({
+      ok: true,
+      listings: filtered.slice(0, 100).map((l) => publicListing(l, playerId)),
+      myListings: playerMarketStore
+        .myActiveListings(playerId)
+        .map((l) => publicListing(l, playerId)),
+      serverTime: Date.now(),
+    });
+  });
+
+  app.post('/api/player-market/listings', (req, res) => {
+    const { playerId, itemId, quantity, unitPriceCoins, idempotencyKey } = req.body ?? {};
+    if (
+      !isValidPlayerId(playerId) ||
+      typeof itemId !== 'string' ||
+      typeof idempotencyKey !== 'string' ||
+      idempotencyKey.length < 6 ||
+      idempotencyKey.length > 64
+    ) {
+      res.status(400).json({ ok: false, error: 'invalid_listing_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const result = playerMarketStore.createListing({
+      playerId,
+      itemId,
+      quantity,
+      unitPriceCoins,
+      idempotencyKey,
+    });
+    const wallet = getOrCreateEconomyWallet(playerId);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), wallet),
+      });
+      return;
+    }
+    schedulePersistState();
+    res.json({
+      ok: true,
+      duplicate: result.duplicate,
+      listing: publicListing(result.listing, playerId),
+      ...professionPayload(result.record, wallet),
+    });
+  });
+
+  app.post('/api/player-market/buy', (req, res) => {
+    const { playerId, listingId, idempotencyKey } = req.body ?? {};
+    if (
+      !isValidPlayerId(playerId) ||
+      typeof listingId !== 'string' ||
+      typeof idempotencyKey !== 'string' ||
+      idempotencyKey.length < 6 ||
+      idempotencyKey.length > 64
+    ) {
+      res.status(400).json({ ok: false, error: 'invalid_buy_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const buyerWallet = getOrCreateEconomyWallet(playerId);
+    const result = playerMarketStore.buyListing({
+      buyerId: playerId,
+      listingId,
+      buyerWallet,
+      sellerWalletFor: (sellerId) => getOrCreateEconomyWallet(sellerId),
+    });
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), buyerWallet),
+      });
+      return;
+    }
+    if (!result.duplicate) {
+      recordWalletTx(buyerWallet, {
+        kind: 'player_market_buy',
+        itemId: result.listing.itemId,
+        itemName: result.listing.itemName,
+        rarity: 'raro',
+        quantity: result.listing.quantity,
+        currency: 'coins',
+        totalAmount: result.listing.totalPriceCoins,
+      });
+      const sellerWallet = getOrCreateEconomyWallet(result.listing.sellerId);
+      recordWalletTx(sellerWallet, {
+        kind: 'player_market_sale',
+        itemId: result.listing.itemId,
+        itemName: result.listing.itemName,
+        rarity: 'raro',
+        quantity: result.listing.quantity,
+        currency: 'coins',
+        totalAmount: result.listing.totalPriceCoins,
+      });
+    }
+    schedulePersistState();
+    res.json({
+      ok: true,
+      duplicate: result.duplicate,
+      listing: publicListing(result.listing, playerId),
+      ...professionPayload(result.buyerRecord, buyerWallet),
+    });
+  });
+
+  app.post('/api/player-market/cancel', (req, res) => {
+    const { playerId, listingId, idempotencyKey } = req.body ?? {};
+    if (
+      !isValidPlayerId(playerId) ||
+      typeof listingId !== 'string' ||
+      typeof idempotencyKey !== 'string' ||
+      idempotencyKey.length < 6 ||
+      idempotencyKey.length > 64
+    ) {
+      res.status(400).json({ ok: false, error: 'invalid_cancel_payload' });
+      return;
+    }
+    if (!requireAccountSession(req, res, playerId)) return;
+    const result = playerMarketStore.cancelListing({ playerId, listingId });
+    const wallet = getOrCreateEconomyWallet(playerId);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        error: result.error,
+        message: result.message,
+        ...professionPayload(playerMarketStore.getOrCreate(playerId), wallet),
+      });
+      return;
+    }
+    schedulePersistState();
+    res.json({
+      ok: true,
+      duplicate: result.duplicate,
+      listing: publicListing(result.listing, playerId),
+      ...professionPayload(result.record, wallet),
     });
   });
 

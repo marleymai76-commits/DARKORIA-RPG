@@ -1,11 +1,26 @@
 /**
  * Profissões + Mercado entre jogadores (estratégia Dofus adaptada).
- * Ferreiro, Alquimista e Caçador: coletar material, fabricar e vender.
- * Estado guardado no perfil (aditivo); não toca economia do servidor,
- * contas nem progresso existente. Venda no mercado é por ouro do jogo.
+ * Ferreiro, Alquimista e Caçador: coletar material, fabricar, vender
+ * direto ou anunciar para outros jogadores comprarem por ouro do jogo.
+ *
+ * O estado autoritativo vive no servidor (src/server/playerMarket.ts),
+ * persistido no snapshot do Postgres; o perfil guarda só um espelho na
+ * chave `professions` que já existia (nenhuma chave nova no Firestore).
+ * Os limites diários abaixo valem no servidor e são mostrados ao jogador:
+ * teto claro contra farm infinito de ouro, sem punir o jogo normal.
  */
 
 export type ProfessionId = 'ferreiro' | 'alquimista' | 'cacador';
+
+/** Contadores do dia (data no fuso de Brasília, definida pelo servidor). */
+export interface ProfessionDailyState {
+  date: string;
+  gathers: number;
+  crafts: number;
+  /** Ouro ganho na venda direta (NPC) hoje. */
+  directSellGold: number;
+  listingsCreated: number;
+}
 
 export interface ProfessionState {
   xp: Record<ProfessionId, number>;
@@ -14,6 +29,52 @@ export interface ProfessionState {
   soldCount: number;
   goldEarned: number;
   lastGatherAt: number;
+  daily: ProfessionDailyState;
+}
+
+/**
+ * Tetos diários das profissões. Um jogador normal coleta/fabricar bem
+ * abaixo disso numa sessão; o teto só corta o farm infinito de ouro.
+ * Reseta à meia-noite (horário de Brasília).
+ */
+export const PROFESSION_DAILY_LIMITS = {
+  /** Coletas por dia (cada uma rende 2–4 materiais). */
+  gathers: 30,
+  /** Itens fabricados por dia. */
+  crafts: 20,
+  /** Ouro por dia na venda direta (NPC). No mercado entre jogadores o
+   *  ouro só muda de dono, então a venda anunciada não tem esse teto. */
+  directSellGold: 3000,
+  /** Anúncios criados por dia no mercado entre jogadores. */
+  listingsCreated: 20,
+  /** Anúncios ativos ao mesmo tempo por jogador. */
+  activeListings: 10,
+} as const;
+
+/** Anúncio expira em 7 dias e o item volta para o vendedor. */
+export const MARKET_LISTING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function emptyProfessionDaily(date = ''): ProfessionDailyState {
+  return { date, gathers: 0, crafts: 0, directSellGold: 0, listingsCreated: 0 };
+}
+
+/** Garante os contadores do dia; virou o dia, zera. */
+export function ensureProfessionDaily(
+  state: ProfessionState,
+  dateKey: string
+): ProfessionState {
+  if (state.daily?.date === dateKey) return state;
+  return { ...state, daily: emptyProfessionDaily(dateKey) };
+}
+
+/** Data (AAAA-MM-DD) no fuso de Brasília, para o reset diário. */
+export function professionDateKey(nowMs: number = Date.now()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(nowMs));
 }
 
 export interface ProfessionDef {
@@ -65,6 +126,73 @@ export const RECIPES: RecipeDef[] = [
   { id: 'sela_dragao', profession: 'cacador', name: 'Sela de Dragão', emoji: '🐉', materialId: 'couro_dragao', materialQty: 7, minLevel: 4, xpGain: 60, sellPriceCoins: 320 },
 ];
 
+/**
+ * Catálogo do mercado entre jogadores: tudo que pode ser anunciado
+ * (materiais e itens fabricados), com preço de referência para sugerir
+ * valor e limitar preço absurdo (mínimo/máximo por unidade).
+ */
+export interface MarketItemDef {
+  id: string;
+  kind: 'material' | 'crafted';
+  name: string;
+  emoji: string;
+  /** Preço de referência (venda direta do fabricado; material ~20). */
+  referencePriceCoins: number;
+  minUnitPriceCoins: number;
+  maxUnitPriceCoins: number;
+  maxQuantityPerListing: number;
+}
+
+function marketItem(
+  id: string,
+  kind: 'material' | 'crafted',
+  name: string,
+  emoji: string,
+  referencePriceCoins: number
+): MarketItemDef {
+  return {
+    id,
+    kind,
+    name,
+    emoji,
+    referencePriceCoins,
+    minUnitPriceCoins: Math.max(5, Math.floor(referencePriceCoins * 0.3)),
+    maxUnitPriceCoins: referencePriceCoins * 10,
+    maxQuantityPerListing: kind === 'material' ? 50 : 20,
+  };
+}
+
+export const MARKET_ITEMS: MarketItemDef[] = [
+  ...PROFESSIONS.map((p) => marketItem(p.materialId, 'material', p.materialName, p.emoji, 20)),
+  ...RECIPES.map((r) => marketItem(r.id, 'crafted', r.name, r.emoji, r.sellPriceCoins)),
+];
+
+export const MARKET_ITEM_MAP: Record<string, MarketItemDef> = Object.fromEntries(
+  MARKET_ITEMS.map((item) => [item.id, item])
+);
+
+/** Quantidade que o jogador tem de um item do catálogo. */
+export function professionItemCount(state: ProfessionState, itemId: string): number {
+  const def = MARKET_ITEM_MAP[itemId];
+  if (!def) return 0;
+  return def.kind === 'material'
+    ? (state.materials[itemId] ?? 0)
+    : (state.crafted[itemId] ?? 0);
+}
+
+/** Soma (delta pode ser negativo) num item do catálogo, sem passar de 0. */
+export function addProfessionItem(
+  state: ProfessionState,
+  itemId: string,
+  delta: number
+): ProfessionState {
+  const def = MARKET_ITEM_MAP[itemId];
+  if (!def) return state;
+  const bag = def.kind === 'material' ? 'materials' : 'crafted';
+  const next = Math.max(0, (state[bag][itemId] ?? 0) + delta);
+  return { ...state, [bag]: { ...state[bag], [itemId]: next } };
+}
+
 export function createDefaultProfessionState(): ProfessionState {
   return {
     xp: { ferreiro: 0, alquimista: 0, cacador: 0 },
@@ -73,6 +201,7 @@ export function createDefaultProfessionState(): ProfessionState {
     soldCount: 0,
     goldEarned: 0,
     lastGatherAt: 0,
+    daily: emptyProfessionDaily(),
   };
 }
 
@@ -91,6 +220,10 @@ export function normalizeProfessionState(raw: unknown): ProfessionState {
     }
     return out;
   };
+  const dailyRaw =
+    r.daily && typeof r.daily === 'object'
+      ? (r.daily as Partial<ProfessionDailyState>)
+      : {};
   return {
     xp: {
       ferreiro: num(r.xp?.ferreiro),
@@ -102,6 +235,13 @@ export function normalizeProfessionState(raw: unknown): ProfessionState {
     soldCount: num(r.soldCount),
     goldEarned: num(r.goldEarned),
     lastGatherAt: num(r.lastGatherAt),
+    daily: {
+      date: typeof dailyRaw.date === 'string' ? dailyRaw.date.slice(0, 10) : '',
+      gathers: num(dailyRaw.gathers),
+      crafts: num(dailyRaw.crafts),
+      directSellGold: num(dailyRaw.directSellGold),
+      listingsCreated: num(dailyRaw.listingsCreated),
+    },
   };
 }
 
@@ -113,47 +253,70 @@ export function xpForNextLevel(level: number): number {
   return level >= 20 ? Infinity : 50 * level * level;
 }
 
-/** Coletar: 2-4 materiais, +8 XP. Sem espera longa: objetivo do dia. */
+/** Coletar: 2-4 materiais, +8 XP, até o teto diário de coletas. */
 export function gatherMaterial(
   state: ProfessionState,
   profession: ProfessionId,
-  roll: () => number = Math.random
-): { state: ProfessionState; gained: number; materialName: string } {
+  roll: () => number = Math.random,
+  dateKey: string = professionDateKey()
+): { state: ProfessionState; ok: boolean; gained: number; materialName: string; reason?: string } {
   const def = PROFESSIONS.find((p) => p.id === profession) ?? PROFESSIONS[0];
+  const today = ensureProfessionDaily(state, dateKey);
+  if (today.daily.gathers >= PROFESSION_DAILY_LIMITS.gathers) {
+    return {
+      state: today,
+      ok: false,
+      gained: 0,
+      materialName: def.materialName,
+      reason: `Limite de hoje atingido: ${PROFESSION_DAILY_LIMITS.gathers} coletas por dia. Volta amanhã (reseta à meia-noite) — ou compre material no mercado entre jogadores.`,
+    };
+  }
   const gained = 2 + Math.floor(roll() * 3);
   return {
+    ok: true,
     gained,
     materialName: def.materialName,
     state: {
-      ...state,
-      xp: { ...state.xp, [profession]: state.xp[profession] + 8 },
-      materials: { ...state.materials, [def.materialId]: (state.materials[def.materialId] ?? 0) + gained },
+      ...today,
+      xp: { ...today.xp, [profession]: today.xp[profession] + 8 },
+      materials: { ...today.materials, [def.materialId]: (today.materials[def.materialId] ?? 0) + gained },
       lastGatherAt: Date.now(),
+      daily: { ...today.daily, gathers: today.daily.gathers + 1 },
     },
   };
 }
 
 export function craftRecipe(
   state: ProfessionState,
-  recipeId: string
+  recipeId: string,
+  dateKey: string = professionDateKey()
 ): { state: ProfessionState; ok: boolean; reason?: string } {
   const recipe = RECIPES.find((r) => r.id === recipeId);
   if (!recipe) return { state, ok: false, reason: 'Receita não encontrada.' };
-  const level = professionLevel(state.xp[recipe.profession]);
-  if (level < recipe.minLevel) {
-    return { state, ok: false, reason: `Precisa de ${recipe.profession} nível ${recipe.minLevel} (você está no ${level}).` };
+  const today = ensureProfessionDaily(state, dateKey);
+  if (today.daily.crafts >= PROFESSION_DAILY_LIMITS.crafts) {
+    return {
+      state: today,
+      ok: false,
+      reason: `Limite de hoje atingido: ${PROFESSION_DAILY_LIMITS.crafts} itens fabricados por dia. Volta amanhã (reseta à meia-noite).`,
+    };
   }
-  const have = state.materials[recipe.materialId] ?? 0;
+  const level = professionLevel(today.xp[recipe.profession]);
+  if (level < recipe.minLevel) {
+    return { state: today, ok: false, reason: `Precisa de ${recipe.profession} nível ${recipe.minLevel} (você está no ${level}).` };
+  }
+  const have = today.materials[recipe.materialId] ?? 0;
   if (have < recipe.materialQty) {
-    return { state, ok: false, reason: `Faltam materiais: ${have}/${recipe.materialQty}.` };
+    return { state: today, ok: false, reason: `Faltam materiais: ${have}/${recipe.materialQty}.` };
   }
   return {
     ok: true,
     state: {
-      ...state,
-      xp: { ...state.xp, [recipe.profession]: state.xp[recipe.profession] + recipe.xpGain },
-      materials: { ...state.materials, [recipe.materialId]: have - recipe.materialQty },
-      crafted: { ...state.crafted, [recipe.id]: (state.crafted[recipe.id] ?? 0) + 1 },
+      ...today,
+      xp: { ...today.xp, [recipe.profession]: today.xp[recipe.profession] + recipe.xpGain },
+      materials: { ...today.materials, [recipe.materialId]: have - recipe.materialQty },
+      crafted: { ...today.crafted, [recipe.id]: (today.crafted[recipe.id] ?? 0) + 1 },
+      daily: { ...today.daily, crafts: today.daily.crafts + 1 },
     },
   };
 }
@@ -208,23 +371,41 @@ export function consumeCrafted(
   };
 }
 
-/** Vender item fabricado no mercado por ouro do jogo. */
+/**
+ * Venda direta (NPC) de item fabricado, com teto diário de ouro: é a
+ * fonte que cria ouro do nada, então é ela que precisa de limite.
+ * Anunciar para outro jogador não tem esse teto (ouro só muda de dono).
+ */
 export function sellCrafted(
   state: ProfessionState,
-  recipeId: string
+  recipeId: string,
+  dateKey: string = professionDateKey()
 ): { state: ProfessionState; ok: boolean; gold: number; reason?: string } {
   const recipe = RECIPES.find((r) => r.id === recipeId);
   if (!recipe) return { state, ok: false, gold: 0, reason: 'Item não encontrado.' };
-  const have = state.crafted[recipe.id] ?? 0;
-  if (have <= 0) return { state, ok: false, gold: 0, reason: 'Você não tem esse item fabricado.' };
+  const today = ensureProfessionDaily(state, dateKey);
+  const have = today.crafted[recipe.id] ?? 0;
+  if (have <= 0) return { state: today, ok: false, gold: 0, reason: 'Você não tem esse item fabricado.' };
+  if (today.daily.directSellGold + recipe.sellPriceCoins > PROFESSION_DAILY_LIMITS.directSellGold) {
+    return {
+      state: today,
+      ok: false,
+      gold: 0,
+      reason: `Limite de hoje atingido: ${PROFESSION_DAILY_LIMITS.directSellGold} de ouro por dia na venda direta (já vendeu ${today.daily.directSellGold}). Anuncie para outros jogadores ou volte amanhã.`,
+    };
+  }
   return {
     ok: true,
     gold: recipe.sellPriceCoins,
     state: {
-      ...state,
-      crafted: { ...state.crafted, [recipe.id]: have - 1 },
-      soldCount: state.soldCount + 1,
-      goldEarned: state.goldEarned + recipe.sellPriceCoins,
+      ...today,
+      crafted: { ...today.crafted, [recipe.id]: have - 1 },
+      soldCount: today.soldCount + 1,
+      goldEarned: today.goldEarned + recipe.sellPriceCoins,
+      daily: {
+        ...today.daily,
+        directSellGold: today.daily.directSellGold + recipe.sellPriceCoins,
+      },
     },
   };
 }
