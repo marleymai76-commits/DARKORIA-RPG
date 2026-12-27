@@ -218,7 +218,8 @@ export type CityContractKind =
   | 'chests'
   | 'matches_won'
   | 'campaign_stages'
-  | 'special_casts';
+  | 'special_casts'
+  | 'professions';
 
 export interface CityContract {
   id: string;
@@ -314,6 +315,22 @@ export const CITY_CONTRACT_POOL: CityContractDef[] = [
     description: 'Derrote 3 elites para a guarda da Capital.',
     kind: 'elites',
     target: 3,
+  },
+  {
+    id: 'contrato_mercado_oficina',
+    city: 'Mercado de Bastilha',
+    title: 'Encomenda da Oficina',
+    description: 'Trabalhe nas Profissões: coletar, fabricar, usar ou vender conta. Faça 6 ações.',
+    kind: 'professions',
+    target: 6,
+  },
+  {
+    id: 'contrato_mercado_feira',
+    city: 'Feira dos Caçadores',
+    title: 'Feira dos Caçadores',
+    description: 'A feira precisa de mercadoria: faça 8 ações nas Profissões (coletar, fabricar, usar ou vender).',
+    kind: 'professions',
+    target: 8,
   },
 ];
 
@@ -483,6 +500,9 @@ function contractDelta(kind: CityContractKind, result: MatchResult): number {
         : 0;
     case 'special_casts':
       return Math.max(0, result.specialCasts);
+    case 'professions':
+      // Avança fora de partida, em advanceProfessionObjective.
+      return 0;
   }
 }
 
@@ -495,6 +515,34 @@ export function advanceDailyObjective(
   result: MatchResult,
   nowMs: number = Date.now()
 ): PlayerProfile {
+  return advanceContracts(profile, (kind) => contractDelta(kind, result), nowMs);
+}
+
+/**
+ * Profissões entram no Objetivo do dia de verdade: cada ação de coletar,
+ * fabricar, usar ou vender avança o contrato de oficina/feira do dia
+ * (quando ele está entre os 3 contratos), com os mesmos pontos, XP do
+ * Passe e acúmulo para skins dos contratos de combate.
+ */
+export function advanceProfessionObjective(
+  profile: PlayerProfile,
+  actions: number = 1,
+  nowMs: number = Date.now()
+): PlayerProfile {
+  const delta = Math.max(0, Math.floor(actions));
+  if (delta <= 0) return profile;
+  return advanceContracts(
+    profile,
+    (kind) => (kind === 'professions' ? delta : 0),
+    nowMs
+  );
+}
+
+function advanceContracts(
+  profile: PlayerProfile,
+  deltaForKind: (kind: CityContractKind) => number,
+  nowMs: number
+): PlayerProfile {
   const dateKey = getLocalDateKey(new Date(nowMs));
   const state = normalizeDailyObjectiveState(profile.dailyObjective, nowMs, dateKey);
   const pointsBefore = buildDailyObjective(profile, nowMs).points;
@@ -503,7 +551,7 @@ export function advanceDailyObjective(
     profile.dailyObjective?.date !== dateKey ||
     profile.dailyObjective?.dragonChestSince !== state.dragonChestSince;
   for (const def of cityContractsForDate(dateKey)) {
-    const delta = contractDelta(def.kind, result);
+    const delta = deltaForKind(def.kind);
     if (delta <= 0) continue;
     const next = Math.min(
       def.target,
