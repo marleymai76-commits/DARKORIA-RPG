@@ -23,6 +23,7 @@ import {
 import { createDefaultPremiumPlayerState } from '../data/premiumEconomy';
 import {
   advanceDailyObjective,
+  advanceProfessionObjective,
   createDefaultDailyObjectiveState,
 } from '../data/strategyPhaseOne';
 import { applySkinTintToModel } from '../game/three/skinTint3d';
@@ -152,7 +153,11 @@ describe('Skins + Passe — como ganha jogando', () => {
       ...createDefaultProfile(),
       dailyObjective: createDefaultDailyObjectiveState(now, '2026-12-26'),
     };
-    const advanced = advanceDailyObjective(profile, matchResult(), now);
+    const advanced = advanceProfessionObjective(
+      advanceDailyObjective(profile, matchResult(), now),
+      99,
+      now
+    );
     // 100 pontos novos = 200 XP do passe (sobe do nível 1) + skins
     expect(advanced.battlePass?.level).toBeGreaterThan(1);
     expect(skinCollectionOf(advanced).contractPointsLifetime).toBe(100);

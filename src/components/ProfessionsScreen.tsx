@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import {
+  CRAFTED_CONSUMABLE_XP,
+  CRAFTED_EQUIPMENT,
   PROFESSIONS,
   RECIPES,
+  consumeCrafted,
   craftRecipe,
   gatherMaterial,
   normalizeProfessionState,
@@ -10,7 +13,9 @@ import {
   xpForNextLevel,
   type ProfessionId,
 } from '../data/professions';
-import type { PlayerProfile } from '../types/game';
+import { advanceProfessionObjective } from '../data/strategyPhaseOne';
+import { grantAccountXp } from '../services/storage';
+import type { EquipmentItem, PlayerProfile } from '../types/game';
 import { ITEM_ICONS } from '../data/itemIcons';
 
 interface Props {
@@ -24,12 +29,63 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
   const [msg, setMsg] = useState('Colete material, fabrique e venda no mercado. Entra no seu objetivo do dia.');
   const state = normalizeProfessionState(profile.professions);
 
-  const save = (nextState: typeof state, goldDelta = 0) => {
-    onUpdateProfile({
-      ...profile,
-      coins: profile.coins + goldDelta,
-      professions: nextState,
+  const save = (
+    nextState: typeof state,
+    goldDelta = 0,
+    extra: Partial<PlayerProfile> = {}
+  ) => {
+    // Toda ação de profissão avança o contrato de oficina do Objetivo
+    // do dia (pontos, XP do Passe e skins), como a tela promete.
+    onUpdateProfile(
+      advanceProfessionObjective({
+        ...profile,
+        ...extra,
+        coins: profile.coins + goldDelta,
+        professions: nextState,
+      })
+    );
+  };
+
+  const onUse = (recipeId: string) => {
+    const recipe = RECIPES.find((r) => r.id === recipeId);
+    const consumed = consumeCrafted(state, recipeId);
+    if (!recipe || !consumed.ok) {
+      setMsg(consumed.reason ?? 'Não deu para usar.');
+      return;
+    }
+    const equipment = CRAFTED_EQUIPMENT[recipeId];
+    if (equipment) {
+      const level = professionLevel(state.xp[recipe.profession]);
+      const scale = 1 + (level - 1) * 0.15;
+      const bonuses = Object.fromEntries(
+        Object.entries(equipment.bonuses).map(([k, v]) => [
+          k,
+          Math.round(v * scale * 10) / 10,
+        ])
+      );
+      const item: EquipmentItem = {
+        instanceId: `prof_${recipeId}_${Date.now()}`,
+        templateId: `profissao_${recipeId}`,
+        name: recipe.name,
+        slot: equipment.slot,
+        rarity: equipment.rarity,
+        level: Math.max(1, level * 2),
+        description: equipment.description,
+        bonuses,
+      };
+      save(consumed.state, 0, { inventory: [...profile.inventory, item] });
+      setMsg(`${recipe.name} foi para a sua mochila! Equipe no Inventário/Equipamento do lobby.`);
+      return;
+    }
+    const xp = CRAFTED_CONSUMABLE_XP[recipeId] ?? 0;
+    const xpRes = grantAccountXp(profile, xp);
+    save(consumed.state, 0, {
+      accountLevel: xpRes.accountLevel,
+      accountXp: xpRes.accountXp,
     });
+    setMsg(
+      `${recipe.name} usado: +${xp} XP da conta${xpRes.leveledUp ? ` — subiu para o nível ${xpRes.accountLevel}!` : ''}`
+    );
   };
 
   const onGather = (id: ProfessionId) => {
@@ -107,6 +163,10 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
                       <button type="button" onClick={() => onSell(recipe.id)} disabled={have <= 0}
                         className="px-3 py-2 rounded-lg border border-amber-400/60 bg-amber-500/15 text-amber-200 text-xs font-bold disabled:opacity-40">
                         Vender no mercado
+                      </button>
+                      <button type="button" onClick={() => onUse(recipe.id)} disabled={have <= 0}
+                        className="px-3 py-2 rounded-lg border border-sky-400/60 bg-sky-500/15 text-sky-200 text-xs font-bold disabled:opacity-40">
+                        {CRAFTED_EQUIPMENT[recipe.id] ? 'Enviar para mochila' : `Usar (+${CRAFTED_CONSUMABLE_XP[recipe.id] ?? 0} XP)`}
                       </button>
                     </div>
                   );

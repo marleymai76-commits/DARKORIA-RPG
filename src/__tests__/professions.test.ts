@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CRAFTED_CONSUMABLE_XP,
+  CRAFTED_EQUIPMENT,
+  consumeCrafted,
   craftRecipe,
   createDefaultProfessionState,
   gatherMaterial,
@@ -45,6 +48,20 @@ describe('profissões e mercado', () => {
     const n = normalizeProfessionState({ xp: { ferreiro: -5 }, materials: { x: 'abc', y: 3 } });
     expect(n.xp.ferreiro).toBe(0);
     expect(n.materials).toEqual({ y: 3 });
+  });
+
+  it('todo item fabricado tem uso real: equipamento ou consumível', () => {
+    for (const recipe of RECIPES) {
+      const usable =
+        Boolean(CRAFTED_EQUIPMENT[recipe.id]) ||
+        (CRAFTED_CONSUMABLE_XP[recipe.id] ?? 0) > 0;
+      expect(usable, recipe.id).toBe(true);
+    }
+    const state = { ...createDefaultProfessionState(), crafted: { pocao_vida: 1 } };
+    const used = consumeCrafted(state, 'pocao_vida');
+    expect(used.ok).toBe(true);
+    expect(used.state.crafted.pocao_vida).toBe(0);
+    expect(consumeCrafted(used.state, 'pocao_vida').ok).toBe(false);
   });
 
   it('todo item e material do mercado tem imagem', () => {

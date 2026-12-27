@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PORTAL_COOLDOWN_MS,
   advanceDailyObjective,
+  advanceProfessionObjective,
   applyPortalCooldown,
   formatPortalCountdown,
   portalEdgeKey,
@@ -197,10 +198,39 @@ describe('Fase 1 da estratégia — jornada do dragão e objetivo do dia', () =>
       ...createDefaultProfile(),
       dailyObjective: createDefaultDailyObjectiveState(now, '2026-12-26'),
     };
-    const advanced = advanceDailyObjective(profile, matchResult(), now);
+    const advanced = advanceProfessionObjective(
+      advanceDailyObjective(profile, matchResult(), now),
+      99,
+      now
+    );
     const objective = buildDailyObjective(advanced, now);
     expect(objective.points).toBe(100);
     expect(objective.claimableMilestones).toEqual([40, 70, 100]);
+  });
+
+  it('profissões avançam o contrato de oficina do objetivo do dia', () => {
+    // Acha um dia em que o contrato de profissões está entre os 3.
+    let dateKey = '';
+    for (let day = 1; day <= 60 && !dateKey; day += 1) {
+      const candidate = `2027-01-${String(day).padStart(2, '0')}`;
+      if (cityContractsForDate(candidate).some((c) => c.kind === 'professions')) {
+        dateKey = candidate;
+      }
+    }
+    expect(dateKey).not.toBe('');
+    const now = new Date(`${dateKey}T12:00:00`).getTime();
+    const profile = {
+      ...createDefaultProfile(),
+      dailyObjective: createDefaultDailyObjectiveState(now, dateKey),
+    };
+    const contract = cityContractsForDate(dateKey).find(
+      (c) => c.kind === 'professions'
+    )!;
+    const advanced = advanceProfessionObjective(profile, contract.target, now);
+    const objective = buildDailyObjective(advanced, now);
+    const done = objective.contracts.find((c) => c.id === contract.id);
+    expect(done?.done).toBe(true);
+    expect(objective.points).toBe(contract.points);
   });
 
   it('perder um dia não pune: contratos renovam e o baú continua acumulando', () => {

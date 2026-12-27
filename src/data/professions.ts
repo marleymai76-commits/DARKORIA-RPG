@@ -158,6 +158,56 @@ export function craftRecipe(
   };
 }
 
+/**
+ * Uso real do item fabricado (antes só vendia por pouco ouro):
+ * - Lâmina/Armadura/Manto/Sela viram equipamento de verdade na mochila,
+ *   para equipar no herói (bônus cresce com o nível da profissão).
+ * - Poção/Elixir são consumidos e dão XP da conta.
+ */
+export const CRAFTED_EQUIPMENT: Record<
+  string,
+  { slot: 'weapon' | 'armor' | 'relic'; rarity: 'raro' | 'epico'; bonuses: Record<string, number>; description: string }
+> = {
+  lamina_forjada: {
+    slot: 'weapon', rarity: 'raro',
+    bonuses: { damagePct: 4, critChancePct: 2 },
+    description: 'Forjada pelo Ferreiro. Equipe para bater mais forte.',
+  },
+  armadura_forjada: {
+    slot: 'armor', rarity: 'epico',
+    bonuses: { maxHpPct: 6, armorPct: 4 },
+    description: 'Forjada pelo Ferreiro. Equipe para aguentar mais dano.',
+  },
+  manto_cacador: {
+    slot: 'armor', rarity: 'raro',
+    bonuses: { moveSpeedPct: 4, dodgeCooldownPct: 4 },
+    description: 'Feito pelo Caçador. Equipe para andar e esquivar melhor.',
+  },
+  sela_dragao: {
+    slot: 'relic', rarity: 'epico',
+    bonuses: { moveSpeedPct: 6, elementalDamagePct: 4 },
+    description: 'Feita pelo Caçador para montar no dragão. Equipe como relíquia.',
+  },
+};
+
+export const CRAFTED_CONSUMABLE_XP: Record<string, number> = {
+  pocao_vida: 40,
+  elixir_dragao: 120,
+};
+
+/** Consome 1 item fabricado da mochila de profissões. */
+export function consumeCrafted(
+  state: ProfessionState,
+  recipeId: string
+): { state: ProfessionState; ok: boolean; reason?: string } {
+  const have = state.crafted[recipeId] ?? 0;
+  if (have <= 0) return { state, ok: false, reason: 'Você não tem esse item fabricado.' };
+  return {
+    ok: true,
+    state: { ...state, crafted: { ...state.crafted, [recipeId]: have - 1 } },
+  };
+}
+
 /** Vender item fabricado no mercado por ouro do jogo. */
 export function sellCrafted(
   state: ProfessionState,

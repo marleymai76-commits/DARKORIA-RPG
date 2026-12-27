@@ -971,8 +971,19 @@
   }
 
   @media (max-height: 500px) {
-    .hud-side-rail { gap: 4px; }
-    .hud-btn { width: 52px; height: 38px; }
+    /* Deitado, a lateral esquerda tem 8 botões: sem rolagem os de baixo
+       (Missões, Campanha) ficavam cortados fora da tela. Rola na vertical,
+       sem barra visível, e cada botão encolhe para caber mais. */
+    .hud-side-rail {
+      gap: 4px;
+      max-height: 100%;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+      padding-block: 2px;
+    }
+    .hud-side-rail::-webkit-scrollbar { display: none; }
+    .hud-btn { width: 52px; height: 34px; }
   }
 
   .hud-badge {
