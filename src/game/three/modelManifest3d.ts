@@ -216,7 +216,8 @@ export const MODEL_MANIFEST_REGISTRY: Record<string, ManifestAssetEntry> =
   buildManifestRegistry();
 
 let manifestSyncPromise: Promise<boolean> | null = null;
-let manifestSynced = false;
+// Fora do navegador não há manifest para buscar: nasce sincronizado.
+let manifestSynced = typeof window === 'undefined';
 
 export function applyManifestJsonPayload(payload: unknown): void {
   if (!payload || typeof payload !== 'object') return;
