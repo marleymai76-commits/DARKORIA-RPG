@@ -258,7 +258,7 @@ export function BattlePassScreen({
                 onOpenDiamondMarket?.('pacotes');
               }}
               className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer"
-              title="Abrir Mercado dos Diamantes"
+              title="Abrir Loja de Cristais"
             >
               <Gem className="w-3.5 h-3.5 text-sky-400" />
               <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>

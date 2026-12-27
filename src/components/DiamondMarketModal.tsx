@@ -106,7 +106,7 @@ function formatRemainingTime(ms: number): string {
 }
 
 const ORIGIN_LABELS: Record<string, string> = {
-  loja_premium: 'Mercado dos Diamantes',
+  loja_premium: 'Loja de Cristais',
   oficina_astral: 'Oficina Astral',
   conveniencia: 'Conveniência',
   reliquia: 'Coleção de Relíquias',
@@ -493,7 +493,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
       className="fixed inset-0 z-[140] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Mercado dos Diamantes"
+      aria-label="Loja de Cristais"
     >
       <div className="relative w-full max-w-6xl max-h-[94vh] rounded-2xl border border-amber-500/40 bg-[#09070F] text-slate-100 shadow-[0_0_50px_rgba(212,175,55,0.22)] flex flex-col overflow-hidden">
         {/* TOP HEADER */}
@@ -505,7 +505,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="font-display text-lg sm:text-xl font-black tracking-wide text-amber-200 uppercase">
-                  Mercado dos Diamantes
+                  Loja de Cristais
                 </h1>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3" /> Zero Pay-to-Win
@@ -540,7 +540,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar Mercado dos Diamantes"
+              aria-label="Fechar Loja de Cristais"
               className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -627,7 +627,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {loading && (
             <div className="text-center py-6 text-xs text-slate-400">
-              Sincronizando Mercado dos Diamantes com o servidor...
+              Sincronizando Loja de Cristais com o servidor...
             </div>
           )}
 

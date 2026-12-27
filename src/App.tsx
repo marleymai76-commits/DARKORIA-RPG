@@ -3486,7 +3486,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: comprar no Mercado ainda não está disponível nesta versão.'
+            ? 'Recurso online em breve: comprar na Loja ainda não está disponível nesta versão.'
             : apiRes.error === 'insufficient_funds'
               ? 'Saldo insuficiente validado pelo servidor.'
               : apiRes.error === 'duplicate_transaction'
@@ -6250,6 +6250,7 @@ export default function App() {
             playerRepository.saveProfile(next);
           }}
           onBack={() => setScreen('menu')}
+          onGoToShop={() => setScreen('shop')}
         />
       )}
 
@@ -6524,6 +6525,7 @@ export default function App() {
           onSelectHero={handleSelectHero}
           onOpenBattlePass={() => setScreen('battle_pass')}
           onOpenDiamondMarket={openDiamondMarket}
+          onGoToPlayerMarket={() => setScreen('professions')}
           onGrantMonetizationRewards={async ({
             coins,
             crystals,

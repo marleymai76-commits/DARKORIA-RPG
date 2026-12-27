@@ -26,6 +26,7 @@ interface Props {
   profile: PlayerProfile;
   onUpdateProfile: (next: PlayerProfile) => void;
   onBack: () => void;
+  onGoToShop?: () => void;
 }
 
 type MarketFilter = 'all' | 'material' | 'crafted';
@@ -45,7 +46,7 @@ function expiresLabel(expiresAt: number): string {
  * anunciar tira o item do estoque (custódia), comprar transfere item e
  * ouro entre as contas, e o vendedor recebe mesmo offline.
  */
-export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, onBack }) => {
+export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, onBack, onGoToShop }) => {
   const [msg, setMsg] = useState('Conectando ao servidor do mercado…');
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -397,6 +398,22 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
           <button type="button" onClick={onBack}
             className="px-4 py-2 rounded-lg border border-zinc-700 bg-black/40 text-sm font-bold">Voltar</button>
         </div>
+        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-xs text-zinc-300 min-w-0">
+            <strong className="text-fuchsia-200">Mercado entre jogadores</strong> = você anuncia
+            e outro jogador compra, só em ouro. Itens do jogo com preço fixo (equipamentos,
+            baús, heróis, forja) ficam na <strong className="text-amber-200">Loja</strong>.
+          </p>
+          {onGoToShop && (
+            <button
+              type="button"
+              onClick={onGoToShop}
+              className="min-h-[38px] px-3.5 rounded-lg bg-amber-500/20 border border-amber-400/60 hover:bg-amber-500/30 text-amber-100 text-xs font-extrabold whitespace-nowrap"
+            >
+              🛍️ Ir para a Loja →
+            </button>
+          )}
+        </section>
         <p className="text-sm text-purple-200">{msg}</p>
         {!loaded && (
           <button

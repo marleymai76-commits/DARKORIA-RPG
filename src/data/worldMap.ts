@@ -164,7 +164,7 @@ const BASTILHA_NPCS: WorldNpcDefinition[] = [
     yPct: 0.42,
     accentColor: '#FBBF24',
     greeting: 'Poções, minérios raros e relíquias das cinco regiões. O que procura, caçador?',
-    actionLabel: 'Abrir Mercado',
+    actionLabel: 'Abrir Loja',
   },
   {
     id: 'npc_quest_board',

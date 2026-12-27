@@ -94,7 +94,7 @@ const CAPITAL_ANCESTRAL_NPCS: WorldNpcDefinition[] = [
     yPct: 0.38,
     accentColor: '#FBBF24',
     greeting: 'Rotas comerciais dos 16 territórios convergem nesta praça. Suprimentos e relíquias aguardam.',
-    actionLabel: 'Abrir Mercado',
+    actionLabel: 'Abrir Loja',
   },
   {
     id: 's2_npc_lyanna',

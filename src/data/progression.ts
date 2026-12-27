@@ -576,7 +576,7 @@ export const PLAYER_TITLES: TitleDefinition[] = [
   {
     id: 'cronista_astral',
     name: 'Cronista Astral',
-    description: 'Título cosmético exclusivo do Mercado dos Diamantes.',
+    description: 'Título cosmético exclusivo do Loja de Cristais.',
     color: '#FDE047',
   },
   {

@@ -330,7 +330,7 @@ export function ProfileScreen({
                     }}
                     className="min-h-[36px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-xs font-bold text-sky-200 cursor-pointer"
                   >
-                    Mercado dos Diamantes →
+                    Loja de Cristais →
                   </button>
                 )}
               </div>
