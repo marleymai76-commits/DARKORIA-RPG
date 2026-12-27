@@ -11,6 +11,7 @@ import {
   type ProfessionId,
 } from '../data/professions';
 import type { PlayerProfile } from '../types/game';
+import { ITEM_ICONS } from '../data/itemIcons';
 
 interface Props {
   profile: PlayerProfile;
@@ -74,7 +75,9 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
             <section key={prof.id} className="rounded-xl border border-amber-500/30 bg-[#120b1f] p-4 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-amber-200">{prof.emoji} {prof.name} · Nível {level}</h2>
-                <span className="text-xs text-zinc-400">
+                <span className="flex items-center gap-2 text-xs text-zinc-400">
+                  <img src={ITEM_ICONS[prof.materialId]} alt={prof.materialName}
+                    className="h-10 w-10 rounded-lg border border-amber-500/40 object-cover" loading="lazy" />
                   {prof.materialName}: {state.materials[prof.materialId] ?? 0} · XP {xp}{Number.isFinite(next) ? `/${next}` : ' (máx)'}
                 </span>
               </div>
@@ -88,9 +91,11 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
                   const have = state.crafted[recipe.id] ?? 0;
                   const mats = state.materials[recipe.materialId] ?? 0;
                   return (
-                    <div key={recipe.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-black/30 p-3">
+                    <div key={recipe.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-black/30 p-3">
+                      <img src={ITEM_ICONS[recipe.id]} alt={recipe.name}
+                        className="h-[72px] w-[72px] shrink-0 rounded-xl border border-amber-500/40 object-cover shadow-[0_0_18px_rgba(245,158,11,0.15)]" loading="lazy" />
                       <span className="text-sm font-bold flex-1 min-w-[160px]">
-                        {recipe.emoji} {recipe.name}
+                        {recipe.name}
                         <span className="block text-xs font-normal text-zinc-400">
                           Custa {recipe.materialQty} material (tem {mats}) · nível {recipe.minLevel} · vende por {recipe.sellPriceCoins} ouro · na mochila: {have}
                         </span>
