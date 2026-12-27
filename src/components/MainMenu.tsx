@@ -20,6 +20,7 @@ import {
   LogIn,
   Map as MapIcon,
   Music,
+  Palette,
   ScrollText,
   Settings,
   Share2,
@@ -57,6 +58,7 @@ import {
 import { buildExplorationJournal } from '../data/explorationJournal';
 import { buildDailyObjective, buildDragonJourney } from '../data/strategyPhaseOne';
 import { resolveHeroVisualLoadout } from '../data/heroVisualLoadout';
+import { EMOTE_MAP, getEquippedHeroSkin, skinCollectionOf } from '../data/skins';
 import { audioEngine } from '../services/audio';
 import type { CloudSyncStatus } from '../services/firebaseLazy';
 import { subscribeCloudSyncStatus } from '../services/firebaseLazy';
@@ -186,6 +188,11 @@ export function MainMenu({
   const isNewPlayer = (profile.stats?.matchesPlayed ?? 0) === 0;
   const map = MAP_LOOKUP[profile.selectedMapId];
   const equippedTitle = getEquippedTitle(profile);
+  const equippedSkin = getEquippedHeroSkin(profile, profile.selectedHeroId);
+  const equippedEmote = (() => {
+    const id = skinCollectionOf(profile).equippedEmoteId;
+    return id ? EMOTE_MAP[id] : undefined;
+  })();
 
   const combatSummary = useMemo(
     () => getCombinedHeroCombatStats(profile, profile.selectedHeroId),
@@ -368,6 +375,11 @@ export function MainMenu({
   const handleOpenBattlePassScreen = () => {
     audioEngine.playUiClick();
     onNavigate('battle_pass');
+  };
+
+  const handleOpenSkinsScreen = () => {
+    audioEngine.playUiClick();
+    onNavigate('skins');
   };
 
   const handleOpenMissionsScreen = () => {
@@ -578,6 +590,17 @@ export function MainMenu({
       onClick: handleOpenBattlePassScreen,
     },
     {
+      id: 'skins',
+      i18nKey: 'lobby.left.skins',
+      label: LOBBY_I18N_PT_PT['lobby.left.skins'].label,
+      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.skins'].ariaLabel,
+      tooltip: LOBBY_I18N_PT_PT['lobby.left.skins'].tooltip,
+      icon: Palette,
+      accent: 'text-fuchsia-300',
+      rimClass: 'darkoria-ref-rim-violet',
+      onClick: handleOpenSkinsScreen,
+    },
+    {
       id: 'missions',
       i18nKey: 'lobby.left.missions',
       label: LOBBY_I18N_PT_PT['lobby.left.missions'].label,
@@ -709,6 +732,9 @@ export function MainMenu({
         heroId={profile.selectedHeroId}
         heroName={hero.name}
         performanceMode={profile.settings.performanceMode}
+        skinFilter={equippedSkin?.artFilter}
+        skinAccentColor={equippedSkin?.accentColor}
+        skinName={equippedSkin?.name}
       />
 
       <div className="hud-root">
@@ -729,6 +755,7 @@ export function MainMenu({
             >
               <HeroAvatar
                 heroId={profile.selectedHeroId}
+                skinFilter={equippedSkin?.artFilter}
                 size="sm"
                 className="w-9 h-9 sm:w-12 sm:h-12 rounded-full border border-[#0b0d14]"
               />
@@ -1225,7 +1252,13 @@ export function MainMenu({
               </div>
               <div className="text-[10px] truncate" style={{ color: equippedTitle.color }}>
                 {hero.role} · {equippedTitle.name}
+                {equippedEmote ? ` ${equippedEmote.symbol}` : ''}
               </div>
+              {equippedSkin && (
+                <div className="text-[10px] truncate" style={{ color: equippedSkin.accentColor }}>
+                  Skin: {equippedSkin.name}
+                </div>
+              )}
             </div>
             <button
               type="button"

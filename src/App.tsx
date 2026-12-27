@@ -45,6 +45,7 @@ import {
   normalizeBattlePassState,
   rollEndgameDragonChestReward,
 } from './data/battlePass';
+import { equipHeroSkin, grantCosmetics, mergeSkinCollections } from './data/skins';
 import {
   CAMPAIGN_CHAPTER_MAP,
   CAMPAIGN_STAGE_MAP,
@@ -223,6 +224,9 @@ const AncientTreasuresScreen = lazy(() =>
 );
 const BattlePassScreen = lazy(() =>
   import('./components/BattlePassScreen').then((m) => ({ default: m.BattlePassScreen }))
+);
+const SkinsScreen = lazy(() =>
+  import('./components/SkinsScreen').then((m) => ({ default: m.SkinsScreen }))
 );
 const CampaignScreen = lazy(() =>
   import('./components/CampaignScreen').then((m) => ({ default: m.CampaignScreen }))
@@ -878,6 +882,18 @@ export default function App() {
     });
     if (res.ok && res.playerState) {
       handleSyncPremiumEconomy({ premiumEconomy: res.playerState });
+      // Mantém a coleção de skins em sincronia com o equipar antigo.
+      if (slot === 'hero_skin' && heroId) {
+        setProfile((prev) =>
+          equipHeroSkin(
+            cosmeticId
+              ? grantCosmetics(prev, { heroSkinIds: [cosmeticId] })
+              : prev,
+            heroId,
+            cosmeticId
+          )
+        );
+      }
     }
   };
 
@@ -1858,6 +1874,7 @@ export default function App() {
           bag: { ...(prev.economy?.bag ?? {}), ...(cloudData.economy?.bag ?? {}) },
         }),
         battlePass: cloudData.battlePass ?? prev.battlePass,
+        skins: mergeSkinCollections(prev.skins, cloudData.skins),
       };
       return normalizeProfile(mergedRaw);
     });
@@ -5152,10 +5169,14 @@ export default function App() {
             }
           }
 
+          if (reward.kind === 'title' && reward.unlockTitleId) {
+            nextTitle = reward.unlockTitleId;
+          }
           return {
             alreadyClaimed: false,
-            applied: {
-              ...base,
+            applied: grantCosmetics(
+              {
+                ...base,
               coins: nextCoins,
               crystals: nextCrystals,
               unlockedHeroes: nextUnlockedHeroes,
@@ -5173,12 +5194,20 @@ export default function App() {
                   track === 'free'
                     ? [...currBp.claimedFreeLevels, safeLevel].sort((a, b) => a - b)
                     : currBp.claimedFreeLevels,
-                claimedPremiumLevels:
-                  track === 'premium'
-                    ? [...currBp.claimedPremiumLevels, safeLevel].sort((a, b) => a - b)
-                    : currBp.claimedPremiumLevels,
+                  claimedPremiumLevels:
+                    track === 'premium'
+                      ? [...currBp.claimedPremiumLevels, safeLevel].sort((a, b) => a - b)
+                      : currBp.claimedPremiumLevels,
+                },
               },
-            },
+              {
+                heroSkinIds: reward.heroSkinIds,
+                dragonSkinIds: reward.dragonSkinIds,
+                emoteId: reward.emoteId,
+                titleId:
+                  reward.kind === 'title' ? reward.unlockTitleId : undefined,
+              }
+            ),
           };
         };
 
@@ -5253,6 +5282,18 @@ export default function App() {
         }
         if (apiRes.unlockedTitleId) {
           nextProfile = { ...nextProfile, equippedTitleId: apiRes.unlockedTitleId };
+        }
+        nextProfile = grantCosmetics(nextProfile, {
+          heroSkinIds: reward.heroSkinIds,
+          dragonSkinIds: reward.dragonSkinIds,
+          emoteId: reward.emoteId,
+          titleId: reward.kind === 'title' ? reward.unlockTitleId : undefined,
+        });
+        if (apiRes.skins) {
+          nextProfile = {
+            ...nextProfile,
+            skins: mergeSkinCollections(nextProfile.skins, apiRes.skins),
+          };
         }
         if (apiRes.rolledItems && apiRes.rolledItems.length > 0) {
           nextProfile = {
@@ -5691,6 +5732,32 @@ export default function App() {
         }
         if (apiRes.unlockedTitleId) {
           curr = { ...curr, equippedTitleId: apiRes.unlockedTitleId };
+        }
+        // Cosméticos de todos os níveis confirmados (idempotente).
+        for (const tier of BATTLE_PASS_TIERS) {
+          if (nextFree.has(tier.level)) {
+            curr = grantCosmetics(curr, {
+              heroSkinIds: tier.free.heroSkinIds,
+              dragonSkinIds: tier.free.dragonSkinIds,
+              emoteId: tier.free.emoteId,
+              titleId:
+                tier.free.kind === 'title' ? tier.free.unlockTitleId : undefined,
+            });
+          }
+          if (nextPrem.has(tier.level)) {
+            curr = grantCosmetics(curr, {
+              heroSkinIds: tier.premium.heroSkinIds,
+              dragonSkinIds: tier.premium.dragonSkinIds,
+              emoteId: tier.premium.emoteId,
+              titleId:
+                tier.premium.kind === 'title'
+                  ? tier.premium.unlockTitleId
+                  : undefined,
+            });
+          }
+        }
+        if (apiRes.skins) {
+          curr = { ...curr, skins: mergeSkinCollections(curr.skins, apiRes.skins) };
         }
         if (apiRes.rolledItems && apiRes.rolledItems.length > 0) {
           curr = {
@@ -6155,6 +6222,19 @@ export default function App() {
           onClaimAll={handleClaimAllBattlePassRewards}
           onOpenDiamondMarket={openDiamondMarket}
           onGoToDragons={() => setScreen('dragons')}
+          onOpenSkins={() => setScreen('skins')}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {screen === 'skins' && (
+        <SkinsScreen
+          profile={profile}
+          onUpdateProfile={(next) => {
+            setProfile(next);
+            playerRepository.saveProfile(next);
+          }}
+          onOpenBattlePass={() => setScreen('battle_pass')}
           onBack={() => setScreen('menu')}
         />
       )}

@@ -33,10 +33,16 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   heroId,
   heroName,
   performanceMode,
+  skinFilter,
+  skinAccentColor,
+  skinName,
 }: {
   heroId: HeroId;
   heroName: string;
   performanceMode: GameSettings['performanceMode'];
+  skinFilter?: string;
+  skinAccentColor?: string;
+  skinName?: string;
 }) {
   const [anglePosition, setAnglePosition] = useState(0);
   const [hasSpunHero, setHasSpunHero] = useState(false);
@@ -323,6 +329,9 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         anglePosition={anglePosition}
         preloadAngles={preloadAngles}
         spinning={isDragging}
+        skinFilter={skinFilter}
+        skinAccentColor={skinAccentColor}
+        skinName={skinName}
       />
 
       <div

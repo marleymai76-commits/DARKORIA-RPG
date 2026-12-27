@@ -39,6 +39,7 @@ import {
   normalizeDragonTraining,
   SANCTUARY_DRAGON_BANNER_URL,
 } from '../data/dragons';
+import { getEquippedDragonSkin } from '../data/skins';
 import {
   DRAGON_MOUNT_PROFILES,
   getDragonMountTierPerks,
@@ -668,6 +669,12 @@ export function MyDragonsScreen({
                       roarNonce={roarNonce}
                       bondNonce={bondNonce}
                       performanceMode={profile.settings.performanceMode}
+                      skinTint={(() => {
+                        const skin = getEquippedDragonSkin(profile, def.id);
+                        return skin
+                          ? { primaryColor: skin.primaryColor, accentColor: skin.accentColor }
+                          : null;
+                      })()}
                     />
                   ) : (
                     <div className="w-full h-full bg-[#080610]" aria-hidden="true" />

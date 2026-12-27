@@ -8,6 +8,7 @@ import type {
   HeroId,
   ItemRarity,
   MarketCurrency,
+  SkinCollectionState,
 } from '../types/game';
 import { apiUrl } from '../config/apiConfig';
 import {
@@ -391,6 +392,7 @@ export const economyApiService = {
       missionId?: string;
       achievementId?: string;
       battlePass?: BattlePassState;
+      skins?: SkinCollectionState;
       rolledItems?: EquipmentItem[];
       unlockedTitleId?: string;
       chest?: EndgameDragonChestReward;

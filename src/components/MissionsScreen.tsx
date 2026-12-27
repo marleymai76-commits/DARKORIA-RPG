@@ -107,7 +107,9 @@ export function MissionsScreen({
           </div>
           <p className="text-xs text-slate-300">
             Três contratos curtos por dia. Perder um dia não pune: amanhã chegam
-            contratos novos e o Baú do Dragão continua acumulando.
+            contratos novos e o Baú do Dragão continua acumulando. Cada ponto
+            novo também vira XP do Passe de Batalha, e somar 100 pontos de
+            contratos libera 1 skin de cada herói (veja em Skins, no lobby).
           </p>
           <div className="relative h-3.5 rounded-full bg-black/60 border border-white/10 overflow-visible">
             <div

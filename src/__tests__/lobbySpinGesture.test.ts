@@ -54,7 +54,10 @@ describe('DARKORIA — girar o personagem no lobby com arte em ângulos', () => 
 
   it('posição contínua mistura os ângulos vizinhos (crossfade soma 1)', () => {
     expect(angleBlendWeights(0)).toEqual({ frontal: 1 });
-    expect(angleBlendWeights(0.25)).toEqual({ frontal: 0.75, r1: 0.25 });
+    // Fora da janela estreita do meio do passo: um ângulo só, nítido,
+    // sem dupla exposição (giro embaçado, relato 2026-12-26).
+    expect(angleBlendWeights(0.25)).toEqual({ frontal: 1 });
+    expect(angleBlendWeights(0.75)).toEqual({ r1: 1 });
     expect(angleBlendWeights(2.5)).toEqual({ d1: 0.5, d2: 0.5 });
     expect(angleBlendWeights(6)).toEqual({ b: 1 }); // costas
     // Emenda do anel: entre 330° e a frontal, e voltas inteiras.

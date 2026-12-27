@@ -68,6 +68,7 @@ import { DEFAULT_PREMIUM_PRODUCTS } from '../data/premiumEconomy';
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
 import { HeroAvatar } from './HeroAvatar';
 import { HeroArtShowcase } from './HeroArtShowcase';
+import { getEquippedHeroSkin } from '../data/skins';
 
 interface CharacterSelectScreenProps {
   profile: PlayerProfile;
@@ -354,6 +355,7 @@ export function CharacterSelectScreen({
                   heroId={inspected.id}
                   activeDragonId={profile.campaign.activeDragonId}
                   className="rounded-2xl"
+                  skinFilter={getEquippedHeroSkin(profile, inspected.id)?.artFilter}
                 />
               </div>
               <div className="flex-1 min-w-0 text-center sm:text-left flex flex-col justify-between">

@@ -100,6 +100,12 @@ export const LOBBY_I18N_PT_PT = {
     ariaLabel: 'Abrir Passe de Batalha Sazonal',
     tooltip: 'Passe de Batalha Sazonal',
   },
+  'lobby.left.skins': {
+    key: 'lobby.left.skins',
+    label: 'Skins',
+    ariaLabel: 'Abrir coleção de Skins dos heróis e dragões',
+    tooltip: 'Skins: ver, equipar e como ganhar jogando (só visual)',
+  },
   'lobby.left.missions': {
     key: 'lobby.left.missions',
     label: 'Missões',

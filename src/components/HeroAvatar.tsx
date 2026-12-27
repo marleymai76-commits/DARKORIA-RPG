@@ -7,9 +7,11 @@ interface HeroAvatarProps {
   heroId: HeroId;
   className?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** Tingimento da skin equipada sobre a arte (CSS filter, sem deformar). */
+  skinFilter?: string;
 }
 
-export function HeroAvatar({ heroId, className = '', size = 'md' }: HeroAvatarProps) {
+export function HeroAvatar({ heroId, className = '', size = 'md', skinFilter }: HeroAvatarProps) {
   const hero = HERO_MAP[heroId];
   const [imgError, setImgError] = useState(false);
 
@@ -50,6 +52,7 @@ export function HeroAvatar({ heroId, className = '', size = 'md' }: HeroAvatarPr
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
             className={`w-full h-full object-cover ${size === 'lg' || size === 'xl' ? 'object-center' : 'object-top'}`}
+            style={skinFilter ? { filter: skinFilter } : undefined}
           />
           <div
             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090711]/45 via-transparent to-amber-200/[0.06]"

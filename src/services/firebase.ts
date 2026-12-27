@@ -795,6 +795,7 @@ export async function syncCloudProfile(
       season2: profile.season2,
       explorationJournal: profile.explorationJournal,
       dailyObjective: profile.dailyObjective,
+      skins: profile.skins ?? null,
       portalCooldowns: profile.portalCooldowns ?? {},
       deliveredOrderIds: (() => {
         try {

@@ -53,6 +53,7 @@ import {
   computeResponsiveDpr,
 } from './adaptiveQuality';
 import { DragonElementalFx } from './dragonElementalFx';
+import { applySkinTintToModel, type SkinTintColors } from './skinTint3d';
 import { VfxManager3D } from './vfx3d';
 import { isSoftwareWebGL, resolvePerformancePreset } from './webglCapability';
 import { WorldTransitions3D } from './worldTransitions3d';
@@ -74,6 +75,10 @@ export interface DarkoriaScene3DOptions {
   disableComposer?: boolean;
   worldTile?: WorldMapTile | null;
   mountCosmetics?: DragonMountCosmeticAppearance | null;
+  /** Skin equipada do herói (só cor/brilho dos materiais). */
+  heroSkinTint?: SkinTintColors | null;
+  /** Skin equipada por dragão companheiro (só cor/brilho). */
+  dragonSkinTints?: Partial<Record<DragonId, SkinTintColors>>;
 }
 
 const _projVec = new THREE.Vector3();
@@ -226,6 +231,8 @@ export class DarkoriaScene3D {
   private prevDragonFrenzyTimer = 0;
   private frenzyRingAccum = 0;
   private mountAppearance: DragonMountCosmeticAppearance | null = null;
+  private heroSkinTint: SkinTintColors | null = null;
+  private dragonSkinTints: Partial<Record<DragonId, SkinTintColors>> = {};
   private localMountBlend = 0;
   private prevMountPhase: DragonMountPhase = 'dismounted';
   private activeMountAltWorld = 0;
@@ -265,6 +272,8 @@ export class DarkoriaScene3D {
     this.onRequestSceneRebuild = options?.onRequestSceneRebuild;
     this.disableComposer = Boolean(options?.disableComposer);
     this.mountAppearance = options?.mountCosmetics ?? null;
+    this.heroSkinTint = options?.heroSkinTint ?? null;
+    this.dragonSkinTints = options?.dragonSkinTints ?? {};
     if (options?.onIntegrityChange) {
       this.unsubMonitor = this.integrityMonitor.subscribe(options.onIntegrityChange);
     }
@@ -545,7 +554,22 @@ export class DarkoriaScene3D {
       companionEvoStage
     );
     const heroLoadStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    this.heroRig = this.modelFactory.createHeroRig(engine.hero.id, visualLoadout);
+    this.heroRig = this.modelFactory.createHeroRig(
+      engine.hero.id,
+      visualLoadout,
+      () => {
+        // GLB chegou depois: tinge os materiais novos da skin também.
+        if (this.heroSkinTint) {
+          applySkinTintToModel(this.heroRig.root, this.heroSkinTint);
+        }
+      }
+    );
+    if (this.heroSkinTint) {
+      applySkinTintToModel(this.heroRig.root, this.heroSkinTint);
+      // Aura/luz do herói acompanha a cor da skin.
+      this.heroLight.color.set(this.heroSkinTint.accentColor);
+      this.heroFootRingMat.color.set(this.heroSkinTint.accentColor);
+    }
     const heroLoadTimeMs =
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - heroLoadStartMs;
     this.heroRig.setAlwaysFullBody?.(true);
@@ -1301,10 +1325,21 @@ export class DarkoriaScene3D {
     };
     this.companionTier = tierMap[evoStage] ?? 2;
     const dragonLoadStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const companionDragonId = engine.companion.dragonId;
     this.companionRig = this.modelFactory.createCompanionDragonRig(
-      engine.companion.dragonId,
-      evoStage
+      companionDragonId,
+      evoStage,
+      () => {
+        const tint = this.dragonSkinTints[companionDragonId];
+        if (tint && this.companionRig) {
+          applySkinTintToModel(this.companionRig.root, tint);
+        }
+      }
     );
+    {
+      const tint = this.dragonSkinTints[companionDragonId];
+      if (tint) applySkinTintToModel(this.companionRig.root, tint);
+    }
     const dragonLoadTimeMs =
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - dragonLoadStartMs;
     this.companionRig.setAlwaysVisible?.(true);

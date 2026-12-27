@@ -183,13 +183,13 @@ interface ArtLayerProps {
   url: string;
   /** Opacidade da camada (crossfade entre heróis/ângulos). */
   opacity: number;
-  /** Parallax horizontal leve (px) conforme o giro. */
-  parallaxPx?: number;
   /** Variante leve 640px no celular (cai para a cheia se ela faltar). */
   useMobileArt?: boolean;
   isLandscape?: boolean;
   /** Só a frontal compete por banda/decodificação; ângulos são baixos. */
   priority?: 'high' | 'low';
+  /** Tingimento da skin equipada sobre a arte pintada (sem deformar). */
+  skinFilter?: string;
   onLoad?: () => void;
   onError?: () => void;
 }
@@ -204,10 +204,10 @@ interface ArtLayerProps {
 const ArtLayer = memo(function ArtLayer({
   url,
   opacity,
-  parallaxPx = 0,
   useMobileArt = false,
   isLandscape = false,
   priority = 'low',
+  skinFilter,
   onLoad,
   onError,
 }: ArtLayerProps) {
@@ -255,7 +255,9 @@ const ArtLayer = memo(function ArtLayer({
       style={{
         opacity,
         visibility: opacity <= 0 ? 'hidden' : 'visible',
-        transform: `translate3d(${parallaxPx}px, 0, 0) scale(1.03)`,
+        // Sem transform: escala 1,03 + parallax fracionário reamostravam
+        // a arte a cada quadro do giro e borravam (relato 2026-12-26).
+        transform: 'none',
       }}
     >
       {isLandscape && (
@@ -279,7 +281,10 @@ const ArtLayer = memo(function ArtLayer({
         fetchPriority={priority}
         onLoad={onLoad}
         onError={handleError}
-        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] brightness-[1.14] saturate-[1.06] landscape:object-contain landscape:object-center"
+        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
+        style={{
+          filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.14) saturate(1.06)`,
+        }}
       />
     </div>
   );
@@ -355,6 +360,10 @@ export interface HomeLobbyArtProps {
   spinning?: boolean;
   /** Chamado quando a arte frontal falha ao carregar (ex.: arquivo ausente). */
   onArtError?: (heroId: HeroId) => void;
+  /** Skin equipada do herói: tingimento + brilho sobre a arte pintada. */
+  skinFilter?: string;
+  skinAccentColor?: string;
+  skinName?: string;
 }
 
 export function HomeLobbyArt({
@@ -364,6 +373,9 @@ export function HomeLobbyArt({
   preloadAngles = false,
   spinning = false,
   onArtError,
+  skinFilter,
+  skinAccentColor,
+  skinName,
 }: HomeLobbyArtProps) {
   // Última arte que terminou de carregar: fica por baixo durante a troca de
   // herói para o crossfade não piscar o fundo vazio.
@@ -546,6 +558,7 @@ export function HomeLobbyArt({
       className="pointer-events-none fixed inset-0 z-0 select-none overflow-hidden bg-[#06040B]"
       aria-hidden="true"
       data-lobby-art={heroId}
+      data-lobby-skin={skinName ?? undefined}
     >
       {/* Fundo gótico enquanto a arte carrega (ou se ela ainda não existe) */}
       <div
@@ -566,6 +579,7 @@ export function HomeLobbyArt({
           opacity={1}
           useMobileArt={useMobileArt}
           isLandscape={viewport.landscape}
+          skinFilter={skinFilter}
         />
       )}
       {/* Frontal: base do giro, sempre por baixo dos ângulos. Nova
@@ -577,7 +591,7 @@ export function HomeLobbyArt({
         priority="high"
         useMobileArt={useMobileArt}
         isLandscape={viewport.landscape}
-        parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
+        skinFilter={skinFilter}
         onLoad={() => {
           setLoadedHeroId(heroId);
           setFrontalFailedHeroId(null);
@@ -611,8 +625,8 @@ export function HomeLobbyArt({
                 opacity={weight}
                 useMobileArt={useMobileArt}
                 isLandscape={viewport.landscape}
-                parallaxPx={Math.sin((normalizeAnglePosition(anglePosition) / 12) * Math.PI * 2) * -6}
-              />
+                skinFilter={skinFilter}
+                      />
             );
           }
         )}
@@ -643,6 +657,17 @@ export function HomeLobbyArt({
             );
           })}
         </div>
+      )}
+
+      {/* Brilho da skin equipada: um halo barato sobre o herói, sem
+          animação e sem deformar a arte pintada. */}
+      {skinAccentColor && (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `radial-gradient(ellipse 62% 48% at 50% 42%, ${skinAccentColor}2E 0%, transparent 68%)`,
+          }}
+        />
       )}
 
       {/* Scrim+vinheta num div só (menos composição fullscreen) */}

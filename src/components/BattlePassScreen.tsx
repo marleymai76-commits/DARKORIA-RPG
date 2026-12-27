@@ -10,6 +10,7 @@ import {
   Gem,
   Gift,
   Lock,
+  Palette,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -52,6 +53,7 @@ interface BattlePassScreenProps {
   onClaimAll: () => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
   onGoToDragons: () => void;
+  onOpenSkins?: () => void;
   onBack: () => void;
 }
 
@@ -64,6 +66,7 @@ export function BattlePassScreen({
   onClaimAll,
   onOpenDiamondMarket,
   onGoToDragons,
+  onOpenSkins,
   onBack,
 }: BattlePassScreenProps) {
   const bp = useMemo(() => normalizeBattlePassState(profile.battlePass), [profile.battlePass]);
@@ -100,6 +103,10 @@ export function BattlePassScreen({
     const rarity = RARITY_META[reward.rarity];
     const isDragon = reward.kind === 'dragon_unlock';
     const isHero = reward.kind === 'hero_unlock' || Boolean(reward.unlockHeroId);
+    const isSkin =
+      reward.kind === 'hero_skin' ||
+      reward.kind === 'dragon_skin' ||
+      Boolean(reward.heroSkinIds?.length || reward.dragonSkinIds?.length);
 
     return (
       <div
@@ -123,18 +130,26 @@ export function BattlePassScreen({
               {track === 'premium' ? 'Passe Dracônico' : 'Trilha Gratuita'}
             </span>
             <span className={`font-bold uppercase ${rarity.textClass}`}>
-              {isDragon && reward.unlockHeroId
-                ? 'Dragão + Herói Épico'
-                : isDragon
-                  ? 'Dragão Lendário'
-                  : isHero
-                    ? 'Desbloqueio de Herói'
-                    : rarity.label}
+              {isSkin
+                ? 'Skin · só visual'
+                : reward.kind === 'emote'
+                  ? 'Emote'
+                  : reward.kind === 'title'
+                    ? 'Título'
+                    : isDragon && reward.unlockHeroId
+                      ? 'Dragão + Herói Épico'
+                      : isDragon
+                        ? 'Dragão Lendário'
+                        : isHero
+                          ? 'Desbloqueio de Herói'
+                          : rarity.label}
             </span>
           </div>
 
           <div className="flex items-start gap-2">
-            {isDragon ? (
+            {isSkin ? (
+              <Palette className="w-4 h-4 text-fuchsia-300 shrink-0 mt-0.5" />
+            ) : isDragon ? (
               <Flame className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             ) : isHero ? (
               <Shield className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
@@ -264,6 +279,20 @@ export function BattlePassScreen({
               </button>
             )}
 
+            {onOpenSkins && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onOpenSkins();
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Palette className="w-4 h-4 text-fuchsia-300" />
+                <span>Skins</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -374,7 +403,7 @@ export function BattlePassScreen({
               <p className="text-xs text-slate-300 leading-relaxed">
                 {isBonusMode
                   ? 'Níveis Bónus Infinitos ativos! Cada barra de XP completa após o Nível 30 gera 1 Baú Dracônico de Endgame (Ouro, Essências Elementais, Pedras de Encantamento e chance de Fragmentos Ancestrais).'
-                  : 'Ganhe XP do Passe automaticamente ao concluir partidas de Darkoria Hunt, Modo Sobrevivência, Expedições e ao resgatar Missões Diárias (+65 XP) e Semanais (+140 XP).'}
+                  : 'Sem trabalho extra: os contratos do Objetivo do dia (Missões) dão XP do Passe — cada ponto novo vale 2 XP, e 100 pontos liberam 1 skin de cada herói. Partidas e missões também dão XP.'}
               </p>
             </div>
 
@@ -440,6 +469,17 @@ export function BattlePassScreen({
                     : `Avançar +1 Nível (${BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS} Cristais)`}
                 </span>
               </button>
+
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Sem dinheiro real: o Passe Dracônico é desbloqueado com{' '}
+                {BATTLE_PASS_PREMIUM_COST_CRYSTALS} cristais ganhos jogando
+                (a trilha grátis ajuda a juntar). Compra com dinheiro real
+                ainda não existe — loja <strong>Em breve</strong>. Nada aqui
+                é caixa de sorte: cada nível mostra exatamente o prêmio, e
+                skin é só visual, nunca poder. No nível 30 premium vem o
+                conjunto raro Soberano da Temporada 1, que não volta na
+                próxima temporada.
+              </p>
             </div>
           </div>
         </section>

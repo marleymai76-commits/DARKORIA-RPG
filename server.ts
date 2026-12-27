@@ -73,13 +73,16 @@ import {
   BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
   BATTLE_PASS_MAX_LEVEL,
   BATTLE_PASS_PREMIUM_COST_CRYSTALS,
-  BATTLE_PASS_SOVEREIGN_TITLE_ID,
   BATTLE_PASS_TIERS,
   createDefaultBattlePassState,
   getPendingBonusChestsCount,
   normalizeBattlePassState,
   rollEndgameDragonChestReward,
 } from './src/data/battlePass.ts';
+import {
+  createDefaultSkinCollection,
+  normalizeSkinCollection,
+} from './src/data/skins.ts';
 import { ACHIEVEMENTS, createWeeklyMissions, getIsoWeekKey } from './src/data/progression.ts';
 import {
   DAILY_OBJECTIVE_MILESTONES,
@@ -101,6 +104,7 @@ import {
 } from './src/data/season2Progression.ts';
 import type {
   BattlePassState,
+  SkinCollectionState,
   CampaignChapterId,
   CampaignDifficulty,
   CampaignRegionId,
@@ -307,6 +311,8 @@ interface ServerProgressionRecord {
   lastDragonChestClaimAt: number | null;
   fiveDragonsMasteryClaimed: boolean;
   battlePass: BattlePassState;
+  /** Coleção de skins/emotes/títulos (só visual) concedida pelo servidor. */
+  skins: SkinCollectionState;
 }
 
 const VALID_HERO_IDS: ReadonlySet<string> = new Set(['kael', 'lunara', 'morvan', 'ryker', 'theron']);
@@ -327,6 +333,7 @@ function getOrCreateProgressionRecord(playerId: string): ServerProgressionRecord
       lastDragonChestClaimAt: null,
       fiveDragonsMasteryClaimed: false,
       battlePass: createDefaultBattlePassState(),
+      skins: createDefaultSkinCollection(),
     };
     accountProgressionLedger.set(playerId, rec);
   }
@@ -581,6 +588,12 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
               : null,
           fiveDragonsMasteryClaimed: Boolean(rawProg.fiveDragonsMasteryClaimed),
           battlePass: normalizeBattlePassState(rawProg.battlePass),
+          skins: normalizeSkinCollection(rawProg.skins, {
+            claimedFreeLevels: normalizeBattlePassState(rawProg.battlePass)
+              .claimedFreeLevels,
+            claimedPremiumLevels: normalizeBattlePassState(rawProg.battlePass)
+              .claimedPremiumLevels,
+          }),
         });
       }
     }
@@ -4032,7 +4045,35 @@ async function startServer() {
         }
       } else if (reward.kind === 'hero_unlock' && reward.heroId) {
         grantHeroFromBp(reward.heroId, reward.duplicateCrystals);
-      } else if (reward.kind === 'dragon_unlock') {
+      }
+      // Cosméticos (skin/emote/título): só visual, concedidos uma vez
+      // porque o nível só entra em claimed*Levels uma vez.
+      if (
+        reward.heroSkinIds?.length ||
+        reward.dragonSkinIds?.length ||
+        reward.emoteId ||
+        (reward.kind === 'title' && reward.unlockTitleId)
+      ) {
+        prog.skins = normalizeSkinCollection({
+          ...prog.skins,
+          ownedHeroSkinIds: [
+            ...prog.skins.ownedHeroSkinIds,
+            ...(reward.heroSkinIds ?? []),
+          ],
+          ownedDragonSkinIds: [
+            ...prog.skins.ownedDragonSkinIds,
+            ...(reward.dragonSkinIds ?? []),
+          ],
+          ownedEmoteIds: reward.emoteId
+            ? [...prog.skins.ownedEmoteIds, reward.emoteId]
+            : prog.skins.ownedEmoteIds,
+          ownedTitleIds:
+            reward.kind === 'title' && reward.unlockTitleId
+              ? [...prog.skins.ownedTitleIds, reward.unlockTitleId]
+              : prog.skins.ownedTitleIds,
+        });
+      }
+      if (reward.kind === 'dragon_unlock') {
         // Segurança: Ovos de Dragão são exclusivos da exploração dos 25 mapas do mundo aberto.
         if (reward.unlockHeroId) {
           grantHeroFromBp(reward.unlockHeroId, reward.duplicateCrystals);
@@ -4158,10 +4199,11 @@ async function startServer() {
         rolledItems,
         unlockedHeroes: prog.unlockedHeroes,
         unlockedTitleId:
-          track === 'premium' && tier.premium.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID
-            ? BATTLE_PASS_SOVEREIGN_TITLE_ID
+          track === 'premium' && tier.premium.unlockTitleId
+            ? tier.premium.unlockTitleId
             : undefined,
         battlePass: prog.battlePass,
+        skins: prog.skins,
         bag: wallet.bag,
         serverBalances: serializeWalletBalances(wallet),
       });
@@ -4216,8 +4258,8 @@ async function startServer() {
         }
         if (prog.battlePass.isPremium && !premSet.has(tier.level)) {
           grantServerBpReward(tier.premium, rolledItems, capInfo);
-          if (tier.premium.unlockTitleId === BATTLE_PASS_SOVEREIGN_TITLE_ID) {
-            unlockedTitleId = BATTLE_PASS_SOVEREIGN_TITLE_ID;
+          if (tier.premium.unlockTitleId) {
+            unlockedTitleId = tier.premium.unlockTitleId;
           }
           premSet.add(tier.level);
           claimedCount += 1;
@@ -4258,6 +4300,7 @@ async function startServer() {
         unlockedHeroes: prog.unlockedHeroes,
         unlockedTitleId,
         battlePass: prog.battlePass,
+        skins: prog.skins,
         bag: wallet.bag,
         serverBalances: serializeWalletBalances(wallet),
       });

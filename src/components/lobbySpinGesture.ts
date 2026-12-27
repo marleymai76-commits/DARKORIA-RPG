@@ -114,8 +114,20 @@ export function angleKeyAt(position: number): LobbyArtAngleKey {
 }
 
 /**
+ * Janela estreita do crossfade entre ângulos vizinhos (fração do passo
+ * de 30°). Relato do dono 2026-12-26: "o giro quando gira fica
+ * embaçado" — o crossfade linear antigo misturava DUAS artes pintadas
+ * diferentes durante quase todo o arrasto, e essa dupla exposição é
+ * lida como borrão/fantasma. Agora cada ângulo fica 100% nítido e
+ * sozinho na tela; a mistura só acontece numa janela curta em volta do
+ * meio do caminho (0,42–0,58 do passo), como uma troca rápida.
+ */
+export const SPIN_CROSSFADE_WINDOW = 0.16;
+
+/**
  * Pesos de crossfade dos ângulos vizinhos para uma posição contínua.
- * Ex.: 0 → {frontal: 1}; 0,25 → {frontal: 0,75, r1: 0,25};
+ * Ex.: 0 → {frontal: 1}; 0,25 → {frontal: 1} (nítido, sem mistura);
+ * 0,5 → {frontal: 0,5, r1: 0,5}; 0,75 → {r1: 1};
  * 11,5 → {l1: 0,5, frontal: 0,5} (emenda do anel). A soma é sempre 1.
  */
 export function angleBlendWeights(
@@ -126,9 +138,16 @@ export function angleBlendWeights(
   const frac = normalized - lower;
   if (frac === 0) return { [LOBBY_ART_ANGLE_KEYS[lower]]: 1 };
   const upper = (lower + 1) % LOBBY_ANGLE_COUNT;
+  // Mistura só na janela estreita em volta do meio do passo; fora dela
+  // um ângulo só, opaco e nítido (ver SPIN_CROSSFADE_WINDOW).
+  const half = SPIN_CROSSFADE_WINDOW / 2;
+  const t = Math.min(1, Math.max(0, (frac - (0.5 - half)) / SPIN_CROSSFADE_WINDOW));
+  const upperWeight = Math.round(t * t * (3 - 2 * t) * 1e6) / 1e6;
+  if (upperWeight <= 0) return { [LOBBY_ART_ANGLE_KEYS[lower]]: 1 };
+  if (upperWeight >= 1) return { [LOBBY_ART_ANGLE_KEYS[upper]]: 1 };
   return {
-    [LOBBY_ART_ANGLE_KEYS[lower]]: 1 - frac,
-    [LOBBY_ART_ANGLE_KEYS[upper]]: frac,
+    [LOBBY_ART_ANGLE_KEYS[lower]]: 1 - upperWeight,
+    [LOBBY_ART_ANGLE_KEYS[upper]]: upperWeight,
   };
 }
 

@@ -20,6 +20,7 @@ import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
 import { recordKnownNpc } from '../data/explorationJournal';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
+import { DRAGON_SKIN_MAP, getEquippedHeroSkin, skinCollectionOf } from '../data/skins';
 import { MAP_LOOKUP } from '../data/maps';
 import { canTraverseSeason2Edge } from '../data/season2World';
 import {
@@ -1109,6 +1110,26 @@ export function GameplayScreen({
           disableComposer: forceDirect,
           worldTile: openWorldTile ?? null,
           mountCosmetics: mountCosmeticsRef.current,
+          heroSkinTint: (() => {
+            const skin = getEquippedHeroSkin(profile, hero.id);
+            return skin
+              ? { primaryColor: skin.primaryColor, accentColor: skin.accentColor }
+              : null;
+          })(),
+          dragonSkinTints: (() => {
+            const equipped = skinCollectionOf(profile).equippedDragonSkins;
+            const tints: Record<string, { primaryColor: string; accentColor: string }> = {};
+            for (const [dragonId, skinId] of Object.entries(equipped)) {
+              const def = skinId ? DRAGON_SKIN_MAP[skinId] : undefined;
+              if (def) {
+                tints[dragonId] = {
+                  primaryColor: def.primaryColor,
+                  accentColor: def.accentColor,
+                };
+              }
+            }
+            return tints;
+          })(),
           onRequestSceneRebuild: (reason) => {
             scheduleSceneRebuild(reason);
           },

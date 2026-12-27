@@ -442,9 +442,11 @@ describe('DARKORIA — Segunda Temporada: O Despertar dos Céus (Etapas 3 & 4)',
     expect(migrated.season2?.currentTerritoryNumber).toBe(6);
     expect(migrated.season2?.discoveredTerritories).toContain('s2_06');
 
-    // Limite estrito de chaves top-level do firestore.rules (<= 40)
+    // Limite estrito de chaves top-level do firestore.rules (<= 40).
+    // A coleção de skins (pacote Skins + Passe) usa 1 chave nova: 39,
+    // ainda com margem de 1 para o limite da regra.
     const fresh = createDefaultProfile();
-    expect(Object.keys(migrated).length).toBeLessThanOrEqual(38);
-    expect(Object.keys(fresh).length).toBeLessThanOrEqual(38);
+    expect(Object.keys(migrated).length).toBeLessThanOrEqual(39);
+    expect(Object.keys(fresh).length).toBeLessThanOrEqual(39);
   });
 });
