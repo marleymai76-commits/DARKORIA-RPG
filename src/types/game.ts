@@ -16,7 +16,8 @@ export type ScreenId =
   | 'journal'
   | 'multiplayer'
   | 'battle_pass'
-  | 'skins';
+  | 'skins'
+  | 'professions';
 
 export type HeroId = 'kael' | 'lunara' | 'morvan' | 'ryker' | 'theron';
 
@@ -944,6 +945,8 @@ export interface PlayerProfile {
   dailyObjective?: DailyObjectiveState;
   /** Coleção de skins/emotes/títulos cosméticos (só visual, nunca poder). */
   skins?: SkinCollectionState;
+  /** Profissões (ferreiro/alquimista/caçador) e mercado. */
+  professions?: import('../data/professions').ProfessionState;
   /** Portais de travessia apagados: chave da aresta -> quando reacende (ms). */
   portalCooldowns?: Record<string, number>;
 }

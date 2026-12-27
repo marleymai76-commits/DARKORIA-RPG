@@ -228,6 +228,9 @@ const BattlePassScreen = lazy(() =>
 const SkinsScreen = lazy(() =>
   import('./components/SkinsScreen').then((m) => ({ default: m.SkinsScreen }))
 );
+const ProfessionsScreen = lazy(() =>
+  import('./components/ProfessionsScreen').then((m) => ({ default: m.ProfessionsScreen }))
+);
 const CampaignScreen = lazy(() =>
   import('./components/CampaignScreen').then((m) => ({ default: m.CampaignScreen }))
 );
@@ -6235,6 +6238,17 @@ export default function App() {
             playerRepository.saveProfile(next);
           }}
           onOpenBattlePass={() => setScreen('battle_pass')}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {screen === 'professions' && (
+        <ProfessionsScreen
+          profile={profile}
+          onUpdateProfile={(next) => {
+            setProfile(next);
+            playerRepository.saveProfile(next);
+          }}
           onBack={() => setScreen('menu')}
         />
       )}
