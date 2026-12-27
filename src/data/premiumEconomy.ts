@@ -1101,7 +1101,7 @@ export const FREE_DIAMOND_MILESTONES: FreeDiamondMilestoneDef[] = [
 
 export const DEFAULT_PREMIUM_CAMPAIGN: PremiumCampaignConfig = {
   id: 'camp_economia_padrao',
-  title: 'Mercado dos Diamantes — Coleção Astral',
+  title: 'Loja de Cristais — Coleção Astral',
   subtitle: '100% cosméticos e conveniência. Todos os 5 dragões e a força de combate são conquistados jogando.',
   accentColor: '#D4AF37',
   active: true,

@@ -124,7 +124,7 @@ export const AdminPremiumEconomyTab: React.FC<AdminPremiumEconomyTabProps> = ({ 
       setNewName('');
       setNewSubtitle('');
       setNewDescription('');
-      onShowToast('ok', 'Produto criado no Mercado dos Diamantes!');
+      onShowToast('ok', 'Produto criado no Loja de Cristais!');
       await loadData();
     } finally {
       setBusy(false);
@@ -294,7 +294,7 @@ export const AdminPremiumEconomyTab: React.FC<AdminPremiumEconomyTabProps> = ({ 
             Administração da Economia Premium
           </h2>
           <p className="text-xs text-slate-400">
-            Controle completo do Mercado dos Diamantes, pacotes, tetos gratuitos e auditoria anti-P2W.
+            Controle completo do Loja de Cristais, pacotes, tetos gratuitos e auditoria anti-P2W.
           </p>
         </div>
         <button

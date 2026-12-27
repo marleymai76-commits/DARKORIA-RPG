@@ -111,6 +111,7 @@ interface ShopScreenProps {
     freeHunterChest?: boolean;
   }) => Promise<EquipmentItem | null> | EquipmentItem | null | void;
   onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
+  onGoToPlayerMarket?: () => void;
   onGoToInventory: () => void;
   onBack: () => void;
 }
@@ -161,6 +162,7 @@ export function ShopScreen({
   onOpenBattlePass,
   onGrantMonetizationRewards,
   onOpenDiamondMarket,
+  onGoToPlayerMarket,
   onGoToInventory,
   onBack,
 }: ShopScreenProps) {
@@ -463,7 +465,7 @@ export function ShopScreen({
               </button>
               <div>
                 <h1 className="font-display text-xl sm:text-2xl font-extrabold text-amber-100 tracking-wide">
-                  Mercado de Darkoria &amp; Forja Ancestral
+                  Loja de Darkoria &amp; Forja Ancestral
                 </h1>
                 <p className="text-xs text-slate-400">
                   Comércio medieval sombrio, poções, essências dracônicas e forja do Mestre Torin
@@ -483,7 +485,7 @@ export function ShopScreen({
                   audioEngine.playUiClick();
                   onOpenDiamondMarket?.('pacotes');
                 }}
-                title="Abrir Mercado dos Diamantes"
+                title="Abrir Loja de Cristais"
                 className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/40 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer transition-colors"
               >
                 <Gem className="w-3.5 h-3.5 text-sky-400" />
@@ -550,7 +552,7 @@ export function ShopScreen({
             </div>
           </div>
 
-          {/* Mercado dos Diamantes Entry Banner */}
+          {/* Loja de Cristais Entry Banner */}
           {onOpenDiamondMarket && (
             <div className="rounded-xl bg-gradient-to-r from-[#1A1032] via-[#131935] to-[#1D1229] border border-sky-400/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -559,7 +561,7 @@ export function ShopScreen({
                 </div>
                 <div className="min-w-0">
                   <div className="font-display text-xs sm:text-sm font-extrabold text-sky-100 truncate">
-                    Mercado dos Diamantes — Cosméticos, Oficina Astral, Relíquias &amp; Conveniência
+                    Loja de Cristais — Cosméticos, Oficina Astral, Relíquias &amp; Conveniência
                   </div>
                   <p className="text-[11px] text-slate-300 truncate">
                     Skins épicas, montarias visuais, expansão de cofre, pacotes oficiais e metas gratuitas (zero pay-to-win).
@@ -575,7 +577,7 @@ export function ShopScreen({
                   }}
                   className="min-h-[38px] px-3.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-[#06101B] text-xs font-extrabold cursor-pointer whitespace-nowrap"
                 >
-                  Abrir Mercado dos Diamantes
+                  Abrir Loja de Cristais
                 </button>
                 <button
                   type="button"
@@ -590,6 +592,28 @@ export function ShopScreen({
               </div>
             </div>
           )}
+
+          {/* Loja x Mercado entre jogadores: papéis claros, sem bagunça */}
+          <div className="rounded-xl bg-[#120E22]/90 border border-fuchsia-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <p className="text-[11px] sm:text-xs text-slate-300 min-w-0">
+              <strong className="text-amber-200">Loja</strong> = itens do jogo, preço fixo em
+              ouro/cristais. Quer comprar ou vender de outro jogador, com o preço que ele
+              escolheu? Isso é o <strong className="text-fuchsia-200">Mercado entre jogadores</strong>,
+              em Profissões.
+            </p>
+            {onGoToPlayerMarket && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  onGoToPlayerMarket();
+                }}
+                className="min-h-[38px] px-3.5 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/60 hover:bg-fuchsia-500/30 text-fuchsia-100 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                🏪 Mercado entre jogadores →
+              </button>
+            )}
+          </div>
 
           {/* NPC Banner (Valdrik Merchant or Torin Blacksmith) */}
           <div className="rounded-xl bg-[#130E22]/90 border border-amber-500/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -813,7 +837,7 @@ export function ShopScreen({
                     }}
                     className="text-[11px] font-bold px-3 py-1 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 cursor-pointer"
                   >
-                    Ver Pacotes no Mercado dos Diamantes →
+                    Ver Pacotes no Loja de Cristais →
                   </button>
                 )}
               </div>
@@ -1553,7 +1577,7 @@ export function ShopScreen({
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-bold text-amber-200 flex items-center gap-2">
                   <Package className="w-4 h-4 text-amber-400" />
-                  <span>Baús de Saque &amp; Câmbio do Mercado</span>
+                  <span>Baús de Saque &amp; Câmbio da Loja</span>
                 </h2>
                 <span className="text-xs text-slate-400">
                   Baús adicionam equipamentos aleatórios diretamente ao Inventário
@@ -2413,7 +2437,7 @@ export function ShopScreen({
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-amber-200">
-                Livro de Registros do Mercado ({economy.marketHistory.length})
+                Livro de Registros da Loja ({economy.marketHistory.length})
               </h2>
               <span className="text-xs text-slate-400">
                 Compras, vendas, recompras, forjas e recompensas diárias
@@ -2778,7 +2802,7 @@ export function ShopScreen({
                 <Crown className="w-5 h-5 text-amber-200 drop-shadow-[0_2px_6px_rgba(245,158,11,0.65)]" />
               </div>
               <h3 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-200 to-amber-500 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] px-6">
-                RECOMPENSAS DIÁRIAS DO MERCADO
+                RECOMPENSAS DIÁRIAS DA LOJA
               </h3>
               <p className="mt-1 text-[11px] sm:text-xs text-slate-300/90 max-w-sm mx-auto leading-snug">
                 Retorne todos os dias para acumular Ouro, Cristais, Essências e Núcleos de Chefe

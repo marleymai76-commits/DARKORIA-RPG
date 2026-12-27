@@ -20,7 +20,7 @@ import type {
  *  - skins de herói e de dragão nas trilhas do Passe de Batalha
  *    (grátis e premium; o premium é desbloqueado com cristais ganhos
  *    jogando — compra com dinheiro real continua "Em breve");
- *  - as skins premium antigas (Mercado dos Diamantes) continuam valendo
+ *  - as skins premium antigas (Loja de Cristais) continuam valendo
  *    e agora aparecem de verdade no lobby e na batalha;
  *  - fim do passe (nível 30 premium): conjunto raro Soberano da
  *    Temporada 1 para os 5 heróis + Aetherion. Quando a temporada
@@ -134,7 +134,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     artFilter: 'saturate(1.25) hue-rotate(18deg) brightness(1.02)',
     unlock: { kind: 'battle_pass', track: 'premium', level: 8 },
     howToEarn:
-      'Passe de Batalha nível 8 (trilha premium) — ou se você já tinha esta skin do Mercado dos Diamantes.',
+      'Passe de Batalha nível 8 (trilha premium) — ou se você já tinha esta skin do Loja de Cristais.',
   },
   sovereignHeroSkin('kael', 'Kael'),
   // --- LUNARA ---
@@ -163,7 +163,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     artFilter: 'saturate(1.15) hue-rotate(12deg) brightness(1.06)',
     unlock: { kind: 'battle_pass', track: 'free', level: 12 },
     howToEarn:
-      'Passe de Batalha nível 12 (trilha grátis) — ou se você já tinha esta skin do Mercado dos Diamantes.',
+      'Passe de Batalha nível 12 (trilha grátis) — ou se você já tinha esta skin do Loja de Cristais.',
   },
   sovereignHeroSkin('lunara', 'Lunara'),
   // --- MORVAN ---
@@ -192,7 +192,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     artFilter: 'saturate(1.45) hue-rotate(-24deg) brightness(1.05)',
     unlock: { kind: 'battle_pass', track: 'premium', level: 16 },
     howToEarn:
-      'Passe de Batalha nível 16 (trilha premium) — ou se você já tinha esta skin do Mercado dos Diamantes.',
+      'Passe de Batalha nível 16 (trilha premium) — ou se você já tinha esta skin do Loja de Cristais.',
   },
   sovereignHeroSkin('morvan', 'Morvan'),
   // --- RYKER ---
@@ -221,7 +221,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     artFilter: 'sepia(0.3) saturate(1.55) hue-rotate(-28deg) brightness(1.02)',
     unlock: { kind: 'battle_pass', track: 'free', level: 18 },
     howToEarn:
-      'Passe de Batalha nível 18 (trilha grátis) — ou se você já tinha esta skin do Mercado dos Diamantes.',
+      'Passe de Batalha nível 18 (trilha grátis) — ou se você já tinha esta skin do Loja de Cristais.',
   },
   sovereignHeroSkin('ryker', 'Ryker'),
   // --- THERON ---
@@ -250,7 +250,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     artFilter: 'sepia(0.55) saturate(1.6) hue-rotate(-8deg) brightness(1.1)',
     unlock: { kind: 'battle_pass', track: 'premium', level: 24 },
     howToEarn:
-      'Passe de Batalha nível 24 (trilha premium) — ou se você já tinha esta skin do Mercado dos Diamantes.',
+      'Passe de Batalha nível 24 (trilha premium) — ou se você já tinha esta skin do Loja de Cristais.',
   },
   sovereignHeroSkin('theron', 'Theron'),
 ];

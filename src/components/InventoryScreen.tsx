@@ -230,7 +230,7 @@ export function InventoryScreen({
                 audioEngine.playUiClick();
                 onOpenDiamondMarket?.('pacotes');
               }}
-              title="Abrir Mercado dos Diamantes"
+              title="Abrir Loja de Cristais"
               className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200 px-2.5 py-1 rounded-lg bg-[#140F24] border border-sky-500/35 hover:border-sky-400 cursor-pointer"
             >
               <Gem className="w-4 h-4 text-sky-400" />
@@ -585,7 +585,7 @@ export function InventoryScreen({
                 }}
                 className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer whitespace-nowrap"
               >
-                Mercado &amp; Ferreiro →
+                Loja &amp; Ferreiro →
               </button>
             </div>
           </div>
@@ -729,7 +729,7 @@ export function InventoryScreen({
                   }}
                   className="mt-4 min-h-[42px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] font-bold text-sm cursor-pointer"
                 >
-                  Visitar o Mercado de Darkoria
+                  Visitar o Loja de Darkoria
                 </button>
               </div>
             ) : (
@@ -839,7 +839,7 @@ export function InventoryScreen({
                 }}
                 className="mt-4 min-h-[42px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0812] font-bold text-sm cursor-pointer"
               >
-                Ir para o Mercado
+                Ir para a Loja
               </button>
             </div>
           ) : (

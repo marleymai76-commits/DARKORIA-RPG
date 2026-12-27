@@ -223,7 +223,7 @@ export function CharacterSelectScreen({
                 audioEngine.playUiClick();
                 onOpenDiamondMarket?.('pacotes');
               }}
-              title="Abrir Mercado dos Diamantes"
+              title="Abrir Loja de Cristais"
               className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200 px-2.5 py-1 rounded-lg bg-[#140F24] border border-sky-500/35 hover:border-sky-400 cursor-pointer"
             >
               <Gem className="w-4 h-4 text-sky-400" />
@@ -661,7 +661,7 @@ export function CharacterSelectScreen({
 
                       {unlockedCosmetics.length === 0 ? (
                         <p className="text-[11px] text-slate-400">
-                          Desbloqueie skins de herói, visuais de armas/armaduras, montarias temáticas e efeitos especiais no Mercado dos Diamantes.
+                          Desbloqueie skins de herói, visuais de armas/armaduras, montarias temáticas e efeitos especiais no Loja de Cristais.
                         </p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
@@ -1159,7 +1159,7 @@ export function CharacterSelectScreen({
                     }}
                     className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0812] text-xs font-bold cursor-pointer"
                   >
-                    Ver Inventário / Mercado
+                    Ver Inventário / Loja
                   </button>
                 </div>
               ) : (

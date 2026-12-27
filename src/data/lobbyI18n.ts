@@ -28,8 +28,8 @@ export const LOBBY_I18N_PT_PT = {
   'lobby.top.crystals': {
     key: 'lobby.top.crystals',
     label: 'Cristais',
-    ariaLabel: 'Cristais — Abrir Mercado dos Diamantes',
-    tooltip: 'Cristais · Abrir Mercado dos Diamantes',
+    ariaLabel: 'Cristais — Abrir Loja de Cristais',
+    tooltip: 'Cristais · Abrir Loja de Cristais',
   },
   'lobby.top.quality': {
     key: 'lobby.top.quality',
@@ -86,13 +86,13 @@ export const LOBBY_I18N_PT_PT = {
     key: 'lobby.left.shop',
     label: 'Loja',
     ariaLabel: 'Abrir Loja de Ouro, Forja e Baús',
-    tooltip: 'Loja de Equipamentos, Forja e Baús',
+    tooltip: 'Loja do jogo: equipamentos, forja e baús (preço fixo)',
   },
   'lobby.left.premium': {
     key: 'lobby.left.premium',
     label: 'VIP',
-    ariaLabel: 'Abrir Mercado Premium de Cristais',
-    tooltip: 'Mercado dos Diamantes e Pacotes VIP',
+    ariaLabel: 'Abrir Loja de Cristais (VIP)',
+    tooltip: 'Loja de Cristais e Pacotes VIP',
   },
   'lobby.left.battlePass': {
     key: 'lobby.left.battlePass',
@@ -109,8 +109,8 @@ export const LOBBY_I18N_PT_PT = {
   'lobby.left.professions': {
     key: 'lobby.left.professions',
     label: 'Profissões',
-    ariaLabel: 'Abrir Profissões e Mercado',
-    tooltip: 'Profissões: coletar, fabricar e vender no mercado',
+    ariaLabel: 'Abrir Profissões e Mercado entre jogadores',
+    tooltip: 'Profissões e Mercado entre jogadores: coletar, fabricar e anunciar',
   },
   'lobby.left.missions': {
     key: 'lobby.left.missions',
