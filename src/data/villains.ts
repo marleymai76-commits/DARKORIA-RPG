@@ -752,12 +752,13 @@ export function rollVillainLoot(params: {
   }
 
   if (category === 'elite') {
-    // Guaranteed crafting material
+    // Guaranteed crafting material (um sorteio só: nome = item recebido)
+    const eliteCrystal = Math.random() < 0.55;
     drops.push({
       id: uid('loot'),
       kind: 'bag',
-      itemId: Math.random() < 0.55 ? 'mat_magic_crystal' : 'spc_enchant_stone',
-      name: Math.random() < 0.55 ? 'Cristal Mágico Bruto' : 'Pedra de Encantamento Rúnico',
+      itemId: eliteCrystal ? 'mat_magic_crystal' : 'spc_enchant_stone',
+      name: eliteCrystal ? 'Cristal Mágico Bruto' : 'Pedra de Encantamento Rúnico',
       rarity: 'raro',
       quantity: 1,
       sourceName,

@@ -388,7 +388,7 @@ export function CharacterSelectScreen({
                         <span className="text-slate-300">
                           {isHeroMaxLevel
                             ? 'Nível máximo alcançado'
-                            : `XP ${heroXpNow.toLocaleString('pt-BR')} / ${heroXpNext.toLocaleString('pt-BR')} para o Nv.${heroLevel + 1}` +
+                            : `XP ${heroXpNow.toLocaleString('pt-BR')} / ${heroXpNext.toLocaleString('pt-BR')} · faltam ${(heroXpNext - heroXpNow).toLocaleString('pt-BR')} XP para o Nv.${heroLevel + 1}` +
                               (heroTier.nextLevel
                                 ? ` · próximo patamar no Nv.${heroTier.nextLevel}`
                                 : '')}

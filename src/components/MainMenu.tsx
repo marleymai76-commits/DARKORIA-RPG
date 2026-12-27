@@ -63,7 +63,7 @@ import { EMOTE_MAP, getEquippedHeroSkin, skinCollectionOf } from '../data/skins'
 import { audioEngine } from '../services/audio';
 import type { CloudSyncStatus } from '../services/firebaseLazy';
 import { subscribeCloudSyncStatus } from '../services/firebaseLazy';
-import { getCombinedHeroCombatStats } from '../services/storage';
+import { getAccountXpForLevel, getCombinedHeroCombatStats } from '../services/storage';
 import {
   DragonId,
   GameSettings,
@@ -204,7 +204,7 @@ export function MainMenu({
     [profile.equipped, profile.inventory]
   );
 
-  const xpNeeded = Math.max(100, profile.accountLevel * 220);
+  const xpNeeded = getAccountXpForLevel(profile.accountLevel);
   const xpPct = Math.min(100, Math.round((profile.accountXp / xpNeeded) * 100));
 
   const claimableMissionsCount =
@@ -823,7 +823,7 @@ export function MainMenu({
                     style={{ width: `${Math.max(4, xpPct)}%` }}
                   />
                 </div>
-                <span className="font-mono-num text-[9px] font-bold text-slate-300">{xpPct}%</span>
+                <span className="font-mono-num text-[9px] font-bold text-slate-300">Conta {xpPct}%</span>
               </div>
             </div>
           </div>

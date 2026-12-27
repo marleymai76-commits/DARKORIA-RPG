@@ -144,7 +144,7 @@ function getTodayDateString(): string {
 }
 
 export function getAccountXpForLevel(level: number): number {
-  return Math.round(180 * Math.pow(1.32, Math.max(0, level - 1)));
+  return Math.round(180 * Math.pow(1.18, Math.max(0, level - 1)));
 }
 
 export function createDefaultCampaignState(playerId: string): CampaignState {

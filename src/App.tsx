@@ -2707,7 +2707,7 @@ export default function App() {
               ? 'Essência Elemental insuficiente validada no servidor.'
               : res.error === 'dragon_max_level_reached'
                 ? `Dragão já atingiu o nível máximo (${MAX_DRAGON_LEVEL}).`
-                : 'Recurso online em breve: evoluir seu dragão ainda não está disponível nesta versão.',
+                : 'Servidor acordando ou sem conexão: tente evoluir de novo em instantes.',
         };
       }
 
@@ -2824,7 +2824,7 @@ export default function App() {
               ? 'Ouro ou Essência insuficientes validados no servidor.'
               : res.error === 'max_training_rank_reached'
                 ? 'Este atributo já atingiu o nível máximo.'
-                : 'Recurso online em breve: treinar este atributo ainda não está disponível nesta versão.',
+                : 'Servidor acordando ou sem conexão: tente treinar de novo em instantes.',
         };
       }
 

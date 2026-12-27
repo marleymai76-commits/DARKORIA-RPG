@@ -320,13 +320,15 @@ export function MissionsScreen({
           </h2>
           <p>
             <strong className="text-slate-100">Herói:</strong> jogue partidas — o XP vira nível
-            automaticamente (Novato → Veterano → Mestre → Lendário). Cada nível dá vida, dano,
-            crítico, armadura e 1 ponto de talento. Na tela Heróis dá para acelerar com ouro.
+            automaticamente (Novato Nv.1 → Veterano Nv.10 → Mestre Nv.25 → Lendário Nv.40, até o
+            Nv.60). Cada nível dá vida, dano, crítico e armadura; ponto de talento só até o Nv.18.
+            Na tela Heróis dá para acelerar com ouro. Missões diárias dão XP da conta, não do herói.
           </p>
           <p>
-            <strong className="text-slate-100">Dragão:</strong> leve-o para a batalha para ganhar
-            XP e evoluir Filhote → Jovem → Adulto → Ancestral → Lendário. Treine atributos em
-            Meus Dragões com Essência Elemental.
+            <strong className="text-slate-100">Dragão:</strong> só o dragão companheiro ativo ganha
+            XP na batalha e evolui Filhote (Nv.1) → Jovem (Nv.11) → Adulto (Nv.21, libera montaria)
+            → Ancestral (Nv.31) → Lendário (Nv.41). Treine em Meus Dragões com Essência Elemental.
+            Ovo choca pelo ritual em dias na tela Dragões — encher a Energia Elemental sozinha não choca.
           </p>
           <p>
             <strong className="text-slate-100">Onde caem os itens de evolução:</strong> elites
