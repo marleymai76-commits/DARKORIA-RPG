@@ -45,6 +45,7 @@ import { attachGlbHeroSupport, getHeroGlbCandidateUrls } from './glbHeroLoader';
 import {
   ensureModelManifestSynced,
   isManifestAssetAvailable,
+  isModelManifestSynced,
   resolveDragonManifestKey,
 } from './modelManifest3d';
 import { createCreaturePbrPack, CreaturePbrPack } from './creatureTextures3d';
@@ -1055,10 +1056,12 @@ export class ModelFactory3D {
       prevDispose();
     };
 
-    if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(`hero:${heroId}`)) {
+    // Corrida do manifest: na primeira cena ele pode não ter voltado.
+    // Só pula o GLB se o manifest JÁ sincronizou e diz indisponível;
+    // senão anexa e acquireGlb aguarda o manifest para decidir.
+    if (!EXTERNAL_GLB_ENABLED && isModelManifestSynced() && !isManifestAssetAvailable(`hero:${heroId}`)) {
       return rig;
     }
-
     return attachGlbHeroSupport(
       rig,
       heroId,
@@ -1120,10 +1123,9 @@ export class ModelFactory3D {
     const enemyKey = enemy.kind === 'boss' && enemy.bossId
       ? `boss:${enemy.bossId}`
       : `monster:${enemy.monsterType ?? 'goblin'}`;
-    if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(enemyKey)) {
+    if (!EXTERNAL_GLB_ENABLED && isModelManifestSynced() && !isManifestAssetAvailable(enemyKey)) {
       return baseRig;
     }
-
     return attachGlbEnemySupport(
       baseRig,
       enemy,
@@ -1193,8 +1195,8 @@ export class ModelFactory3D {
       this.isMobileEco,
       evolutionStage
     );
-    const key = resolveDragonManifestKey(dragonId, evolutionStage);
-    if (!EXTERNAL_GLB_ENABLED && !isManifestAssetAvailable(key)) {
+    const dragonKey = resolveDragonManifestKey(dragonId, evolutionStage);
+    if (!EXTERNAL_GLB_ENABLED && isModelManifestSynced() && !isManifestAssetAvailable(dragonKey)) {
       return rig;
     }
     return attachGlbDragonSupport(
