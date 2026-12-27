@@ -86,6 +86,10 @@ import {
   createDefaultSkinCollection,
   normalizeSkinCollection,
 } from '../data/skins';
+import {
+  createDefaultProfessionState,
+  normalizeProfessionState,
+} from '../data/professions';
 import { VALID_DRAGON_IDS } from '../multiplayer/colyseusProtocol';
 import {
   BuybackEntry,
@@ -530,6 +534,7 @@ export function createDefaultProfile(): PlayerProfile {
     explorationJournal: createDefaultExplorationJournalState(),
     dailyObjective: createDefaultDailyObjectiveState(),
     skins: createDefaultSkinCollection(),
+    professions: createDefaultProfessionState(),
     portalCooldowns: {},
   };
 }
@@ -1165,6 +1170,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
             normalizePremiumPlayerState(raw.premiumEconomy).equippedCosmetics
               .emoteId,
         }),
+        professions: normalizeProfessionState(raw.professions),
         portalCooldowns: normalizePortalCooldowns(raw.portalCooldowns),
       };
     })(),

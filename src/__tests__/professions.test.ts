@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import {
+  craftRecipe,
+  createDefaultProfessionState,
+  gatherMaterial,
+  normalizeProfessionState,
+  professionLevel,
+  sellCrafted,
+} from '../data/professions';
+
+describe('profissões e mercado', () => {
+  it('coletar dá material e XP', () => {
+    const res = gatherMaterial(createDefaultProfessionState(), 'ferreiro', () => 0);
+    expect(res.gained).toBe(2);
+    expect(res.state.materials['minerio_sombrio']).toBe(2);
+    expect(res.state.xp.ferreiro).toBe(8);
+  });
+
+  it('fabricar consome material e vender paga ouro', () => {
+    let state = createDefaultProfessionState();
+    state = { ...state, materials: { minerio_sombrio: 3 } };
+    const crafted = craftRecipe(state, 'lamina_forjada');
+    expect(crafted.ok).toBe(true);
+    expect(crafted.state.materials['minerio_sombrio']).toBe(0);
+    expect(crafted.state.crafted.lamina_forjada).toBe(1);
+    const sold = sellCrafted(crafted.state, 'lamina_forjada');
+    expect(sold.ok).toBe(true);
+    expect(sold.gold).toBe(90);
+    expect(sold.state.soldCount).toBe(1);
+  });
+
+  it('não fabrica sem material nem sem nível', () => {
+    const state = createDefaultProfessionState();
+    expect(craftRecipe(state, 'lamina_forjada').ok).toBe(false);
+    const rich = { ...state, materials: { minerio_sombrio: 99 } };
+    expect(craftRecipe(rich, 'armadura_forjada').ok).toBe(false);
+  });
+
+  it('nível sobe com XP e normalize limpa lixo', () => {
+    expect(professionLevel(0)).toBe(1);
+    expect(professionLevel(50)).toBe(2);
+    const n = normalizeProfessionState({ xp: { ferreiro: -5 }, materials: { x: 'abc', y: 3 } });
+    expect(n.xp.ferreiro).toBe(0);
+    expect(n.materials).toEqual({ y: 3 });
+  });
+});

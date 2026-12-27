@@ -106,6 +106,12 @@ export const LOBBY_I18N_PT_PT = {
     ariaLabel: 'Abrir coleção de Skins dos heróis e dragões',
     tooltip: 'Skins: ver, equipar e como ganhar jogando (só visual)',
   },
+  'lobby.left.professions': {
+    key: 'lobby.left.professions',
+    label: 'Profissões',
+    ariaLabel: 'Abrir Profissões e Mercado',
+    tooltip: 'Profissões: coletar, fabricar e vender no mercado',
+  },
   'lobby.left.missions': {
     key: 'lobby.left.missions',
     label: 'Missões',
