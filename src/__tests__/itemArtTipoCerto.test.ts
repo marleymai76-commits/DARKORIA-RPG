@@ -85,3 +85,13 @@ describe('Santuário da Skin sem quadro flutuando', () => {
     expect(src).toContain('frameless');
   });
 });
+
+describe('lobby deitado do Claude', () => {
+  it('herói 74-78%, sem faixa larga, JOGAR grande', () => {
+    const css = readFileSync(path.resolve('src/index.css'), 'utf8');
+    expect(css).toContain('.lobby-hero-stage');
+    expect(css).toContain('bottom: 15% !important');
+    expect(css).toContain('.lobby-progress-strip { display: none !important; }');
+    expect(css).toContain('min-height: 62px !important');
+  });
+});
