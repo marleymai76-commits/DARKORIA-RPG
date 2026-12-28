@@ -1,6 +1,8 @@
 import React from 'react';
 import type { EquipmentItem, EquipmentSlot, ItemRarity, MarketCategory } from '../types/game';
-import { REWARD_ART, type RewardArtKind } from '../data/rewardArt';
+import { REWARD_ART } from '../data/rewardArt';
+import { ITEM_TYPE_ART } from '../data/itemTypeArt';
+import { ITEM_ICONS } from '../data/itemIcons';
 import { skinArtFor } from '../data/skinArt';
 import { SkinArtwork } from './SkinArtwork';
 
@@ -19,7 +21,18 @@ interface ShopItemArtworkProps {
     | 'mount'
     | 'vfx'
     | 'convenience'
-    | 'event_treasure';
+    | 'event_treasure'
+  | 'cloak'
+  | 'pants'
+  | 'amulet'
+  | 'ring'
+  | 'key'
+  | 'scale'
+  | 'essence'
+  | 'stone'
+  | 'seal'
+  | 'herb'
+  | 'leather';
   subLabel?: string;
   rarity: ItemRarity;
   size?: 'xs' | 'sm' | 'md' | 'lg';
@@ -117,9 +130,20 @@ type MotifKey =
   | 'mount'
   | 'vfx'
   | 'convenience'
-  | 'event_treasure';
+  | 'event_treasure'
+  | 'cloak'
+  | 'pants'
+  | 'amulet'
+  | 'ring'
+  | 'key'
+  | 'scale'
+  | 'essence'
+  | 'stone'
+  | 'seal'
+  | 'herb'
+  | 'leather';
 
-function resolveMotif(
+export function resolveMotif(
   category: ShopItemArtworkProps['category'],
   subLabel = '',
   name = '',
@@ -141,9 +165,33 @@ function resolveMotif(
   const idText = `${templateId} ${subType}`.toLowerCase();
   const text = `${subLabel} ${name} ${idText}`.toLowerCase();
 
+  // Nome manda: o desenho tem que ser o do produto (2026-12-28).
+  if (text.includes('adaga')) return 'daggers';
+  if (text.includes('espada') || text.includes('lâmina') || text.includes('presa') || text.includes('ceifadora')) return 'sword';
+  if (text.includes('arco') || text.includes('besta')) return 'bow';
+  if (text.includes('cajado') || text.includes('cetro') || text.includes('varinha')) return 'staff';
+  if (text.includes('montante') || text.includes('machado') || text.includes('martelo') || text.includes('lança')) return 'greatsword';
+  if (text.includes('escudo') || text.includes('broquel') || text.includes('égide')) return 'shield';
+  if (text.includes('capacete') || text.includes('elmo') || text.includes('coroa') || text.includes('capuz') || text.includes('visor') || text.includes('diadema')) return 'helm';
+  if (text.includes('calça') || text.includes('greva')) return 'pants';
+  if (text.includes('bota') || text.includes('sabatons')) return 'boots';
+  if (text.includes('luva') || text.includes('manopla')) return 'gauntlets';
+  if (text.includes('manto') || text.includes('capa')) return 'cloak';
+  if (text.includes('pingente') || text.includes('colar') || text.includes('medalhão') || text.includes('amuleto')) return 'amulet';
+  if (text.includes('anel')) return 'ring';
+  if (text.includes('chave')) return 'key';
+  if (text.includes('escama')) return 'scale';
+  if (text.includes('selo')) return 'seal';
+  if (text.includes('pedra de encantamento') || text.includes('liga de forja') || text.includes('minério') || text.includes('fragmento') || text.includes('núcleo')) return 'stone';
+  if (text.includes('essência') || text.includes('catalisador') || text.includes('néctar')) return 'essence';
+  if (text.includes('erva') || text.includes('semente')) return 'herb';
+  if (text.includes('couro')) return 'leather';
+  if (text.includes('olho') || text.includes('coração') || text.includes('relíquia') || text.includes('talismã')) return 'relic';
+  if (text.includes('peitoral') || text.includes('couraça') || text.includes('armadura') || text.includes('gibão')) return 'chestplate';
+
   // Direct templateId / subType mappings for equipment items
   if (idText.includes('eye') || idText.includes('rel_') || slot === 'relic') return 'relic';
-  if (idText.includes('amulet') || slot === 'amulet') return 'relic';
+  if (idText.includes('amulet') || slot === 'amulet') return 'amulet';
   if (idText.includes('drakor') || idText.includes('greatsword') || idText.includes('axe') || idText.includes('hammer') || idText.includes('spear')) return 'greatsword';
   if (idText.includes('dagger') || text.includes('adaga')) return 'daggers';
   if (idText.includes('bow') || text.includes('arco') || text.includes('besta')) return 'bow';
@@ -161,7 +209,7 @@ function resolveMotif(
 
   if (category === 'potions' || text.includes('poção') || text.includes('elixir') || text.includes('frasco')) return 'potion';
   if (category === 'dragons' || text.includes('dragão') || text.includes('essência') || text.includes('ovo') || text.includes('escama')) return 'dragon';
-  if (category === 'materials' || text.includes('minério') || text.includes('cristal') || text.includes('fragmento') || text.includes('couro') || text.includes('núcleo')) return 'ore';
+  if (category === 'materials' || text.includes('cristal')) return 'ore';
   if (text.includes('baú') || text.includes('cofre') || text.includes('caixa')) return 'chest';
   if (text.includes('pergaminho') || text.includes('chave') || text.includes('receita') || text.includes('encant')) return 'scroll';
   return 'relic';
@@ -448,26 +496,38 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
   );
   // Pacote 1 de arte pintada (2026-12-28): base dos itens com desenho
   // pintado no lugar do vetor; motivos sem arte própria mantêm o SVG.
-  const paintedKind: RewardArtKind | null =
-    motif === 'sword' || motif === 'greatsword' || motif === 'daggers' || motif === 'bow' || motif === 'staff'
-      ? 'espada'
-      : motif === 'chestplate' || motif === 'shield' || motif === 'helm' || motif === 'boots' || motif === 'gauntlets'
-        ? 'armadura'
-        : motif === 'potion'
-          ? 'pocao'
-          : motif === 'chest' || motif === 'starter_pack' || motif === 'event_treasure'
-            ? 'bau'
-            : motif === 'crystal_pack' || motif === 'ore'
-              ? 'cristal'
-              : motif === 'dragon' || motif === 'mount'
-                ? 'ovo'
-                : motif === 'scroll' || motif === 'season_pass'
-                  ? 'pergaminho'
-                  : motif === 'exchange'
-                    ? 'ouro'
-                    : motif === 'convenience'
-                      ? 'ampulheta'
-                      : null;
+  // Arte pintada do TIPO certo (2026-12-28): adaga≠espada, arco≠espada.
+  const paintedSrc: string | null =
+    motif === 'daggers' ? ITEM_TYPE_ART.adagas
+    : motif === 'bow' ? ITEM_TYPE_ART.arco
+    : motif === 'staff' ? ITEM_TYPE_ART.cajado
+    : motif === 'greatsword' ? ITEM_TYPE_ART.montante
+    : motif === 'shield' ? ITEM_TYPE_ART.escudo
+    : motif === 'helm' ? ITEM_TYPE_ART.elmo
+    : motif === 'boots' ? ITEM_TYPE_ART.botas
+    : motif === 'gauntlets' ? ITEM_TYPE_ART.manoplas
+    : motif === 'cloak' ? ITEM_TYPE_ART.manto
+    : motif === 'amulet' ? ITEM_TYPE_ART.amuleto
+    : motif === 'ring' ? ITEM_TYPE_ART.anel
+    : motif === 'relic' ? ITEM_TYPE_ART.reliquia
+    : motif === 'pants' ? ITEM_TYPE_ART.calcas
+    : motif === 'key' ? ITEM_TYPE_ART.chave
+    : motif === 'scale' ? ITEM_TYPE_ART.escama
+    : motif === 'essence' ? ITEM_TYPE_ART.essencia
+    : motif === 'stone' ? ITEM_TYPE_ART.pedra
+    : motif === 'seal' ? ITEM_TYPE_ART.selo
+    : motif === 'herb' ? ITEM_ICONS.erva_lunar
+    : motif === 'leather' ? ITEM_ICONS.couro_dragao
+    : motif === 'sword' ? REWARD_ART.espada
+    : motif === 'chestplate' ? REWARD_ART.armadura
+    : motif === 'potion' ? REWARD_ART.pocao
+    : motif === 'chest' || motif === 'starter_pack' || motif === 'event_treasure' ? REWARD_ART.bau
+    : motif === 'crystal_pack' || motif === 'ore' ? REWARD_ART.cristal
+    : motif === 'dragon' || motif === 'mount' ? REWARD_ART.ovo
+    : motif === 'scroll' || motif === 'season_pass' ? REWARD_ART.pergaminho
+    : motif === 'exchange' ? REWARD_ART.ouro
+    : motif === 'convenience' ? REWARD_ART.ampulheta
+    : null;
   // Skin de herói na Loja: arte pintada oficial do herói vestindo as
   // cores da skin (nunca o ícone genérico de pessoa). Rosto e corpo
   // são os da pintura aprovada; a skin muda cor, brilho e aura.
@@ -502,11 +562,11 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
         background: `radial-gradient(circle at 50% 44%, ${pal.glow} 0%, ${pal.bgTop} 46%, ${pal.bgBot} 100%)`,
       }}
     >
-      {paintedKind ? (
+      {paintedSrc ? (
         <>
         <div aria-hidden className="absolute inset-0" style={{ background: `radial-gradient(circle at 50% 46%, ${pal.secondary}38 0%, transparent 68%)` }} />
         <img
-          src={REWARD_ART[paintedKind]}
+          src={paintedSrc}
           alt={effectiveName}
           draggable={false}
           className="relative w-full h-full object-contain brightness-[1.22] saturate-[1.12] drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] select-none"
