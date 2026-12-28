@@ -1731,6 +1731,15 @@ export const MountControlsCluster = memo(function MountControlsCluster({
   onTriggerMountAttack,
   onTriggerMountAttackEnd,
 }: MountControlsClusterProps) {
+  // Toque no MONTAR nunca se perde: pointerdown dispara na hora e o
+  // clique é reserva (deduplicado) se o pointerdown não chegar.
+  const lastMountToggleAtRef = useRef(0);
+  const fireToggleMount = () => {
+    const now = Date.now();
+    if (now - lastMountToggleAtRef.current < 450) return;
+    lastMountToggleAtRef.current = now;
+    onToggleMount();
+  };
   if (!dragonMount) return null;
 
   const isLockedStage = !dragonMount.unlocked;
@@ -2033,7 +2042,11 @@ export const MountControlsCluster = memo(function MountControlsCluster({
           disabled={mountDisabled}
           onPointerDown={(e) => {
             e.preventDefault();
-            onToggleMount();
+            fireToggleMount();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            fireToggleMount();
           }}
           className={`touch-none pointer-events-auto relative rounded-full border-2 flex flex-col items-center justify-center transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
             isLockedStage ? 'w-[44px] h-[44px]' : 'w-[62px] h-[62px]'
