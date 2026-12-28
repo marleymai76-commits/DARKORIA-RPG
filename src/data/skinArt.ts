@@ -49,6 +49,11 @@ const DRAGON_THEME_FILTER: Record<string, string> = {
   'Vazio Astral': 'saturate(1.5) hue-rotate(-26deg) brightness(1.05)',
   Aurora: 'saturate(1.45) hue-rotate(48deg) brightness(1.08)',
   Soberano: 'sepia(0.4) saturate(1.45) hue-rotate(-10deg) brightness(1.12)',
+  Cinzas: 'sepia(0.55) saturate(1.35) hue-rotate(-16deg) brightness(0.98) contrast(1.08)',
+  'Eclipse da Viúva': 'saturate(1.2) hue-rotate(14deg) brightness(0.94) contrast(1.1)',
+  'Sino dos Sem Nome': 'sepia(0.35) saturate(1.3) hue-rotate(38deg) brightness(0.98)',
+  'Maré Morta': 'saturate(1.35) hue-rotate(30deg) brightness(1.0) contrast(1.06)',
+  'Santo Estilhaçado': 'sepia(0.45) saturate(1.4) hue-rotate(-8deg) brightness(1.05) contrast(1.08)',
 };
 
 export const SKIN_ART: Record<string, SkinArt> = Object.fromEntries([
