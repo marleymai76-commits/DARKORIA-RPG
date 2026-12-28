@@ -1,3 +1,4 @@
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -145,6 +146,7 @@ export function BestiaryPanel({ playerLevel, discoveredMaps = ['0,0'] }: Bestiar
 
   return (
     <div className="space-y-4">
+      <PaintedMenuBanner image="/assets/images/dragon_noxar_portrait_1795603071299.webp" title="Bestiário de Darkoria" subtitle="Criaturas, chefes regionais e os perigos de cada reino" accentColor="#C084FC" />
       {/* Compact Header Summary */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-xl bg-[#120F1D] border border-amber-500/25 p-3">

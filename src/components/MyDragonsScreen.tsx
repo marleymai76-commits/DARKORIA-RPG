@@ -74,6 +74,7 @@ import { DragonBirthCinematic } from './DragonBirthCinematic';
 import { DragonEvolutionEvent, DragonEvolutionModal } from './DragonEvolutionModal';
 import { DragonStage3D } from './DragonStage3D';
 import { EggIncubationSanctuary } from './EggIncubationSanctuary';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 type DragonsHubTab = 'dragons' | 'eggs' | 'clues' | 'achievements';
 
@@ -384,6 +385,7 @@ export function MyDragonsScreen({
       {/* TAB 1: Santuário & Dragões */}
       {activeTab === 'dragons' && (
         <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <PaintedMenuBanner image="/assets/images/dragon_ignar_portrait_1795603070292.webp" title="Meus Dragões" subtitle="Os cinco ancestrais que voam ao seu lado" accentColor="#F97316" />
           {/* Marco de Conclusão da Fase 1: Mestre dos Cinco Dragões */}
           <div className="rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1D132B] via-[#26162E] to-[#2C1A12] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">

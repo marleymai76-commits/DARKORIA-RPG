@@ -53,6 +53,7 @@ import { fetchSeasonalEventsFromFirestore } from '../services/firebase';
 import { useGlobalSeasonalEvents } from '../services/globalEventsSync';
 import { SeasonalEventIcon } from './SeasonalEventIcon';
 import { audioEngine } from '../services/audio';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 export type ChroniclesTab = 'active' | 'history' | 'bosses' | 'my_hunts' | 'map';
 
@@ -269,6 +270,7 @@ export function ThreatChroniclesPanel({
 
   return (
     <div className="space-y-4">
+      <PaintedMenuBanner image="/assets/images/lobby_morvan.webp" title="Crônicas das Ameaças" subtitle="Os 10 chefes regionais e os eventos dos 49 mapas" accentColor="#FB7185" />
       {/* Dark-fantasy parchment & aged-gold header */}
       <section className="rounded-2xl bg-gradient-to-b from-[#1C1426] via-[#130E1C] to-[#0B0812] border border-amber-500/45 p-4 sm:p-5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

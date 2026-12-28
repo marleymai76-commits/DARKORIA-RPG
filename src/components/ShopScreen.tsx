@@ -77,6 +77,7 @@ import { getProductsByCategory } from '../data/storeCatalog';
 import { normalizeBattlePassState } from '../data/battlePass';
 import { fetchUserOrders, loadLocalOrdersCache, type StoreOrderRecord } from '../services/orders';
 import { auth } from '../services/firebase';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 export interface MarketActionFeedback {
   ok: boolean;
@@ -716,6 +717,7 @@ export function ShopScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        <PaintedMenuBanner image="/assets/images/lobby_morvan.webp" title="Loja de Darkoria" subtitle="Equipamentos, cristais e tesouros dos reinos" accentColor="#F59E0B" />
         {area === 'cristais' ? (
           <DiamondMarketModal
             open

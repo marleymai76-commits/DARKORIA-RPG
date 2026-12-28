@@ -62,6 +62,7 @@ import {
   WorldBossHistoryDoc,
 } from '../types/multiplayer';
 import { HeroAvatar } from './HeroAvatar';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface MultiplayerScreenProps {
   profile: PlayerProfile;
@@ -627,6 +628,7 @@ export function MultiplayerScreen({
         key={tab}
         className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5"
       >
+        <PaintedMenuBanner image="/assets/images/lobby_ryker.webp" title="Caçadores de Darkoria" subtitle="Guildas, raids e arena — jogue junto, vença junto" accentColor="#2DD4BF" />
         {/* TAB 1: ROOMS, CO-OP DUNGEONS & PVP ARENA */}
         {tab === 'rooms' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

@@ -27,6 +27,7 @@ import { BestiaryPanel } from './BestiaryPanel';
 import { ThreatChroniclesPanel } from './ThreatChroniclesPanel';
 import { EXPANDED_BESTIARY_CREATURES } from '../data/bestiaryExpansion';
 import { MONSTERS } from '../data/enemies';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 export type JournalTab =
   | 'exploration'
@@ -230,6 +231,7 @@ export function AdventureJournalScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <PaintedMenuBanner image="/assets/images/lobby_lunara.webp" title="Diário de Exploração" subtitle="Sua jornada pelos reinos, região por região" accentColor="#A78BFA" />
         {/* Progress Summary Row */}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-xl bg-[#120F1D] border border-purple-500/25 p-3">

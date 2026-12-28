@@ -35,6 +35,7 @@ import { audioEngine } from '../services/audio';
 import { useGlobalSeasonalEvents } from '../services/globalEventsSync';
 import { CampaignRegionId, DragonId, PlayerProfile, ScreenId, WorldBiomeId } from '../types/game';
 import { SeasonalEventIcon } from './SeasonalEventIcon';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 const DRAGON_REGION_BIOMES: Record<DragonId, WorldBiomeId[]> = {
   ignar: ['ignar_volcanic'],
@@ -193,6 +194,7 @@ export function WorldMapScreen({
 
       {isS2View ? (
         <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <PaintedMenuBanner image="/assets/images/darkoria_official_home_bg_1795430454058.webp" title="Mapa do Mundo" subtitle="Reinos, rotas e territórios dos dragões" accentColor="#38BDF8" className="lg:col-span-12" />
           <section className="lg:col-span-7 rounded-2xl border border-sky-500/30 bg-[#0F1320] p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
               <span className="font-display font-bold text-sky-200 tracking-wide">

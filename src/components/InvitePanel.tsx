@@ -15,6 +15,7 @@ import {
   saveReferralState,
   shareTextFor,
 } from '../services/referral';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface InvitePanelProps {
   playerId: string;
@@ -80,6 +81,7 @@ export function InvitePanel({ playerId, onClose, onGrantReward }: InvitePanelPro
           </button>
         </div>
 
+        <PaintedMenuBanner image="/assets/images/lobby_kael.webp" title="Convide e ganhe" subtitle="Traga amigos para Darkoria e ganhem juntos" accentColor="#F59E0B" className="mb-3" />
         <p className="text-sm text-amber-100/85">
           Compartilhe o DARKORIA com amigos. Quem entra pelo seu link ganha bônus de
           boas-vindas, e você ganha ouro todo dia que compartilhar.
