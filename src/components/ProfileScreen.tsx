@@ -54,6 +54,43 @@ import { HeroAvatar } from './HeroAvatar';
 import { HunterEquipmentPanel } from './HunterEquipmentPanel';
 import { HeroArtShowcase } from './HeroArtShowcase';
 import { getEquippedHeroSkin } from '../data/skins';
+import { ITEM_TYPE_ART } from '../data/itemTypeArt';
+import { REWARD_ART } from '../data/rewardArt';
+
+
+// O Relicário (ideia do Claude, 2026-12-28): conquista vira
+// medalha-relíquia — pintura central, aro por tier (ferro, bronze,
+// prata, ouro), selo de cera e fita na cor da categoria.
+const RELICARIO_CATEGORIA: Record<string, { arte: string; fita: string }> = {
+  combate: { arte: REWARD_ART.espada, fita: '#dc2626' },
+  campanha: { arte: REWARD_ART.pergaminho, fita: '#7c3aed' },
+  colecao: { arte: REWARD_ART.ovo, fita: '#059669' },
+  forja: { arte: ITEM_TYPE_ART.manoplas, fita: '#ea580c' },
+};
+function aroDoTier(cristais: number): string {
+  if (cristais >= 100) return 'linear-gradient(145deg,#fde68a,#b45309 55%,#f59e0b)';
+  if (cristais >= 50) return 'linear-gradient(145deg,#f1f5f9,#64748b 55%,#cbd5e1)';
+  if (cristais >= 30) return 'linear-gradient(145deg,#fdba74,#9a3412 55%,#c2703d)';
+  return 'linear-gradient(145deg,#d4d4d8,#52525b 55%,#a1a1aa)';
+}
+function MedalhaRelicario({ categoria, cristais, ativa }: { categoria: string; cristais: number; ativa: boolean }) {
+  const c = RELICARIO_CATEGORIA[categoria] ?? RELICARIO_CATEGORIA.campanha;
+  return (
+    <div className="relative shrink-0 w-[76px] flex flex-col items-center" aria-hidden>
+      <div className="flex -mb-2 z-0">
+        <span className="block w-3.5 h-7 -rotate-[18deg] rounded-b-sm" style={{ background: c.fita }} />
+        <span className="block w-3.5 h-7 rotate-[18deg] rounded-b-sm -ml-1" style={{ background: c.fita, filter: 'brightness(0.75)' }} />
+      </div>
+      <div
+        className={`relative z-10 w-16 h-16 rounded-full p-[3px] ${ativa ? '' : 'grayscale-[0.55] opacity-80'}`}
+        style={{ background: aroDoTier(cristais), boxShadow: ativa ? '0 0 16px rgba(245,158,11,0.45)' : '0 4px 10px rgba(0,0,0,0.6)' }}
+      >
+        <img src={c.arte} alt="" draggable={false} className="w-full h-full rounded-full object-cover select-none" />
+        <img src={ITEM_TYPE_ART.selo} alt="" draggable={false} className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full object-cover select-none" />
+      </div>
+    </div>
+  );
+}
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
@@ -753,11 +790,14 @@ export function ProfileScreen({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="font-display text-sm font-bold"
-                      style={{ color: isUnlocked ? title.color : '#94A3B8' }}
-                    >
-                      {title.name}
+                    <span className="flex items-center gap-2 min-w-0">
+                      <img src={ITEM_TYPE_ART.selo} alt="" draggable={false} className={`w-8 h-8 rounded-full object-cover shrink-0 select-none ${isUnlocked ? '' : 'grayscale opacity-50'}`} />
+                      <span
+                        className="font-display text-sm font-bold tracking-wide"
+                        style={{ color: isUnlocked ? title.color : '#94A3B8', textShadow: isUnlocked ? '0 1px 0 rgba(0,0,0,0.9), 0 -1px 0 rgba(255,255,255,0.14)' : undefined }}
+                      >
+                        {title.name}
+                      </span>
                     </span>
                     {isEquipped ? (
                       <span className="flex items-center gap-1 text-[11px] font-bold text-amber-300 shrink-0">
@@ -785,7 +825,7 @@ export function ProfileScreen({
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
               <h3 className="font-display text-base font-bold text-amber-200">
-                Conquistas de Darkoria
+                Conquistas de Darkoria · O Relicário
               </h3>
             </div>
             <span className="text-xs font-mono-num text-amber-300">
@@ -812,6 +852,7 @@ export function ProfileScreen({
                       : 'bg-[#161224] border-purple-500/20'
                   }`}
                 >
+                  <MedalhaRelicario categoria={ach.category} cristais={ach.rewardCrystals} ativa={claimed || ready} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="font-display text-sm sm:text-base font-bold text-slate-100">
@@ -837,11 +878,11 @@ export function ProfileScreen({
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                      <span className="text-amber-300 font-mono-num">
-                        +{ach.rewardCoins} ouro
+                      <span className="flex items-center gap-1 text-amber-300 font-mono-num">
+                        <img src={REWARD_ART.ouro} alt="" className="w-5 h-5 rounded object-cover" /> +{ach.rewardCoins} ouro
                       </span>
-                      <span className="text-sky-300 font-mono-num">
-                        +{ach.rewardCrystals} cristais
+                      <span className="flex items-center gap-1 text-sky-300 font-mono-num">
+                        <img src={REWARD_ART.cristal} alt="" className="w-5 h-5 rounded object-cover" /> +{ach.rewardCrystals} cristais
                       </span>
                       {unlockedTitle && (
                         <span
