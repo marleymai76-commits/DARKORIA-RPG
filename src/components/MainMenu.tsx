@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Backpack,
@@ -78,19 +78,18 @@ import { GlobalActiveEventsIndicator } from './GlobalActiveEventsIndicator';
 import { HeroAvatar } from './HeroAvatar';
 import { InvitePanel } from './InvitePanel';
 import { LobbySpinArtStage } from './LobbySpinArtStage';
+import { LobbySkinShowcase } from './LobbySkinShowcase';
+import { LOBBY_ART_URLS } from './HomeLobbyArt';
 
-const LobbyHeroStage3D = lazy(() =>
-  import('./LobbyHeroStage3D').then((m) => ({ default: m.LobbyHeroStage3D }))
-);
 
 // O fundo do lobby é a arte pintada do herói selecionado
 // (LobbySpinArtStage/HomeLobbyArt, isolado para o giro não re-renderizar
 // o menu inteiro a cada movimento do dedo).
 // Girar o personagem arrastando desliza entre ângulos da mesma arte
 // (três-quartos/perfil dos dois lados). A arte pintada continua sendo o
-// lobby; a pedido do dono (2026-12-28), o botão "Palco 3D" abre por cima
-// o herói e o dragão em 3D com a skin aplicada, e fecha de volta para a
-// arte. O palco é lazy: o Three.js só baixa quando o jogador abre.
+// lobby; o botão "Ver skin" abre o destaque pintado da skin aplicada
+// (o Palco 3D foi reprovado pelo dono em 2026-12-28: modelo blocado em
+// primeiro plano não entra no lobby).
 
 interface MainMenuProps {
   profile: PlayerProfile;
@@ -152,7 +151,7 @@ export function MainMenu({
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
-  const [stage3dOpen, setStage3dOpen] = useState(false);
+  const [skinShowcaseOpen, setSkinShowcaseOpen] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('local');
 
   const audioPanelRef = useRef<HTMLDivElement | null>(null);
@@ -257,7 +256,7 @@ export function MainMenu({
     !equippedDragonSkin && equippedSkin?.pairedSkinId && activeDragonId
       ? (DRAGON_SKIN_MAP[equippedSkin.pairedSkinId] ?? null)
       : null;
-  const stageDragonSkin =
+  const showcaseDragonSkin =
     equippedDragonSkin ??
     (pairedDragonSkin && pairedDragonSkin.dragonId === activeDragonId
       ? pairedDragonSkin
@@ -749,7 +748,7 @@ export function MainMenu({
         skinFilter={equippedSkin?.artFilter}
         skinAccentColor={equippedSkin?.accentColor}
         skinName={equippedSkin?.name}
-        onOpenStage3d={() => setStage3dOpen(true)}
+        onOpenSkinShowcase={() => setSkinShowcaseOpen(true)}
       />
 
       <div className="hud-root">
@@ -1697,74 +1696,19 @@ export function MainMenu({
       </nav>
 
 
-      {stage3dOpen && (
-        <div
-          data-lobby-stage3d=""
-          role="dialog"
-          aria-label="Palco 3D do lobby com a skin aplicada"
-          className="absolute inset-0 z-50 flex flex-col bg-[#06040B]/92 p-3 backdrop-blur-sm"
-        >
-          <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 pb-2">
-            <div className="min-w-0">
-              <p className="font-display text-sm font-extrabold tracking-wide text-amber-100">
-                Palco 3D
-              </p>
-              <p className="truncate text-[11px] font-semibold text-slate-300">
-                {equippedSkin
-                  ? `Skin aplicada: ${equippedSkin.name}`
-                  : 'Sem skin equipada — equipe uma na tela de Skins'}
-                {stageDragonSkin ? ` · Dragão: ${stageDragonSkin.name}` : ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStage3dOpen(false)}
-              className="darkoria-btn-press flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/60 px-3 text-[11px] font-bold text-amber-100 cursor-pointer"
-              aria-label="Fechar o palco 3D e voltar à arte pintada do lobby"
-            >
-              <X className="h-4 w-4" />
-              Voltar à arte
-            </button>
-          </div>
-          <div className="mx-auto min-h-0 w-full max-w-3xl flex-1">
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center text-sm font-semibold text-amber-100">
-                  Montando o palco 3D…
-                </div>
-              }
-            >
-              <LobbyHeroStage3D
-                heroId={profile.selectedHeroId}
-                accentColor={equippedSkin?.accentColor ?? hero.accentColor}
-                activeDragonId={activeDragonId}
-                activeDragonLevel={activeDragonProgress?.level ?? 1}
-                equippedLoadout={equippedLoadout}
-                heroSkinTint={
-                  equippedSkin
-                    ? {
-                        primaryColor: equippedSkin.primaryColor,
-                        accentColor: equippedSkin.accentColor,
-                      }
-                    : null
-                }
-                dragonSkinTint={
-                  stageDragonSkin
-                    ? {
-                        primaryColor: stageDragonSkin.primaryColor,
-                        accentColor: stageDragonSkin.accentColor,
-                      }
-                    : null
-                }
-                showActionControls
-                className="h-full"
-              />
-            </Suspense>
-          </div>
-          <p className="pt-2 text-center text-[11px] font-medium text-slate-300">
-            Arraste para girar 360° · a arte pintada do lobby continua atrás
-          </p>
-        </div>
+      {skinShowcaseOpen && (
+        <LobbySkinShowcase
+          heroName={hero.name}
+          heroArtImage={LOBBY_ART_URLS[profile.selectedHeroId]}
+          heroSkin={equippedSkin}
+          dragonName={activeDragonDef?.dragonName ?? null}
+          dragonSkin={showcaseDragonSkin}
+          onClose={() => setSkinShowcaseOpen(false)}
+          onOpenSkins={() => {
+            setSkinShowcaseOpen(false);
+            onNavigate('skins');
+          }}
+        />
       )}
 
       {inviteOpen && (

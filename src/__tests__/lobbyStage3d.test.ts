@@ -8,37 +8,47 @@ function readComponent(name: string): string {
 
 /**
  * Pedido do dono (2026-12-28): no lobby principal tem que mostrar a skin
- * aplicada, em palco 3D — herói e dragão em 3D com a skin, sem perder a
- * arte pintada aprovada nem o giro 360.
+ * aplicada. O Palco 3D foi reprovado no olho dele no mesmo dia ("está
+ * horrível": modelo blocado em primeiro plano, dragão cortado). Correção:
+ * destaque em arte pintada oficial vestindo a skin, sem modelo 3D no
+ * lobby, mantendo a arte pintada aprovada e o giro 360.
  */
-describe('palco 3D do lobby com a skin aplicada', () => {
-  it('o lobby pintado continua e ganha placa da skin + botão Palco 3D', () => {
+describe('destaque pintado da skin aplicada no lobby', () => {
+  it('o lobby pintado continua e ganha placa da skin + botão Ver skin', () => {
     const stage = readComponent('LobbySpinArtStage.tsx');
     expect(stage).toContain('<HomeLobbyArt');
     expect(stage).toContain('data-lobby-skin-plaque');
-    expect(stage).toContain('data-lobby-stage3d-open');
-    expect(stage).toContain('Palco 3D');
+    expect(stage).toContain('data-lobby-skin-showcase-open');
+    expect(stage).toContain('Ver skin');
+    expect(stage).not.toContain('data-lobby-stage3d-open');
   });
 
-  it('o palco abre lazy por cima do lobby e fecha de volta para a arte', () => {
+  it('o lobby não abre mais modelo 3D em primeiro plano', () => {
     const menu = readComponent('MainMenu.tsx');
-    expect(menu).toContain("lazy(() =>\n  import('./LobbyHeroStage3D')");
-    expect(menu).toContain('data-lobby-stage3d');
-    expect(menu).toContain('Voltar à arte');
-    expect(menu).toContain('heroSkinTint=');
-    expect(menu).toContain('dragonSkinTint=');
+    expect(menu).not.toContain('LobbyHeroStage3D');
+    expect(menu).not.toContain('data-lobby-stage3d');
+    expect(menu).toContain('<LobbySkinShowcase');
     // Skin do dragão: equipada ou a em par com a do herói.
     expect(menu).toContain('getEquippedDragonSkin');
     expect(menu).toContain('pairedSkinId');
   });
 
-  it('o palco 3D tinge herói e dragão com a skin, inclusive no GLB', () => {
-    const palco = readComponent('LobbyHeroStage3D.tsx');
-    expect(palco).toContain('applySkinTintToModel(heroRig.root, heroSkinTint)');
-    expect(palco).toContain(
-      'applySkinTintToModel(dragonRig.root, dragonSkinTint)'
-    );
-    expect(palco).toContain('createCompanionDragonRig(');
+  it('o destaque mostra a pintura oficial com a skin, herói e dragão em par', () => {
+    const showcase = readComponent('LobbySkinShowcase.tsx');
+    expect(showcase).toContain('data-lobby-skin-showcase');
+    expect(showcase).toContain('skinArtFor(heroSkin.id)');
+    expect(showcase).toContain('skinArtFor(dragonSkin.id)');
+    expect(showcase).toContain('<SkinArtwork');
+    expect(showcase).toContain('Voltar à arte');
+    expect(showcase).not.toContain('LobbyHeroStage3D');
+    // Santuário 2.5D do Claude: fundo desfocado, halo/aura na cor da
+    // skin, brasas atrás, respiração sutil, raridade = intensidade.
+    expect(showcase).toContain('Santuário da Skin');
+    expect(showcase).toContain('blur-2xl');
+    expect(showcase).toContain('animate-darkoria-halo');
+    expect(showcase).toContain('animate-darkoria-breathe');
+    expect(showcase).toContain('animate-darkoria-ember');
+    expect(showcase).toContain('RARITY_INTENSITY');
   });
 });
 
