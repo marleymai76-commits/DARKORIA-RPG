@@ -281,7 +281,11 @@ const ArtLayer = memo(function ArtLayer({
         fetchPriority={priority}
         onLoad={onLoad}
         onError={handleError}
-        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-cover landscape:object-[50%_32%]"
+        // Deitado: a arte é vertical; cover cortava o herói (foto do
+        // dono 2026-12-28). Contain mostra o herói inteiro e grande,
+        // na altura toda da tela, e o preenchimento desfocado atrás
+        // cobre os lados — tela cheia sem cortar, igual ao vídeo.
+        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
         style={{
           filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.14) saturate(1.06)`,
         }}
