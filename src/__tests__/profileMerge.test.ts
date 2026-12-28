@@ -23,7 +23,7 @@ describe('conquista nunca volta para trás', () => {
     local.claimedAchievements = ['primeira_vitoria'];
     local.skins = {
       ...local.skins!,
-      ownedHeroSkinIds: ['kael_magma'],
+      ownedHeroSkinIds: ['skin_kael_magma'],
       contractPointsLifetime: 300,
     };
     local.battlePass = {
@@ -48,7 +48,7 @@ describe('conquista nunca volta para trás', () => {
     expect(merged.campaign?.dragons.noxar.level).toBe(21);
     expect(merged.campaign?.eggs.noxar.status).toBe('hatched');
     expect(merged.claimedAchievements).toContain('primeira_vitoria');
-    expect(merged.skins?.ownedHeroSkinIds).toContain('kael_magma');
+    expect(merged.skins?.ownedHeroSkinIds).toContain('skin_kael_magma');
     expect(merged.battlePass?.level).toBe(20);
     expect(merged.battlePass?.isPremium).toBe(true);
     expect(merged.battlePass?.claimedFreeLevels).toEqual([1, 2, 3]);
