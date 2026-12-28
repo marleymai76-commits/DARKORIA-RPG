@@ -584,7 +584,7 @@ export function CampaignScreen({
             </section>
 
             {/* Interactive SVG World Map of Darkoria (7 Chapters) */}
-            <section className="rounded-2xl border border-purple-500/30 bg-[#100C1B] p-4 sm:p-5 space-y-3">
+            <section className="rounded-2xl border border-amber-400/35 bg-gradient-to-b from-[#241D3E] to-[#1B1530] p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-base sm:text-lg font-bold text-amber-100 flex items-center gap-2">
@@ -592,7 +592,7 @@ export function CampaignScreen({
                     <span>Mapa da Campanha de Darkoria</span>
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Selecione qualquer capítulo na rota ancestral para visualizar fases, missões e recompensas.
+                    O mundo corrompido reacende a cada capítulo que você conclui. Toque num medalhão para ver fases, missões e recompensas.
                   </p>
                 </div>
                 <span className="text-[11px] text-amber-200/85 font-semibold">
@@ -600,10 +600,12 @@ export function CampaignScreen({
                 </span>
               </div>
 
-              <div className="relative rounded-xl border border-amber-500/25 bg-gradient-to-br from-[#0A0814] via-[#130D24] to-[#190B1A] overflow-hidden">
+              <div className="relative rounded-xl border border-amber-400/40 overflow-hidden">
+                <img src="/assets/images/darkoria_official_home_bg_1795430454058.webp" alt="" aria-hidden="true" draggable={false} loading="lazy" className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover opacity-45 brightness-110 saturate-[1.1]" />
+                <span className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#171126]/55 via-transparent to-[#171126]/70" aria-hidden="true" />
                 <svg
                   viewBox="0 0 1000 420"
-                  className="w-full h-56 sm:h-72 block select-none"
+                  className="relative w-full h-64 sm:h-80 block select-none"
                   role="img"
                   aria-label="Mapa interativo dos 7 capítulos de Darkoria"
                 >
@@ -625,6 +627,28 @@ export function CampaignScreen({
                     <line x1="500" y1="30" x2="500" y2="390" />
                   </g>
 
+                  {/* Biomas pintados: cada capítulo tinge sua região; concluído
+                      reacende forte, bloqueado fica sob névoa cinzenta. */}
+                  {CAMPAIGN_CHAPTERS.map((ch) => {
+                    const cx = ch.worldMapCoords.xPct * 10;
+                    const cy = ch.worldMapCoords.yPct * 4.2;
+                    const unlocked = isChapterUnlocked(narrative, ch.id);
+                    const completed = isChapterCompleted(narrative, ch.id);
+                    return (
+                      <g key={`biome-${ch.id}`} pointerEvents="none">
+                        <ellipse cx={cx} cy={cy} rx="150" ry="92" fill={ch.accentColor} opacity={completed ? 0.30 : unlocked ? 0.18 : 0.05} />
+                        <ellipse cx={cx} cy={cy} rx="86" ry="54" fill={ch.accentColor} opacity={completed ? 0.22 : unlocked ? 0.12 : 0.03} />
+                        {!unlocked && (
+                          <>
+                            <ellipse cx={cx} cy={cy - 6} rx="118" ry="58" fill="rgba(148,163,184,0.20)" />
+                            <ellipse cx={cx - 34} cy={cy + 16} rx="88" ry="40" fill="rgba(100,116,139,0.22)" />
+                            <ellipse cx={cx + 40} cy={cy + 22} rx="76" ry="34" fill="rgba(148,163,184,0.16)" />
+                          </>
+                        )}
+                      </g>
+                    );
+                  })}
+
                   {/* Route connections between chapters 1..7 */}
                   {CAMPAIGN_CHAPTERS.slice(0, -1).map((ch, idx) => {
                     const nextCh = CAMPAIGN_CHAPTERS[idx + 1];
@@ -634,23 +658,22 @@ export function CampaignScreen({
                     const y2 = nextCh.worldMapCoords.yPct * 4.2;
                     const unlocked = isChapterUnlocked(narrative, nextCh.id);
                     const completed = isChapterCompleted(narrative, ch.id);
+                    const mx = (x1 + x2) / 2;
+                    const my = (y1 + y2) / 2 - 34;
                     return (
-                      <line
-                        key={`route-${ch.id}-${nextCh.id}`}
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        stroke={
-                          completed
-                            ? '#34D399'
-                            : unlocked
-                              ? '#F59E0B'
-                              : 'rgba(148,163,184,0.28)'
-                        }
-                        strokeWidth={unlocked ? 3.5 : 2}
-                        strokeDasharray={unlocked ? undefined : '7 6'}
-                      />
+                      <g key={`route-${ch.id}-${nextCh.id}`} pointerEvents="none">
+                        {completed && (
+                          <path d={`M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`} fill="none" stroke="rgba(245,197,66,0.35)" strokeWidth="9" strokeLinecap="round" />
+                        )}
+                        <path
+                          d={`M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`}
+                          fill="none"
+                          stroke={completed ? '#F5C542' : unlocked ? '#F59E0B' : 'rgba(148,163,184,0.35)'}
+                          strokeWidth={completed ? 4.5 : unlocked ? 3.5 : 2}
+                          strokeLinecap="round"
+                          strokeDasharray={unlocked || completed ? undefined : '7 7'}
+                        />
+                      </g>
                     );
                   })}
 
@@ -678,35 +701,23 @@ export function CampaignScreen({
                           <circle
                             cx={cx}
                             cy={cy}
-                            r="31"
+                            r="34"
                             fill="none"
                             stroke="#FDE68A"
                             strokeWidth="2.5"
                             strokeDasharray="6 4"
                           />
                         )}
+                        <circle cx={cx} cy={cy} r="27" fill="rgba(5,4,10,0.55)" />
                         <circle
                           cx={cx}
                           cy={cy}
-                          r="22"
-                          fill={
-                            completed
-                              ? '#064E3B'
-                              : unlocked
-                                ? '#1C1333'
-                                : '#110E1B'
-                          }
-                          stroke={
-                            isSelected
-                              ? '#FDE047'
-                              : completed
-                                ? '#34D399'
-                                : unlocked
-                                  ? ch.accentColor
-                                  : '#475569'
-                          }
-                          strokeWidth={isSelected ? 3.5 : 2.5}
+                          r="24"
+                          fill={completed ? '#3A2A05' : unlocked ? '#241D3E' : '#1E2433'}
+                          stroke={isSelected ? '#FDE047' : completed ? '#F5C542' : unlocked ? ch.accentColor : '#64748B'}
+                          strokeWidth={isSelected ? 4 : 3}
                         />
+                        <circle cx={cx} cy={cy} r="18.5" fill="none" stroke={completed ? 'rgba(245,197,66,0.75)' : unlocked ? `${ch.accentColor}88` : 'rgba(148,163,184,0.4)'} strokeWidth="1.6" strokeDasharray="3 3" />
                         <text
                           x={cx}
                           y={cy + 5}
@@ -770,7 +781,7 @@ export function CampaignScreen({
               </div>
 
               {/* Quick Horizontal Chapter Selector Pills */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2" role="group" aria-label="Capítulos da campanha">
                 {CAMPAIGN_CHAPTERS.map((ch) => {
                   const unlocked = isChapterUnlocked(narrative, ch.id);
                   const completed = isChapterCompleted(narrative, ch.id);
@@ -783,7 +794,7 @@ export function CampaignScreen({
                         audioEngine.playUiClick();
                         setSelectedChapterId(ch.id);
                       }}
-                      className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                      className={`min-h-[44px] px-1 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer transition-all ${
                         selected
                           ? 'bg-amber-500/20 border-amber-400 text-amber-100'
                           : unlocked
@@ -801,7 +812,7 @@ export function CampaignScreen({
                           style={{ backgroundColor: ch.accentColor }}
                         />
                       )}
-                      <span>Cap. {ch.number}</span>
+                      <span className="sm:hidden">{ch.number}</span><span className="hidden sm:inline">Cap. {ch.number}</span>
                     </button>
                   );
                 })}
@@ -851,9 +862,12 @@ export function CampaignScreen({
                           {diff.label}
                         </span>
                         {locked ? (
-                          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         ) : (
-                          <span className="font-mono-num text-[10px] font-bold text-amber-200">
+                          <span
+                            className="font-mono-num text-[10px] font-extrabold px-2 py-0.5 rounded-full border shrink-0"
+                            style={{ color: diff.accentColor, borderColor: `${diff.accentColor}99`, backgroundColor: `${diff.accentColor}22` }}
+                          >
                             ×{diff.rewardMult.toFixed(2)} Loot
                           </span>
                         )}

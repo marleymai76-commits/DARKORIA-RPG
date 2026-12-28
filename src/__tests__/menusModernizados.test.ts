@@ -89,3 +89,14 @@ describe('lobby Santuário do Eclipse', () => {
     expect(css).toContain('#f07300');
   });
 });
+
+/** Ideia do Claude para o mapa da campanha (2026-12-28). */
+describe('mapa da campanha — mundo que reacende', () => {
+  it('bioma por capítulo, rota curva dourada, névoa e medalhões', () => {
+    const cs = readComponent('CampaignScreen.tsx');
+    expect(cs).toContain('biome-');
+    expect(cs).toContain('#F5C542');
+    expect(cs).toContain('grid grid-cols-7');
+    expect(cs).not.toContain('overflow-x-auto');
+  });
+});
