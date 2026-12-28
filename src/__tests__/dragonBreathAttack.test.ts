@@ -78,6 +78,11 @@ describe('Sopro do dragão — montado, voando e acompanhando', () => {
       mountAndSettle(engine);
       expect(engine.isPlayerMounted()).toBe(true);
 
+      // Isola o alvo: sem monstros gerados roubando a mira do sopro.
+      foe.x = engine.player.x + 170;
+      foe.y = engine.player.y;
+      engine.enemies = [foe];
+      engine.companion!.attackTimer = 99;
       const hpBefore = foe.hp;
       engine.step(0.016, input({ mountAttack: true }));
 
