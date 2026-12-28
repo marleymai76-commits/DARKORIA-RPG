@@ -10,6 +10,8 @@ interface SkinArtworkProps {
   showTheme?: boolean;
   /** Escurece um pouco (skin ainda não ganha). */
   dimmed?: boolean;
+  /** Sem moldura/quadro: pintura integrada à cena (Santuário). */
+  frameless?: boolean;
 }
 
 const RARITY_FRAME: Record<string, string> = {
@@ -34,6 +36,7 @@ export function SkinArtwork({
   className = '',
   showTheme = true,
   dimmed = false,
+  frameless = false,
 }: SkinArtworkProps) {
   const [error, setError] = useState(false);
   const frame = RARITY_FRAME[art.rarity] ?? art.accentColor;
@@ -41,8 +44,13 @@ export function SkinArtwork({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border bg-[#0B0812] ${className}`}
-      style={{
+      className={`relative overflow-hidden ${frameless ? '' : 'rounded-xl border bg-[#0B0812]'} ${className}`}
+      style={frameless ? {
+        WebkitMaskImage: 'linear-gradient(to right, transparent, black 12%, black 88%, transparent), linear-gradient(to bottom, black 82%, transparent)',
+        WebkitMaskComposite: 'source-in',
+        maskImage: 'linear-gradient(to right, transparent, black 12%, black 88%, transparent), linear-gradient(to bottom, black 82%, transparent)',
+        maskComposite: 'intersect',
+      } : {
         borderColor: `${frame}88`,
         boxShadow: `inset 0 0 0 1px rgba(0,0,0,0.65), 0 0 18px ${art.accentColor}40`,
       }}
