@@ -185,8 +185,8 @@ import {
   claimUnlockGrants,
   ensureAllHeroesUnlocked,
   fetchUnlockGrants,
-  mergeUnlockedHeroes,
 } from './services/adminUnlock';
+import { mergeProfileAchievements } from './services/profileMerge';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -643,7 +643,7 @@ export default function App() {
 
         const shouldUpdateLevel =
           cloud.accountLevel !== null &&
-          cloud.accountLevel !== curr.accountLevel &&
+          cloud.accountLevel > curr.accountLevel &&
           (allowInitialAdopt || (!firstSnapshot && !hasPendingCloudSyncRef.current));
 
         firstSnapshot = false;
@@ -1860,50 +1860,10 @@ export default function App() {
   };
 
   const handleApplyCloudProfile = (cloudData: Partial<PlayerProfile>) => {
-    setProfile((prev) => {
-      const mergedRaw: Partial<PlayerProfile> = {
-        ...prev,
-        ...cloudData,
-        settings: { ...prev.settings, ...(cloudData.settings ?? {}) },
-        stats: { ...prev.stats, ...(cloudData.stats ?? {}) },
-        // Desbloqueio é união, nunca sobrescrita: nuvem antiga não apaga
-        // herói liberado neste aparelho (e vice-versa).
-        unlockedHeroes: mergeUnlockedHeroes(prev.unlockedHeroes, cloudData.unlockedHeroes),
-        heroLevels: { ...prev.heroLevels, ...(cloudData.heroLevels ?? {}) },
-        heroXp: { ...prev.heroXp, ...(cloudData.heroXp ?? {}) },
-        skillTrees: { ...prev.skillTrees, ...(cloudData.skillTrees ?? {}) },
-        equipped: { ...prev.equipped, ...(cloudData.equipped ?? {}) },
-        campaign: {
-          ...prev.campaign,
-          ...(cloudData.campaign ?? {}),
-          eggs: { ...prev.campaign.eggs, ...(cloudData.campaign?.eggs ?? {}) },
-          dragons: Object.fromEntries(
-            Object.entries(prev.campaign.dragons).map(([id, local]) => {
-              const cloud = cloudData.campaign?.dragons?.[id as keyof typeof prev.campaign.dragons];
-              return [
-                id,
-                cloud
-                  ? {
-                      ...local,
-                      ...cloud,
-                      unlocked: Boolean(local.unlocked || cloud.unlocked),
-                      level: Math.max(local.level ?? 1, cloud.level ?? 1),
-                    }
-                  : local,
-              ];
-            })
-          ) as typeof prev.campaign.dragons,
-        },
-        economy: normalizeEconomyState({
-          ...(prev.economy ?? {}),
-          ...(cloudData.economy ?? {}),
-          bag: { ...(prev.economy?.bag ?? {}), ...(cloudData.economy?.bag ?? {}) },
-        }),
-        battlePass: cloudData.battlePass ?? prev.battlePass,
-        skins: mergeSkinCollections(prev.skins, cloudData.skins),
-      };
-      return normalizeProfile(mergedRaw);
-    });
+    // Conquista nunca volta: mescla monotônica aparelho x nuvem
+    // (heróis, dragões, ovos, nível, campanha, exploração, skins,
+    // passe e profissões só avançam).
+    setProfile((prev) => normalizeProfile(mergeProfileAchievements(prev, cloudData)));
   };
 
   const handleMatchFinished = (rawResult: MatchResult) => {
