@@ -73,3 +73,15 @@ describe('Diário de Exploração com arte de cada região', () => {
     expect(Object.keys(REGION_ART).length).toBe(27);
   });
 });
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+describe('Santuário da Skin sem quadro flutuando', () => {
+  it('herói e dragão lado a lado, nada sobreposto no canto', () => {
+    const src = readFileSync(path.resolve('src/components/LobbySkinShowcase.tsx'), 'utf8');
+    expect(src).not.toContain('absolute right-1 top-1');
+    expect(src).toContain('lado a lado na mesma cena');
+    expect(src).toContain('frameless');
+  });
+});

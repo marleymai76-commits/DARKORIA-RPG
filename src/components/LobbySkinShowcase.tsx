@@ -182,18 +182,18 @@ export function LobbySkinShowcase({
           aria-hidden="true"
         />
 
-        {/* Altar: a pintura oficial vestindo a skin, viva e suave —
-            respiração do herói, deriva de luz de capa/cabelo e brilho
-            da arma, sem deformar a pintura (pedido do dono). */}
-        <div className="animate-darkoria-rise absolute inset-x-0 top-0 bottom-16 mx-auto w-[min(92vw,460px)]">
-          <div className="animate-darkoria-alive-hero relative h-full w-full">
+        {/* Herói e dragão em par, lado a lado na mesma cena —
+            nada sobreposto no canto, sem quadro flutuando
+            (correção do dono, 2026-12-28). */}
+        <div className="animate-darkoria-rise absolute inset-x-0 top-0 bottom-16 mx-auto flex w-full max-w-3xl items-stretch justify-center">
+          <div className="animate-darkoria-alive-hero relative h-full min-w-0 flex-[1.12]">
             <SkinArtwork
               art={heroArt}
               name={heroSkin ? heroSkin.name : heroName}
               showTheme={false}
-              className="h-full w-full shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+              frameless
+              className="h-full w-full"
             />
-            {/* Capa/cabelo: luz suave derivando sobre a pintura */}
             <span
               className="animate-darkoria-cape-drift pointer-events-none absolute inset-y-0 left-[18%] w-[46%] rounded-[50%]"
               style={{
@@ -203,7 +203,6 @@ export function LobbySkinShowcase({
               }}
               aria-hidden="true"
             />
-            {/* Brilho da arma pulsando */}
             <span
               className="animate-darkoria-weapon-glint pointer-events-none absolute right-[16%] top-[30%] aspect-square w-[34%] rounded-full"
               style={{
@@ -213,6 +212,25 @@ export function LobbySkinShowcase({
               aria-hidden="true"
             />
           </div>
+          {dragonArt && dragonSkin && (
+            <div className="animate-darkoria-alive-dragon relative h-full min-w-0 flex-1 -ml-10">
+              <span
+                className="animate-darkoria-breathe pointer-events-none absolute inset-0 rounded-full"
+                style={{
+                  background: `radial-gradient(circle at 50% 42%, ${dragonArt.accentColor}55, transparent 68%)`,
+                  mixBlendMode: 'screen',
+                }}
+                aria-hidden="true"
+              />
+              <SkinArtwork
+                art={dragonArt}
+                name={dragonSkin.name}
+                showTheme={false}
+                frameless
+                className="h-full w-full"
+              />
+            </div>
+          )}
         </div>
 
         {/* Círculo ritual na base do altar */}
@@ -252,6 +270,11 @@ export function LobbySkinShowcase({
                 {RARITY_LABEL[heroSkin.rarity] ?? heroSkin.rarity}
               </span>
             )}
+            {dragonArt && dragonSkin && (
+              <span className="rounded-md border bg-black/70 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest backdrop-blur-sm" style={{ color: dragonArt.accentColor, borderColor: `${dragonArt.accentColor}66` }}>
+                {dragonName ?? dragonSkin.dragonName} · {dragonSkin.name}
+              </span>
+            )}
             {heroSkin?.collection && (
               <span className="rounded-md border border-purple-400/50 bg-black/70 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-purple-200 backdrop-blur-sm">
                 {heroSkin.collection}
@@ -268,32 +291,6 @@ export function LobbySkinShowcase({
           </p>
         </div>
 
-        {/* Dragão em par, também em arte pintada */}
-        {dragonArt && dragonSkin && (
-          <div className="animate-darkoria-alive-dragon absolute right-1 top-1 w-[32%] max-w-[170px]">
-            {/* Dragão respirando: brilho suave atrás do retrato */}
-            <span
-              className="animate-darkoria-breathe pointer-events-none absolute -inset-3 rounded-full"
-              style={{
-                background: `radial-gradient(circle, ${dragonArt.accentColor}55, transparent 68%)`,
-                mixBlendMode: 'screen',
-              }}
-              aria-hidden="true"
-            />
-            <SkinArtwork
-              art={dragonArt}
-              name={dragonSkin.name}
-              showTheme={false}
-              className="aspect-[4/3] w-full"
-            />
-            <p className="pt-1 text-right text-[10px] font-bold leading-tight text-amber-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
-              {dragonName ?? dragonSkin.dragonName}
-              <span className="block font-semibold text-slate-300">
-                {dragonSkin.name}
-              </span>
-            </p>
-          </div>
-        )}
       </div>
 
       <div className="relative mx-auto flex w-full max-w-3xl items-center justify-between gap-2 pt-2">
