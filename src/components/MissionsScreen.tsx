@@ -10,6 +10,10 @@ import {
   dailyObjectiveMilestoneReward,
   type DailyObjectiveMilestone,
 } from '../data/strategyPhaseOne';
+import {
+  CHEST_RARITY_REWARDS,
+  dragonChestRarity,
+} from '../data/chestRewards';
 
 interface MissionsScreenProps {
   profile: PlayerProfile;
@@ -336,6 +340,17 @@ export function MissionsScreen({
                     {objective.chest.reward.fragments} frag. ancestral
                   </span>
                 )}
+              </p>
+              <p className="text-[11px] text-amber-100/90">
+                Prêmio do baú pela raridade: +
+                {CHEST_RARITY_REWARDS[dragonChestRarity(objective.chest.hoursAccumulated)].coinsMin}–
+                {CHEST_RARITY_REWARDS[dragonChestRarity(objective.chest.hoursAccumulated)].coinsMax}{' '}
+                Ouro, +
+                {CHEST_RARITY_REWARDS[dragonChestRarity(objective.chest.hoursAccumulated)].crystalsMin}–
+                {CHEST_RARITY_REWARDS[dragonChestRarity(objective.chest.hoursAccumulated)].crystalsMax}{' '}
+                Cristais e{' '}
+                {CHEST_RARITY_REWARDS[dragonChestRarity(objective.chest.hoursAccumulated)].skinChancePct}
+                % de chance de Skin (só visual). Quanto mais horas, mais raro o baú.
               </p>
             </div>
             <button

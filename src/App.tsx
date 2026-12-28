@@ -45,7 +45,19 @@ import {
   normalizeBattlePassState,
   rollEndgameDragonChestReward,
 } from './data/battlePass';
-import { equipHeroSkin, grantCosmetics, mergeSkinCollections } from './data/skins';
+import {
+  equipHeroSkin,
+  grantCosmetics,
+  mergeSkinCollections,
+  skinCollectionOf,
+} from './data/skins';
+import {
+  applyChestBonusToProfile,
+  chestRarityForTier,
+  describeChestBonus,
+  rollChestBonus,
+  type ChestBonusReward,
+} from './data/chestRewards';
 import {
   CAMPAIGN_CHAPTER_MAP,
   CAMPAIGN_STAGE_MAP,
@@ -4489,8 +4501,11 @@ export default function App() {
         const bonusItem = apiRes.rolledItem ?? null;
         setProfile((prev) => {
           const prevEco = normalizeEconomyState(prev.economy);
+          const withSkins = apiRes.skins
+            ? { ...prev, skins: mergeSkinCollections(prev.skins, apiRes.skins) }
+            : prev;
           return {
-            ...prev,
+            ...withSkins,
             coins: balances ? Math.max(0, balances.coins) : prev.coins + 160,
             inventory: bonusItem ? [bonusItem, ...prev.inventory] : prev.inventory,
             campaign: {
@@ -4505,11 +4520,16 @@ export default function App() {
             economy: { ...prevEco, bag: decrementBag(prevEco.bag) },
           };
         });
+        const bonusText = apiRes.chestBonus
+          ? ` Prêmio do baú: ${describeChestBonus(apiRes.chestBonus)}.`
+          : '';
         return {
           ok: true,
-          message: bonusItem
-            ? `Cofre Sombrio aberto! +160 Ouro, +20 Essências e ${bonusItem.name}!`
-            : 'Cofre Sombrio aberto! +160 Ouro, +20 Essências e +2 Fragmentos Ancestrais!',
+          message:
+            (bonusItem
+              ? `Cofre Sombrio aberto! +160 Ouro, +20 Essências e ${bonusItem.name}!`
+              : 'Cofre Sombrio aberto! +160 Ouro, +20 Essências e +2 Fragmentos Ancestrais!') +
+            bonusText,
         };
       }
 
@@ -4519,7 +4539,9 @@ export default function App() {
     }
   };
 
-  const handleBuyChest = async (tier: 'hunter' | 'arcane'): Promise<EquipmentItem | null> => {
+  const handleBuyChest = async (
+    tier: 'hunter' | 'arcane'
+  ): Promise<{ item: EquipmentItem; bonus?: ChestBonusReward } | null> => {
     const eco = normalizeEconomyState(profile.economy);
     if (profile.inventory.length >= eco.maxEquipmentSlots) return null;
     if (tier === 'hunter' && profile.coins < 220) return null;
@@ -4546,8 +4568,11 @@ export default function App() {
       setProfile((prev) => {
         if (!balances && tier === 'hunter' && prev.coins < 220) return prev;
         if (!balances && tier === 'arcane' && prev.crystals < 30) return prev;
+        const withSkins = apiRes.skins
+          ? { ...prev, skins: mergeSkinCollections(prev.skins, apiRes.skins) }
+          : prev;
         return {
-          ...prev,
+          ...withSkins,
           coins: balances
             ? Math.max(0, balances.coins)
             : tier === 'hunter'
@@ -4561,7 +4586,7 @@ export default function App() {
           inventory: [newItem, ...prev.inventory],
         };
       });
-      return newItem;
+      return { item: newItem, bonus: apiRes.chestBonus };
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
     }
@@ -4747,7 +4772,12 @@ export default function App() {
         return false;
       }
       applyServerEconomySnapshot(apiRes);
-      setProfile((prev) => markDragonChestClaimed(prev));
+      setProfile((prev) => {
+        const marked = markDragonChestClaimed(prev);
+        return apiRes.skins
+          ? { ...marked, skins: mergeSkinCollections(marked.skins, apiRes.skins) }
+          : marked;
+      });
       return true;
     } finally {
       inFlightClaimsRef.current.delete(claimKey);
@@ -5154,6 +5184,8 @@ export default function App() {
           let nextTitle = base.equippedTitleId;
           const nextBag = { ...currEco.bag };
           let nextInventory = base.inventory;
+          let fallbackChestHeroSkinId: string | undefined;
+          let fallbackChestDragonSkinId: string | undefined;
 
           if (reward.kind === 'coins') nextCoins += reward.amount ?? 0;
           else if (reward.kind === 'crystals') nextCrystals += reward.amount ?? 0;
@@ -5173,6 +5205,11 @@ export default function App() {
             } else {
               nextCoins += 250;
             }
+            const bonus = rollChestBonus(reward.rarity, skinCollectionOf(base));
+            nextCoins += bonus.coins;
+            nextCrystals += bonus.crystals + bonus.duplicateCrystals;
+            if (bonus.heroSkinId) fallbackChestHeroSkinId = bonus.heroSkinId;
+            if (bonus.dragonSkinId) fallbackChestDragonSkinId = bonus.dragonSkinId;
           } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
             const tpl = EQUIPMENT_TEMPLATE_MAP[reward.equipmentTemplateId];
             if (tpl && nextInventory.length < currEco.maxEquipmentSlots) {
@@ -5223,8 +5260,14 @@ export default function App() {
                 },
               },
               {
-                heroSkinIds: reward.heroSkinIds,
-                dragonSkinIds: reward.dragonSkinIds,
+                heroSkinIds: [
+                  ...(reward.heroSkinIds ?? []),
+                  ...(fallbackChestHeroSkinId ? [fallbackChestHeroSkinId] : []),
+                ],
+                dragonSkinIds: [
+                  ...(reward.dragonSkinIds ?? []),
+                  ...(fallbackChestDragonSkinId ? [fallbackChestDragonSkinId] : []),
+                ],
                 emoteId: reward.emoteId,
                 titleId:
                   reward.kind === 'title' ? reward.unlockTitleId : undefined,
@@ -5450,7 +5493,10 @@ export default function App() {
       const reward =
         !usedFallback && apiRes.chest
           ? apiRes.chest
-          : rollEndgameDragonChestReward(nextChestIndex);
+          : rollEndgameDragonChestReward(
+              nextChestIndex,
+              skinCollectionOf(latestProfileRef.current)
+            );
 
       const computeBonusChestProfile = (base: PlayerProfile): PlayerProfile | null => {
         const currBp = normalizeBattlePassState(base.battlePass);
@@ -5467,9 +5513,18 @@ export default function App() {
                   (prevEco.bag['spc_enchant_stone'] ?? 0) + reward.enchantStones
                 ),
               };
+        const withSkins = !usedFallback && apiRes.skins
+          ? { ...base, skins: mergeSkinCollections(base.skins, apiRes.skins) }
+          : grantCosmetics(base, {
+              heroSkinIds: reward.heroSkinId ? [reward.heroSkinId] : undefined,
+              dragonSkinIds: reward.dragonSkinId ? [reward.dragonSkinId] : undefined,
+            });
         return {
-          ...base,
+          ...withSkins,
           coins: balances ? Math.max(0, balances.coins) : base.coins + reward.coins,
+          crystals: balances
+            ? Math.max(0, balances.crystals)
+            : base.crystals + (reward.crystals ?? 0),
           campaign: {
             ...base.campaign,
             elementalEssence: balances
@@ -5517,9 +5572,13 @@ export default function App() {
 
       const parts = [
         `+${reward.coins} Ouro`,
+        `+${reward.crystals ?? 0} Cristais`,
         `+${reward.elementalEssence} Essências`,
         `+${reward.enchantStones} Pedra(s) de Encantamento`,
       ];
+      if (reward.skinName) {
+        parts.push(`SKIN: ${reward.skinName} (só visual)`);
+      }
       if (reward.ancestralFragments > 0) {
         parts.push(`+${reward.ancestralFragments} Fragmento(s) Ancestrais`);
       }
@@ -5854,9 +5913,13 @@ export default function App() {
         const totalEss = allChests.reduce((acc, c) => acc + c.elementalEssence, 0);
         const totalStones = allChests.reduce((acc, c) => acc + c.enchantStones, 0);
         const totalFrags = allChests.reduce((acc, c) => acc + c.ancestralFragments, 0);
+        const totalCrystals = allChests.reduce((acc, c) => acc + (c.crystals ?? 0), 0);
+        const chestSkins = allChests
+          .map((c) => c.skinName)
+          .filter((name): name is string => Boolean(name));
         return {
           ok: true,
-          message: `${totalGranted} recompensa(s) resgatada(s) (incl. ${allChests.length} Baú(s) Dracônico(s): +${totalCoins} Ouro, +${totalEss} Essências, +${totalStones} Pedras${totalFrags > 0 ? `, +${totalFrags} Frag.` : ''})!`,
+          message: `${totalGranted} recompensa(s) resgatada(s) (incl. ${allChests.length} Baú(s) Dracônico(s): +${totalCoins} Ouro, +${totalCrystals} Cristais, +${totalEss} Essências, +${totalStones} Pedras${totalFrags > 0 ? `, +${totalFrags} Frag.` : ''}${chestSkins.length > 0 ? `, SKIN: ${chestSkins.join(', ')}` : ''})!`,
         };
       }
 
@@ -6585,10 +6648,27 @@ export default function App() {
               }
             }
             if (rolledItem) {
-              setProfile((prev) => ({
-                ...prev,
-                inventory: [rolledItem!, ...prev.inventory],
-              }));
+              // Baú garantido/grátis também paga o prêmio de raridade:
+              // ouro + cristais + chance de skin (só visual).
+              const chestCount = guaranteedArcaneChests
+                ? Math.max(1, Math.floor(guaranteedArcaneChests))
+                : 1;
+              const rarity = chestRarityForTier(
+                guaranteedArcaneChests ? 'arcane' : 'hunter'
+              );
+              setProfile((prev) => {
+                let next: PlayerProfile = {
+                  ...prev,
+                  inventory: [rolledItem!, ...prev.inventory],
+                };
+                for (let i = 0; i < chestCount; i++) {
+                  next = applyChestBonusToProfile(
+                    next,
+                    rollChestBonus(rarity, skinCollectionOf(next))
+                  );
+                }
+                return next;
+              });
             }
             if (coins > 0 || crystals > 0) {
               await syncServerEconomyWallet(latestProfileRef.current);

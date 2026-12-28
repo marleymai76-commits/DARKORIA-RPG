@@ -52,7 +52,10 @@ describe('Passe de Batalha — Níveis Bónus (>30), Resgate em Lote & Anti-Dupl
 
     expect(firstClaim.claimedCount).toBe(6);
     expect(firstClaim.nextProfile.battlePass?.claimedFreeLevels).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(firstClaim.nextProfile.coins).toBe(base.coins + 250 + 320);
+    // 250 + 320 dos níveis de ouro + prêmio de raridade do baú raro
+    // do nível 5 (50–100 de ouro garantido, regra do dono).
+    expect(firstClaim.nextProfile.coins).toBeGreaterThanOrEqual(base.coins + 250 + 320 + 50);
+    expect(firstClaim.nextProfile.coins).toBeLessThanOrEqual(base.coins + 250 + 320 + 100);
     expect(firstClaim.nextProfile.campaign.elementalEssence).toBe(
       base.campaign.elementalEssence + 35 + 45
     );

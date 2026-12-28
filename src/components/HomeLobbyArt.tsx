@@ -281,7 +281,7 @@ const ArtLayer = memo(function ArtLayer({
         fetchPriority={priority}
         onLoad={onLoad}
         onError={handleError}
-        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
+        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-cover landscape:object-[50%_32%]"
         style={{
           filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.14) saturate(1.06)`,
         }}
