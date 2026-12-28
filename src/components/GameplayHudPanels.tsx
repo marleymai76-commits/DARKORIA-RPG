@@ -1703,6 +1703,7 @@ export interface MountControlsClusterProps {
   onMountJump: () => void;
   onTriggerMountSkill: () => void;
   onTriggerMountAttack: () => void;
+  onTriggerMountAttackEnd: () => void;
 }
 
 export const MountControlsCluster = memo(function MountControlsCluster({
@@ -1727,6 +1728,7 @@ export const MountControlsCluster = memo(function MountControlsCluster({
   onMountJump,
   onTriggerMountSkill,
   onTriggerMountAttack,
+  onTriggerMountAttackEnd,
 }: MountControlsClusterProps) {
   if (!dragonMount) return null;
 
@@ -1868,8 +1870,15 @@ export const MountControlsCluster = memo(function MountControlsCluster({
                 disabled={!dragonMount.canUseCombatHere}
                 onPointerDown={(e) => {
                   e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
                   onTriggerMountAttack();
                 }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  onTriggerMountAttackEnd();
+                }}
+                onPointerCancel={onTriggerMountAttackEnd}
+                onLostPointerCapture={onTriggerMountAttackEnd}
                 className={`touch-none relative w-[58px] h-[58px] rounded-full border-2 flex flex-col items-center justify-center overflow-hidden transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
                   dragonMount.canUseCombatHere
                     ? 'border-orange-200 text-white shadow-[0_0_16px_rgba(249,115,22,0.55)]'

@@ -3342,8 +3342,12 @@ export class DarkoriaEngine {
     comp.attackTimer -= combatDt;
     if (comp.attackTimer <= 0 && nearest && allowDragonCombat) {
       comp.attackTimer = stats.attackCooldown / dAspdMult;
-      comp.attackAnimTimer = 0.28;
+      comp.attackAnimTimer = 0.45;
+      // Sopro pela boca também no ataque automático: a animação de sopro
+      // (skillAnimTimer) dispara o fogo visual no modelo 3D.
+      comp.skillAnimTimer = Math.max(comp.skillAnimTimer, 0.45);
       const a = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
+      comp.facingAngle = a;
       const premium = isAetherion(comp.dragonId);
       const baseCrit = premium
         ? AETHERION_PREMIUM.critChance
@@ -3359,27 +3363,11 @@ export class DarkoriaEngine {
           dDmgMult *
           (isCrit ? (premium ? AETHERION_PREMIUM.critDamageMultiplier : 1.65) : 1)
       );
-      this.spawnProjectile({
-        fromPlayer: true,
-        x: comp.x + Math.cos(a) * 18,
-        y: comp.y + Math.sin(a) * 18,
-        vx: Math.cos(a) * 580,
-        vy: Math.sin(a) * 580,
-        radius: premium ? 16 : isLegendary ? 13 : isElder ? 12 : 10,
-        damage: dmg,
-        isCrit,
-        color: def.primaryColor,
-        glowColor: def.glowColor,
-        life: 0.95,
-        pierce: premium ? 4 : comp.dragonId === 'glacius' && comp.level >= 3 ? 2 : isElder ? 2 : 1,
-        splashRadius: premium
-          ? Math.round(96 * stats.elementalAreaMultiplier)
-          : comp.dragonId === 'ignar'
-            ? Math.round((isElder ? 74 : 58) * stats.elementalAreaMultiplier)
-            : 0,
-        homing: true,
-        style: 'orb',
-      });
+      // Rajada de sopro saindo da boca, em leque, com a cor da raça —
+      // no chão, acompanhando e voando montado. O projétil central leva
+      // o dano cheio; os laterais levam parte e aplicam o efeito da raça.
+      this.spawnDragonBreathFan(comp.x, comp.y, a, comp.dragonId, dmg, isCrit);
+      this.applyDragonBreathStatus(nearest, comp.dragonId, stats.elementalPower);
     }
 
     // 1b. Poderes premium só do Aetherion: sopro de luz dourada pela boca
@@ -4083,6 +4071,68 @@ export class DarkoriaEngine {
     }
   }
 
+  /**
+   * Rajada visível do sopro: leque de projéteis elementais saindo da boca
+   * do dragão, na cor da raça. Usada no ataque acompanhando, montado no
+   * chão e voando — sem ela o dano acontecia sem fogo nenhum na tela.
+   */
+  private spawnDragonBreathFan(
+    x: number,
+    y: number,
+    angle: number,
+    dragonId: DragonId,
+    centerDamage: number,
+    isCrit: boolean
+  ): void {
+    const def = DRAGON_EGG_MAP[dragonId];
+    const mouthX = x + Math.cos(angle) * 34;
+    const mouthY = y + Math.sin(angle) * 34;
+    for (let i = -3; i <= 3; i++) {
+      const ang = angle + i * 0.12;
+      const speed = 780 - Math.abs(i) * 45;
+      this.spawnProjectile({
+        fromPlayer: true,
+        x: mouthX,
+        y: mouthY,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        radius: i === 0 ? 17 : 14,
+        damage: Math.max(1, Math.round(centerDamage * (i === 0 ? 1 : 0.35))),
+        isCrit,
+        color: def.primaryColor,
+        glowColor: def.glowColor,
+        life: 0.42,
+        pierce: 6,
+        splashRadius: dragonId === 'ignar' || dragonId === 'aetherion' ? 64 : 44,
+        homing: false,
+        style: 'orb',
+      });
+    }
+    this.spawnBurst(mouthX, mouthY, def.glowColor, 10);
+  }
+
+  /** Efeito da raça aplicado pelo sopro: queimar, gelar, envenenar, marcar. */
+  private applyDragonBreathStatus(
+    e: EnemyEntity,
+    dragonId: DragonId,
+    elementalPower: number
+  ): void {
+    if (dragonId === 'ignar') {
+      e.burnTimer = Math.max(e.burnTimer, 3.2);
+      e.burnDps = Math.max(e.burnDps, Math.round(elementalPower * 0.9));
+    } else if (dragonId === 'glacius') {
+      e.slowTimer = Math.max(e.slowTimer, 3.4);
+    } else if (dragonId === 'sylvara') {
+      e.poisonTimer = Math.max(e.poisonTimer, 4.0);
+      e.poisonDps = Math.max(e.poisonDps, Math.round(elementalPower * 0.85));
+      e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 1);
+    } else if (dragonId === 'noxar') {
+      e.noxMarked = true;
+      e.slowTimer = Math.max(e.slowTimer, 1.6);
+    }
+    // Aetherion: sopro de luz já empurra e crita; sem status extra.
+  }
+
   /** Ataque básico do dragão montado: sopro em cone à frente, no chão e voando. */
   private triggerMountedBasicAttack(): void {
     const comp = this.companion;
@@ -4094,25 +4144,39 @@ export class DarkoriaEngine {
       return;
     }
     comp.mountAttackCooldown = 0.55;
-    comp.attackAnimTimer = Math.max(comp.attackAnimTimer ?? 0, 0.45);
-    comp.skillAnimTimer = Math.max(comp.skillAnimTimer ?? 0, 0.45);
+    comp.attackAnimTimer = Math.max(comp.attackAnimTimer ?? 0, 0.5);
+    comp.skillAnimTimer = Math.max(comp.skillAnimTimer ?? 0, 0.5);
     const p = this.player;
     const profile = DRAGON_MOUNT_PROFILES[comp.dragonId];
     const dragonStats = getDragonEffectiveStats(comp.dragonId, comp.level, comp.training);
-    const damage = Math.round(dragonStats.attackDamage * 1.15 + dragonStats.elementalPower * 0.6);
+    const damage = Math.round(
+      (dragonStats.attackDamage * 1.15 + dragonStats.elementalPower * 0.6) *
+        premiumDamageMultiplier(comp.dragonId, 'breath')
+    );
+    // Mira assistida: voando sobre os monstros, o dragão vira a cabeça
+    // para o inimigo mais próximo e cospe nele, em vez de soprar no vazio
+    // na direção do voo.
+    const target = this.findNearestEnemy(p.x, p.y, 400);
+    if (target) {
+      const aim = Math.atan2(target.y - p.y, target.x - p.x);
+      comp.facingAngle = aim;
+      p.facingAngle = aim;
+    }
     const dir = comp.facingAngle;
-    const range = 230;
-    const coneCos = Math.cos(0.62);
+    const range = 310;
+    const coneCos = Math.cos(0.66);
     audioEngine.playDragonElementalRoar(comp.dragonId);
-    this.spawnRing(p.x + Math.cos(dir) * 90, p.y + Math.sin(dir) * 90, 14, 120, profile.accentColor, 0.4, 6);
-    this.spawnBurst(p.x + Math.cos(dir) * 120, p.y + Math.sin(dir) * 120, profile.accentColor, 16);
+    this.spawnDragonBreathFan(p.x, p.y, dir, comp.dragonId, Math.round(damage * 0.35), true);
+    this.spawnRing(p.x + Math.cos(dir) * 110, p.y + Math.sin(dir) * 110, 14, 140, profile.accentColor, 0.4, 6);
+    this.spawnBurst(p.x + Math.cos(dir) * 150, p.y + Math.sin(dir) * 150, profile.accentColor, 18);
     for (const e of this.fillEnemySnapshot()) {
       const dx = e.x - p.x;
       const dy = e.y - p.y;
       const dist = Math.hypot(dx, dy);
       if (dist > range + e.radius || dist < 1) continue;
       if ((dx * Math.cos(dir) + dy * Math.sin(dir)) / dist < coneCos) continue;
-      this.damageEnemy(e, damage, true, Math.cos(dir) * 190, Math.sin(dir) * 190, true);
+      this.applyDragonBreathStatus(e, comp.dragonId, dragonStats.elementalPower);
+      this.damageEnemy(e, damage, true, Math.cos(dir) * 210, Math.sin(dir) * 210, true);
     }
   }
 
@@ -4257,7 +4321,9 @@ export class DarkoriaEngine {
     const landPressed = Boolean(input.mountLand && !this.prevLandInput);
     const jumpPressed = Boolean(input.mountJump && !this.prevMountJumpInput);
     const skillPressed = Boolean(input.mountSkill && !this.prevMountSkillInput);
-    const attackPressed = Boolean(input.mountAttack && !this.prevMountAttackInput);
+    // ATQ segurando repete o sopro (o cooldown de 0,55s limita o ritmo);
+    // o botão de ataque básico também vira sopro quando está montado.
+    const attackPressed = Boolean(input.mountAttack || input.basicAttack);
 
     this.prevToggleMountInput = Boolean(input.toggleMount);
     this.prevTakeoffInput = Boolean(input.mountTakeoff);
@@ -4870,8 +4936,10 @@ export class DarkoriaEngine {
       }
 
       // Attack Timer (supports dual-hand manual 360° aim, manual Basic Attack hold, and fluid ARPG auto-attack)
+      // Montado, quem ataca é o dragão (sopro no ATQ + automático dele):
+      // o herói não fica balançando a arma nas costas do dragão.
       p.attackTimer -= dt;
-      if (p.attackTimer <= 0) {
+      if (p.attackTimer <= 0 && !mountTick.handledMovement) {
         if (this.manualAimAngle !== null) {
           this.performDirectionalBasicAttack();
           p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
