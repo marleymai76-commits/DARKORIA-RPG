@@ -15,6 +15,7 @@ import {
 } from '../game/three/models3d';
 import type { HeroVisualLoadout } from '../game/three/realisticAnatomy3d';
 import { isSoftwareWebGL } from '../game/three/webglCapability';
+import { applySkinTintToModel, type SkinTintColors } from '../game/three/skinTint3d';
 import { DragonId, HeroId } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 
@@ -24,6 +25,10 @@ interface LobbyHeroStage3DProps {
   activeDragonId?: DragonId | null;
   activeDragonLevel?: number;
   equippedLoadout?: HeroVisualLoadout | null;
+  /** Skin equipada do herói: só cor/brilho sobre o modelo (pedido do dono: palco 3D no lobby). */
+  heroSkinTint?: SkinTintColors | null;
+  /** Skin equipada do dragão em par, quando houver. */
+  dragonSkinTint?: SkinTintColors | null;
   showActionControls?: boolean;
   className?: string;
 }
@@ -198,6 +203,8 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
   activeDragonId = null,
   activeDragonLevel = 1,
   equippedLoadout = null,
+  heroSkinTint = null,
+  dragonSkinTint = null,
   showActionControls = false,
   className = '',
 }) => {
@@ -872,7 +879,15 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
 
     try {
       void runtime.modelFactory.preloadSceneGlbModels(heroId);
-      const heroRig = runtime.modelFactory.createHeroRig(heroId, equippedLoadoutRef.current);
+      const heroRig = runtime.modelFactory.createHeroRig(
+        heroId,
+        equippedLoadoutRef.current,
+        () => {
+          // GLB chegou depois: a skin equipada tinge os materiais novos também.
+          if (heroSkinTint) applySkinTintToModel(heroRig.root, heroSkinTint);
+        }
+      );
+      if (heroSkinTint) applySkinTintToModel(heroRig.root, heroSkinTint);
       heroRig.root.position.set(0, 0, 0);
       heroRig.setShowcaseAction?.(stageStateRef.current.action);
       heroRig.auraRing.visible = false;
@@ -887,7 +902,14 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
 
       if (activeDragonId) {
         const stage = getDragonEvolutionStage(activeDragonLevel).stage;
-        const dragonRig = runtime.modelFactory.createCompanionDragonRig(activeDragonId, stage);
+        const dragonRig = runtime.modelFactory.createCompanionDragonRig(
+          activeDragonId,
+          stage,
+          () => {
+            if (dragonSkinTint) applySkinTintToModel(dragonRig.root, dragonSkinTint);
+          }
+        );
+        if (dragonSkinTint) applySkinTintToModel(dragonRig.root, dragonSkinTint);
         const stageTierScale =
           stage === 'filhote'
             ? 0.68
@@ -946,7 +968,7 @@ export const LobbyHeroStage3D: React.FC<LobbyHeroStage3DProps> = ({
     } catch {
       setWebglFailed(true);
     }
-  }, [heroId, activeDragonId, activeDragonLevel, palette]);
+  }, [heroId, activeDragonId, activeDragonLevel, palette, heroSkinTint?.primaryColor, heroSkinTint?.accentColor, dragonSkinTint?.primaryColor, dragonSkinTint?.accentColor]);
 
   useEffect(() => {
     equippedLoadoutRef.current = equippedLoadout ?? null;

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Rotate3d } from 'lucide-react';
+import { Box, Image as ImageIcon, Palette, Rotate3d } from 'lucide-react';
 import type { GameSettings, HeroId } from '../types/game';
 import { HomeLobbyArt } from './HomeLobbyArt';
 import {
@@ -36,6 +36,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   skinFilter,
   skinAccentColor,
   skinName,
+  onOpenStage3d,
 }: {
   heroId: HeroId;
   heroName: string;
@@ -43,6 +44,8 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   skinFilter?: string;
   skinAccentColor?: string;
   skinName?: string;
+  /** Abre o palco 3D (herói + dragão com a skin), sem sair do lobby. */
+  onOpenStage3d?: () => void;
 }) {
   const [anglePosition, setAnglePosition] = useState(0);
   const [hasSpunHero, setHasSpunHero] = useState(false);
@@ -371,6 +374,38 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         >
           <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
           Voltar à arte
+        </button>
+      )}
+
+      {/* Skin aplicada visível no lobby principal (pedido do dono):
+          placa com o nome da skin equipada, na cor dela. */}
+      {skinName && (
+        <div
+          data-lobby-skin-plaque=""
+          className="pointer-events-none absolute bottom-[17.5%] left-3 z-30 flex max-w-[46vw] items-center gap-1.5 rounded-full border bg-black/55 px-3 py-1.5 text-[11px] font-bold backdrop-blur-sm"
+          style={{
+            color: skinAccentColor ?? '#fde68a',
+            borderColor: `${skinAccentColor ?? '#f59e0b'}66`,
+          }}
+        >
+          <Palette className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{skinName}</span>
+        </div>
+      )}
+
+      {/* Palco 3D: herói e dragão em 3D com a skin aplicada. A arte
+          pintada e o giro 360 continuam sendo o lobby; o palco abre
+          por cima e fecha de volta para a arte. */}
+      {onOpenStage3d && (
+        <button
+          type="button"
+          onClick={onOpenStage3d}
+          data-lobby-stage3d-open=""
+          className="darkoria-btn-press absolute bottom-[17.5%] right-3 z-30 flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-amber-100 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+          aria-label="Abrir o palco 3D com a skin aplicada"
+        >
+          <Box className="h-3.5 w-3.5 text-amber-300" />
+          Palco 3D
         </button>
       )}
     </>
