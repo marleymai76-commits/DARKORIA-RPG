@@ -51,3 +51,41 @@ describe('varredura de todos os menus — modernização pintada', () => {
     expect(treasures).not.toContain('<Gem');
   });
 });
+
+/**
+ * Foto do dono (2026-12-28): menu Multiplayer/Ranking ainda antigo,
+ * escuro, abas cortadas na direita e lixeira no ranking.
+ */
+describe('menu Multiplayer/Ranking modernizado', () => {
+  const mp = readComponent('MultiplayerScreen.tsx');
+
+  it('abas todas visíveis sem cortar (grade de 5, sem rolagem lateral)', () => {
+    expect(mp).toContain('grid grid-cols-5');
+    expect(mp).not.toContain('overflow-x-auto');
+    for (const short of ["short: 'Salas'", "short: 'Chefe'", "short: 'Guildas'", "short: 'Ranking'", "short: 'Chat'"]) {
+      expect(mp).toContain(short);
+    }
+  });
+
+  it('lixeira só com moderação ligada do admin, nunca para jogador comum', () => {
+    expect(mp).toContain('isAdmin && showModeration');
+    expect(mp).toContain('useState(false)');
+  });
+
+  it('arte pintada por aba e ranking com pódio', () => {
+    expect(mp).toContain('lobby_theron.webp');
+    expect(mp).toContain('🥇');
+  });
+});
+
+/** Conceito do Claude "Santuário do Eclipse" para o lobby (2026-12-28). */
+describe('lobby Santuário do Eclipse', () => {
+  it('halo do eclipse, no máximo 3 alertas e Jogar quente', () => {
+    const mm = readComponent('MainMenu.tsx');
+    expect(mm).toContain('darkoria-eclipse-halo');
+    expect(mm).toContain('list.slice(0, 3)');
+    const css = readFileSync(path.resolve('src/index.css'), 'utf8');
+    expect(css).toContain('.darkoria-eclipse-halo');
+    expect(css).toContain('#f07300');
+  });
+});
