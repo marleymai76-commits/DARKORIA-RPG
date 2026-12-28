@@ -49,6 +49,12 @@ describe('destaque pintado da skin aplicada no lobby', () => {
     expect(showcase).toContain('animate-darkoria-breathe');
     expect(showcase).toContain('animate-darkoria-ember');
     expect(showcase).toContain('RARITY_INTENSITY');
+    // Movimentos suaves nos dois: herói respirando, capa/cabelo,
+    // brilho da arma e dragão respirando, sem deformar a pintura.
+    expect(showcase).toContain('animate-darkoria-alive-hero');
+    expect(showcase).toContain('animate-darkoria-alive-dragon');
+    expect(showcase).toContain('animate-darkoria-cape-drift');
+    expect(showcase).toContain('animate-darkoria-weapon-glint');
   });
 });
 

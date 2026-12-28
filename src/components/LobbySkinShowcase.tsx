@@ -182,14 +182,37 @@ export function LobbySkinShowcase({
           aria-hidden="true"
         />
 
-        {/* Altar: a pintura oficial vestindo a skin */}
+        {/* Altar: a pintura oficial vestindo a skin, viva e suave —
+            respiração do herói, deriva de luz de capa/cabelo e brilho
+            da arma, sem deformar a pintura (pedido do dono). */}
         <div className="animate-darkoria-rise absolute inset-x-0 top-0 bottom-16 mx-auto w-[min(92vw,460px)]">
-          <SkinArtwork
-            art={heroArt}
-            name={heroSkin ? heroSkin.name : heroName}
-            showTheme={false}
-            className="h-full w-full shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
-          />
+          <div className="animate-darkoria-alive-hero relative h-full w-full">
+            <SkinArtwork
+              art={heroArt}
+              name={heroSkin ? heroSkin.name : heroName}
+              showTheme={false}
+              className="h-full w-full shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+            />
+            {/* Capa/cabelo: luz suave derivando sobre a pintura */}
+            <span
+              className="animate-darkoria-cape-drift pointer-events-none absolute inset-y-0 left-[18%] w-[46%] rounded-[50%]"
+              style={{
+                background: `linear-gradient(100deg, transparent, ${heroArt.accentColor}30, transparent)`,
+                mixBlendMode: 'screen',
+                filter: 'blur(14px)',
+              }}
+              aria-hidden="true"
+            />
+            {/* Brilho da arma pulsando */}
+            <span
+              className="animate-darkoria-weapon-glint pointer-events-none absolute right-[16%] top-[30%] aspect-square w-[34%] rounded-full"
+              style={{
+                background: `radial-gradient(circle, ${heroArt.accentColor}66, transparent 68%)`,
+                mixBlendMode: 'screen',
+              }}
+              aria-hidden="true"
+            />
+          </div>
         </div>
 
         {/* Círculo ritual na base do altar */}
@@ -247,7 +270,16 @@ export function LobbySkinShowcase({
 
         {/* Dragão em par, também em arte pintada */}
         {dragonArt && dragonSkin && (
-          <div className="absolute right-1 top-1 w-[32%] max-w-[170px]">
+          <div className="animate-darkoria-alive-dragon absolute right-1 top-1 w-[32%] max-w-[170px]">
+            {/* Dragão respirando: brilho suave atrás do retrato */}
+            <span
+              className="animate-darkoria-breathe pointer-events-none absolute -inset-3 rounded-full"
+              style={{
+                background: `radial-gradient(circle, ${dragonArt.accentColor}55, transparent 68%)`,
+                mixBlendMode: 'screen',
+              }}
+              aria-hidden="true"
+            />
             <SkinArtwork
               art={dragonArt}
               name={dragonSkin.name}
