@@ -75,6 +75,8 @@ import { DragonEvolutionEvent, DragonEvolutionModal } from './DragonEvolutionMod
 import { DragonStage3D } from './DragonStage3D';
 import { EggIncubationSanctuary } from './EggIncubationSanctuary';
 import { PaintedMenuBanner } from './PaintedMenuBanner';
+import { JOURNEY_TRAINING_ART } from '../data/journeyTrainingArt';
+import { REWARD_ART } from '../data/rewardArt';
 
 type DragonsHubTab = 'dragons' | 'eggs' | 'clues' | 'achievements';
 
@@ -1047,11 +1049,11 @@ export function MyDragonsScreen({
                       </div>
                       <div className="flex items-center gap-2 text-[11px] font-mono-num font-bold">
                         <span className="text-amber-300 flex items-center gap-1">
-                          <Coins className="w-3.5 h-3.5" />
+                          <img src={REWARD_ART.ouro} alt="" className="w-4 h-4 rounded object-cover" />
                           {profile.coins.toLocaleString('pt-BR')}
                         </span>
                         <span className="text-purple-300 flex items-center gap-1">
-                          <Zap className="w-3.5 h-3.5" />
+                          <img src={REWARD_ART.essencia ?? REWARD_ART.cristal} alt="" className="w-4 h-4 rounded object-cover" />
                           {profile.campaign.elementalEssence.toLocaleString('pt-BR')}
                         </span>
                       </div>
@@ -1077,8 +1079,14 @@ export function MyDragonsScreen({
                         return (
                           <div
                             key={attr.id}
-                            className="rounded-xl bg-[#151025] border border-purple-500/25 p-3 space-y-2"
+                            className="overflow-hidden rounded-xl bg-[#1B1430] border p-3 space-y-2"
+                            style={{ borderColor: `${attr.accentColor}66`, boxShadow: `0 10px 28px rgba(0,0,0,0.5), 0 0 18px ${attr.accentColor}22` }}
                           >
+                            <div className="relative -mx-3 -mt-3 mb-1 h-28 overflow-hidden">
+                              <img src={JOURNEY_TRAINING_ART[attr.id]} alt={attr.label} draggable={false} loading="lazy" className="h-full w-full object-cover object-[50%_42%] select-none brightness-110 saturate-[1.1]" />
+                              <div className="absolute inset-0 bg-gradient-to-t from-[#1B1430] via-transparent to-transparent" />
+                              <span className="absolute bottom-1.5 right-2 rounded-md bg-black/70 px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-amber-100">Nv.{rank}/{MAX_DRAGON_TRAINING_RANK}</span>
+                            </div>
                             <div className="flex items-center justify-between gap-2">
                               <span
                                 className="font-display text-xs font-bold"
@@ -1141,9 +1149,9 @@ export function MyDragonsScreen({
                                 {maxed ? 'ATRIBUTO MÁXIMO' : `+ Treinar (+${cost.xpGain} XP)`}
                               </span>
                               {!maxed && (
-                                <span className="font-mono-num text-[10px] text-slate-300 flex items-center gap-2">
-                                  <span>{cost.essenceCost} Ess.</span>
-                                  <span>{cost.coinsCost} Moedas</span>
+                                <span className="font-mono-num text-[10px] text-slate-200 flex items-center gap-2">
+                                  <span className="flex items-center gap-1"><img src={REWARD_ART.essencia ?? REWARD_ART.cristal} alt="" className="w-4 h-4 rounded object-cover" />{cost.essenceCost} Ess.</span>
+                                  <span className="flex items-center gap-1"><img src={REWARD_ART.ouro} alt="" className="w-4 h-4 rounded object-cover" />{cost.coinsCost}</span>
                                 </span>
                               )}
                             </button>

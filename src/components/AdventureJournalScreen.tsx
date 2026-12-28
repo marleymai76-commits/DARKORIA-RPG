@@ -30,6 +30,7 @@ import { MONSTERS } from '../data/enemies';
 import { PaintedMenuBanner } from './PaintedMenuBanner';
 import { regionArtFor } from '../data/regionArt';
 import { REWARD_ART } from '../data/rewardArt';
+import { JOURNEY_TRAINING_ART } from '../data/journeyTrainingArt';
 
 export type JournalTab =
   | 'exploration'
@@ -291,6 +292,12 @@ export function AdventureJournalScreen({
                       : 'border-white/10 bg-black/25 opacity-75'
                 }`}
               >
+                <div className="relative -mx-3 -mt-3 mb-2.5 h-32 overflow-hidden rounded-t-xl">
+                  <img src={JOURNEY_TRAINING_ART[step.id]} alt={step.title} draggable={false} loading="lazy" className={`h-full w-full object-cover object-[50%_38%] select-none ${step.status === 'locked' ? 'grayscale-[55%] brightness-[0.65]' : 'brightness-110 saturate-[1.08]'}`} />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                  {step.status === 'done' && <span className="absolute top-2 right-2 rounded-md bg-emerald-500 px-2 py-0.5 text-[11px] font-extrabold text-[#04150D]">Concluída ✓</span>}
+                  {step.status === 'current' && <span className="absolute top-2 right-2 rounded-md bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold text-[#0B0812] animate-pulse">Você está aqui</span>}
+                </div>
                 <div className="flex items-center gap-2">
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
@@ -308,7 +315,7 @@ export function AdventureJournalScreen({
                     {step.status === 'current' ? ' · você está aqui' : ''}
                   </span>
                 </div>
-                <p className="mt-1 pl-8 text-xs leading-relaxed text-slate-300">
+                <p className="mt-1 pl-8 text-xs leading-relaxed text-slate-200">
                   {step.detail}
                 </p>
               </li>
