@@ -21,7 +21,8 @@ import {
 } from '../data/skins';
 import { audioEngine } from '../services/audio';
 import type { DragonId, HeroId, PlayerProfile } from '../types/game';
-import { HeroAvatar } from './HeroAvatar';
+import { skinArtFor } from '../data/skinArt';
+import { SkinArtwork } from './SkinArtwork';
 
 interface SkinsScreenProps {
   profile: PlayerProfile;
@@ -173,51 +174,54 @@ export function SkinsScreen({
                     : 'border-purple-500/25 bg-[#120D1F]'
                 } ${owned ? '' : 'opacity-90'}`}
               >
-                <div className="flex items-start gap-3">
-                  <div
-                    className="relative shrink-0 rounded-xl"
-                    style={{
-                      boxShadow: `0 0 18px ${skin.accentColor}66`,
-                    }}
-                  >
-                    <HeroAvatar
-                      heroId={skin.heroId}
-                      size="lg"
-                      skinFilter={skin.artFilter}
-                      className={owned ? '' : 'grayscale-[0.45]'}
+                {skinArtFor(skin.id) && (
+                  <div className="relative">
+                    <SkinArtwork
+                      art={skinArtFor(skin.id)!}
+                      name={skin.name}
+                      className="h-44 w-full"
+                      dimmed={!owned}
                     />
                     <span
-                      className="pointer-events-none absolute inset-0 rounded-xl"
+                      className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider border bg-black/75"
                       style={{
-                        background: `radial-gradient(circle at 50% 32%, ${skin.accentColor}38, transparent 68%)`,
+                        color: skin.accentColor,
+                        borderColor: `${skin.accentColor}66`,
                       }}
+                    >
+                      {skin.rarity}
+                    </span>
+                    {equipped && (
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-amber-400 text-[#0B0812]">
+                        Equipada
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1">
+                  <h2 className="font-display text-sm font-extrabold text-slate-50 leading-snug">
+                    {skin.name}
+                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-white/30"
+                      style={{ backgroundColor: skin.primaryColor }}
                       aria-hidden="true"
                     />
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-white/30"
+                      style={{ backgroundColor: skin.accentColor }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-[11px] text-slate-400">
+                      Tema {skin.theme}
+                      {skin.seasonExclusive ? ' · rara da temporada' : ''}
+                      {' · só visual, nunca poder'}
+                    </span>
                   </div>
-                  <div className="min-w-0 space-y-1">
-                    <h2 className="font-display text-sm font-extrabold text-slate-50 leading-snug">
-                      {skin.name}
-                    </h2>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-white/30"
-                        style={{ backgroundColor: skin.primaryColor }}
-                        aria-hidden="true"
-                      />
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-white/30"
-                        style={{ backgroundColor: skin.accentColor }}
-                        aria-hidden="true"
-                      />
-                      <span className="text-[11px] text-slate-400">
-                        Tema {skin.theme}
-                        {skin.seasonExclusive ? ' · rara da temporada' : ''}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">
-                      {owned ? 'Na sua coleção.' : skin.howToEarn}
-                    </p>
-                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {owned ? 'Na sua coleção.' : skin.howToEarn}
+                  </p>
                 </div>
                 {owned ? (
                   <button
@@ -276,16 +280,30 @@ export function SkinsScreen({
                       : 'border-purple-500/25 bg-[#120D1F]'
                   }`}
                 >
-                  <div
-                    className="h-20 rounded-xl border border-white/10 flex items-end p-2.5"
-                    style={{
-                      background: `radial-gradient(circle at 72% 22%, ${skin.accentColor}59, transparent 55%), linear-gradient(135deg, ${skin.primaryColor}, #0B0812 78%)`,
-                    }}
-                  >
-                    <span className="font-display text-xs font-black tracking-widest text-white/90">
-                      {dragonName.toUpperCase()}
-                    </span>
-                  </div>
+                  {skinArtFor(skin.id) ? (
+                    <div className="relative">
+                      <SkinArtwork
+                        art={skinArtFor(skin.id)!}
+                        name={skin.name}
+                        className="h-44 w-full"
+                        dimmed={!owned}
+                      />
+                      <span
+                        className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider border bg-black/75"
+                        style={{
+                          color: skin.accentColor,
+                          borderColor: `${skin.accentColor}66`,
+                        }}
+                      >
+                        {skin.rarity}
+                      </span>
+                      {equipped && (
+                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-amber-400 text-[#0B0812]">
+                          Equipada
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
                   <div className="space-y-1">
                     <h3 className="font-display text-sm font-extrabold text-slate-50 leading-snug">
                       {skin.name}

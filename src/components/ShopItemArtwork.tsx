@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import type { EquipmentItem, EquipmentSlot, ItemRarity, MarketCategory } from '../types/game';
 import { REWARD_ART, type RewardArtKind } from '../data/rewardArt';
 import { skinArtFor } from '../data/skinArt';
+import { SkinArtwork } from './SkinArtwork';
 
 interface ShopItemArtworkProps {
   id: string;
@@ -471,7 +472,6 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
   // cores da skin (nunca o ícone genérico de pessoa). Rosto e corpo
   // são os da pintura aprovada; a skin muda cor, brilho e aura.
   const skinArt = motif === 'hero_skin' ? skinArtFor(id) : null;
-  const [skinArtError, setSkinArtError] = useState(false);
   const safeId = (equipmentItem?.instanceId ?? id).replace(/[^a-zA-Z0-9_-]/g, '_');
   const gradId = `sia_g_${safeId}`;
   const bgId = `sia_bg_${safeId}`;
@@ -484,6 +484,17 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
           ? 'h-36 w-full'
           : 'h-24 w-full';
 
+  if (skinArt) {
+    return (
+      <SkinArtwork
+        art={skinArt}
+        name={effectiveName}
+        className={`${sizeClass} ${className}`}
+        showTheme={size === 'lg' || size === 'md'}
+      />
+    );
+  }
+
   return (
     <div
       className={`relative overflow-hidden rounded-xl border border-white/10 ${sizeClass} ${className}`}
@@ -491,36 +502,7 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
         background: `radial-gradient(circle at 50% 44%, ${pal.glow} 0%, ${pal.bgTop} 46%, ${pal.bgBot} 100%)`,
       }}
     >
-      {skinArt && !skinArtError ? (
-        <>
-          <img
-            src={skinArt.image}
-            alt={effectiveName}
-            draggable={false}
-            loading="lazy"
-            onError={() => setSkinArtError(true)}
-            className="absolute inset-0 w-full h-full object-cover object-[50%_38%] select-none"
-            style={{
-              filter: skinArt.filter,
-              transform: 'scale(1.35)',
-              transformOrigin: '50% 38%',
-            }}
-          />
-          {/* Aura da skin: cor primária embaixo, destaque no brilho */}
-          <span
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: `radial-gradient(circle at 50% 30%, ${skinArt.accentColor}40, transparent 62%), linear-gradient(to top, ${skinArt.primaryColor}b8 0%, transparent 46%)`,
-              mixBlendMode: 'screen',
-            }}
-            aria-hidden="true"
-          />
-          <span
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/75 to-transparent"
-            aria-hidden="true"
-          />
-        </>
-      ) : paintedKind ? (
+      {paintedKind ? (
         <img
           src={REWARD_ART[paintedKind]}
           alt={effectiveName}
