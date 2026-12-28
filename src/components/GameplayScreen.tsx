@@ -2852,12 +2852,9 @@ export function GameplayScreen({
       )}
 
       {/* Dragon Mount & Aerial Controls Cluster */}
-      {!hud.isPaused &&
-        !hud.pendingLevelUpChoices &&
-        !hud.pendingEggDiscovery &&
-        !npcModalOpen &&
-        !mapModalOpen &&
-        !torinModalOpen && (
+      {/* Botão MONTAR sempre presente com dragão adulto, no mundo aberto
+          e na batalha: nada de sumir atrás de modal ou de outro botão. */}
+      {hud.dragonMount && (
           <MountControlsCluster
             dragonMount={hud.dragonMount}
             isCompactLandscape={isCompactLandscape}

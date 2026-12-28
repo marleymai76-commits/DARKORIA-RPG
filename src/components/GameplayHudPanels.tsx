@@ -1281,7 +1281,8 @@ export const ActionControlsCluster = memo(function ActionControlsCluster({
   const sideBase = 14;
   const sideOffset = swapped ? sideBase + offsetX : sideBase - offsetX;
   const bottomBase = 22;
-  const bottomOffset = bottomBase - offsetY;
+  const clampedOffsetY = Math.max(-40, Math.min(40, offsetY));
+  const bottomOffset = bottomBase - clampedOffsetY;
 
   return (
     <div
@@ -1750,13 +1751,17 @@ export const MountControlsCluster = memo(function MountControlsCluster({
     : swapped
       ? 'left'
       : 'right';
-  const sideBase = lockedAboveJoystick ? 18 : unlockedPortraitAboveArc ? 14 : 216;
-  const sideOffset = sideProp === 'left' ? sideBase + offsetX : sideBase - offsetX;
+  // Longe do arco de botões do herói (176px, até 1,25x de escala): o
+  // botão MONTAR nunca fica atrás dele, em pé nem deitado.
+  const sideBase = lockedAboveJoystick ? 18 : unlockedPortraitAboveArc ? 14 : 252;
+  const clampedOffsetX = Math.max(-40, Math.min(40, offsetX));
+  const sideOffset = sideProp === 'left' ? sideBase + clampedOffsetX : sideBase - clampedOffsetX;
   const bottomBase = isCompactLandscape ? 22 : 24;
-  const bottomOffset = bottomBase - offsetY;
-  const portraitLockedBottomOffset = 148 - offsetY;
-  const portraitUnlockedBottomBase = isMobilePortrait ? 208 : 234;
-  const portraitUnlockedBottomOffset = portraitUnlockedBottomBase - offsetY;
+  const clampedOffsetY = Math.max(-40, Math.min(40, offsetY));
+  const bottomOffset = bottomBase - clampedOffsetY;
+  const portraitLockedBottomOffset = 148 - clampedOffsetY;
+  const portraitUnlockedBottomBase = isMobilePortrait ? 256 : 280;
+  const portraitUnlockedBottomOffset = portraitUnlockedBottomBase - clampedOffsetY;
 
   const mountTitle = isLockedStage
     ? `${dragonMount.dragonName}: ${dragonMount.unlockRequirementLabel}`
@@ -1771,7 +1776,7 @@ export const MountControlsCluster = memo(function MountControlsCluster({
   return (
     <div
       data-testid="mount-controls-cluster"
-      className={`pointer-events-none fixed z-[84] box-border select-none flex flex-col gap-1.5 ${
+      className={`pointer-events-none fixed z-[95] box-border select-none flex flex-col gap-1.5 ${
         sideProp === 'left' ? 'items-start origin-bottom-left' : 'items-end origin-bottom-right'
       }`}
       style={{
@@ -2024,13 +2029,14 @@ export const MountControlsCluster = memo(function MountControlsCluster({
         {/* Primary MONTAR / DESMONTAR Medallion */}
         <button
           type="button"
+          data-testid="mount-button"
           disabled={mountDisabled}
           onPointerDown={(e) => {
             e.preventDefault();
             onToggleMount();
           }}
-          className={`touch-none relative rounded-full border-2 flex flex-col items-center justify-center transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
-            isLockedStage ? 'w-[44px] h-[44px]' : 'w-[54px] h-[54px]'
+          className={`touch-none pointer-events-auto relative rounded-full border-2 flex flex-col items-center justify-center transition-transform active:scale-92 cursor-pointer disabled:cursor-not-allowed ${
+            isLockedStage ? 'w-[44px] h-[44px]' : 'w-[62px] h-[62px]'
           } ${
             mountDisabled
               ? 'border-slate-600/45 bg-[#0F0C1A]/60 text-slate-400 opacity-65'

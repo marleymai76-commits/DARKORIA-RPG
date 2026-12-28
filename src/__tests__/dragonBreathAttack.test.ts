@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { HERO_MAP } from '../data/heroes';
 import { DarkoriaEngine } from '../game/engine';
 import { createDefaultProfile } from '../services/storage';
@@ -149,5 +150,19 @@ describe('Sopro do dragão — montado, voando e acompanhando', () => {
       if (dragonId === 'sylvara') expect(foe.poisonTimer).toBeGreaterThan(0);
       if (dragonId === 'noxar') expect(foe.noxMarked).toBe(true);
     }
+  });
+
+  it('botão MONTAR visível com dragão adulto, acima dos outros botões', () => {
+    const engine = makeEngine('ignar', 30);
+    const hud = engine.getHudSnapshot();
+    expect(hud.dragonMount).not.toBeNull();
+    expect(hud.dragonMount!.unlocked).toBe(true);
+    expect(hud.dragonMount!.mounted).toBe(false);
+
+    const panels = readFileSync('src/components/GameplayHudPanels.tsx', 'utf8');
+    expect(panels).toContain('data-testid="mount-button"');
+    expect(panels).toContain('z-[95]');
+    const screen = readFileSync('src/components/GameplayScreen.tsx', 'utf8');
+    expect(screen).toContain('{hud.dragonMount && (');
   });
 });
