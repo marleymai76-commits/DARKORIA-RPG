@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Box, Image as ImageIcon, Palette, Rotate3d } from 'lucide-react';
+import { Image as ImageIcon, Palette, Rotate3d, Sparkles } from 'lucide-react';
 import type { GameSettings, HeroId } from '../types/game';
 import { HomeLobbyArt } from './HomeLobbyArt';
 import {
@@ -36,7 +36,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   skinFilter,
   skinAccentColor,
   skinName,
-  onOpenStage3d,
+  onOpenSkinShowcase,
 }: {
   heroId: HeroId;
   heroName: string;
@@ -44,8 +44,8 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   skinFilter?: string;
   skinAccentColor?: string;
   skinName?: string;
-  /** Abre o palco 3D (herói + dragão com a skin), sem sair do lobby. */
-  onOpenStage3d?: () => void;
+  /** Abre o destaque pintado da skin aplicada, sem sair do lobby. */
+  onOpenSkinShowcase?: () => void;
 }) {
   const [anglePosition, setAnglePosition] = useState(0);
   const [hasSpunHero, setHasSpunHero] = useState(false);
@@ -393,19 +393,19 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         </div>
       )}
 
-      {/* Palco 3D: herói e dragão em 3D com a skin aplicada. A arte
-          pintada e o giro 360 continuam sendo o lobby; o palco abre
-          por cima e fecha de volta para a arte. */}
-      {onOpenStage3d && (
+      {/* Destaque da skin aplicada em arte pintada. O Palco 3D foi
+          reprovado pelo dono (2026-12-28): nada de modelo blocado em
+          primeiro plano no lobby. */}
+      {onOpenSkinShowcase && (
         <button
           type="button"
-          onClick={onOpenStage3d}
-          data-lobby-stage3d-open=""
+          onClick={onOpenSkinShowcase}
+          data-lobby-skin-showcase-open=""
           className="darkoria-btn-press absolute bottom-[17.5%] right-3 z-30 flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-amber-100 backdrop-blur-sm cursor-pointer whitespace-nowrap"
-          aria-label="Abrir o palco 3D com a skin aplicada"
+          aria-label="Ver a skin aplicada em destaque na arte pintada"
         >
-          <Box className="h-3.5 w-3.5 text-amber-300" />
-          Palco 3D
+          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+          Ver skin
         </button>
       )}
     </>
