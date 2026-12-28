@@ -21,6 +21,42 @@ export type DragonMountPhase =
 
 export type DragonMountMode = 'ground' | 'air';
 
+/**
+ * Sela só aparece com o caçador montado (dono, 2026-12-28: "Esta sempre
+ * com sela e nao esta montando no dragao"). A sela vem assada no GLB e
+ * também existe no corpo procedural; nos dois casos ela fica escondida
+ * desmontado — cosmético de sela equipado muda só a cor quando montado,
+ * nunca força a sela visível acompanhando. Montaria é o coração da
+ * Temporada 2: montar/voar/atacar montado sem regressão.
+ */
+export function isDragonSaddleVisible(phase: DragonMountPhase | null | undefined): boolean {
+  return Boolean(phase && phase !== 'dismounted');
+}
+
+/**
+ * Altura do assento do caçador sobre o dragão. Usa a âncora da sela do
+ * modelo, mas nunca deixa o herói no chão dentro do dragão se a âncora
+ * vier baixa (osso/escala do GLB): montado, ele fica sobre o dorso.
+ */
+export function resolveMountedRiderSeatY(params: {
+  saddleWorldY: number;
+  terrainY: number;
+  altitudeWorldY: number;
+  tier: number;
+}): number {
+  const terrain = Number.isFinite(params.terrainY) ? params.terrainY : 0;
+  const altitude = Number.isFinite(params.altitudeWorldY)
+    ? Math.max(0, params.altitudeWorldY)
+    : 0;
+  const minSeatAboveGround =
+    params.tier >= 5 ? 1.3 : params.tier === 4 ? 1.15 : params.tier === 3 ? 1.0 : 0.8;
+  const floorY = terrain + altitude + minSeatAboveGround;
+  const anchorSeatY = Number.isFinite(params.saddleWorldY)
+    ? params.saddleWorldY - 0.86
+    : floorY;
+  return Math.max(floorY, anchorSeatY);
+}
+
 export interface DragonMountTierPerks {
   stage: DragonEvolutionStage;
   stageLabel: string;

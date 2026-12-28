@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinnedScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { DragonEvolutionStage, DragonId } from '../../types/game';
+import { isDragonSaddleVisible } from '../../data/dragonMount';
 import { CompanionDragonEntity } from '../engine';
 import type { DragonShowcaseAction } from './dragonsAAA';
 import { glbAssetManager, LoadedGlbAsset } from './glbAssetManager';
@@ -194,6 +195,8 @@ export function attachGlbDragonSupport(
   let wingR1: THREE.Object3D | null = null;
   let wingL2: THREE.Object3D | null = null;
   let wingR2: THREE.Object3D | null = null;
+  // Malhas da sela assadas no GLB (material "saddle"): só visíveis montado.
+  let saddleMeshes: THREE.Mesh[] = [];
   let breathCone: THREE.Points | null = null;
   let breathConeMat: THREE.PointsMaterial | null = null;
   const glbMats: THREE.Material[] = [];
@@ -226,6 +229,7 @@ export function attachGlbDragonSupport(
       if (disposed || loaded.status !== 'loaded') return;
       try {
         const cloned = cloneSkinnedScene(loaded.scene) as THREE.Group;
+        saddleMeshes = [];
         const matCache = new Map<THREE.Material, THREE.Material>();
         cloned.traverse((node) => {
           const mesh = node as THREE.Mesh;
@@ -251,6 +255,12 @@ export function attachGlbDragonSupport(
             mesh.material = mesh.material.map(cloneOne);
           } else if (mesh.material) {
             mesh.material = cloneOne(mesh.material);
+          }
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          if (mats.some((m) => m && /saddle/i.test(m.name))) {
+            // Sela assada no GLB nasce escondida; o update mostra só montado.
+            mesh.visible = false;
+            saddleMeshes.push(mesh);
           }
         });
         matCache.clear();
@@ -312,9 +322,14 @@ export function attachGlbDragonSupport(
         anchor.add(cloned);
 
         const saddleSocket = new THREE.Group();
-        const spineBone = findDragonBone(cloned, /saddle|mount|spine2|spine|back|torso/i);
+        // Âncora exata do modelo primeiro: o regex antigo casava "Spine"
+        // antes de "dragonSaddleAnchor" e o assento ficava baixo, com o
+        // herói dentro do dragão em vez de sobre a sela.
+        const saddleAnchorNode = findDragonBone(cloned, /^dragonSaddleAnchor$/i);
+        const spineBone =
+          saddleAnchorNode ?? findDragonBone(cloned, /spine2|spine|back|torso/i);
         if (spineBone) {
-          saddleSocket.position.set(0, 0.14, 0.02);
+          saddleSocket.position.set(0, saddleAnchorNode ? 0.02 : 0.4, 0.02);
           spineBone.add(saddleSocket);
         } else {
           saddleSocket.position.set(0, targetH * 0.62, 0.08);
@@ -450,6 +465,10 @@ export function attachGlbDragonSupport(
       const safeFacing = safeFinite(companion.facingAngle, Math.PI / 2);
       const speed = Math.hypot(safeFinite(companion.vx, 0), safeFinite(companion.vy, 0));
       const phase = companion.mountPhase ?? 'dismounted';
+      const saddleVisible = isDragonSaddleVisible(phase);
+      for (let i = 0; i < saddleMeshes.length; i++) {
+        saddleMeshes[i].visible = saddleVisible;
+      }
 
       baseRig.root.rotation.y = Math.PI / 2 - safeFacing;
 

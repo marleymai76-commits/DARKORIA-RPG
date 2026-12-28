@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DRAGON_EGG_MAP } from '../../data/dragons';
+import { isDragonSaddleVisible } from '../../data/dragonMount';
 import { dragonWingFlap, isAetherion } from '../../data/aetherionPremium';
 import { DragonEvolutionStage, DragonId } from '../../types/game';
 import { CompanionDragonEntity } from '../engine';
@@ -1782,7 +1783,8 @@ export function buildDistinctDragonAAARig(
   // Saddle Assembly mounted securely behind neck/shoulders on bodyPivot
   const saddleGroup = new THREE.Group();
   saddleGroup.position.set(0, 0.25, 0.08);
-  saddleGroup.visible = isAdultoPlus;
+  // Sela só montado: nasce escondida e o update liga/desliga pela fase.
+  saddleGroup.visible = false;
   bodyPivot.add(saddleGroup);
 
   const seatGeo = trackGeo(
@@ -2074,7 +2076,10 @@ export function buildDistinctDragonAAARig(
       const isInteracting = interactTimer > 0 || showcaseAction === 'interact';
       const isSanctuary = showcaseAction === 'sanctuary';
 
-      saddleGroup.visible = isAdultoPlus && (isMountedState || hasActiveMountAppearance);
+      // Cosmético de sela equipado não força sela visível desmontado:
+      // sela só com o caçador montado (coração da Temporada 2).
+      void hasActiveMountAppearance;
+      saddleGroup.visible = isAdultoPlus && isDragonSaddleVisible(mountPhase);
       mountArmorGroup.visible = (currentCosmeticArmor || isAncestralPlus) && (isMountedState || isAdultoPlus);
 
       root.rotation.y = Math.PI / 2 - safeFacing;

@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../../data/dragons';
 import type { DragonMountPhase } from '../../data/dragonMount';
+import { resolveMountedRiderSeatY } from '../../data/dragonMount';
 import { BIOME_MONSTER_POOLS } from '../../data/enemies';
 import { ENCHANTMENT_COLORS } from '../../data/equipment';
 import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../../data/villains';
@@ -1779,7 +1780,14 @@ export class DarkoriaScene3D {
     if (this.companionRig?.saddleAnchor && this.localMountBlend > 0.005) {
       this.companionRig.root.updateMatrixWorld(true);
       this.companionRig.saddleAnchor.getWorldPosition(_tmpSaddleWorldPos);
-      const seatY = Math.max(terrainHeightY, _tmpSaddleWorldPos.y - 0.86);
+      // Montado = sobre o dorso: nunca no chão dentro do dragão, mesmo
+      // se a âncora do modelo vier baixa (montaria é o coração da T2).
+      const seatY = resolveMountedRiderSeatY({
+        saddleWorldY: _tmpSaddleWorldPos.y,
+        terrainY: terrainHeightY,
+        altitudeWorldY: altWorld,
+        tier: this.companionTier,
+      });
       this.heroRig.root.position.set(
         THREE.MathUtils.lerp(px, _tmpSaddleWorldPos.x, this.localMountBlend),
         THREE.MathUtils.lerp(terrainHeightY, seatY, this.localMountBlend),
