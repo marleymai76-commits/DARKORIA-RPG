@@ -28,8 +28,8 @@ export const LOBBY_I18N_PT_PT = {
   'lobby.top.crystals': {
     key: 'lobby.top.crystals',
     label: 'Cristais',
-    ariaLabel: 'Cristais — Abrir Loja de Cristais',
-    tooltip: 'Cristais · Abrir Loja de Cristais',
+    ariaLabel: 'Cristais — Abrir Loja, aba Cristais',
+    tooltip: 'Cristais · Loja, aba Cristais',
   },
   'lobby.top.quality': {
     key: 'lobby.top.quality',
@@ -85,8 +85,8 @@ export const LOBBY_I18N_PT_PT = {
   'lobby.left.shop': {
     key: 'lobby.left.shop',
     label: 'Loja',
-    ariaLabel: 'Abrir Loja de Ouro, Forja e Baús',
-    tooltip: 'Loja do jogo: equipamentos, forja e baús (preço fixo)',
+    ariaLabel: 'Abrir Loja (ouro, forja, baús, heróis e cristais)',
+    tooltip: 'Loja do jogo: equipamentos, forja, baús e cristais em abas (preço fixo)',
   },
   'lobby.left.premium': {
     key: 'lobby.left.premium',

@@ -73,6 +73,8 @@ interface DiamondMarketModalProps {
     maxEquipmentSlots?: number;
   }) => void;
   onClose: () => void;
+  /** Embutido como aba Cristais dentro da Loja (sem overlay nem botão fechar). */
+  embedded?: boolean;
 }
 
 function mapProductToArtworkCategory(product: PremiumProductDefinition) {
@@ -132,6 +134,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
   initialCategory = 'destaques',
   onSyncBalancesAndState,
   onClose,
+  embedded = false,
 }) => {
   const [section, setSection] = useState<DiamondMarketSectionTab>(initialSection);
   const [category, setCategory] = useState<PremiumCategoryId>(initialCategory);
@@ -490,12 +493,18 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[140] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Loja de Cristais"
+      className={
+        embedded
+          ? 'relative w-full'
+          : 'fixed inset-0 z-[140] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4'
+      }
+      role={embedded ? undefined : 'dialog'}
+      aria-modal={embedded ? undefined : true}
+      aria-label="Cristais"
     >
-      <div className="relative w-full max-w-6xl max-h-[94vh] rounded-2xl border border-amber-500/40 bg-[#09070F] text-slate-100 shadow-[0_0_50px_rgba(212,175,55,0.22)] flex flex-col overflow-hidden">
+      <div
+        className={`relative w-full max-w-6xl ${embedded ? '' : 'max-h-[94vh]'} rounded-2xl border border-amber-500/40 bg-[#09070F] text-slate-100 shadow-[0_0_50px_rgba(212,175,55,0.22)] flex flex-col overflow-hidden`}
+      >
         {/* TOP HEADER */}
         <header className="px-4 sm:px-6 py-3.5 border-b border-amber-500/20 bg-gradient-to-r from-[#161026] via-[#0F0B19] to-[#1A1309] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -505,7 +514,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="font-display text-lg sm:text-xl font-black tracking-wide text-amber-200 uppercase">
-                  Loja de Cristais
+                  Cristais
                 </h1>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3" /> Zero Pay-to-Win
@@ -537,14 +546,16 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
             >
               + Pacotes
             </button>
+            {!embedded && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar Loja de Cristais"
+              aria-label="Fechar Cristais"
               className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
+            )}
           </div>
         </header>
 
@@ -627,7 +638,7 @@ export const DiamondMarketModal: React.FC<DiamondMarketModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {loading && (
             <div className="text-center py-6 text-xs text-slate-400">
-              Sincronizando Loja de Cristais com o servidor...
+              Sincronizando Cristais com o servidor...
             </div>
           )}
 

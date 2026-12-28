@@ -364,15 +364,6 @@ export function MainMenu({
     onNavigate('shop');
   };
 
-  const handleOpenPremiumMarket = () => {
-    audioEngine.playUiClick();
-    if (onOpenDiamondMarket) {
-      onOpenDiamondMarket('vitrine', 'destaques');
-    } else {
-      onNavigate('shop');
-    }
-  };
-
   const handleOpenBattlePassScreen = () => {
     audioEngine.playUiClick();
     onNavigate('battle_pass');
@@ -566,17 +557,6 @@ export function MainMenu({
       accent: 'text-amber-300',
       rimClass: 'darkoria-ref-rim-gold',
       onClick: handleOpenShopScreen,
-    },
-    {
-      id: 'premium',
-      i18nKey: 'lobby.left.premium',
-      label: LOBBY_I18N_PT_PT['lobby.left.premium'].label,
-      ariaLabel: LOBBY_I18N_PT_PT['lobby.left.premium'].ariaLabel,
-      tooltip: LOBBY_I18N_PT_PT['lobby.left.premium'].tooltip,
-      icon: Gem,
-      accent: 'text-sky-300',
-      rimClass: 'darkoria-ref-rim-cyan',
-      onClick: handleOpenPremiumMarket,
     },
     {
       id: 'battle_pass',

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Anvil,
   ArrowLeft,
@@ -56,11 +56,12 @@ import {
   MarketCategory,
   PlayerProfile,
   PremiumCategoryId,
+  PremiumPlayerState,
 } from '../types/game';
 import { HeroAvatar } from './HeroAvatar';
 import { ShopItemArtwork } from './ShopItemArtwork';
 import { PlayBillingStorePanel } from './PlayBillingStorePanel';
-import type { DiamondMarketSectionTab } from './DiamondMarketModal';
+import { DiamondMarketModal, type DiamondMarketSectionTab } from './DiamondMarketModal';
 import {
   formatCooldownLabel,
   getFreeChestAdRemainingMs,
@@ -111,6 +112,16 @@ interface ShopScreenProps {
     freeHunterChest?: boolean;
   }) => Promise<EquipmentItem | null> | EquipmentItem | null | void;
   onOpenDiamondMarket?: (section?: DiamondMarketSectionTab, category?: PremiumCategoryId) => void;
+  /** Loja unificada: aba inicial ('loja' = ouro/forja/baús/heróis, 'cristais' = premium). */
+  initialArea?: 'loja' | 'cristais';
+  crystalSection?: DiamondMarketSectionTab;
+  crystalCategory?: PremiumCategoryId;
+  onSyncPremiumEconomy?: (payload: {
+    crystals?: number;
+    coins?: number;
+    premiumEconomy?: PremiumPlayerState;
+    maxEquipmentSlots?: number;
+  }) => void;
   onGoToPlayerMarket?: () => void;
   onGoToInventory: () => void;
   onBack: () => void;
@@ -161,13 +172,35 @@ export function ShopScreen({
   onSelectHero,
   onOpenBattlePass,
   onGrantMonetizationRewards,
-  onOpenDiamondMarket,
+  initialArea = 'loja',
+  crystalSection = 'vitrine',
+  crystalCategory = 'destaques',
+  onSyncPremiumEconomy,
   onGoToPlayerMarket,
   onGoToInventory,
   onBack,
 }: ShopScreenProps) {
   const economy = useMemo(() => normalizeEconomyState(profile.economy), [profile.economy]);
   const [activeTab, setActiveTab] = useState<MarketTab>('buy');
+  // Loja unificada em 2 comércios: Loja (abas Loja/Cristais) e Mercado entre jogadores.
+  const [area, setArea] = useState<'loja' | 'cristais'>(initialArea);
+  const [crystalSectionState, setCrystalSectionState] =
+    useState<DiamondMarketSectionTab>(crystalSection);
+  const [crystalCategoryState, setCrystalCategoryState] =
+    useState<PremiumCategoryId>(crystalCategory);
+  useEffect(() => {
+    setArea(initialArea);
+    setCrystalSectionState(crystalSection);
+    setCrystalCategoryState(crystalCategory);
+  }, [initialArea, crystalSection, crystalCategory]);
+  const openCrystals = (
+    section: DiamondMarketSectionTab = 'vitrine',
+    category: PremiumCategoryId = 'destaques'
+  ) => {
+    setCrystalSectionState(section);
+    setCrystalCategoryState(category);
+    setArea('cristais');
+  };
   const [monetization, setMonetization] = useState<LocalMonetizationState>(() => loadMonetizationState());
   const [recentOrders, setRecentOrders] = useState<StoreOrderRecord[]>(() => loadLocalOrdersCache());
   const bpState = useMemo(() => normalizeBattlePassState(profile.battlePass), [profile.battlePass]);
@@ -465,10 +498,10 @@ export function ShopScreen({
               </button>
               <div>
                 <h1 className="font-display text-xl sm:text-2xl font-extrabold text-amber-100 tracking-wide">
-                  Loja de Darkoria &amp; Forja Ancestral
+                  Loja
                 </h1>
                 <p className="text-xs text-slate-400">
-                  Comércio medieval sombrio, poções, essências dracônicas e forja do Mestre Torin
+                  Ouro, forja, baús, heróis e cristais — tudo numa loja só, em abas
                 </p>
               </div>
             </div>
@@ -483,9 +516,9 @@ export function ShopScreen({
                 type="button"
                 onClick={() => {
                   audioEngine.playUiClick();
-                  onOpenDiamondMarket?.('pacotes');
+                  openCrystals('pacotes');
                 }}
-                title="Abrir Loja de Cristais"
+                title="Abrir aba Cristais da Loja"
                 className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/40 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer transition-colors"
               >
                 <Gem className="w-3.5 h-3.5 text-sky-400" />
@@ -552,46 +585,41 @@ export function ShopScreen({
             </div>
           </div>
 
-          {/* Loja de Cristais Entry Banner */}
-          {onOpenDiamondMarket && (
-            <div className="rounded-xl bg-gradient-to-r from-[#1A1032] via-[#131935] to-[#1D1229] border border-sky-400/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/50 flex items-center justify-center shrink-0">
-                  <Gem className="w-4 h-4 text-sky-300" />
-                </div>
-                <div className="min-w-0">
-                  <div className="font-display text-xs sm:text-sm font-extrabold text-sky-100 truncate">
-                    Loja de Cristais — Cosméticos, Oficina Astral, Relíquias &amp; Conveniência
-                  </div>
-                  <p className="text-[11px] text-slate-300 truncate">
-                    Skins épicas, montarias visuais, expansão de cofre, pacotes oficiais e metas gratuitas (zero pay-to-win).
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onOpenDiamondMarket('vitrine', 'destaques');
-                  }}
-                  className="min-h-[38px] px-3.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-[#06101B] text-xs font-extrabold cursor-pointer whitespace-nowrap"
-                >
-                  Abrir Loja de Cristais
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onOpenDiamondMarket('pacotes');
-                  }}
-                  className="min-h-[38px] px-3 rounded-lg bg-[#1A142D] hover:bg-[#251D3E] border border-amber-400/45 text-amber-200 text-xs font-bold cursor-pointer whitespace-nowrap"
-                >
-                  Pacotes
-                </button>
-              </div>
-            </div>
-          )}
+          {/* Loja unificada: abas Loja / Cristais (antes eram 2 lojas separadas) */}
+          <div className="flex items-center gap-2" role="tablist" aria-label="Áreas da Loja">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={area === 'loja'}
+              onClick={() => {
+                audioEngine.playUiClick();
+                setArea('loja');
+              }}
+              className={`flex-1 min-h-[44px] px-4 rounded-xl border text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                area === 'loja'
+                  ? 'bg-amber-500 text-[#0B0812] border-amber-300 shadow-[0_0_18px_rgba(245,158,11,0.35)]'
+                  : 'bg-[#1A142B] text-slate-300 hover:text-white border-purple-500/25'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4" /> Loja
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={area === 'cristais'}
+              onClick={() => {
+                audioEngine.playUiClick();
+                openCrystals();
+              }}
+              className={`flex-1 min-h-[44px] px-4 rounded-xl border text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                area === 'cristais'
+                  ? 'bg-sky-500 text-[#06101B] border-sky-300 shadow-[0_0_18px_rgba(56,189,248,0.35)]'
+                  : 'bg-[#1A142B] text-slate-300 hover:text-white border-sky-500/30'
+              }`}
+            >
+              <Gem className="w-4 h-4" /> Cristais
+            </button>
+          </div>
 
           {/* Loja x Mercado entre jogadores: papéis claros, sem bagunça */}
           <div className="rounded-xl bg-[#120E22]/90 border border-fuchsia-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -616,6 +644,7 @@ export function ShopScreen({
           </div>
 
           {/* NPC Banner (Valdrik Merchant or Torin Blacksmith) */}
+          {area === 'loja' && (
           <div className="rounded-xl bg-[#130E22]/90 border border-amber-500/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div
@@ -682,10 +711,23 @@ export function ShopScreen({
               })}
             </div>
           </div>
+          )}
         </div>
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        {area === 'cristais' ? (
+          <DiamondMarketModal
+            open
+            embedded
+            profile={profile}
+            initialSection={crystalSectionState}
+            initialCategory={crystalCategoryState}
+            onSyncBalancesAndState={(payload) => onSyncPremiumEconomy?.(payload)}
+            onClose={() => setArea('loja')}
+          />
+        ) : (
+          <>
         {/* Global Feedback Toast */}
         {feedback && (
           <div
@@ -749,8 +791,8 @@ export function ShopScreen({
 
           const handleBuyStoreSku = async (sku: MonetizationSkuId) => {
             if (busy) return;
-            if (onOpenDiamondMarket && sku !== 'starter_hunter_pack') {
-              onOpenDiamondMarket('pacotes');
+            if (sku !== 'starter_hunter_pack') {
+              openCrystals('pacotes');
               return;
             }
             setBusy(true);
@@ -828,16 +870,16 @@ export function ShopScreen({
                     Economia 100% Honesta: pacotes pagos só creditam diamantes após confirmação real de recibo no servidor.
                   </span>
                 </div>
-                {onOpenDiamondMarket && (
+                {(
                   <button
                     type="button"
                     onClick={() => {
                       audioEngine.playUiClick();
-                      onOpenDiamondMarket('pacotes');
+                      openCrystals('pacotes');
                     }}
                     className="text-[11px] font-bold px-3 py-1 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 cursor-pointer"
                   >
-                    Ver Pacotes no Loja de Cristais →
+                    Ver Pacotes na aba Cristais →
                   </button>
                 )}
               </div>
@@ -2497,6 +2539,8 @@ export function ShopScreen({
               </div>
             )}
           </section>
+        )}
+          </>
         )}
       </main>
 

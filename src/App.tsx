@@ -239,11 +239,6 @@ const CharacterSelectScreen = lazy(() =>
     default: m.CharacterSelectScreen,
   }))
 );
-const DiamondMarketModal = lazy(() =>
-  import('./components/DiamondMarketModal').then((m) => ({
-    default: m.DiamondMarketModal,
-  }))
-);
 const GameplayScreen = lazy(() =>
   import('./components/GameplayScreen').then((m) => ({ default: m.GameplayScreen }))
 );
@@ -414,7 +409,7 @@ export default function App() {
   const [multiplayerInitialTab, setMultiplayerInitialTab] = useState<'rooms' | 'world_boss' | 'guilds' | 'ranking' | 'chat'>('rooms');
   const [journalThreatCoords, setJournalThreatCoords] = useState<string | null>(null);
   const [gameplayFocusedMapCoords, setGameplayFocusedMapCoords] = useState<string | null>(null);
-  const [diamondMarketOpen, setDiamondMarketOpen] = useState(false);
+  const [shopArea, setShopArea] = useState<'loja' | 'cristais'>('loja');
   const [diamondMarketSection, setDiamondMarketSection] =
     useState<DiamondMarketSectionTab>('vitrine');
   const [diamondMarketCategory, setDiamondMarketCategory] =
@@ -823,7 +818,8 @@ export default function App() {
   ) => {
     setDiamondMarketSection(section);
     setDiamondMarketCategory(category);
-    setDiamondMarketOpen(true);
+    setShopArea('cristais');
+    setScreen('shop');
   };
 
   const handleSyncPremiumEconomy = (payload: {
@@ -6103,6 +6099,7 @@ export default function App() {
           seasonalServerNowMs={seasonalServerNowMs}
           onNavigate={(nextScreen) => {
             if (nextScreen === 'multiplayer') setMultiplayerInitialTab('rooms');
+            if (nextScreen === 'shop') setShopArea('loja');
             setScreen(nextScreen);
           }}
           onStartHunt={startNewHunt}
@@ -6525,6 +6522,10 @@ export default function App() {
           onSelectHero={handleSelectHero}
           onOpenBattlePass={() => setScreen('battle_pass')}
           onOpenDiamondMarket={openDiamondMarket}
+          initialArea={shopArea}
+          crystalSection={diamondMarketSection}
+          crystalCategory={diamondMarketCategory}
+          onSyncPremiumEconomy={handleSyncPremiumEconomy}
           onGoToPlayerMarket={() => setScreen('professions')}
           onGrantMonetizationRewards={async ({
             coins,
@@ -6680,19 +6681,6 @@ export default function App() {
         </Suspense>
       )}
 
-      {diamondMarketOpen && (
-        <Suspense fallback={<ScreenLoadingFallback overlay />}>
-          <DiamondMarketModal
-            open={diamondMarketOpen}
-            profile={profile}
-            initialSection={diamondMarketSection}
-            initialCategory={diamondMarketCategory}
-            onSyncBalancesAndState={handleSyncPremiumEconomy}
-            onClose={() => setDiamondMarketOpen(false)}
-          />
-        </Suspense>
-      )}
-
       {/* Discreet Permanent Global Active Event Indicator on Non-Gameplay Secondary Screens (Menu renders it docked cleanly above footer modes) */}
       {(() => {
         const hasBlockingModalOpen =
@@ -6700,7 +6688,6 @@ export default function App() {
           googleDriveOpen ||
           adminModalOpen ||
           loginModalOpen ||
-          diamondMarketOpen ||
           season2LockModalOpen ||
           season2UnlockBannerOpen ||
           Boolean(selectedSeasonalEvent) ||
