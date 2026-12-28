@@ -53,6 +53,10 @@ export interface HeroSkinDef {
   howToEarn: string;
   /** Skin rara de fim de temporada: não volta quando a temporada virar. */
   seasonExclusive?: boolean;
+  /** Coleção temática (ex.: Juramentos Quebrados, conceito do Claude). */
+  collection?: string;
+  /** Skin do dragão em par: mesma cor e forma-chave, ganha junto. */
+  pairedSkinId?: string;
 }
 
 export interface DragonSkinDef {
@@ -67,6 +71,9 @@ export interface DragonSkinDef {
   unlock: SkinUnlock;
   howToEarn: string;
   seasonExclusive?: boolean;
+  collection?: string;
+  /** Skin do herói em par: comprar ela libera esta junto. */
+  pairedSkinId?: string;
 }
 
 export interface EmoteDef {
@@ -253,6 +260,90 @@ export const HERO_SKINS: HeroSkinDef[] = [
       'Passe de Batalha nível 24 (trilha premium) — ou se você já tinha esta skin do Loja de Cristais.',
   },
   sovereignHeroSkin('theron', 'Theron'),
+  // --- COLEÇÃO JURAMENTOS QUEBRADOS (conceito do Claude, 2026-12-28) ---
+  // Cada herói em par temático com um dragão: mesma cor e forma-chave.
+  // Compra direta na Loja de Cristais, sem caixa de sorte; a skin do
+  // dragão em par vem junto. Só visual, nunca poder.
+  {
+    id: 'skin_kael_cinzas',
+    heroId: 'kael',
+    heroName: 'Kael',
+    name: 'Kael — Regente das Cinzas',
+    theme: 'Cinzas',
+    rarity: 'lendario',
+    primaryColor: '#1C1917',
+    accentColor: '#F97316',
+    artFilter: 'sepia(0.55) saturate(1.35) hue-rotate(-16deg) brightness(0.98) contrast(1.08)',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: compra direta na Loja de Cristais, sem caixa de sorte. Inclui Ignar — Regente das Cinzas, em par.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'dskin_ignar_cinzas',
+  },
+  {
+    id: 'skin_lunara_eclipse_viuva',
+    heroId: 'lunara',
+    heroName: 'Lunara',
+    name: 'Lunara — Viúva do Eclipse',
+    theme: 'Eclipse da Viúva',
+    rarity: 'lendario',
+    primaryColor: '#111827',
+    accentColor: '#A78BFA',
+    artFilter: 'saturate(1.2) hue-rotate(14deg) brightness(0.94) contrast(1.1)',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: compra direta na Loja de Cristais, sem caixa de sorte. Inclui Noxar — Eclipse da Viúva, em par.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'dskin_noxar_eclipse_viuva',
+  },
+  {
+    id: 'skin_morvan_sem_nome',
+    heroId: 'morvan',
+    heroName: 'Morvan',
+    name: 'Morvan — Sineiro dos Sem Nome',
+    theme: 'Sino dos Sem Nome',
+    rarity: 'lendario',
+    primaryColor: '#052E16',
+    accentColor: '#D6C29F',
+    artFilter: 'sepia(0.35) saturate(1.3) hue-rotate(38deg) brightness(0.98)',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: compra direta na Loja de Cristais, sem caixa de sorte. Inclui Sylvara — Sino dos Sem Nome, em par.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'dskin_sylvara_sem_nome',
+  },
+  {
+    id: 'skin_ryker_mare_morta',
+    heroId: 'ryker',
+    heroName: 'Ryker',
+    name: 'Ryker — Corsário da Maré Morta',
+    theme: 'Maré Morta',
+    rarity: 'lendario',
+    primaryColor: '#082F3A',
+    accentColor: '#67E8F9',
+    artFilter: 'saturate(1.35) hue-rotate(30deg) brightness(1.0) contrast(1.06)',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: compra direta na Loja de Cristais, sem caixa de sorte. Inclui Glacius — Maré Morta, em par.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'dskin_glacius_mare_morta',
+  },
+  {
+    id: 'skin_theron_santo_estilhacado',
+    heroId: 'theron',
+    heroName: 'Theron',
+    name: 'Theron — Santo Estilhaçado',
+    theme: 'Santo Estilhaçado',
+    rarity: 'mitico',
+    primaryColor: '#292524',
+    accentColor: '#FDE68A',
+    artFilter: 'sepia(0.45) saturate(1.4) hue-rotate(-8deg) brightness(1.05) contrast(1.08)',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: compra direta na Loja de Cristais, sem caixa de sorte. Inclui Aetherion — Santo Estilhaçado, em par.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'dskin_aetherion_santo_estilhacado',
+  },
 ];
 
 export const DRAGON_SKINS: DragonSkinDef[] = [
@@ -319,6 +410,82 @@ export const DRAGON_SKINS: DragonSkinDef[] = [
     howToEarn:
       'Fim do Passe: nível 30 da trilha premium, junto do conjunto Soberano dos heróis. Não volta na próxima temporada.',
     seasonExclusive: true,
+  },
+  // --- COLEÇÃO JURAMENTOS QUEBRADOS: dragões em par com os heróis ---
+  {
+    id: 'dskin_ignar_cinzas',
+    dragonId: 'ignar',
+    dragonName: 'Ignar',
+    name: 'Ignar — Regente das Cinzas',
+    theme: 'Cinzas',
+    rarity: 'lendario',
+    primaryColor: '#1C1917',
+    accentColor: '#F97316',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: vem junto com Kael — Regente das Cinzas, compra direta na Loja de Cristais, sem caixa de sorte.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'skin_kael_cinzas',
+  },
+  {
+    id: 'dskin_noxar_eclipse_viuva',
+    dragonId: 'noxar',
+    dragonName: 'Noxar',
+    name: 'Noxar — Eclipse da Viúva',
+    theme: 'Eclipse da Viúva',
+    rarity: 'lendario',
+    primaryColor: '#111827',
+    accentColor: '#A78BFA',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: vem junto com Lunara — Viúva do Eclipse, compra direta na Loja de Cristais, sem caixa de sorte.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'skin_lunara_eclipse_viuva',
+  },
+  {
+    id: 'dskin_sylvara_sem_nome',
+    dragonId: 'sylvara',
+    dragonName: 'Sylvara',
+    name: 'Sylvara — Sino dos Sem Nome',
+    theme: 'Sino dos Sem Nome',
+    rarity: 'lendario',
+    primaryColor: '#052E16',
+    accentColor: '#D6C29F',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: vem junto com Morvan — Sineiro dos Sem Nome, compra direta na Loja de Cristais, sem caixa de sorte.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'skin_morvan_sem_nome',
+  },
+  {
+    id: 'dskin_glacius_mare_morta',
+    dragonId: 'glacius',
+    dragonName: 'Glacius',
+    name: 'Glacius — Maré Morta',
+    theme: 'Maré Morta',
+    rarity: 'lendario',
+    primaryColor: '#082F3A',
+    accentColor: '#67E8F9',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: vem junto com Ryker — Corsário da Maré Morta, compra direta na Loja de Cristais, sem caixa de sorte.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'skin_ryker_mare_morta',
+  },
+  {
+    id: 'dskin_aetherion_santo_estilhacado',
+    dragonId: 'aetherion',
+    dragonName: 'Aetherion',
+    name: 'Aetherion — Santo Estilhaçado',
+    theme: 'Santo Estilhaçado',
+    rarity: 'mitico',
+    primaryColor: '#292524',
+    accentColor: '#FDE68A',
+    unlock: { kind: 'premium_product' },
+    howToEarn:
+      'Coleção Juramentos Quebrados: vem junto com Theron — Santo Estilhaçado, compra direta na Loja de Cristais, sem caixa de sorte.',
+    collection: 'Juramentos Quebrados',
+    pairedSkinId: 'skin_theron_santo_estilhacado',
   },
 ];
 
@@ -424,6 +591,11 @@ export function normalizeSkinCollection(
   }
   for (const skin of DRAGON_SKINS) {
     if (earnedByUnlock(skin.unlock, skin.id)) ownedDragon.add(skin.id);
+    // Par temático (Juramentos Quebrados): comprar a skin do herói
+    // libera junto a skin do dragão em par, mesma cor e forma-chave.
+    if (skin.pairedSkinId && premiumOwned.has(skin.pairedSkinId)) {
+      ownedDragon.add(skin.id);
+    }
   }
   for (const emote of BATTLE_PASS_EMOTES) {
     if (earnedByUnlock(emote.unlock, emote.id)) ownedEmotes.add(emote.id);

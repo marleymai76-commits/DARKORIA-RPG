@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKIN_ART, skinArtFor } from '../data/skinArt';
-import { DRAGON_SKINS, HERO_SKINS } from '../data/skins';
+import { DRAGON_SKINS, HERO_SKINS, normalizeSkinCollection } from '../data/skins';
 import { DEFAULT_PREMIUM_PRODUCTS } from '../data/premiumEconomy';
 
 describe('arte pintada das skins (renovação profissional)', () => {
@@ -46,5 +46,38 @@ describe('arte pintada das skins (renovação profissional)', () => {
     }
     expect(skinArtFor('skin_kael_eclipse')?.ownerName).toBe('Kael');
     expect(skinArtFor('skin_morvan_astral')?.ownerName).toBe('Morvan');
+  });
+
+  it('coleção Juramentos Quebrados: 5 pares herói+dragão, mesma cor', () => {
+    const heroes = HERO_SKINS.filter((s) => s.collection === 'Juramentos Quebrados');
+    const dragons = DRAGON_SKINS.filter((s) => s.collection === 'Juramentos Quebrados');
+    expect(heroes).toHaveLength(5);
+    expect(dragons).toHaveLength(5);
+    for (const hero of heroes) {
+      const pair = dragons.find((d) => d.id === hero.pairedSkinId);
+      expect(pair, hero.id).toBeTruthy();
+      expect(pair?.pairedSkinId).toBe(hero.id);
+      expect(pair?.primaryColor).toBe(hero.primaryColor);
+      expect(pair?.accentColor).toBe(hero.accentColor);
+      expect(skinArtFor(hero.id)).not.toBeNull();
+      expect(skinArtFor(pair!.id)).not.toBeNull();
+      // Compra direta na loja, sem caixa de sorte:
+      const product = DEFAULT_PREMIUM_PRODUCTS.find((p) => p.id === hero.id);
+      expect(product, hero.id).toBeTruthy();
+      expect(product?.utilityType).toBe('hero_skin');
+    }
+    expect(heroes.map((h) => h.name)).toContain('Kael — Regente das Cinzas');
+    expect(heroes.map((h) => h.name)).toContain('Lunara — Viúva do Eclipse');
+    expect(heroes.map((h) => h.name)).toContain('Morvan — Sineiro dos Sem Nome');
+    expect(heroes.map((h) => h.name)).toContain('Ryker — Corsário da Maré Morta');
+    expect(heroes.map((h) => h.name)).toContain('Theron — Santo Estilhaçado');
+  });
+
+  it('comprar a skin do herói libera a do dragão em par', () => {
+    const collection = normalizeSkinCollection(undefined, {
+      premiumOwnedProductIds: ['skin_kael_cinzas'],
+    });
+    expect(collection.ownedHeroSkinIds).toContain('skin_kael_cinzas');
+    expect(collection.ownedDragonSkinIds).toContain('dskin_ignar_cinzas');
   });
 });

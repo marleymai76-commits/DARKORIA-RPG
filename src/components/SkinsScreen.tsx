@@ -214,7 +214,7 @@ export function SkinsScreen({
                       aria-hidden="true"
                     />
                     <span className="text-[11px] text-slate-400">
-                      Tema {skin.theme}
+                      {skin.collection ? `${skin.collection} · ` : ''}Tema {skin.theme}
                       {skin.seasonExclusive ? ' · rara da temporada' : ''}
                       {' · só visual, nunca poder'}
                     </span>

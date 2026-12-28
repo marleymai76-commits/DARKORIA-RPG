@@ -69,12 +69,12 @@ function matchResult(): MatchResult {
 }
 
 describe('Skins + Passe de Batalha — catálogo', () => {
-  it('tem 3 skins por herói (15) e 1 por dragão (5), com temas casados', () => {
-    expect(HERO_SKINS).toHaveLength(15);
+  it('tem 4 skins por herói (20) e 2 por dragão (10), com temas casados e coleção Juramentos Quebrados', () => {
+    expect(HERO_SKINS).toHaveLength(20);
     for (const heroId of HERO_IDS) {
-      expect(heroSkinsFor(heroId)).toHaveLength(3);
+      expect(heroSkinsFor(heroId)).toHaveLength(4);
     }
-    expect(DRAGON_SKINS).toHaveLength(5);
+    expect(DRAGON_SKINS).toHaveLength(10);
     // Temas casados herói + dragão
     expect(HERO_SKINS.find((s) => s.id === 'skin_kael_magma')?.theme).toBe('Magma');
     expect(DRAGON_SKINS.find((s) => s.id === 'dskin_ignar_magma')?.theme).toBe('Magma');
