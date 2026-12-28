@@ -53,3 +53,23 @@ describe('arte do item corresponde ao nome', () => {
     for (const arte of artes) expect(arte.startsWith('data:image/webp;base64,')).toBe(true);
   });
 });
+
+import { regionArtFor, REGION_ART } from '../data/regionArt';
+
+describe('Diário de Exploração com arte de cada região', () => {
+  it('cada região conhecida tem pintura própria', () => {
+    const regioes = [
+      'Bastilha de Darkoria', 'Floresta Amaldiçoada', 'Pântano de Noxar',
+      'Ruínas Antigas', 'Terras Vulcânicas de Ignar', 'Picos de Glacius',
+      'Santuário de Aetherion', 'Cristas de Kryonis', 'Abismo do Magma Vivo',
+      'Cordilheira Titânica', 'Observatório Celeste', 'Pântano da Neblina Eterna',
+      'Capital Ancestral — Aurelia', 'Fortalezas do Reino', 'Penhasco dos Mares Antigos',
+      'Dunas de Solaris-Khan', 'Floresta Ancestral de Sylvanor', 'Coração do Poder',
+      'Arquipélago Brumoso', 'Ruínas de Valenkor', 'Mata Inexplorada de Veridia',
+      'Fenda do Eclipse Arcano', 'Santuário dos Anciões Alados',
+    ];
+    const artes = regioes.map(regionArtFor);
+    expect(new Set(artes).size).toBe(regioes.length);
+    expect(Object.keys(REGION_ART).length).toBe(27);
+  });
+});

@@ -28,6 +28,8 @@ import { ThreatChroniclesPanel } from './ThreatChroniclesPanel';
 import { EXPANDED_BESTIARY_CREATURES } from '../data/bestiaryExpansion';
 import { MONSTERS } from '../data/enemies';
 import { PaintedMenuBanner } from './PaintedMenuBanner';
+import { regionArtFor } from '../data/regionArt';
+import { REWARD_ART } from '../data/rewardArt';
 
 export type JournalTab =
   | 'exploration'
@@ -265,7 +267,7 @@ export function AdventureJournalScreen({
         <section className="rounded-2xl bg-[#120F1D] border border-amber-400/45 p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-lg font-bold text-amber-100">
-              🥚 Jornada do seu dragão
+              Jornada do seu dragão
             </h2>
             <span className="font-mono-num text-2xl font-bold text-amber-300">
               {journey.pct}%
@@ -363,10 +365,15 @@ export function AdventureJournalScreen({
                 className={`rounded-2xl bg-[#120F1D] border p-4 space-y-2.5 ${map.locked ? 'opacity-60' : ''}`}
                 style={{ borderColor: `${map.accentColor}55` }}
               >
+                <div className="relative -mx-4 -mt-4 mb-1 h-28 overflow-hidden rounded-t-2xl">
+                  <img src={regionArtFor(map.name)} alt={map.name} draggable={false} loading="lazy" className={`h-full w-full object-cover select-none ${map.locked ? 'grayscale brightness-50' : 'brightness-110'}`} />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#120F1D] via-transparent to-transparent" />
+                  {map.locked && <span className="absolute top-2 right-2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-bold text-slate-200">Bloqueado</span>}
+                </div>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="font-display font-bold text-amber-100 truncate">
-                      {map.locked ? '🔒 ' : ''}{map.name}
+                      {map.name}
                     </h3>
                     <p className="text-[11px] text-slate-400">{map.subtitle}</p>
                   </div>
@@ -408,8 +415,11 @@ export function AdventureJournalScreen({
                               : 'bg-black/40 border-white/15 text-slate-400'
                         }`}
                       >
-                        {milestone}%{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''} · {reward.coins} ouro
-                        {reward.crystals > 0 ? ` + ${reward.crystals} cristais` : ''}
+                        <span className="flex items-center gap-1">
+                          {milestone}%{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''}
+                          <img src={REWARD_ART.ouro} alt="" className="w-4 h-4 rounded object-cover" />{reward.coins}
+                          {reward.crystals > 0 && (<><img src={REWARD_ART.cristal} alt="" className="w-4 h-4 rounded object-cover" />{reward.crystals}</>)}
+                        </span>
                       </button>
                     );
                   })}
