@@ -53,10 +53,9 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     const hudPanelsSrc = readSrc('src/components/GameplayHudPanels.tsx');
 
     expect(hudPanelsSrc).toContain('data-testid="mount-controls-cluster"');
-    expect(hudPanelsSrc).toContain('bottomBase = isCompactLandscape ? 22 : 24');
-    expect(hudPanelsSrc).toContain(
-      '`max(20px, calc(${Math.max(16, bottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
-    );
+    // Grade nos dois sentidos: montado no canto inferior, MONTAR colado no arco
+    expect(hudPanelsSrc).toContain('getMountHudLayout');
+    expect(hudPanelsSrc).toContain('gridTemplateAreas: layout.areas');
 
     // Passive companion/buff chips dim when on 0s / passive standby
     expect(hudPanelsSrc).toContain('companionShowsZero');
@@ -80,20 +79,17 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     // Safe-area left/right anchor for virtual joystick
     expect(joystickSrc).toContain('env(safe-area-inset-left, 0px)');
 
-    // Mount badge lifted above bottom-left joystick when locked in portrait, while unlocked MONTAR/VOAR stays above right combat arc
-    expect(hudPanelsSrc).toContain(
-      '`max(148px, calc(${Math.max(140, portraitLockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
-    );
-    expect(hudPanelsSrc).toContain(
-      '`max(${portraitUnlockedBottomBase}px, calc(${Math.max(198, portraitUnlockedBottomOffset)}px + env(safe-area-inset-bottom, 0px)))`'
-    );
+    // Selo NV.21 e MONTAR no mesmo lugar, colados no arco de ação (não mais
+    // flutuando no meio da lateral nem disputando com joystick/chat)
+    expect(hudPanelsSrc).toContain('getMountHudLayout');
+    expect(hudPanelsSrc).not.toContain('portraitUnlockedBottomBase');
     expect(gameplayScreenSrc).toContain('isPortrait={!isLandscape}');
 
     // Arco de combate atual: 2 habilidades visiveis (toque longo alterna 2/3)
     // em arco ao redor do ataque principal + esquiva a esquerda dele.
-    expect(hudPanelsSrc).toContain('right: 92');
-    expect(hudPanelsSrc).toContain('right: 34');
-    expect(hudPanelsSrc).toContain("style={{ right: '86px', bottom: '6px' }}");
+    expect(hudPanelsSrc).toContain('right: 94');
+    expect(hudPanelsSrc).toContain('right: 36');
+    expect(hudPanelsSrc).toContain("right: '88px', bottom: '4px'");
   });
 
   it('renders Aetherion with metallic gold scales, glowing wing-edge emissive map, and distinct stage growth scale', () => {
@@ -115,8 +111,8 @@ describe('Arcane Spell VFX & Mobile Landscape HUD Polish', () => {
     expect(hudPanelsSrc).toContain('hidden sm:inline whitespace-nowrap');
     expect(hudPanelsSrc).toContain('aria-label={`${sk.name}');
     // Smaller action arc / primary button, still thumb-sized
-    expect(hudPanelsSrc).toContain('w-[68px] h-[68px]');
-    expect(hudPanelsSrc).toContain('isMobilePortrait ? 0.82');
+    expect(hudPanelsSrc).toContain('w-[72px] h-[72px]');
+    expect(hudPanelsSrc).toContain('isMobilePortrait ? 0.9');
     // Minimap smaller and translucent in portrait, combo discreet
     expect(gameplayScreenSrc).toContain('w-[56px] h-[56px] sm:w-[74px] sm:h-[74px]');
     expect(gameplayScreenSrc).toContain('opacity-85 sm:opacity-100');
