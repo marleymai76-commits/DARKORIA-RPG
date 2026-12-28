@@ -3,6 +3,7 @@ import { BOSS_MAP } from '../data/enemies';
 import { GAME_MODES, MAPS, MATCH_DURATION_OPTIONS } from '../data/maps';
 import { audioEngine } from '../services/audio';
 import { MapId, PlayableArenaMode, PlayerProfile, ScreenId } from '../types/game';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface MapSelectScreenProps {
   profile: PlayerProfile;
@@ -67,6 +68,7 @@ export function MapSelectScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-8">
+        <PaintedMenuBanner image="/assets/images/darkoria_official_home_bg_1795430454058.webp" title="Escolha o campo de caça" subtitle="Reinos, perigos e tesouros esperando por você" accentColor="#38BDF8" />
         {/* Game Modes */}
         <section>
           <h2 className="font-display text-lg font-bold text-amber-200 mb-3">

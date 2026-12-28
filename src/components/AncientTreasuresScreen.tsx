@@ -1,4 +1,6 @@
-import { ArrowLeft, Coins, Gem, Zap } from 'lucide-react';
+import { RewardArt } from './RewardArt';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
+import { ArrowLeft } from 'lucide-react';
 import { DRAGON_EGGS } from '../data/dragons';
 import { audioEngine } from '../services/audio';
 import { CampaignRegionId, DragonId, PlayerProfile, ScreenId } from '../types/game';
@@ -80,18 +82,18 @@ export function AncientTreasuresScreen({
               className="flex items-center gap-1.5 font-mono-num font-bold text-amber-200"
               title="Fragmentos Ancestrais coletados em batalhas"
             >
-              <Gem className="w-4 h-4 text-amber-400" />
+              <RewardArt kind="cristal" className="w-6 h-6" />
               {fragments.toLocaleString('pt-BR')}
             </span>
             <span
               className="flex items-center gap-1.5 font-mono-num font-bold text-purple-200"
               title="Essência Elemental ganha em combates"
             >
-              <Zap className="w-4 h-4 text-purple-400" />
+              <RewardArt kind="pergaminho" className="w-6 h-6" />
               {profile.campaign.elementalEssence.toLocaleString('pt-BR')}
             </span>
             <span className="hidden sm:flex items-center gap-1.5 font-mono-num font-bold text-amber-200">
-              <Coins className="w-4 h-4 text-amber-400" />
+              <RewardArt kind="ouro" className="w-6 h-6" />
               {profile.coins.toLocaleString('pt-BR')}
             </span>
           </div>
@@ -99,6 +101,7 @@ export function AncientTreasuresScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+        <PaintedMenuBanner image="/assets/images/dragon_aetherion_portrait_1795603071622.webp" title="Santuário dos Dragões" subtitle="Ovos ancestrais, incubação e o despertar dos cinco" accentColor="#FDE047" className="mb-6" />
         <EggIncubationSanctuary
           profile={profile}
           onStartIncubation={onStartIncubation}

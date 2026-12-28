@@ -21,6 +21,7 @@ import {
 } from '../services/playerMarketApi';
 import type { EquipmentItem, PlayerProfile } from '../types/game';
 import { ITEM_ICONS } from '../data/itemIcons';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface Props {
   profile: PlayerProfile;
@@ -393,8 +394,9 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
   return (
     <div className="min-h-full bg-[#0d0816] text-zinc-100 p-4 pb-24 overflow-y-auto">
       <div className="max-w-3xl mx-auto flex flex-col gap-4">
+        <PaintedMenuBanner image="/assets/images/lobby_theron.webp" title="Profissões e Mercado" subtitle="Ferreiro, Alquimista e Caçador — coletar, fabricar e vender" accentColor="#FACC15" />
         <div className="flex items-center justify-between gap-3">
-          <h1 className="font-display text-lg font-extrabold text-amber-200">⚒️ Profissões e Mercado</h1>
+          <h1 className="font-display text-lg font-extrabold text-amber-200">Profissões e Mercado</h1>
           <button type="button" onClick={onBack}
             className="px-4 py-2 rounded-lg border border-zinc-700 bg-black/40 text-sm font-bold">Voltar</button>
         </div>
@@ -439,7 +441,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
 
         {saleNotices.length > 0 && (
           <section className="rounded-xl border border-emerald-400/50 bg-emerald-500/10 p-3 flex flex-col gap-2">
-            <h2 className="text-sm font-bold text-emerald-200">💰 Você vendeu no mercado!</h2>
+            <h2 className="text-sm font-bold text-emerald-200">Você vendeu no mercado!</h2>
             {saleNotices.map((notice) => (
               <p key={notice.id} className="text-xs text-emerald-100">
                 {notice.quantity}x {notice.itemName} para {notice.buyerName} por{' '}

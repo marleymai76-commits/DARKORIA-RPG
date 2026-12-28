@@ -49,6 +49,7 @@ import { DEFAULT_PREMIUM_PRODUCTS } from '../data/premiumEconomy';
 import type { MarketActionFeedback } from './ShopScreen';
 import { EmptySlotSilhouette, ShopItemArtwork } from './ShopItemArtwork';
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface InventoryScreenProps {
   profile: PlayerProfile;
@@ -241,6 +242,7 @@ export function InventoryScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <PaintedMenuBanner image="/assets/images/lobby_ryker.webp" title="Mochila do Caçador" subtitle="Equipamentos e tesouros da sua jornada" accentColor="#34D399" className="lg:col-span-12" />
         {/* Left: 6-Slot Equipped Loadout & Effective Stats */}
         <section className="lg:col-span-4 space-y-5">
           <div className="bg-[#262038] border border-purple-500/25 rounded-2xl p-4 sm:p-5">

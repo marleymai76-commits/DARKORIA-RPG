@@ -5,6 +5,7 @@ import { resolveNotificationPrefs } from '../data/tipsAndEvents';
 import { audioEngine } from '../services/audio';
 import { isTelemetryOptedOut, setTelemetryOptOut } from '../services/telemetry';
 import { GameSettings } from '../types/game';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -87,6 +88,7 @@ export function SettingsModal({
         </div>
 
         <div className="py-5 space-y-5 text-sm">
+          <PaintedMenuBanner image="/assets/images/lobby_lunara.webp" title="Configurações" subtitle="Áudio, gráficos e conforto no seu celular" accentColor="#A78BFA" />
           {/* Audio Section */}
           <div className="rounded-xl bg-[#0D0B16] border border-purple-500/20 p-4 space-y-4">
             <div className="text-xs font-display font-bold uppercase tracking-wider text-amber-300">

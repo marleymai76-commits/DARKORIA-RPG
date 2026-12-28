@@ -57,6 +57,7 @@ import {
   PlayerProfile,
   ScreenId,
 } from '../types/game';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
 
 interface CampaignScreenProps {
   profile: PlayerProfile;
@@ -372,6 +373,7 @@ export function CampaignScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 space-y-6">
+        <PaintedMenuBanner image="/assets/images/lobby_theron.webp" title="Campanha de Darkoria" subtitle="Ache o ovo. Crie seu dragão. Voe montado nele." accentColor="#FACC15" />
         {tab === 'season2' ? (
           <section className="rounded-2xl border border-cyan-500/30 bg-[#0D1420] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

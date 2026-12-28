@@ -39,6 +39,8 @@ import { RARITY_META } from '../data/equipment';
 import { audioEngine } from '../services/audio';
 import { PlayerProfile, PremiumCategoryId } from '../types/game';
 import type { DiamondMarketSectionTab } from './DiamondMarketModal';
+import { PaintedMenuBanner } from './PaintedMenuBanner';
+import { HERO_MAP } from '../data/heroes';
 
 interface BattlePassScreenProps {
   profile: PlayerProfile;
@@ -57,6 +59,14 @@ interface BattlePassScreenProps {
   onOpenSkins?: () => void;
   onBack: () => void;
 }
+
+const DRAGON_PORTRAIT: Record<string, string> = {
+  ignar: '/assets/images/dragon_ignar_portrait_1795603070292.webp',
+  glacius: '/assets/images/dragon_glacius_portrait_1795603071075.webp',
+  noxar: '/assets/images/dragon_noxar_portrait_1795603071299.webp',
+  sylvara: '/assets/images/dragon_sylvara_portrait_1795603070911.webp',
+  aetherion: '/assets/images/dragon_aetherion_portrait_1795603071622.webp',
+};
 
 export function BattlePassScreen({
   profile,
@@ -346,6 +356,7 @@ export function BattlePassScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+        <PaintedMenuBanner image="/assets/images/lobby_kael.webp" title="Passe Dracônico" subtitle="Cada nível mostra o prêmio exato — sem caixa de sorte, skin só visual" accentColor="#F59E0B" />
         {feedback && (
           <div
             role={feedback.ok ? 'status' : 'alert'}
@@ -518,9 +529,18 @@ export function BattlePassScreen({
                     : 'Níveis Bónus Infinitos (Desbloqueia no Nível 30/30)'}
                 </span>
               </div>
-              <h2 className="font-display text-lg sm:text-xl font-extrabold text-amber-100">
-                Baú Dracônico de Endgame
-              </h2>
+              <div className="flex items-center gap-3">
+                <RewardArt kind="bau" className="animate-darkoria-alive-dragon w-16 h-16 sm:w-20 sm:h-20" alt="Baú Dracônico" />
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-amber-100">
+                  Baú Dracônico de Endgame
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 border border-amber-500/30 px-2 py-1 text-[11px] font-bold text-amber-200"><RewardArt kind="ouro" className="w-6 h-6" /> Ouro 650–1.100</span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 border border-purple-500/30 px-2 py-1 text-[11px] font-bold text-purple-200"><RewardArt kind="pergaminho" className="w-6 h-6" /> Essências 55–95</span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 border border-sky-500/30 px-2 py-1 text-[11px] font-bold text-sky-200"><RewardArt kind="cristal" className="w-6 h-6" /> Pedras 2–4</span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/40 border border-emerald-500/30 px-2 py-1 text-[11px] font-bold text-emerald-200"><RewardArt kind="ovo" className="w-6 h-6" /> Fragmentos 2–5</span>
+              </div>
               <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
                 Cada {BATTLE_PASS_BONUS_XP_PER_LEVEL} XP ganhos após o Nível 30 concedem 1 Baú
                 Dracônico repetível contendo{' '}
@@ -583,13 +603,13 @@ export function BattlePassScreen({
                 Baú Dracônico #{latestChestReward.bonusLevelIndex} Aberto:
               </div>
               <div className="flex flex-wrap items-center gap-2 font-mono-num font-bold">
-                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 text-amber-200"><RewardArt kind="ouro" className="w-5 h-5" />
                   +{latestChestReward.coins} Ouro
                 </span>
-                <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-500/20 text-purple-200"><RewardArt kind="pergaminho" className="w-5 h-5" />
                   +{latestChestReward.elementalEssence} Essências
                 </span>
-                <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 text-sky-200"><RewardArt kind="cristal" className="w-5 h-5" />
                   +{latestChestReward.enchantStones} Pedra(s) Rúnica(s)
                 </span>
                 {latestChestReward.ancestralFragments > 0 && (
@@ -646,6 +666,13 @@ export function BattlePassScreen({
                         {owned ? 'Liberado' : 'Bloqueado'}
                       </span>
                     </div>
+                    <img
+                      src={HERO_MAP[hm.heroId].portraitUrl}
+                      alt={hm.heroName}
+                      draggable={false}
+                      loading="lazy"
+                      className="h-28 w-full rounded-lg object-cover object-[50%_22%] brightness-[1.1] saturate-[1.08] select-none"
+                    />
                     <div className="font-display text-sm font-extrabold text-white">
                       {hm.heroName}
                     </div>
@@ -707,6 +734,13 @@ export function BattlePassScreen({
                       <span className="text-slate-400">Bloqueado</span>
                     )}
                   </div>
+                  <img
+                    src={DRAGON_PORTRAIT[m.dragonId]}
+                    alt={m.dragonName}
+                    draggable={false}
+                    loading="lazy"
+                    className="h-28 w-full rounded-lg object-cover object-[50%_35%] brightness-[1.1] saturate-[1.08] select-none"
+                  />
                   <div className="font-display text-base font-extrabold text-white">
                     {m.dragonName}
                   </div>
