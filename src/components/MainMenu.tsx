@@ -1442,7 +1442,7 @@ export function MainMenu({
             return (
               <nav
                 aria-label="Progresso: jornada do dragão, objetivo do dia e exploração"
-                className="grid w-full min-w-0 grid-cols-3 gap-1.5"
+                className="lobby-progress-strip grid w-full min-w-0 grid-cols-3 gap-1.5"
               >
                 <button
                   type="button"
@@ -1630,7 +1630,7 @@ export function MainMenu({
             </div>
 
             {/* Widescreen Right-Side Stack (md+): MUNDO ABERTO + Map Selector stacked directly above dominant JOGAR CTA */}
-            <div className="hidden md:flex flex-col gap-1.5 w-[248px] lg:w-[272px] shrink-0">
+            <div className="lobby-mode-stack hidden md:flex flex-col gap-1.5 w-[248px] lg:w-[272px] shrink-0">
               <button
                 type="button"
                 onClick={handleEnterOpenWorld}

@@ -1210,3 +1210,42 @@
     animation: none !important;
   }
 }
+
+/* Lobby deitado (ideia do Claude, 2026-12-28): herói protagonista
+   ocupando 74–78% da altura, sem faixas largas no meio, só o JOGAR
+   grande e colorido, título com contraste no topo, laterais
+   discretas, vinheta e luz de contorno. Nenhuma função some: a faixa
+   de progresso (Jornada/Objetivo/Exploração) continua acessível pelas
+   laterais (Diário e Missões) e volta no retrato. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .lobby-hero-stage {
+    top: 7% !important;
+    bottom: 15% !important;
+    width: min(54vw, 560px) !important;
+    filter: drop-shadow(0 0 22px rgba(249, 115, 22, 0.35)) drop-shadow(0 10px 24px rgba(0,0,0,0.75));
+  }
+  .lobby-progress-strip { display: none !important; }
+  .hud-bottom-dock { gap: 4px; }
+  .lobby-mode-stack { gap: 4px; }
+  .lobby-mode-stack > button:not(.darkoria-ref-cta-gold) {
+    min-height: 30px !important;
+    opacity: 0.92;
+  }
+  .lobby-mode-stack .darkoria-ref-cta-gold {
+    min-height: 62px !important;
+    font-size: 24px !important;
+    background: linear-gradient(180deg, #fff3c4 0%, #ffb02e 30%, #f07300 68%, #c2410c 100%);
+  }
+  .darkoria-ref-logo {
+    filter: drop-shadow(0 2px 0 rgba(0,0,0,1)) drop-shadow(0 4px 14px rgba(0,0,0,0.95)) drop-shadow(0 0 22px rgba(234,88,12,0.65));
+  }
+  .hud-side-rail {
+    background: linear-gradient(180deg, rgba(10,8,18,0.30), rgba(10,8,18,0.20));
+    border-color: rgba(234,184,78,0.22);
+  }
+  .darkoria-eclipse-vignette {
+    background:
+      linear-gradient(180deg, rgba(5,4,10,0.42), transparent 20%, transparent 74%, rgba(5,4,10,0.52)),
+      radial-gradient(ellipse at center, transparent 48%, rgba(5,4,10,0.55) 100%);
+  }
+}

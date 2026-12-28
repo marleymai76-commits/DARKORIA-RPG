@@ -345,7 +345,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         onPointerMove={handleSpinPointerMove}
         onPointerUp={handleSpinPointerEnd}
         onPointerCancel={handleSpinPointerEnd}
-        className="absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
+        className="lobby-hero-stage absolute left-1/2 top-[15%] bottom-[24%] z-[5] w-[min(62vw,560px)] -translate-x-1/2 cursor-grab touch-pan-y select-none active:cursor-grabbing"
       />
 
       {isNearFrontal(anglePosition) && !hasSpunHero && (
