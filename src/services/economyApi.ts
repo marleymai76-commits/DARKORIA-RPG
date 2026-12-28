@@ -55,7 +55,8 @@ export type ProgressionClaimAction =
   | 'bp_claim_bonus_chest'
   | 'bp_claim_all'
   | 'daily_objective_milestone'
-  | 'dragon_chest';
+  | 'dragon_chest'
+  | 'login_calendar_day';
 
 function makeIdempotencyKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -401,6 +402,10 @@ export const economyApiService = {
       milestone?: number;
       chestReward?: { coins: number; crystals: number; essence: number; fragments: number };
       chestHours?: number;
+      loginCalendarDay?: number;
+      serverGrantedMaterials?: boolean;
+      serverGrantedHourglasses?: boolean;
+      professions?: import('../data/professions').ProfessionState;
     }
   > {
     return postEconomy('/api/progression/claim', {

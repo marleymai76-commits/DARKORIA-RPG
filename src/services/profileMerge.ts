@@ -55,6 +55,44 @@ function maxRecord(a: unknown, b: unknown): Record<string, number> {
   return out;
 }
 
+function mergeDailyObjective(
+  baseRaw: unknown,
+  incomingRaw: unknown
+): PlayerProfile['dailyObjective'] {
+  const base = (baseRaw ?? {}) as AnyRecord;
+  const incoming = (incomingRaw ?? {}) as AnyRecord;
+  const baseCal = (base.loginCalendar ?? {}) as AnyRecord;
+  const incCal = (incoming.loginCalendar ?? {}) as AnyRecord;
+  const claimedDays = Math.max(num(baseCal.claimedDays), num(incCal.claimedDays));
+  const dates = [baseCal.lastClaimDate, incCal.lastClaimDate].filter(
+    (d): d is string => typeof d === 'string'
+  );
+  // Contratos do dia: fica o lado com a data mais recente.
+  const newer =
+    String(incoming.date ?? '') > String(base.date ?? '') ? incoming : base;
+  const older = newer === incoming ? base : incoming;
+  return {
+    ...older,
+    ...newer,
+    contractProgress: maxRecord(base.contractProgress, incoming.contractProgress),
+    claimedMilestones: unionNumbers(base.claimedMilestones, incoming.claimedMilestones),
+    dragonChestSince:
+      Math.min(
+        num(base.dragonChestSince) || Number.MAX_SAFE_INTEGER,
+        num(incoming.dragonChestSince) || Number.MAX_SAFE_INTEGER
+      ) === Number.MAX_SAFE_INTEGER
+        ? undefined
+        : Math.min(
+            num(base.dragonChestSince) || Number.MAX_SAFE_INTEGER,
+            num(incoming.dragonChestSince) || Number.MAX_SAFE_INTEGER
+          ),
+    loginCalendar: {
+      claimedDays: Math.min(7, claimedDays),
+      lastClaimDate: dates.length ? dates.sort()[dates.length - 1] : null,
+    },
+  } as unknown as PlayerProfile['dailyObjective'];
+}
+
 function progressScore(p: Partial<PlayerProfile>): number {
   return num(p.stats?.matchesPlayed) * 10000 + num(p.accountLevel) * 10 + num(p.stats?.totalKills);
 }
@@ -305,6 +343,7 @@ export function mergeProfileAchievements(
       (base.battlePass ?? {}) as AnyRecord,
       (incoming.battlePass ?? {}) as AnyRecord
     ) as unknown as PlayerProfile['battlePass'],
+    dailyObjective: mergeDailyObjective(base.dailyObjective, incoming.dailyObjective),
     skins: mergeSkinCollections(base.skins, incoming.skins),
     professions: mergeProfessions(
       (base.professions ?? {}) as AnyRecord,

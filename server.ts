@@ -100,8 +100,10 @@ import {
   DRAGON_CHEST_WELCOME_MS,
   dailyObjectiveMilestoneReward,
   dragonChestReward,
+  loginCalendarRewardForDay,
   type DailyObjectiveMilestone,
 } from './src/data/strategyPhaseOne.ts';
+import { DRAGON_ACCELERATOR_ITEM_ID } from './src/data/dragonRituals.ts';
 import {
   DRAGON_EGG_MAP,
   getDragonTrainingCost,
@@ -321,6 +323,9 @@ interface ServerProgressionRecord {
   claimedAchievements: string[];
   claimedDailyObjectiveMilestones: Record<string, number[]>;
   lastDragonChestClaimAt: number | null;
+  /** Calendário de login de 7 dias: dias resgatados (0..7) e último dia. */
+  loginCalendarClaimedDays: number;
+  loginCalendarLastClaimDate: string | null;
   fiveDragonsMasteryClaimed: boolean;
   battlePass: BattlePassState;
   /** Coleção de skins/emotes/títulos (só visual) concedida pelo servidor. */
@@ -343,6 +348,8 @@ function getOrCreateProgressionRecord(playerId: string): ServerProgressionRecord
       claimedAchievements: [],
       claimedDailyObjectiveMilestones: {},
       lastDragonChestClaimAt: null,
+      loginCalendarClaimedDays: 0,
+      loginCalendarLastClaimDate: null,
       fiveDragonsMasteryClaimed: false,
       battlePass: createDefaultBattlePassState(),
       skins: createDefaultSkinCollection(),
@@ -613,6 +620,14 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
           lastDragonChestClaimAt:
             typeof rawProg.lastDragonChestClaimAt === 'number'
               ? rawProg.lastDragonChestClaimAt
+              : null,
+          loginCalendarClaimedDays: Math.max(
+            0,
+            Math.min(7, Math.floor(Number(rawProg.loginCalendarClaimedDays) || 0))
+          ),
+          loginCalendarLastClaimDate:
+            typeof rawProg.loginCalendarLastClaimDate === 'string'
+              ? rawProg.loginCalendarLastClaimDate
               : null,
           fiveDragonsMasteryClaimed: Boolean(rawProg.fiveDragonsMasteryClaimed),
           battlePass: normalizeBattlePassState(rawProg.battlePass),
@@ -4276,6 +4291,78 @@ async function startServer() {
       res.json({
         ok: true,
         milestone,
+        serverBalances: serializeWalletBalances(wallet),
+      });
+      return;
+    }
+
+    if (action === 'login_calendar_day') {
+      // Calendário de 7 dias "O Despertar do Ovo": prêmio fixo, sem sorte.
+      // Conta dias jogados, não consecutivos: faltar nunca zera nem pune;
+      // só não dá para resgatar dois dias do calendário no mesmo dia real.
+      const day = Math.floor(Number(args.day) || 0);
+      const date = typeof args.date === 'string' ? args.date : '';
+      const reward = loginCalendarRewardForDay(day);
+      const serverDayMs = Date.parse(`${getServerDateKey()}T00:00:00Z`);
+      const clientDayMs = Date.parse(`${date}T00:00:00Z`);
+      const dateOk =
+        Number.isFinite(clientDayMs) &&
+        Math.abs(clientDayMs - serverDayMs) <= 24 * 60 * 60 * 1000;
+      if (!reward || !dateOk) {
+        res.status(400).json({ ok: false, error: 'invalid_login_calendar_payload' });
+        return;
+      }
+      if (day <= prog.loginCalendarClaimedDays) {
+        res.status(409).json({ ok: false, error: 'login_calendar_already_claimed' });
+        return;
+      }
+      if (day !== prog.loginCalendarClaimedDays + 1) {
+        res.status(409).json({ ok: false, error: 'login_calendar_out_of_order' });
+        return;
+      }
+      if (prog.loginCalendarLastClaimDate === date) {
+        res.status(409).json({ ok: false, error: 'login_calendar_already_today' });
+        return;
+      }
+      prog.loginCalendarClaimedDays = day;
+      prog.loginCalendarLastClaimDate = date;
+      wallet.coins += reward.coins;
+      wallet.essences += reward.essence;
+      wallet.fragments += reward.fragments;
+      const beforeCalendar = wallet.crystals;
+      wallet.crystals += reward.crystals;
+      if (reward.crystals > 0) {
+        premiumEconomyController?.recordExternalCrystalEvent({
+          playerId,
+          type: 'earn',
+          origin: 'calendario_7_dias',
+          amount: reward.crystals,
+          balanceBefore: beforeCalendar,
+          balanceAfter: wallet.crystals,
+          status: 'confirmed',
+          itemId: `login_calendar_day_${day}`,
+          itemName: `Calendário de 7 dias — Dia ${day}: ${reward.title}`,
+        });
+      }
+      // Ampulheta Astral na mochila autoritativa do servidor.
+      if (reward.hourglasses > 0) {
+        wallet.bag[DRAGON_ACCELERATOR_ITEM_ID] =
+          (wallet.bag[DRAGON_ACCELERATOR_ITEM_ID] ?? 0) + reward.hourglasses;
+      }
+      // Materiais de profissão: no registro autoritativo, se já existe;
+      // senão o cliente concede no espelho e ele vira a semente.
+      const professionsState =
+        Object.keys(reward.materials).length > 0
+          ? playerMarketStore.grantMaterials(playerId, reward.materials)
+          : null;
+      res.json({
+        ok: true,
+        loginCalendarDay: day,
+        loginCalendarReward: reward,
+        serverGrantedMaterials: Boolean(professionsState),
+        serverGrantedHourglasses: reward.hourglasses > 0,
+        professions: professionsState ?? undefined,
+        bag: wallet.bag,
         serverBalances: serializeWalletBalances(wallet),
       });
       return;

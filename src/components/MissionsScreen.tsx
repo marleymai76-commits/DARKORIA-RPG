@@ -5,6 +5,7 @@ import { PlayerProfile } from '../types/game';
 import {
   DAILY_OBJECTIVE_MILESTONES,
   buildDailyObjective,
+  buildLoginCalendar,
   dailyObjectiveMilestoneReward,
   type DailyObjectiveMilestone,
 } from '../data/strategyPhaseOne';
@@ -17,6 +18,7 @@ interface MissionsScreenProps {
     milestone: DailyObjectiveMilestone
   ) => Promise<boolean> | boolean;
   onClaimDragonChest?: () => Promise<boolean> | boolean;
+  onClaimLoginCalendarDay?: () => Promise<boolean> | boolean;
   onOpenFreeDiamonds?: () => void;
   onBack: () => void;
 }
@@ -27,6 +29,7 @@ export function MissionsScreen({
   onClaimWeeklyMission,
   onClaimDailyObjectiveMilestone,
   onClaimDragonChest,
+  onClaimLoginCalendarDay,
   onOpenFreeDiamonds,
   onBack,
 }: MissionsScreenProps) {
@@ -44,6 +47,7 @@ export function MissionsScreen({
 
   const activeMissions = tab === 'daily' ? profile.missions : weeklyList;
   const objective = buildDailyObjective(profile);
+  const calendar = buildLoginCalendar(profile);
   const [busyObjective, setBusyObjective] = useState<string | null>(null);
 
   return (
@@ -94,6 +98,89 @@ export function MissionsScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-4">
+        {/* Calendário de login de 7 dias — O Despertar do Ovo */}
+        <section className="rounded-2xl border border-orange-400/50 bg-gradient-to-b from-[#211227] to-[#120F1D] p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-orange-100 flex items-center gap-2">
+              <Calendar className="w-5 h-5 text-orange-400" />
+              Calendário de 7 dias · O Despertar do Ovo
+            </h2>
+            <span className="font-mono-num text-sm font-bold text-orange-200">
+              {calendar.claimedDays}/7 dias
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">
+            Prêmio fixo, visível desde o dia 1: sem sorte e sem nada para
+            comprar. Conta dias jogados, não seguidos — faltar um dia não
+            zera, não perde prêmio e não pune. No dia 7, o título{' '}
+            <strong className="text-orange-200">Guardião do Primeiro Sopro</strong>.
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            {calendar.rewards.map((reward) => {
+              const claimed = reward.day <= calendar.claimedDays;
+              const isNext = reward.day === calendar.nextDay;
+              return (
+                <article
+                  key={reward.day}
+                  className={`rounded-xl border p-3 space-y-1.5 ${
+                    claimed
+                      ? 'border-emerald-400/50 bg-emerald-950/30'
+                      : isNext
+                        ? 'border-orange-300 bg-orange-950/40'
+                        : 'border-white/12 bg-black/30'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-orange-300">
+                    Dia {reward.day}{claimed ? ' ✓' : isNext ? ' · hoje' : ''}
+                  </div>
+                  <h3 className="font-display text-sm font-bold text-slate-50">
+                    {reward.title}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">{reward.story}</p>
+                  <p className="text-[11px] font-bold text-amber-200">{reward.label}</p>
+                </article>
+              );
+            })}
+          </div>
+          {calendar.completed ? (
+            <p className="text-sm font-bold text-emerald-300">
+              ✓ Calendário completo: você é o Guardião do Primeiro Sopro.
+            </p>
+          ) : (
+            <button
+              type="button"
+              disabled={!calendar.canClaimToday || busyObjective !== null}
+              onClick={async () => {
+                if (!calendar.canClaimToday || busyObjective !== null) return;
+                setBusyObjective('login_calendar');
+                setClaimError(null);
+                try {
+                  audioEngine.playChestOpen();
+                  const ok = await onClaimLoginCalendarDay?.();
+                  if (!ok) {
+                    setClaimError(
+                      'Não foi possível resgatar o dia do calendário agora: o servidor pode estar acordando. Espere alguns segundos e tente de novo — seu dia continua guardado, sem punição.'
+                    );
+                  }
+                } finally {
+                  setBusyObjective(null);
+                }
+              }}
+              className="min-h-[44px] px-5 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-45 text-[#160B02] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Gift className="w-4 h-4" />
+              {busyObjective === 'login_calendar'
+                ? 'Resgatando...'
+                : calendar.canClaimToday
+                  ? `Resgatar Dia ${calendar.nextDay}`
+                  : `Dia ${calendar.nextDay} libera amanhã — sem pressa, não perde nada`}
+            </button>
+          )}
+          {claimError && (
+            <p className="text-xs font-bold text-red-300">{claimError}</p>
+          )}
+        </section>
+
         {/* Objetivo do dia — Fase 1 da estratégia */}
         <section className="rounded-2xl border border-amber-400/50 bg-gradient-to-b from-[#1B142E] to-[#120F1D] p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">

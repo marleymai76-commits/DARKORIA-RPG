@@ -6,8 +6,10 @@ import type {
 } from '../types/game.ts';
 import { grantBattlePassXp } from './battlePass.ts';
 import { DRAGON_EGGS, getDragonEvolutionStage } from './dragons.ts';
-import { grantContractPoints } from './skins.ts';
+import { grantContractPoints, grantCosmetics } from './skins.ts';
+import { normalizeProfessionState } from './professions.ts';
 import {
+  DRAGON_ACCELERATOR_ITEM_ID,
   EGG_HATCH_TIME_DAYS,
   evaluateDragonUnlock,
   formatIncubationTimer,
@@ -397,6 +399,7 @@ export function createDefaultDailyObjectiveState(
     contractProgress: {},
     claimedMilestones: [],
     dragonChestSince: nowMs - DRAGON_CHEST_WELCOME_MS,
+    loginCalendar: { claimedDays: 0, lastClaimDate: null },
   };
 }
 
@@ -415,9 +418,11 @@ export function normalizeDailyObjectiveState(
     data.dragonChestSince <= nowMs
       ? data.dragonChestSince
       : base.dragonChestSince;
-  // Dia novo: contratos renovam sem punir; o baú continua acumulando.
+  const loginCalendar = normalizeLoginCalendarState(data.loginCalendar);
+  // Dia novo: contratos renovam sem punir; o baú continua acumulando e
+  // o calendário de 7 dias NUNCA volta para trás (conquista preservada).
   if (data.date !== dateKey) {
-    return { ...base, dragonChestSince: chestSince };
+    return { ...base, dragonChestSince: chestSince, loginCalendar };
   }
   const contractProgress: Record<string, number> = {};
   if (data.contractProgress && typeof data.contractProgress === 'object') {
@@ -440,7 +445,198 @@ export function normalizeDailyObjectiveState(
     contractProgress,
     claimedMilestones: [...claimedMilestones],
     dragonChestSince: chestSince,
+    loginCalendar,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Calendário de login de 7 dias — "O Despertar do Ovo" (com o Claude)
+// ---------------------------------------------------------------------------
+//
+// Recompensa FIXA e visível desde o dia 1: sem sorte, sem caixa, sem
+// vantagem comprável (nada aqui se compra; tudo se ganha jogando).
+// Conta dias JOGADOS, não consecutivos: faltar um dia não zera, não
+// perde prêmio e não pune — o próximo dia do calendário espera.
+// Adaptado ao jogo real: materiais das profissões (Ferreiro, Alquimista,
+// Caçador), Ampulheta Astral do cuidado do ovo (-12h), XP do Passe pelo
+// Objetivo do dia e, no dia 7, o título Guardião do Primeiro Sopro.
+
+export const LOGIN_CALENDAR_TITLE_ID = 'guardiao_primeiro_sopro';
+
+export interface LoginCalendarReward {
+  day: number;
+  title: string;
+  story: string;
+  coins: number;
+  crystals: number;
+  essence: number;
+  fragments: number;
+  /** Materiais de profissão por id (minerio_sombrio, erva_lunar, couro_dragao). */
+  materials: Record<string, number>;
+  /** Ampulhetas Astrais (cuidado do ovo -12h cada). */
+  hourglasses: number;
+  battlePassXp: number;
+  titleId?: string;
+  /** Texto curto do prêmio, mostrado desde o dia 1. */
+  label: string;
+}
+
+export const LOGIN_CALENDAR_REWARDS: LoginCalendarReward[] = [
+  {
+    day: 1, title: 'O ovo encontrado',
+    story: 'Nas ruínas, algo quente pulsa sob a pedra. O primeiro dia é o achado.',
+    coins: 300, crystals: 0, essence: 0, fragments: 0,
+    materials: { minerio_sombrio: 6 }, hourglasses: 0, battlePassXp: 0,
+    label: '300 ouro + 6 Minério Sombrio (Ferreiro)',
+  },
+  {
+    day: 2, title: 'A primeira brasa',
+    story: 'A casca esquenta. Ervas lunares acalmam o que dorme lá dentro.',
+    coins: 0, crystals: 0, essence: 25, fragments: 0,
+    materials: { erva_lunar: 6 }, hourglasses: 0, battlePassXp: 0,
+    label: '6 Erva Lunar (Alquimista) + 25 essência',
+  },
+  {
+    day: 3, title: 'A escama',
+    story: 'Uma escama cai da casca: o dragão já sonha com o céu.',
+    coins: 400, crystals: 0, essence: 0, fragments: 0,
+    materials: { couro_dragao: 6 }, hourglasses: 0, battlePassXp: 0,
+    label: '400 ouro + 6 Couro de Dragão (Caçador)',
+  },
+  {
+    day: 4, title: 'O cuidado',
+    story: 'Quem cuida do ovo todos os dias ouve o coração bater mais forte.',
+    coins: 0, crystals: 10, essence: 0, fragments: 0,
+    materials: {}, hourglasses: 1, battlePassXp: 0,
+    label: '1 Ampulheta Astral (ovo -12h) + 10 cristais',
+  },
+  {
+    day: 5, title: 'A oficina',
+    story: 'Ferreiro, Alquimista e Caçador preparam a chegada do filhote.',
+    coins: 500, crystals: 0, essence: 0, fragments: 0,
+    materials: { minerio_sombrio: 8, erva_lunar: 8, couro_dragao: 8 },
+    hourglasses: 0, battlePassXp: 0,
+    label: '500 ouro + 8 de cada material de profissão',
+  },
+  {
+    day: 6, title: 'Os contratos',
+    story: 'As cidades reconhecem o guardião: o Objetivo do dia rende mais.',
+    coins: 0, crystals: 15, essence: 40, fragments: 1,
+    materials: {}, hourglasses: 0, battlePassXp: 100,
+    label: '15 cristais + 40 essência + 1 fragmento + 100 XP do Passe',
+  },
+  {
+    day: 7, title: 'O Primeiro Sopro',
+    story: 'A casca racha. O primeiro sopro é seu, Guardião.',
+    coins: 1000, crystals: 25, essence: 0, fragments: 0,
+    materials: {}, hourglasses: 2, battlePassXp: 0,
+    titleId: LOGIN_CALENDAR_TITLE_ID,
+    label: 'Título Guardião do Primeiro Sopro + 1.000 ouro + 25 cristais + 2 Ampulhetas',
+  },
+];
+
+export function loginCalendarRewardForDay(day: number): LoginCalendarReward | null {
+  return LOGIN_CALENDAR_REWARDS.find((r) => r.day === day) ?? null;
+}
+
+export function normalizeLoginCalendarState(raw: unknown): {
+  claimedDays: number;
+  lastClaimDate: string | null;
+} {
+  if (!raw || typeof raw !== 'object') return { claimedDays: 0, lastClaimDate: null };
+  const data = raw as { claimedDays?: unknown; lastClaimDate?: unknown };
+  const claimedDays = Math.max(
+    0,
+    Math.min(7, Math.floor(Number(data.claimedDays) || 0))
+  );
+  const lastClaimDate =
+    typeof data.lastClaimDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(data.lastClaimDate)
+      ? data.lastClaimDate
+      : null;
+  return { claimedDays, lastClaimDate };
+}
+
+export interface LoginCalendarStatus {
+  claimedDays: number;
+  /** Próximo dia a resgatar (1..7) ou null se completou. */
+  nextDay: number | null;
+  /** Pode resgatar hoje? Um resgate por dia jogado, sem exigir sequência. */
+  canClaimToday: boolean;
+  completed: boolean;
+  rewards: LoginCalendarReward[];
+}
+
+export function buildLoginCalendar(
+  profile: PlayerProfile,
+  nowMs: number = Date.now()
+): LoginCalendarStatus {
+  const dateKey = getLocalDateKey(new Date(nowMs));
+  const state = normalizeLoginCalendarState(profile.dailyObjective?.loginCalendar);
+  const completed = state.claimedDays >= 7;
+  return {
+    claimedDays: state.claimedDays,
+    nextDay: completed ? null : state.claimedDays + 1,
+    canClaimToday: !completed && state.lastClaimDate !== dateKey,
+    completed,
+    rewards: LOGIN_CALENDAR_REWARDS,
+  };
+}
+
+/**
+ * Aplica no perfil a parte NÃO-monetária do prêmio (materiais de
+ * profissão no espelho, Ampulheta na mochila, XP do Passe e título) e
+ * marca o dia como resgatado. Ouro/cristais/essência/fragmentos vêm do
+ * servidor (carteira autoritativa), como nos marcos do Objetivo do dia.
+ * Se o servidor já concedeu materiais/Ampulheta, o chamador passa
+ * serverGranted para não duplicar.
+ */
+export function applyLoginCalendarClaim(
+  profile: PlayerProfile,
+  day: number,
+  nowMs: number = Date.now(),
+  serverGranted: { materials?: boolean; hourglasses?: boolean } = {}
+): PlayerProfile {
+  const reward = loginCalendarRewardForDay(day);
+  const status = buildLoginCalendar(profile, nowMs);
+  if (!reward || status.nextDay !== day || !status.canClaimToday) return profile;
+  const dateKey = getLocalDateKey(new Date(nowMs));
+  const daily = normalizeDailyObjectiveState(profile.dailyObjective, nowMs, dateKey);
+
+  let next: PlayerProfile = {
+    ...profile,
+    dailyObjective: {
+      ...daily,
+      loginCalendar: { claimedDays: day, lastClaimDate: dateKey },
+    },
+  };
+
+  if (!serverGranted.materials && Object.keys(reward.materials).length > 0) {
+    const professions = normalizeProfessionState(next.professions);
+    const materials = { ...professions.materials };
+    for (const [id, qty] of Object.entries(reward.materials)) {
+      materials[id] = (materials[id] ?? 0) + qty;
+    }
+    next = { ...next, professions: { ...professions, materials } };
+  }
+
+  if (!serverGranted.hourglasses && reward.hourglasses > 0 && next.economy) {
+    const bag = { ...next.economy.bag };
+    bag[DRAGON_ACCELERATOR_ITEM_ID] =
+      (bag[DRAGON_ACCELERATOR_ITEM_ID] ?? 0) + reward.hourglasses;
+    next = { ...next, economy: { ...next.economy, bag } };
+  }
+
+  if (reward.battlePassXp > 0) {
+    const bp = grantBattlePassXp(next.battlePass, reward.battlePassXp);
+    next = { ...next, battlePass: bp.state };
+  }
+
+  if (reward.titleId) {
+    next = grantCosmetics(next, { titleId: reward.titleId });
+    next = { ...next, equippedTitleId: reward.titleId };
+  }
+  return next;
 }
 
 export interface DailyObjective {
