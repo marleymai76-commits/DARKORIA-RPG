@@ -18,17 +18,52 @@ interface BgmThemeSpec {
   leadWave: OscillatorType;
   filterCutoff: number;
   drumIntensity: number; // 0..1
+  /** Acorde do coro por compasso (Hz), só na trilha orquestral do lobby. */
+  choirChords?: number[][];
+  /** Ostinato de cordas tensas: semitons sobre a raiz do compasso. */
+  stringOstinato?: number[];
+  /** Passos (colcheias 0-7) dos tambores de guerra. */
+  warDrumSteps?: number[];
 }
 
+/**
+ * Trilha oficial do lobby — composição original do DARKORIA, feita para o
+ * jogo (sem sample nem melodia de terceiros): orquestral sombria, coro,
+ * cordas tensas em ostinato e tambores de guerra, em loop de 8 compassos.
+ * Toca 100% procedural no WebAudio: nenhum arquivo para baixar, leve no
+ * celular fraco, e obedece ao botão de som/volume (bgmEnabled/bgmVolume).
+ */
+export const LOBBY_MUSIC = {
+  title: 'O Despertar dos Cinco Dragões',
+  original: true,
+  layers: ['coro sombrio', 'cordas tensas', 'tambores de guerra', 'metais graves', 'baixo orquestral'],
+  bars: 8,
+  bpm: 88,
+} as const;
+
 const BGM_THEMES: Record<BgmTrackId, BgmThemeSpec> = {
+  // Lobby: "O Despertar dos Cinco Dragões" — original, orquestral sombria.
+  // Ré menor: Dm · Dm · Bb · A · Gm · Dm · Eb · A (8 compassos em loop).
   menu: {
-    bpm: 72,
-    bassNotes: [73.42, 65.41, 58.27, 65.41], // D2, C2, Bb1, C2 (Dorian dark fantasy)
-    arpNotes: [293.66, 349.23, 440, 523.25, 440, 349.23, 329.63, 293.66],
-    padWave: 'triangle',
-    leadWave: 'sine',
-    filterCutoff: 980,
-    drumIntensity: 0.22,
+    bpm: 88,
+    bassNotes: [73.42, 73.42, 58.27, 55, 49, 73.42, 77.78, 55],
+    arpNotes: [293.66, 349.23, 440, 587.33, 440, 349.23, 329.63, 277.18],
+    padWave: 'sawtooth',
+    leadWave: 'sawtooth',
+    filterCutoff: 1500,
+    drumIntensity: 0.85,
+    choirChords: [
+      [146.83, 174.61, 220], // Dm
+      [146.83, 174.61, 261.63], // Dm(add9 de tensão)
+      [116.54, 146.83, 174.61], // Bb
+      [110, 138.59, 164.81], // A (dominante, puxa de volta)
+      [98, 116.54, 146.83], // Gm
+      [146.83, 174.61, 220], // Dm
+      [77.78, 116.54, 155.56], // Eb
+      [110, 138.59, 220], // A
+    ],
+    stringOstinato: [0, 0, 12, 0, 10, 0, 12, 15, 0, 0, 12, 0, 10, 12, 10, 7],
+    warDrumSteps: [0, 3, 6],
   },
   forest: {
     bpm: 92,
@@ -148,7 +183,9 @@ class DarkoriaAudioEngine {
     this.syncBgmGain();
     if (!this.bgmEnabled || this.bgmVolume <= 0.01) {
       this.pauseBgmScheduler();
-    } else if (this.desiredTrack && !this.bgmTimer && this.ctx && this.ctx.state === 'running') {
+    } else if (this.desiredTrack && !this.bgmTimer && this.ctx) {
+      // Religar pelo botão de som também acorda o contexto suspenso.
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       this.startBgmScheduler(this.desiredTrack);
     }
   }
@@ -274,6 +311,41 @@ class DarkoriaAudioEngine {
       const barIdx = Math.floor(this.bgmStep / 8) % spec.bassNotes.length;
       const bassHz = spec.bassNotes[barIdx];
 
+      // Lobby orquestral: coro + cordas tensas + tambores de guerra.
+      if (track === 'menu' && spec.choirChords && spec.stringOstinato && spec.warDrumSteps) {
+        const barDur = stepDur * 8;
+        if (stepInBar === 0) {
+          // Baixo orquestral + metais graves (raiz e quinta, ataque lento)
+          this.scheduleBgmVoice(bassHz, barDur * 0.98, 'sawtooth', 0.34, now, 0.35);
+          this.scheduleBgmVoice(bassHz * 2, barDur * 0.98, 'sawtooth', 0.16, now, 0.5);
+          this.scheduleBgmVoice(bassHz * 3, barDur * 0.9, 'triangle', 0.1, now, 0.6);
+          // Coro sombrio: acorde inteiro respirando o compasso
+          for (const hz of spec.choirChords[barIdx]) {
+            this.scheduleChoirVoice(hz * 2, barDur * 1.02, 0.085, now);
+          }
+          // Rulo de guerra na virada do loop (último compasso)
+          if (barIdx === spec.bassNotes.length - 1) {
+            for (let i = 0; i < 6; i += 1) {
+              this.scheduleBgmDrum(now + i * stepDur * 0.5, 190 - i * 12, 90, 0.09, 0.1 + i * 0.025);
+            }
+          }
+        }
+        // Cordas tensas: ostinato em semicolcheias sobre a raiz
+        for (let sub = 0; sub < 2; sub += 1) {
+          const semis = spec.stringOstinato[stepInBar * 2 + sub];
+          const hz = bassHz * 4 * Math.pow(2, semis / 12);
+          this.scheduleBgmVoice(hz, stepDur * 0.52, 'sawtooth', sub === 0 ? 0.055 : 0.04, now + sub * stepDur * 0.5, 0.012);
+        }
+        // Tambores de guerra
+        if (spec.warDrumSteps.includes(stepInBar)) {
+          this.scheduleBgmDrum(now, 128, 44, 0.24, stepInBar === 0 ? 0.5 : 0.36);
+          this.scheduleBgmDrum(now + 0.012, 260, 130, 0.08, 0.12);
+        }
+        if (stepInBar === 7) this.scheduleBgmDrum(now, 210, 110, 0.1, 0.14);
+        this.bgmStep += 1;
+        return;
+      }
+
       // 1. Atmospheric Dark-Fantasy Pad / Bass Drone on downbeat of each bar
       if (stepInBar === 0) {
         this.scheduleBgmVoice(bassHz, stepDur * 7.8, spec.padWave, 0.42, now);
@@ -319,7 +391,8 @@ class DarkoriaAudioEngine {
     duration: number,
     type: OscillatorType,
     level: number,
-    startTime: number
+    startTime: number,
+    attack = 0.08
   ): void {
     if (!this.ctx || !this.bgmFilter) return;
     const osc = this.ctx.createOscillator();
@@ -328,13 +401,47 @@ class DarkoriaAudioEngine {
     osc.frequency.setValueAtTime(Math.max(38, freq), startTime);
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(level, startTime + Math.min(0.08, duration * 0.25));
+    gain.gain.linearRampToValueAtTime(level, startTime + Math.min(attack, duration * 0.6));
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
     gain.connect(this.bgmFilter);
     osc.start(startTime);
     osc.stop(startTime + duration + 0.03);
+  }
+
+  /** Voz de coro: par desafinado com vibrato e filtro de formante ("ah" escuro). */
+  private scheduleChoirVoice(freq: number, duration: number, level: number, startTime: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(level, startTime + Math.min(0.9, duration * 0.35));
+    gain.gain.setValueAtTime(level, startTime + Math.max(0.9, duration * 0.7));
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    const formant = this.ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.value = Math.min(1100, Math.max(420, freq * 2.2));
+    formant.Q.value = 0.9;
+    formant.connect(gain);
+    gain.connect(this.bgmFilter);
+    for (const detune of [-7, 6]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, startTime);
+      osc.detune.setValueAtTime(detune, startTime);
+      const vibrato = this.ctx.createOscillator();
+      vibrato.frequency.value = 4.6;
+      const vibratoGain = this.ctx.createGain();
+      vibratoGain.gain.setValueAtTime(0, startTime);
+      vibratoGain.gain.linearRampToValueAtTime(5, startTime + Math.min(1.2, duration * 0.5));
+      vibrato.connect(vibratoGain);
+      vibratoGain.connect(osc.detune);
+      osc.connect(formant);
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.05);
+      vibrato.start(startTime);
+      vibrato.stop(startTime + duration + 0.05);
+    }
   }
 
   private scheduleBgmDrum(
