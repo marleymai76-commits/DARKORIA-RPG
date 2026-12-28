@@ -223,7 +223,7 @@ export function mergeProfileAchievements(
     // Identidade e ajustes do aparelho atual.
     playerId: base.playerId ?? incoming.playerId,
     playerName: base.playerName ?? incoming.playerName,
-    settings: { ...(incoming.settings ?? {}), ...(base.settings ?? {}) } as PlayerProfile['settings'],
+    settings: { ...(incoming.settings ?? {}), ...(base.settings ?? {}) } as unknown as PlayerProfile['settings'],
     selectedHeroId: base.selectedHeroId ?? incoming.selectedHeroId,
     selectedMapId: base.selectedMapId ?? incoming.selectedMapId,
     // Nível e XP nunca voltam.
@@ -241,10 +241,10 @@ export function mergeProfileAchievements(
     unlockedZaaps: unionStrings(base.unlockedZaaps, incoming.unlockedZaaps),
     discoveredMaps: unionStrings(base.discoveredMaps, incoming.discoveredMaps),
     claimedAchievements: unionStrings(base.claimedAchievements, incoming.claimedAchievements),
-    heroLevels: maxRecord(base.heroLevels, incoming.heroLevels) as PlayerProfile['heroLevels'],
-    heroXp: maxRecord(base.heroXp, incoming.heroXp) as PlayerProfile['heroXp'],
-    skillTrees: skillTrees as PlayerProfile['skillTrees'],
-    stats: maxRecord(base.stats, incoming.stats) as PlayerProfile['stats'],
+    heroLevels: maxRecord(base.heroLevels, incoming.heroLevels) as unknown as PlayerProfile['heroLevels'],
+    heroXp: maxRecord(base.heroXp, incoming.heroXp) as unknown as PlayerProfile['heroXp'],
+    skillTrees: skillTrees as unknown as PlayerProfile['skillTrees'],
+    stats: maxRecord(base.stats, incoming.stats) as unknown as PlayerProfile['stats'],
     campaign: {
       ...baseCampaign,
       ...incCampaign,
@@ -292,7 +292,7 @@ export function mergeProfileAchievements(
         baseCampaign.ruptureArcStagesClaimed,
         incCampaign.ruptureArcStagesClaimed
       ),
-    } as PlayerProfile['campaign'],
+    } as unknown as PlayerProfile['campaign'],
     economy: {
       ...baseEco,
       ...incEco,
@@ -300,16 +300,16 @@ export function mergeProfileAchievements(
       unlockedRecipes: unionStrings(baseEco.unlockedRecipes, incEco.unlockedRecipes),
       maxEquipmentSlots: maxNum(baseEco.maxEquipmentSlots, incEco.maxEquipmentSlots),
       dailyRewardStreak: maxNum(baseEco.dailyRewardStreak, incEco.dailyRewardStreak),
-    } as PlayerProfile['economy'],
+    } as unknown as PlayerProfile['economy'],
     battlePass: mergeBattlePass(
       (base.battlePass ?? {}) as AnyRecord,
       (incoming.battlePass ?? {}) as AnyRecord
-    ) as PlayerProfile['battlePass'],
+    ) as unknown as PlayerProfile['battlePass'],
     skins: mergeSkinCollections(base.skins, incoming.skins),
     professions: mergeProfessions(
       (base.professions ?? {}) as AnyRecord,
       (incoming.professions ?? {}) as AnyRecord
-    ) as PlayerProfile['professions'],
+    ) as unknown as PlayerProfile['professions'],
     worldExploration: {
       ...baseWorld,
       ...incWorld,
@@ -324,7 +324,7 @@ export function mergeProfileAchievements(
         baseWorld.dynamicEventsCompleted,
         incWorld.dynamicEventsCompleted
       ),
-    } as PlayerProfile['worldExploration'],
+    } as unknown as PlayerProfile['worldExploration'],
     season2: {
       ...baseS2,
       ...incS2,
@@ -342,14 +342,14 @@ export function mergeProfileAchievements(
       unlockedDungeons: unionStrings(baseS2.unlockedDungeons, incS2.unlockedDungeons),
       season1CompletedAt: baseS2.season1CompletedAt ?? incS2.season1CompletedAt ?? null,
       season2Unlocked: Boolean(baseS2.season2Unlocked || incS2.season2Unlocked),
-    } as PlayerProfile['season2'],
+    } as unknown as PlayerProfile['season2'],
     explorationJournal: {
       knownNpcIds: unionStrings(baseJournal.knownNpcIds, incJournal.knownNpcIds),
       claimedMilestones: unionStrings(
         baseJournal.claimedMilestones,
         incJournal.claimedMilestones
       ),
-    } as PlayerProfile['explorationJournal'],
+    } as unknown as PlayerProfile['explorationJournal'],
     premiumEconomy: {
       ...basePremium,
       ...incPremium,
@@ -381,6 +381,6 @@ export function mergeProfileAchievements(
       autoOrganizeUnlocked: Boolean(
         basePremium.autoOrganizeUnlocked || incPremium.autoOrganizeUnlocked
       ),
-    } as PlayerProfile['premiumEconomy'],
+    } as unknown as PlayerProfile['premiumEconomy'],
   };
 }
