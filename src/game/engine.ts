@@ -4174,8 +4174,10 @@ export class DarkoriaEngine {
       const dist = Math.hypot(dx, dy);
       if (dist > range + e.radius || dist < 1) continue;
       if ((dx * Math.cos(dir) + dy * Math.sin(dir)) / dist < coneCos) continue;
-      this.applyDragonBreathStatus(e, comp.dragonId, dragonStats.elementalPower);
       this.damageEnemy(e, damage, true, Math.cos(dir) * 210, Math.sin(dir) * 210, true);
+      // Efeito depois do dano: a reação elemental do golpe não consome
+      // o efeito que o próprio sopro acabou de aplicar.
+      this.applyDragonBreathStatus(e, comp.dragonId, dragonStats.elementalPower);
     }
   }
 

@@ -101,24 +101,7 @@ describe('Sopro do dragão — montado, voando e acompanhando', () => {
       // Animação de sopro ativa (fogo visual no modelo)
       expect(engine.companion!.skillAnimTimer).toBeGreaterThan(0);
       // Efeito da raça
-      if (dragonId === 'ignar' && !(foe.burnTimer > 0)) {
-        throw new Error(
-          'DIAG ' +
-            JSON.stringify({
-              phase: engine.companion?.mountPhase,
-              cooldown: engine.companion?.mountAttackCooldown,
-              projectiles: engine.projectiles.length,
-              enemies: engine.enemies.length,
-              foeInEnemies: engine.enemies.includes(foe),
-              foeDx: Math.round(foe.x - engine.player.x),
-              foeDy: Math.round(foe.y - engine.player.y),
-              facing: engine.companion?.facingAngle,
-              pending: Boolean(engine.pendingLevelUpChoices?.length),
-              paused: engine.isPaused,
-              hp: foe.hp,
-            })
-        );
-      }
+      if (dragonId === 'ignar') expect(foe.burnTimer).toBeGreaterThan(0);
       if (dragonId === 'glacius') expect(foe.slowTimer).toBeGreaterThan(0);
       if (dragonId === 'sylvara') expect(foe.poisonTimer).toBeGreaterThan(0);
       if (dragonId === 'noxar') expect(foe.noxMarked).toBe(true);
