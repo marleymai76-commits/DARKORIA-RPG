@@ -48,25 +48,25 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/82 p-2 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Oficina de Forja do Ferreiro Torin"
     >
       <div
-        className="w-full max-w-[780px] max-h-[92dvh] flex flex-col rounded-xl border border-orange-500/45 bg-[#0c0d14] text-zinc-100 shadow-2xl overflow-hidden"
+        className="w-full max-w-[780px] max-h-[92dvh] flex flex-col rounded-xl border border-orange-500/45 bg-[#201D30] text-zinc-100 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-orange-500/25 bg-[#16131c] shrink-0">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-orange-500/25 bg-[#2C2739] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Hammer className="w-5 h-5 text-orange-400 shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-orange-200 truncate">
                 Ferreiro Torin · Oficina da Bastilha [0, 0]
               </h2>
-              <p className="text-[11px] text-zinc-400 truncate">
+              <p className="text-xs text-zinc-300 truncate">
                 Use os materiais coletados no mundo aberto para forjar equipamentos reais.
               </p>
             </div>
@@ -82,7 +82,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
         </div>
 
         {/* Material & Coins Summary Bar */}
-        <div className="px-4 py-2.5 border-b border-zinc-800 bg-[#11131d] flex flex-wrap items-center gap-2.5 text-xs shrink-0">
+        <div className="px-4 py-2.5 border-b border-zinc-800 bg-[#232035] flex flex-wrap items-center gap-2.5 text-xs shrink-0">
           <span className="inline-flex items-center gap-1.5 font-mono font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-lg">
             <Coins className="w-3.5 h-3.5" />
             {profile.coins.toLocaleString('pt-BR')}
@@ -124,7 +124,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
             return (
               <div
                 key={recipe.id}
-                className="rounded-xl border border-zinc-800 bg-[#121520] p-3 flex flex-col justify-between gap-2.5"
+                className="rounded-xl border border-zinc-700/70 bg-[#2E2A44] p-3 flex flex-col justify-between gap-2.5"
               >
                 <div>
                   <div className="flex items-start gap-2.5">
@@ -134,7 +134,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
                       category={recipe.category === 'weapon' ? 'weapons' : 'armor'}
                       rarity={recipe.rarity}
                       size="sm"
-                      className="shrink-0"
+                      className="shrink-0 !h-[76px] !w-[76px]"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
@@ -158,7 +158,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
                           {recipe.rarity}
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400 mt-1 leading-snug line-clamp-2">
+                      <p className="text-xs text-zinc-300 mt-1 leading-snug line-clamp-2">
                         {recipe.description}
                       </p>
                     </div>
@@ -239,7 +239,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
                   className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     canCraft
                       ? 'bg-orange-600 hover:bg-orange-500 text-white'
-                      : 'bg-zinc-900 border border-zinc-800 text-zinc-500 cursor-not-allowed'
+                      : 'bg-zinc-900 border border-zinc-800 text-zinc-400 cursor-not-allowed'
                   }`}
                 >
                   <Hammer className="w-3.5 h-3.5" />

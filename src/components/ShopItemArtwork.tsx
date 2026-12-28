@@ -35,57 +35,57 @@ const RARITY_PALETTE: Record<
   { bgTop: string; bgMid: string; bgBot: string; primary: string; secondary: string; glow: string }
 > = {
   comum: {
-    bgTop: '#1c1b22',
-    bgMid: '#13121a',
-    bgBot: '#0a090f',
+    bgTop: '#3a3847',
+    bgMid: '#2b2938',
+    bgBot: '#1d1b28',
     primary: '#a1a1aa',
     secondary: '#e4e4e7',
     glow: 'rgba(161,161,170,0.22)',
   },
   incomum: {
-    bgTop: '#0d261c',
-    bgMid: '#0c1a16',
-    bgBot: '#070e0d',
+    bgTop: '#1d4a38',
+    bgMid: '#17382c',
+    bgBot: '#10261f',
     primary: '#34d399',
     secondary: '#a7f3d0',
     glow: 'rgba(52,211,153,0.34)',
   },
   raro: {
-    bgTop: '#0d2038',
-    bgMid: '#0c1628',
-    bgBot: '#070b16',
+    bgTop: '#1e4066',
+    bgMid: '#18304e',
+    bgBot: '#102138',
     primary: '#38bdf8',
     secondary: '#bae6fd',
     glow: 'rgba(56,189,248,0.40)',
   },
   epico: {
-    bgTop: '#2a1242',
-    bgMid: '#1a0c2c',
-    bgBot: '#0c0716',
+    bgTop: '#4a2472',
+    bgMid: '#381b58',
+    bgBot: '#26123e',
     primary: '#c084fc',
     secondary: '#f3e8ff',
     glow: 'rgba(192,132,252,0.46)',
   },
   lendario: {
-    bgTop: '#331d07',
-    bgMid: '#211309',
-    bgBot: '#100a06',
+    bgTop: '#5c3810',
+    bgMid: '#472b0e',
+    bgBot: '#2e1c0a',
     primary: '#f59e0b',
     secondary: '#fde68a',
     glow: 'rgba(245,158,11,0.50)',
   },
   mitico: {
-    bgTop: '#3a0b1d',
-    bgMid: '#240815',
-    bgBot: '#11040c',
+    bgTop: '#641631',
+    bgMid: '#4d1026',
+    bgBot: '#340b1a',
     primary: '#fb7185',
     secondary: '#fecdd3',
     glow: 'rgba(251,113,133,0.52)',
   },
   ancestral: {
-    bgTop: '#2a2006',
-    bgMid: '#191206',
-    bgBot: '#0d0904',
+    bgTop: '#4d3d0e',
+    bgMid: '#3a2d0c',
+    bgBot: '#271e08',
     primary: '#facc15',
     secondary: '#fef9c3',
     glow: 'rgba(250,204,21,0.55)',
@@ -497,18 +497,21 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-white/10 ${sizeClass} ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-white/25 ${sizeClass} ${className}`}
       style={{
         background: `radial-gradient(circle at 50% 44%, ${pal.glow} 0%, ${pal.bgTop} 46%, ${pal.bgBot} 100%)`,
       }}
     >
       {paintedKind ? (
+        <>
+        <div aria-hidden className="absolute inset-0" style={{ background: `radial-gradient(circle at 50% 46%, ${pal.secondary}38 0%, transparent 68%)` }} />
         <img
           src={REWARD_ART[paintedKind]}
           alt={effectiveName}
           draggable={false}
-          className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] select-none"
+          className="relative w-full h-full object-contain brightness-[1.22] saturate-[1.12] drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] select-none"
         />
+        </>
       ) : (
       <svg
         viewBox="0 0 120 120"
@@ -576,7 +579,7 @@ export const EmptySlotSilhouette: React.FC<{ slot: EquipmentSlot; className?: st
   const gradId = `empty_slot_${slot}`;
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-dashed border-purple-500/30 bg-[#120E1E]/80 flex items-center justify-center ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-dashed border-purple-500/30 bg-[#2a2440]/85 flex items-center justify-center ${className}`}
     >
       <svg
         viewBox="0 0 120 120"

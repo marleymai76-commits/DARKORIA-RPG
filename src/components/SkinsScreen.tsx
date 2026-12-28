@@ -62,8 +62,8 @@ export function SkinsScreen({
   );
 
   return (
-    <div className="min-h-dvh w-full bg-[#09070F] text-slate-100 flex flex-col">
-      <header className="border-b border-purple-500/30 bg-gradient-to-b from-[#1A1128] to-[#0D0A16] px-4 sm:px-6 py-4">
+    <div className="min-h-dvh w-full bg-[#1B1729] text-slate-100 flex flex-col">
+      <header className="border-b border-purple-500/30 bg-gradient-to-b from-[#1A1128] to-[#201B31] px-4 sm:px-6 py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -115,7 +115,7 @@ export function SkinsScreen({
           </div>
         )}
 
-        <section className="rounded-2xl border border-purple-500/25 bg-[#120D1F] p-4 text-xs sm:text-sm text-slate-300 leading-relaxed space-y-1.5">
+        <section className="rounded-2xl border border-purple-500/25 bg-[#262038] p-4 text-xs sm:text-sm text-slate-300 leading-relaxed space-y-1.5">
           <p>
             <strong className="text-amber-200">Como ganhar jogando:</strong>{' '}
             some <strong>100 pontos</strong> nos contratos do Objetivo do dia
@@ -138,7 +138,7 @@ export function SkinsScreen({
             className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold cursor-pointer ${
               heroFilter === 'all'
                 ? 'bg-amber-500/20 border-amber-400/70 text-amber-100'
-                : 'bg-[#161124] border-purple-500/30 text-slate-300'
+                : 'bg-[#2E2749] border-purple-500/30 text-slate-300'
             }`}
           >
             Todos
@@ -151,7 +151,7 @@ export function SkinsScreen({
               className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold cursor-pointer ${
                 heroFilter === hero.id
                   ? 'bg-amber-500/20 border-amber-400/70 text-amber-100'
-                  : 'bg-[#161124] border-purple-500/30 text-slate-300'
+                  : 'bg-[#2E2749] border-purple-500/30 text-slate-300'
               }`}
             >
               {hero.name}
@@ -170,8 +170,8 @@ export function SkinsScreen({
                 key={skin.id}
                 className={`rounded-2xl border p-4 space-y-3 ${
                   equipped
-                    ? 'border-amber-400/80 bg-gradient-to-br from-amber-500/15 to-[#120D1F]'
-                    : 'border-purple-500/25 bg-[#120D1F]'
+                    ? 'border-amber-400/80 bg-gradient-to-br from-amber-500/15 to-[#262038]'
+                    : 'border-purple-500/25 bg-[#262038]'
                 } ${owned ? '' : 'opacity-90'}`}
               >
                 {skinArtFor(skin.id) && (
@@ -276,8 +276,8 @@ export function SkinsScreen({
                   key={skin.id}
                   className={`rounded-2xl border p-4 space-y-3 ${
                     equipped
-                      ? 'border-amber-400/80 bg-gradient-to-br from-amber-500/15 to-[#120D1F]'
-                      : 'border-purple-500/25 bg-[#120D1F]'
+                      ? 'border-amber-400/80 bg-gradient-to-br from-amber-500/15 to-[#262038]'
+                      : 'border-purple-500/25 bg-[#262038]'
                   }`}
                 >
                   {skinArtFor(skin.id) ? (
@@ -361,7 +361,7 @@ export function SkinsScreen({
             return (
               <div
                 key={emote.id}
-                className="rounded-2xl border border-purple-500/25 bg-[#120D1F] p-4 flex flex-wrap items-center gap-3"
+                className="rounded-2xl border border-purple-500/25 bg-[#262038] p-4 flex flex-wrap items-center gap-3"
               >
                 <span className="text-3xl" aria-hidden="true">
                   {emote.symbol}

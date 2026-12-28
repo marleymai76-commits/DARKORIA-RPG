@@ -52,8 +52,8 @@ export function MissionsScreen({
   const [busyObjective, setBusyObjective] = useState<string | null>(null);
 
   return (
-    <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
-      <header className="border-b border-purple-500/20 bg-[#0D0A16] px-4 sm:px-6 py-3.5">
+    <div className="min-h-dvh w-full bg-[#1B1729] text-slate-100 flex flex-col">
+      <header className="border-b border-purple-500/20 bg-[#201B31] px-4 sm:px-6 py-3.5">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -62,7 +62,7 @@ export function MissionsScreen({
                 audioEngine.playUiClick();
                 onBack();
               }}
-              className="min-w-[42px] min-h-[42px] rounded-xl bg-[#181326] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/50 cursor-pointer"
+              className="min-w-[42px] min-h-[42px] rounded-xl bg-[#322B50] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/50 cursor-pointer"
               aria-label="Voltar ao menu"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -88,7 +88,7 @@ export function MissionsScreen({
                 audioEngine.playUiClick();
                 onOpenFreeDiamonds?.();
               }}
-              className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 flex items-center gap-1.5 font-mono-num font-bold text-sky-200 cursor-pointer"
+              className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#2E2749] border border-sky-500/35 hover:border-sky-400 flex items-center gap-1.5 font-mono-num font-bold text-sky-200 cursor-pointer"
               title="Ver Metas e Diamantes Gratuitos"
             >
               <RewardArt kind="cristal" className="w-6 h-6" />
@@ -100,7 +100,7 @@ export function MissionsScreen({
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-4">
         {/* Calendário de login de 7 dias — O Despertar do Ovo */}
-        <section className="rounded-2xl border border-orange-400/50 bg-gradient-to-b from-[#211227] to-[#120F1D] p-4 sm:p-5 space-y-3.5">
+        <section className="rounded-2xl border border-orange-400/50 bg-gradient-to-b from-[#211227] to-[#262038] p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-orange-100 flex items-center gap-2">
               <Calendar className="w-5 h-5 text-orange-400" />
@@ -187,7 +187,7 @@ export function MissionsScreen({
         </section>
 
         {/* Objetivo do dia — Fase 1 da estratégia */}
-        <section className="rounded-2xl border border-amber-400/50 bg-gradient-to-b from-[#1B142E] to-[#120F1D] p-4 sm:p-5 space-y-3.5">
+        <section className="rounded-2xl border border-amber-400/50 bg-gradient-to-b from-[#1B142E] to-[#262038] p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-amber-100 flex items-center gap-2">
               <ScrollText className="w-5 h-5 text-amber-400" />
@@ -352,7 +352,7 @@ export function MissionsScreen({
             className={`min-h-[44px] px-4 rounded-xl border text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
               tab === 'daily'
                 ? 'bg-amber-500/18 border-amber-400 text-amber-100'
-                : 'bg-[#120F1D] border-purple-500/25 text-slate-300 hover:border-purple-400/50'
+                : 'bg-[#262038] border-purple-500/25 text-slate-300 hover:border-purple-400/50'
             }`}
           >
             <Flame className="w-4 h-4 text-amber-400 shrink-0" />
@@ -373,7 +373,7 @@ export function MissionsScreen({
             className={`min-h-[44px] px-4 rounded-xl border text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
               tab === 'weekly'
                 ? 'bg-purple-500/22 border-purple-400 text-purple-100'
-                : 'bg-[#120F1D] border-purple-500/25 text-slate-300 hover:border-purple-400/50'
+                : 'bg-[#262038] border-purple-500/25 text-slate-300 hover:border-purple-400/50'
             }`}
           >
             <Calendar className="w-4 h-4 text-purple-300 shrink-0" />
@@ -407,7 +407,7 @@ export function MissionsScreen({
           )}
         </div>
 
-        <section className="rounded-2xl border border-purple-500/30 bg-[#120F1D] p-4 text-sm text-slate-300 space-y-1.5">
+        <section className="rounded-2xl border border-purple-500/30 bg-[#262038] p-4 text-sm text-slate-300 space-y-1.5">
           <h2 className="font-display text-base font-bold text-amber-100">
             Como evoluir em Darkoria
           </h2>
@@ -448,7 +448,7 @@ export function MissionsScreen({
                 className={`rounded-2xl p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                   ready
                     ? 'bg-[#1A152C] border-amber-400/70'
-                    : 'bg-[#120F1D] border-purple-500/20'
+                    : 'bg-[#262038] border-purple-500/20'
                 }`}
               >
                 <div className="flex-1 min-w-0">

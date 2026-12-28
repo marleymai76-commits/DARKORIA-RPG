@@ -194,8 +194,8 @@ export function InventoryScreen({
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#09080E] text-slate-100 flex flex-col">
-      <header className="border-b border-purple-500/20 bg-[#0D0A16] px-4 sm:px-6 py-3.5">
+    <div className="min-h-dvh w-full bg-[#1B1729] text-slate-100 flex flex-col">
+      <header className="border-b border-purple-500/20 bg-[#201B31] px-4 sm:px-6 py-3.5">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -204,7 +204,7 @@ export function InventoryScreen({
                 audioEngine.playUiClick();
                 onBack();
               }}
-              className="min-w-[42px] min-h-[42px] rounded-xl bg-[#181326] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/50 cursor-pointer"
+              className="min-w-[42px] min-h-[42px] rounded-xl bg-[#322B50] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/50 cursor-pointer"
               aria-label="Voltar ao menu"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -231,7 +231,7 @@ export function InventoryScreen({
                 onOpenDiamondMarket?.('pacotes');
               }}
               title="Abrir Loja de Cristais"
-              className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200 px-2.5 py-1 rounded-lg bg-[#140F24] border border-sky-500/35 hover:border-sky-400 cursor-pointer"
+              className="flex items-center gap-1.5 font-mono-num font-bold text-sky-200 px-2.5 py-1 rounded-lg bg-[#2A2342] border border-sky-500/35 hover:border-sky-400 cursor-pointer"
             >
               <Gem className="w-4 h-4 text-sky-400" />
               <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
@@ -243,7 +243,7 @@ export function InventoryScreen({
       <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: 6-Slot Equipped Loadout & Effective Stats */}
         <section className="lg:col-span-4 space-y-5">
-          <div className="bg-[#120F1D] border border-purple-500/25 rounded-2xl p-4 sm:p-5">
+          <div className="bg-[#262038] border border-purple-500/25 rounded-2xl p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2 mb-3.5">
               <div>
                 <h2 className="font-display text-base font-bold text-amber-200">
@@ -292,7 +292,7 @@ export function InventoryScreen({
                       eqStyle ? `${eqStyle.frameClass} ${eqStyle.glowClass}` : 'bg-purple-500/20'
                     } ${isSelectedSlot ? 'ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.35)]' : ''}`}
                   >
-                    <div className="h-full rounded-[11px] bg-[#181326] p-2.5 flex flex-col justify-between gap-1.5 min-h-[104px]">
+                    <div className="h-full rounded-[11px] bg-[#322B50] p-2.5 flex flex-col justify-between gap-1.5 min-h-[104px]">
                       <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
                         <span className="flex items-center gap-1 font-semibold truncate">
                           <SlotIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -366,7 +366,7 @@ export function InventoryScreen({
             </div>
           </div>
 
-          <div className="bg-[#120F1D] border border-purple-500/25 rounded-2xl p-5">
+          <div className="bg-[#262038] border border-purple-500/25 rounded-2xl p-5">
             <h3 className="font-display text-sm font-bold text-amber-200 mb-3">
               Atributos Combinados
             </h3>
@@ -410,25 +410,25 @@ export function InventoryScreen({
             </div>
 
             <div className="mt-4 pt-3 border-t border-white/10 grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+              <div className="rounded-lg bg-[#30294D] px-2.5 py-1.5 flex items-center justify-between">
                 <span className="text-slate-400">Poder Elem.</span>
                 <span className="font-mono-num font-bold text-purple-300">
                   +{Math.round(passives.elementalDamagePct * 100)}%
                 </span>
               </div>
-              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+              <div className="rounded-lg bg-[#30294D] px-2.5 py-1.5 flex items-center justify-between">
                 <span className="text-slate-400">Recarga</span>
                 <span className="font-mono-num font-bold text-sky-300">
                   -{Math.round(passives.cooldownReductionPct * 100)}%
                 </span>
               </div>
-              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+              <div className="rounded-lg bg-[#30294D] px-2.5 py-1.5 flex items-center justify-between">
                 <span className="text-slate-400">Regen. Vida</span>
                 <span className="font-mono-num font-bold text-emerald-300">
                   +{passives.hpRegenPerSec.toFixed(1)}/s
                 </span>
               </div>
-              <div className="rounded-lg bg-[#171227] px-2.5 py-1.5 flex items-center justify-between">
+              <div className="rounded-lg bg-[#30294D] px-2.5 py-1.5 flex items-center justify-between">
                 <span className="text-slate-400">CD Esquiva</span>
                 <span className="font-mono-num font-bold text-amber-300">
                   -{Math.round(passives.dodgeCooldownPct * 100)}%
@@ -468,7 +468,7 @@ export function InventoryScreen({
         {/* Right: Backpack Items List */}
         <section className="lg:col-span-8 flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#141022] border border-purple-500/25 rounded-xl">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#2A2342] border border-purple-500/25 rounded-xl">
               {(
                 ['all', ...EQUIPMENT_SLOT_ORDER, 'duplicates', 'bag'] as const
               ).map((tab) => (
@@ -511,7 +511,7 @@ export function InventoryScreen({
                     ? 'bg-red-950/60 border-red-400/60 text-red-200'
                     : nearCapacity
                       ? 'bg-amber-950/60 border-amber-400/60 text-amber-200'
-                      : 'bg-[#141022] border-purple-500/25 text-slate-300'
+                      : 'bg-[#2A2342] border-purple-500/25 text-slate-300'
                 }`}
                 title="Capacidade de equipamentos no inventário"
               >
@@ -694,7 +694,7 @@ export function InventoryScreen({
                       audioEngine.playUiClick();
                       setConfirmBulkDismantle(false);
                     }}
-                    className="min-h-[36px] px-2.5 rounded-lg bg-[#1F1933] border border-white/15 text-slate-300 text-xs font-semibold cursor-pointer"
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#3F3760] border border-white/15 text-slate-300 text-xs font-semibold cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -717,7 +717,7 @@ export function InventoryScreen({
 
           {filterSlot === 'bag' ? (
             bagItems.length === 0 ? (
-              <div className="bg-[#120F1D] border border-purple-500/20 rounded-2xl p-8 text-center">
+              <div className="bg-[#262038] border border-purple-500/20 rounded-2xl p-8 text-center">
                 <p className="text-sm text-slate-300">
                   Sua mochila de poções, materiais e itens dracônicos está vazia.
                 </p>
@@ -814,7 +814,7 @@ export function InventoryScreen({
                                 audioEngine.playUiClick();
                                 onGoToShop();
                               }}
-                              className="flex-1 min-h-[38px] rounded-lg bg-[#1E1833] hover:bg-[#292145] border border-purple-500/35 text-slate-200 text-xs font-semibold cursor-pointer"
+                              className="flex-1 min-h-[38px] rounded-lg bg-[#3D355E] hover:bg-[#292145] border border-purple-500/35 text-slate-200 text-xs font-semibold cursor-pointer"
                             >
                               Usar na Forja do Ferreiro →
                             </button>
@@ -827,7 +827,7 @@ export function InventoryScreen({
               </div>
             )
           ) : filteredItems.length === 0 ? (
-            <div className="bg-[#120F1D] border border-purple-500/20 rounded-2xl p-8 text-center">
+            <div className="bg-[#262038] border border-purple-500/20 rounded-2xl p-8 text-center">
               <p className="text-sm text-slate-300">
                 Nenhum equipamento compatível encontrado nesta categoria.
               </p>
@@ -1034,7 +1034,7 @@ export function InventoryScreen({
                                 ? `Nível máximo atingido (${MAX_EQUIPMENT_LEVEL})`
                                 : 'Aprimorar nível do equipamento'
                             }
-                            className="min-h-[38px] px-3 rounded-lg bg-[#1E1833] hover:bg-[#292145] disabled:opacity-40 border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                            className="min-h-[38px] px-3 rounded-lg bg-[#3D355E] hover:bg-[#292145] disabled:opacity-40 border border-purple-500/35 text-slate-100 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             <ArrowUpCircle className="w-3.5 h-3.5 text-amber-400" />
                             <span>
@@ -1152,7 +1152,7 @@ export function InventoryScreen({
               className={`w-full max-w-md rounded-2xl p-[1.5px] ${style.frameClass} ${style.glowClass}`}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="rounded-[15px] bg-[#140F24] p-5 space-y-4">
+              <div className="rounded-[15px] bg-[#2A2342] p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className={`text-[11px] font-extrabold uppercase tracking-wider ${style.textClass}`}>
@@ -1260,7 +1260,7 @@ export function InventoryScreen({
                         setBusy(false);
                       }
                     }}
-                    className="flex-1 min-h-[42px] rounded-xl bg-[#1E1833] hover:bg-[#292145] disabled:opacity-45 border border-purple-500/35 text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                    className="flex-1 min-h-[42px] rounded-xl bg-[#3D355E] hover:bg-[#292145] disabled:opacity-45 border border-purple-500/35 text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ArrowUpCircle className="w-4 h-4 text-amber-400" />
                     <span>{isMaxLevel ? 'Nível Máx.' : `Aprimorar (${upgradeCost})`}</span>

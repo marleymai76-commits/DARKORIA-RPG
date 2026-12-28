@@ -28,7 +28,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: #12101e;
+    background-color: #1c1930;
     color: #f3efea;
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
@@ -59,11 +59,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #100e18;
+  background: #221e36;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #302845;
+  background: #4a3f6e;
   border-radius: 9999px;
 }
 
@@ -73,7 +73,7 @@
 
 /* Darkoria Dark Fantasy HUD surfaces & compositor-only animations */
 .darkoria-panel {
-  background: linear-gradient(180deg, rgba(38, 30, 58, 0.92) 0%, rgba(20, 15, 34, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(62, 52, 92, 0.94) 0%, rgba(38, 31, 60, 0.96) 100%);
   box-shadow:
     inset 0 1px 0 rgba(251, 191, 36, 0.16),
     inset 0 -1px 0 rgba(0, 0, 0, 0.7),

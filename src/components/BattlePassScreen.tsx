@@ -115,10 +115,10 @@ export function BattlePassScreen({
           isClaimed
             ? 'bg-emerald-950/25 border-emerald-500/30 opacity-85'
             : canClaim
-              ? 'bg-gradient-to-br from-amber-500/18 via-[#1A132B] to-[#120D1F] border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.18)]'
+              ? 'bg-gradient-to-br from-amber-500/18 via-[#1A132B] to-[#262038] border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.18)]'
               : !unlockedByTrack
                 ? 'bg-[#0F0B19]/90 border-purple-500/20'
-                : 'bg-[#120D1F] border-purple-500/25'
+                : 'bg-[#262038] border-purple-500/25'
         }`}
       >
         <div className="space-y-1">
@@ -232,9 +232,9 @@ export function BattlePassScreen({
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#09070F] text-slate-100 flex flex-col">
+    <div className="min-h-dvh w-full bg-[#1B1729] text-slate-100 flex flex-col">
       {/* Header */}
-      <header className="border-b border-amber-500/30 bg-gradient-to-b from-[#1A1128] to-[#0D0A16] px-4 sm:px-6 py-4">
+      <header className="border-b border-amber-500/30 bg-gradient-to-b from-[#1A1128] to-[#201B31] px-4 sm:px-6 py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
             <button
@@ -273,7 +273,7 @@ export function BattlePassScreen({
                 audioEngine.playUiClick();
                 onOpenDiamondMarket?.('pacotes');
               }}
-              className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer"
+              className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2E2749] border border-sky-500/35 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer"
               title="Abrir Loja de Cristais"
             >
               <RewardArt kind="cristal" className="w-6 h-6" />
@@ -315,7 +315,7 @@ export function BattlePassScreen({
                 audioEngine.playUiClick();
                 onGoToDragons();
               }}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#1A142D] hover:bg-[#241C3D] border border-purple-500/35 text-purple-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#352E54] hover:bg-[#241C3D] border border-purple-500/35 text-purple-100 font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Flame className="w-4 h-4 text-orange-400" />
               <span>Meus Dragões</span>
@@ -505,7 +505,7 @@ export function BattlePassScreen({
           className={`rounded-2xl border p-5 space-y-4 ${
             isBonusMode
               ? 'border-amber-400/55 bg-gradient-to-r from-[#1F122B] via-[#271525] to-[#2B1910] shadow-[0_0_26px_rgba(245,158,11,0.16)]'
-              : 'border-purple-500/25 bg-[#120D1F]'
+              : 'border-purple-500/25 bg-[#262038]'
           }`}
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -627,7 +627,7 @@ export function BattlePassScreen({
                     className={`h-full rounded-[11px] p-3 space-y-1.5 ${
                       isEpic
                         ? 'bg-[#19102B]'
-                        : 'bg-[#120E20] border'
+                        : 'bg-[#262038] border'
                     }`}
                     style={!isEpic ? { borderColor: `${hm.accentColor}4D` } : undefined}
                   >
@@ -692,7 +692,7 @@ export function BattlePassScreen({
               return (
                 <div
                   key={m.dragonId}
-                  className="rounded-xl bg-[#120E20] border p-3.5 space-y-2"
+                  className="rounded-xl bg-[#262038] border p-3.5 space-y-2"
                   style={{ borderColor: `${m.accentColor}4D` }}
                 >
                   <div className="flex items-center justify-between text-[11px]">
@@ -750,8 +750,8 @@ export function BattlePassScreen({
                     tier.isMilestone
                       ? 'bg-gradient-to-r from-[#1A122B] via-[#150F24] to-[#1A122B] border-amber-500/45'
                       : reached
-                        ? 'bg-[#120E20] border-purple-500/35'
-                        : 'bg-[#0D0A16] border-white/10'
+                        ? 'bg-[#262038] border-purple-500/35'
+                        : 'bg-[#201B31] border-white/10'
                   }`}
                 >
                   {/* Level Badge */}

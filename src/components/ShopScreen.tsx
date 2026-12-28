@@ -470,7 +470,7 @@ export function ShopScreen({
     null;
 
   return (
-    <div className="min-h-dvh w-full bg-[#09070F] text-slate-100 flex flex-col relative overflow-x-hidden">
+    <div className="min-h-dvh w-full bg-[#1B1729] text-slate-100 flex flex-col relative overflow-x-hidden">
       {/* Forge spark flash overlay */}
       {forgeFlash && (
         <div className="pointer-events-none fixed inset-0 z-50 animate-darkoria-forge-flash" />
@@ -491,7 +491,7 @@ export function ShopScreen({
                   audioEngine.playUiClick();
                   onBack();
                 }}
-                className="min-w-[42px] min-h-[42px] rounded-xl bg-[#1A142B] border border-amber-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400 cursor-pointer"
+                className="min-w-[42px] min-h-[42px] rounded-xl bg-[#352E54] border border-amber-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400 cursor-pointer"
                 aria-label="Voltar ao menu"
               >
                 <ArrowLeft className="w-5 h-5" />
@@ -508,7 +508,7 @@ export function ShopScreen({
 
             {/* 4 Currencies + Daily Reward + Inventory Shortcut */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-amber-500/30 font-mono-num font-bold text-amber-200">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2E2749] border border-amber-500/30 font-mono-num font-bold text-amber-200">
                 <Coins className="w-3.5 h-3.5 text-amber-400" />
                 <span>{profile.coins.toLocaleString('pt-BR')}</span>
               </div>
@@ -519,21 +519,21 @@ export function ShopScreen({
                   openCrystals('pacotes');
                 }}
                 title="Abrir aba Cristais da Loja"
-                className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/40 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer transition-colors"
+                className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2E2749] border border-sky-500/40 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer transition-colors"
               >
                 <Gem className="w-3.5 h-3.5 text-sky-400" />
                 <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
               </button>
               <div
                 title="Essências Elementais"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-purple-500/30 font-mono-num font-bold text-purple-200"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2E2749] border border-purple-500/30 font-mono-num font-bold text-purple-200"
               >
                 <Sparkles className="w-3.5 h-3.5 text-purple-400" />
                 <span>{profile.campaign.elementalEssence.toLocaleString('pt-BR')}</span>
               </div>
               <div
                 title="Fragmentos Ancestrais"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161124] border border-teal-400/30 font-mono-num font-bold text-teal-200"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2E2749] border border-teal-400/30 font-mono-num font-bold text-teal-200"
               >
                 <Flame className="w-3.5 h-3.5 text-teal-300" />
                 <span>{(profile.campaign.ancestralFragments ?? 0).toLocaleString('pt-BR')}</span>
@@ -548,7 +548,7 @@ export function ShopScreen({
                 className={`min-h-[36px] px-3 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
                   canClaimDaily
                     ? 'bg-gradient-to-r from-amber-500 to-orange-500 border-amber-300 text-[#0B0812] shadow-[0_0_18px_rgba(245,158,11,0.4)]'
-                    : 'bg-[#181228] border-purple-500/30 text-slate-300 hover:border-amber-400/50'
+                    : 'bg-[#322B50] border-purple-500/30 text-slate-300 hover:border-amber-400/50'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -575,7 +575,7 @@ export function ShopScreen({
                   audioEngine.playUiClick();
                   onGoToInventory();
                 }}
-                className="min-h-[36px] px-3 rounded-lg bg-[#181228] border border-amber-500/30 hover:border-amber-400 text-amber-200 font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[36px] px-3 rounded-lg bg-[#322B50] border border-amber-500/30 hover:border-amber-400 text-amber-200 font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Backpack className="w-3.5 h-3.5" />
                 <span className="font-mono-num">
@@ -598,7 +598,7 @@ export function ShopScreen({
               className={`flex-1 min-h-[44px] px-4 rounded-xl border text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                 area === 'loja'
                   ? 'bg-amber-500 text-[#0B0812] border-amber-300 shadow-[0_0_18px_rgba(245,158,11,0.35)]'
-                  : 'bg-[#1A142B] text-slate-300 hover:text-white border-purple-500/25'
+                  : 'bg-[#352E54] text-slate-300 hover:text-white border-purple-500/25'
               }`}
             >
               <ShoppingBag className="w-4 h-4" /> Loja
@@ -614,7 +614,7 @@ export function ShopScreen({
               className={`flex-1 min-h-[44px] px-4 rounded-xl border text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                 area === 'cristais'
                   ? 'bg-sky-500 text-[#06101B] border-sky-300 shadow-[0_0_18px_rgba(56,189,248,0.35)]'
-                  : 'bg-[#1A142B] text-slate-300 hover:text-white border-sky-500/30'
+                  : 'bg-[#352E54] text-slate-300 hover:text-white border-sky-500/30'
               }`}
             >
               <Gem className="w-4 h-4" /> Cristais
@@ -622,7 +622,7 @@ export function ShopScreen({
           </div>
 
           {/* Loja x Mercado entre jogadores: papéis claros, sem bagunça */}
-          <div className="rounded-xl bg-[#120E22]/90 border border-fuchsia-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="rounded-xl bg-[#262038]/90 border border-fuchsia-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <p className="text-[11px] sm:text-xs text-slate-300 min-w-0">
               <strong className="text-amber-200">Loja</strong> = itens do jogo, preço fixo em
               ouro/cristais. Quer comprar ou vender de outro jogador, com o preço que ele
@@ -645,7 +645,7 @@ export function ShopScreen({
 
           {/* NPC Banner (Valdrik Merchant or Torin Blacksmith) */}
           {area === 'loja' && (
-          <div className="rounded-xl bg-[#130E22]/90 border border-amber-500/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-xl bg-[#28213E]/90 border border-amber-500/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div
                 className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border"
@@ -701,7 +701,7 @@ export function ShopScreen({
                     className={`min-h-[36px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                       active
                         ? 'bg-amber-500 text-[#0B0812] shadow-[0_0_16px_rgba(245,158,11,0.35)]'
-                        : 'bg-[#1A142B] text-slate-300 hover:text-white border border-purple-500/25'
+                        : 'bg-[#352E54] text-slate-300 hover:text-white border border-purple-500/25'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -1104,7 +1104,7 @@ export function ShopScreen({
                     return (
                       <div
                         key={chest.id}
-                        className={`rounded-2xl border bg-[#120D1F]/92 p-4 space-y-2.5 ${rm.borderClass}`}
+                        className={`rounded-2xl border bg-[#262038]/92 p-4 space-y-2.5 ${rm.borderClass}`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div>
@@ -1181,7 +1181,7 @@ export function ShopScreen({
 
         {activeTab === 'heroes' && (
           <div className="space-y-4">
-            <div className="rounded-xl bg-[#141024] border border-amber-500/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+            <div className="rounded-xl bg-[#2A2342] border border-amber-500/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
               <span>
                 Recrute os <strong className="text-amber-300">5 Heróis de Darkoria</strong> com
                 Moedas, Cristais ou desbloqueando os marcos no Passe de Batalha.
@@ -1464,7 +1464,7 @@ export function ShopScreen({
                     className={`shrink-0 min-w-[132px] sm:min-w-0 min-h-[48px] rounded-xl px-3 py-2 border text-left transition-all cursor-pointer ${
                       isActive
                         ? 'bg-gradient-to-b from-amber-500/22 to-[#1A132C] border-amber-400/75 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
-                        : 'bg-[#120E1F] border-purple-500/20 hover:border-purple-400/45'
+                        : 'bg-[#262038] border-purple-500/20 hover:border-purple-400/45'
                     }`}
                   >
                     <div
@@ -1598,7 +1598,7 @@ export function ShopScreen({
                           className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                             canAffordOne && stockLeft > 0 && !alreadyUnlockedRecipe
                               ? 'bg-amber-500 hover:bg-amber-400 text-[#0B0812] shadow-[0_4px_12px_rgba(245,158,11,0.28)]'
-                              : 'bg-[#1D1730] border border-purple-500/30 text-slate-300'
+                              : 'bg-[#3A3259] border border-purple-500/30 text-slate-300'
                           }`}
                         >
                           {alreadyUnlockedRecipe
@@ -1630,7 +1630,7 @@ export function ShopScreen({
                 <div
                   className={`rounded-2xl p-[1.5px] ${RARITY_META[lastPulledChestItem.rarity].frameClass} ${RARITY_META[lastPulledChestItem.rarity].glowClass}`}
                 >
-                  <div className="rounded-[14px] bg-gradient-to-r from-[#1D1433] via-[#161025] to-[#120D1F] p-4 flex flex-wrap items-center gap-4">
+                  <div className="rounded-[14px] bg-gradient-to-r from-[#1D1433] via-[#161025] to-[#262038] p-4 flex flex-wrap items-center gap-4">
                     <ShopItemArtwork
                       id={`pulled_${lastPulledChestItem.instanceId}`}
                       name={lastPulledChestItem.name}
@@ -1672,7 +1672,7 @@ export function ShopScreen({
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="rounded-2xl bg-[#120E20] border border-amber-500/35 p-4 flex flex-col justify-between gap-3">
+                <div className="rounded-2xl bg-[#262038] border border-amber-500/35 p-4 flex flex-col justify-between gap-3">
                   <div className="space-y-2.5">
                     <ShopItemArtwork
                       id="chest_hunter_art"
@@ -1736,7 +1736,7 @@ export function ShopScreen({
                   </button>
                 </div>
 
-                <div className="rounded-2xl bg-[#120E20] border border-sky-500/35 p-4 flex flex-col justify-between gap-3">
+                <div className="rounded-2xl bg-[#262038] border border-sky-500/35 p-4 flex flex-col justify-between gap-3">
                   <div className="space-y-2.5">
                     <ShopItemArtwork
                       id="exchange_valdrik_art"
@@ -1777,7 +1777,7 @@ export function ShopScreen({
                           setBusy(false);
                         }
                       }}
-                      className="flex-1 min-h-[40px] rounded-xl bg-[#1B1530] hover:bg-[#251D42] disabled:opacity-45 border border-sky-500/35 text-sky-200 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
+                      className="flex-1 min-h-[40px] rounded-xl bg-[#372F57] hover:bg-[#251D42] disabled:opacity-45 border border-sky-500/35 text-sky-200 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
                     >
                       10 Cr → 260 Ouro
                     </button>
@@ -1800,7 +1800,7 @@ export function ShopScreen({
                           setBusy(false);
                         }
                       }}
-                      className="flex-1 min-h-[40px] rounded-xl bg-[#1B1530] hover:bg-[#251D42] disabled:opacity-45 border border-sky-500/35 text-sky-200 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
+                      className="flex-1 min-h-[40px] rounded-xl bg-[#372F57] hover:bg-[#251D42] disabled:opacity-45 border border-sky-500/35 text-sky-200 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
                     >
                       25 Cr → 700 Ouro
                     </button>
@@ -1816,7 +1816,7 @@ export function ShopScreen({
         {/* ============================================================== */}
         {activeTab === 'sell' && (
           <div className="space-y-6">
-            <div className="rounded-xl bg-[#141024] border border-amber-500/25 px-4 py-3 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl bg-[#2A2342] border border-amber-500/25 px-4 py-3 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
               <span>
                 <strong className="text-amber-300">Proteção de Comércio:</strong> Itens equipados
                 precisam ser desequipados primeiro. Itens únicos de missão, Ovos Ancestrais e
@@ -1844,7 +1844,7 @@ export function ShopScreen({
                       key={item.instanceId}
                       className={`rounded-xl p-[1.5px] ${rarity.frameClass}`}
                     >
-                      <div className="h-full rounded-[11px] bg-[#130E22] p-3.5 flex flex-col justify-between gap-3">
+                      <div className="h-full rounded-[11px] bg-[#28213E] p-3.5 flex flex-col justify-between gap-3">
                         <div>
                           <div className="flex items-center justify-between text-[11px]">
                             <span className={`font-bold ${rarity.textClass}`}>
@@ -1902,7 +1902,7 @@ export function ShopScreen({
                 Mochila (Poções, Materiais, Dragões e Especiais)
               </h2>
               {sellableBagEntries.length === 0 ? (
-                <div className="rounded-xl bg-[#120E1F] border border-purple-500/20 p-6 text-center text-xs text-slate-400">
+                <div className="rounded-xl bg-[#262038] border border-purple-500/20 p-6 text-center text-xs text-slate-400">
                   Nenhum item empilhável na mochila no momento.
                 </div>
               ) : (
@@ -1915,7 +1915,7 @@ export function ShopScreen({
                         key={entry.itemId}
                         className={`rounded-xl p-[1.5px] ${rarity.frameClass}`}
                       >
-                        <div className="h-full rounded-[11px] bg-[#130E22] p-3.5 flex flex-col justify-between gap-3">
+                        <div className="h-full rounded-[11px] bg-[#28213E] p-3.5 flex flex-col justify-between gap-3">
                           <div>
                             <div className="flex items-center justify-between text-[11px]">
                               <span className={`font-bold ${rarity.textClass}`}>
@@ -1983,7 +1983,7 @@ export function ShopScreen({
             </div>
 
             {economy.buybackBuffer.length === 0 ? (
-              <div className="rounded-2xl bg-[#120E1F] border border-purple-500/20 p-8 text-center text-sm text-slate-400">
+              <div className="rounded-2xl bg-[#262038] border border-purple-500/20 p-8 text-center text-sm text-slate-400">
                 Nenhum item disponível para recompra no momento.
               </div>
             ) : (
@@ -1996,7 +1996,7 @@ export function ShopScreen({
                       key={entry.id}
                       className={`rounded-xl p-[1.5px] ${rarity.frameClass}`}
                     >
-                      <div className="h-full rounded-[11px] bg-[#130E22] p-4 flex flex-col justify-between gap-3">
+                      <div className="h-full rounded-[11px] bg-[#28213E] p-4 flex flex-col justify-between gap-3">
                         <div>
                           <div className="flex items-center justify-between text-[11px]">
                             <span className={`font-bold ${rarity.textClass}`}>
@@ -2227,7 +2227,7 @@ export function ShopScreen({
                       key={item.instanceId}
                       className={`rounded-xl p-[1.5px] ${rarity.frameClass}`}
                     >
-                      <div className="h-full rounded-[11px] bg-[#130E22] p-4 flex flex-col justify-between gap-3">
+                      <div className="h-full rounded-[11px] bg-[#28213E] p-4 flex flex-col justify-between gap-3">
                         <div>
                           <div className="flex items-center justify-between text-xs">
                             <span className={`font-bold ${rarity.textClass}`}>{rarity.label}</span>
@@ -2274,7 +2274,7 @@ export function ShopScreen({
             {forgeTab === 'enchant' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Equipment Picker */}
-                <div className="lg:col-span-5 bg-[#120E20] border border-purple-500/25 rounded-2xl p-4 space-y-2.5">
+                <div className="lg:col-span-5 bg-[#262038] border border-purple-500/25 rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-sm font-bold text-amber-200">
                       1. Escolha o Equipamento
@@ -2298,7 +2298,7 @@ export function ShopScreen({
                           className={`w-full text-left rounded-xl p-3 border transition-all cursor-pointer ${
                             selected
                               ? 'bg-purple-500/15 border-amber-400/75'
-                              : 'bg-[#171229] border-white/10 hover:border-purple-400/40'
+                              : 'bg-[#30294D] border-white/10 hover:border-purple-400/40'
                           }`}
                         >
                           <div className="flex items-center justify-between text-xs">
@@ -2317,7 +2317,7 @@ export function ShopScreen({
                 </div>
 
                 {/* Element Picker & Apply */}
-                <div className="lg:col-span-7 bg-[#120E20] border border-purple-500/25 rounded-2xl p-4 space-y-4">
+                <div className="lg:col-span-7 bg-[#262038] border border-purple-500/25 rounded-2xl p-4 space-y-4">
                   <h3 className="font-display text-sm font-bold text-amber-200">
                     2. Escolha o Encantamento Elemental
                   </h3>
@@ -2335,7 +2335,7 @@ export function ShopScreen({
                           className={`text-left rounded-xl p-3 border transition-all cursor-pointer ${
                             active
                               ? 'bg-white/10 border-amber-400'
-                              : 'bg-[#171229] border-white/10 hover:border-white/25'
+                              : 'bg-[#30294D] border-white/10 hover:border-white/25'
                           }`}
                         >
                           <div className="flex items-center justify-between">
@@ -2415,7 +2415,7 @@ export function ShopScreen({
                   return (
                     <div
                       key={comb.id}
-                      className="rounded-2xl bg-[#130E22] border border-purple-500/35 p-4 flex flex-col justify-between gap-3"
+                      className="rounded-2xl bg-[#28213E] border border-purple-500/35 p-4 flex flex-col justify-between gap-3"
                     >
                       <div>
                         <span className="text-[11px] font-bold uppercase text-purple-300">
@@ -2487,7 +2487,7 @@ export function ShopScreen({
             </div>
 
             {economy.marketHistory.length === 0 ? (
-              <div className="rounded-2xl bg-[#120E1F] border border-purple-500/20 p-8 text-center text-sm text-slate-400">
+              <div className="rounded-2xl bg-[#262038] border border-purple-500/20 p-8 text-center text-sm text-slate-400">
                 Nenhuma transação registrada ainda.
               </div>
             ) : (
@@ -2508,7 +2508,7 @@ export function ShopScreen({
                   return (
                     <div
                       key={tx.id}
-                      className="rounded-xl bg-[#130E22] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      className="rounded-xl bg-[#28213E] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
                       <div className="flex items-center gap-2.5">
                         <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-bold text-amber-200">
@@ -2569,7 +2569,7 @@ export function ShopScreen({
             <div
               className={`w-full max-w-md rounded-2xl p-[1.5px] ${rarity.frameClass} ${rarity.glowClass}`}
             >
-              <div className="rounded-[14px] bg-[#130E22] p-5 space-y-4">
+              <div className="rounded-[14px] bg-[#28213E] p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <span className={`text-[11px] font-bold uppercase ${rarity.textClass}`}>
@@ -2616,7 +2616,7 @@ export function ShopScreen({
                 </div>
 
                 {/* Quantity Selector */}
-                <div className="flex items-center justify-between rounded-xl bg-[#1A142D] border border-purple-500/25 px-3.5 py-2.5">
+                <div className="flex items-center justify-between rounded-xl bg-[#352E54] border border-purple-500/25 px-3.5 py-2.5">
                   <span className="text-xs font-semibold text-slate-300">
                     Quantidade (Disp.: {stockLeft})
                   </span>
@@ -2685,7 +2685,7 @@ export function ShopScreen({
                   <button
                     type="button"
                     onClick={() => setBuyModalItem(null)}
-                    className="flex-1 min-h-[42px] rounded-xl bg-[#1E1733] hover:bg-[#2A2047] text-slate-200 text-xs font-bold cursor-pointer"
+                    className="flex-1 min-h-[42px] rounded-xl bg-[#3D355E] hover:bg-[#2A2047] text-slate-200 text-xs font-bold cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -2709,7 +2709,7 @@ export function ShopScreen({
       {/* ============================================================== */}
       {sellEquipTarget && (
         <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#130E22] border border-red-500/40 p-5 space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#28213E] border border-red-500/40 p-5 space-y-4">
             <h3 className="font-display text-lg font-bold text-white">Confirmar Venda</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
               Deseja vender{' '}
@@ -2726,7 +2726,7 @@ export function ShopScreen({
               <button
                 type="button"
                 onClick={() => setSellEquipTarget(null)}
-                className="flex-1 min-h-[40px] rounded-xl bg-[#1E1733] text-slate-200 text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[40px] rounded-xl bg-[#3D355E] text-slate-200 text-xs font-bold cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2748,11 +2748,11 @@ export function ShopScreen({
       {/* ============================================================== */}
       {sellBagTarget && (
         <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#130E22] border border-red-500/40 p-5 space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#28213E] border border-red-500/40 p-5 space-y-4">
             <h3 className="font-display text-lg font-bold text-white">
               Vender {sellBagTarget.def.name}
             </h3>
-            <div className="flex items-center justify-between rounded-xl bg-[#1A142D] border border-purple-500/25 px-3.5 py-2.5">
+            <div className="flex items-center justify-between rounded-xl bg-[#352E54] border border-purple-500/25 px-3.5 py-2.5">
               <span className="text-xs text-slate-300">
                 Quantidade (Possui: x{sellBagTarget.owned})
               </span>
@@ -2786,7 +2786,7 @@ export function ShopScreen({
               <button
                 type="button"
                 onClick={() => setSellBagTarget(null)}
-                className="flex-1 min-h-[40px] rounded-xl bg-[#1E1733] text-slate-200 text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[40px] rounded-xl bg-[#3D355E] text-slate-200 text-xs font-bold cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2966,7 +2966,7 @@ export function ShopScreen({
                 className={`w-full min-h-[46px] rounded-xl font-display text-sm font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed ${
                   canClaimDaily
                     ? 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 active:scale-[0.99] text-[#140B1F] border border-amber-200/80 shadow-[0_0_24px_rgba(245,158,11,0.42),inset_0_1px_0_rgba(255,255,255,0.45)]'
-                    : 'bg-[#1D152B] border border-emerald-500/35 text-emerald-200/85 opacity-80'
+                    : 'bg-[#3A3259] border border-emerald-500/35 text-emerald-200/85 opacity-80'
                 }`}
               >
                 {canClaimDaily ? (

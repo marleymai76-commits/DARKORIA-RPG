@@ -333,7 +333,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
         >
           Anunciar p/ jogadores
         </button>
-        <span className="text-[11px] text-zinc-500">
+        <span className="text-[11px] text-zinc-400">
           preço de {def.minUnitPriceCoins} a {def.maxUnitPriceCoins}/un
         </span>
       </span>
@@ -537,7 +537,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
             Meus anúncios ({myListings.length}/{limits.activeListings})
           </h3>
           {myListings.length === 0 ? (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Nenhum anúncio seu no ar. Use “Anunciar p/ jogadores” num material ou item acima.
             </p>
           ) : (
@@ -567,7 +567,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
             ))}
           </div>
           {visibleListings.length === 0 ? (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Nenhum anúncio de jogadores agora. Seja o primeiro a anunciar!
             </p>
           ) : (
@@ -575,7 +575,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
           )}
         </section>
 
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-zinc-400">
           Tudo por ouro do jogo, sem dinheiro real. Estoque, anúncios e limites são conferidos no
           servidor para ninguém duplicar item ou ouro.
         </p>
