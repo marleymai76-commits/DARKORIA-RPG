@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { REWARD_ART } from '../data/rewardArt';
 import { Coins, Hammer, Package, Shield, Swords, X } from 'lucide-react';
 import { BLACKSMITH_RECIPES, MARKET_CATALOG_MAP } from '../data/market';
 import { normalizeEconomyState } from '../services/storage';
@@ -173,7 +174,7 @@ export const BlacksmithTorinModal: React.FC<BlacksmithTorinModalProps> = ({
                           : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
                       }`}
                     >
-                      {recipe.goldCost}🪙
+                      <span className="inline-flex items-center gap-1"><img src={REWARD_ART.ouro} alt="" className="w-3.5 h-3.5 rounded object-cover" />{recipe.goldCost}</span>
                     </span>
                     {recipe.materials.map((m) => {
                       const owned = bag[m.itemId] ?? 0;

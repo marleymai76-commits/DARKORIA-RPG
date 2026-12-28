@@ -1,4 +1,5 @@
 import { PaintedMenuBanner } from './PaintedMenuBanner';
+import { BESTIARY_ART } from '../data/bestiaryArt';
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -354,7 +355,8 @@ export function BestiaryPanel({ playerLevel, discoveredMaps = ['0,0'] }: Bestiar
                   className="rounded-xl bg-[#0B0814] border border-white/10 p-3 flex flex-col gap-2 text-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <img src={BESTIARY_ART[boss.id]} alt={boss.name} draggable={false} loading="lazy" className="h-14 w-14 shrink-0 rounded-xl border border-amber-400/40 object-cover brightness-110" />
+                    <div className="min-w-0 flex-1">
                       <div className="font-display font-bold text-amber-100 truncate">
                         {boss.name}
                       </div>
@@ -537,22 +539,13 @@ export function BestiaryPanel({ playerLevel, discoveredMaps = ['0,0'] }: Bestiar
                   : `${rMeta.color}40`,
               }}
             >
+              <div className="relative -mx-4 -mt-4 h-44 overflow-hidden rounded-t-2xl">
+                <img src={BESTIARY_ART[creature.id]} alt={creature.name} draggable={false} loading="lazy" className={`h-full w-full object-cover object-[50%_30%] select-none ${encountered ? 'brightness-110 saturate-[1.08]' : 'grayscale-[45%] brightness-[0.8]'}`} />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#120F1D] via-transparent to-transparent" />
+                {creature.isRegionalBoss && <span className="absolute top-2 left-2 rounded-md bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold text-[#0B0812]">Chefe regional</span>}
+              </div>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
-                    style={{
-                      backgroundColor: `${creature.primaryColor}88`,
-                      borderColor: creature.emissiveColor,
-                      color: creature.emissiveColor,
-                    }}
-                  >
-                    {creature.isRegionalBoss ? (
-                      <Crown className="w-5 h-5" />
-                    ) : (
-                      <RegionIcon className="w-5 h-5" />
-                    )}
-                  </div>
                   <div className="min-w-0">
                     <h3 className="font-display text-base font-bold text-amber-100 truncate">
                       {creature.name}
@@ -729,8 +722,9 @@ export function BestiaryPanel({ playerLevel, discoveredMaps = ['0,0'] }: Bestiar
             {MONSTERS.map((m) => (
               <div
                 key={m.id}
-                className="rounded-xl bg-[#120F1D] border border-white/10 p-2.5 space-y-1"
+                className="overflow-hidden rounded-xl bg-[#120F1D] border border-white/10 p-2.5 space-y-1"
               >
+                <img src={BESTIARY_ART[m.id]} alt={m.name} draggable={false} loading="lazy" className="mb-1.5 h-24 w-full rounded-lg object-cover object-[50%_30%] brightness-110" />
                 <div className="flex items-center gap-2">
                   <span
                     className="w-3 h-3 rounded-full shrink-0"

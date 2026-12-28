@@ -155,7 +155,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
       () => playerMarketApi.craft(profile.playerId, recipeId),
       () => {
         const recipe = RECIPES.find((r) => r.id === recipeId);
-        return `${recipe?.emoji ?? ''} ${recipe?.name ?? 'Item'} fabricado! Venda direto ou anuncie para jogadores.`;
+        return `${recipe?.name ?? 'Item'} fabricado! Venda direto ou anuncie para jogadores.`;
       }
     );
 
@@ -467,7 +467,7 @@ export const ProfessionsScreen: React.FC<Props> = ({ profile, onUpdateProfile, o
           return (
             <section key={prof.id} className="rounded-xl border border-amber-500/30 bg-[#120b1f] p-4 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-bold text-amber-200">{prof.emoji} {prof.name} · Nível {level}</h2>
+                <h2 className="font-bold text-amber-200">{prof.name} · Nível {level}</h2>
                 <span className="flex items-center gap-2 text-xs text-zinc-400">
                   <img src={ITEM_ICONS[prof.materialId]} alt={prof.materialName}
                     className="h-10 w-10 rounded-lg border border-amber-500/40 object-cover" loading="lazy" />

@@ -361,7 +361,7 @@ export function AdventureJournalScreen({
                 </div>
               ) : (
                 <p className="text-sm text-emerald-300 font-bold">
-                  Você explorou tudo. Darkoria inteiro conhece o seu nome. 🏆
+                  Você explorou tudo. Darkoria inteiro conhece o seu nome.
                 </p>
               )}
             </div>

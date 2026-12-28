@@ -1452,7 +1452,7 @@ export function MainMenu({
                   className={`${chipClass} text-amber-100`}
                 >
                   <Flame className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                  <span className="truncate">🥚 {journey.pct}% Jornada</span>
+                  <span className="truncate inline-flex items-center gap-1"><RewardArt kind="ovo" className="w-4 h-4" />{journey.pct}% Jornada</span>
                 </button>
                 <button
                   type="button"
@@ -1464,7 +1464,7 @@ export function MainMenu({
                   <ScrollText className="w-3.5 h-3.5 shrink-0 text-orange-300" />
                   <span className="truncate">
                     Objetivo {objective.points}/100
-                    {claimable > 0 ? ` · ${claimable}🎁` : ''}
+                    {claimable > 0 ? ` · ${claimable} prêmio(s)` : ''}
                   </span>
                 </button>
                 <button
