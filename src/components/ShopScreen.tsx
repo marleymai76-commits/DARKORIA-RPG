@@ -24,6 +24,11 @@ import {
 } from 'lucide-react';
 import { getBalancedHero } from '../data/balancedHeroes';
 import {
+  CHEST_RARITY_REWARDS,
+  describeChestBonus,
+  type ChestBonusReward,
+} from '../data/chestRewards';
+import {
   EQUIPMENT_TEMPLATE_MAP,
   formatRecommendedHeroesLabel,
   getEquipmentEffectiveBonuses,
@@ -100,7 +105,12 @@ interface ShopScreenProps {
     element: EnchantmentElement
   ) => Promise<MarketActionFeedback>;
   onClaimDailyReward: () => Promise<MarketActionFeedback>;
-  onBuyChest: (tier: 'hunter' | 'arcane') => Promise<EquipmentItem | null> | EquipmentItem | null;
+  onBuyChest: (
+    tier: 'hunter' | 'arcane'
+  ) =>
+    | Promise<{ item: EquipmentItem; bonus?: ChestBonusReward } | null>
+    | { item: EquipmentItem; bonus?: ChestBonusReward }
+    | null;
   onExchangeCrystalsForCoins: (crystalsCost: number, coinsGain: number) => Promise<boolean> | boolean;
   onUseBagItem?: (bagItemId: string) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onUnlockHero?: (heroId: HeroId, currency: 'coins' | 'crystals') => Promise<void> | void;
@@ -455,10 +465,12 @@ export function ShopScreen({
         return;
       }
       audioEngine.playChestOpen();
-      setLastPulledChestItem(pulled);
+      setLastPulledChestItem(pulled.item);
       showNotice({
         ok: true,
-        message: `Baú aberto! Você recebeu ${pulled.name} (${RARITY_META[pulled.rarity].label}).`,
+        message:
+          `Baú aberto! Você recebeu ${pulled.item.name} (${RARITY_META[pulled.item.rarity].label}).` +
+          (pulled.bonus ? ` Prêmio do baú: ${describeChestBonus(pulled.bonus)}.` : ''),
       });
     } finally {
       setBusy(false);
@@ -1119,6 +1131,14 @@ export function ShopScreen({
                             Mín. {RARITY_META[chest.guaranteedMinimumRarity].label}
                           </span>
                         </div>
+                        <p className="text-[11px] text-amber-100/90">
+                          Ao abrir: +{CHEST_RARITY_REWARDS[chest.rarity].coinsMin}–
+                          {CHEST_RARITY_REWARDS[chest.rarity].coinsMax} Ouro, +
+                          {CHEST_RARITY_REWARDS[chest.rarity].crystalsMin}–
+                          {CHEST_RARITY_REWARDS[chest.rarity].crystalsMax} Cristais e{' '}
+                          {CHEST_RARITY_REWARDS[chest.rarity].skinChancePct}% de chance de
+                          Skin (só visual), pela raridade do baú.
+                        </p>
                         <div className="flex flex-wrap gap-1.5">
                           {chest.dropTable.map((drop) => (
                             <span

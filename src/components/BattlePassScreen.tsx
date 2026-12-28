@@ -547,7 +547,9 @@ export function BattlePassScreen({
                 <strong className="text-amber-200">Ouro (650–1.100)</strong>,{' '}
                 <strong className="text-purple-200">Essências Elementais (55–95)</strong>,{' '}
                 <strong className="text-sky-200">Pedras de Encantamento (2–4)</strong> e{' '}
-                <strong className="text-emerald-200">50% de chance de Fragmentos Ancestrais (2–5)</strong>.
+                <strong className="text-emerald-200">50% de chance de Fragmentos Ancestrais (2–5)</strong>,{' '}
+                <strong className="text-sky-200">Cristais (3–6)</strong> e{' '}
+                <strong className="text-fuchsia-200">7% de chance de Skin (só visual)</strong> pela raridade épica do baú.
               </p>
             </div>
 

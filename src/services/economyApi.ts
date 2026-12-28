@@ -1,4 +1,5 @@
 import type { EndgameDragonChestReward } from '../data/battlePass';
+import type { ChestBonusReward } from '../data/chestRewards';
 import type {
   BattlePassState,
   DragonId,
@@ -304,7 +305,13 @@ export const economyApiService = {
     tier: 'hunter' | 'arcane';
     currentEquipmentCount: number;
     maxEquipmentSlots: number;
-  }): Promise<EconomyApiResult & { rolledItem?: EquipmentItem }> {
+  }): Promise<
+    EconomyApiResult & {
+      rolledItem?: EquipmentItem;
+      chestBonus?: ChestBonusReward;
+      skins?: SkinCollectionState;
+    }
+  > {
     return postEconomy('/api/economy/open-chest', {
       ...payload,
       idempotencyKey: makeIdempotencyKey('chest'),
@@ -338,6 +345,8 @@ export const economyApiService = {
       bagItemId?: string;
       rolledItem?: EquipmentItem | null;
       bonusFragments?: number;
+      chestBonus?: ChestBonusReward | null;
+      skins?: SkinCollectionState;
     }
   > {
     return postEconomy('/api/economy/bag-use', {
@@ -401,6 +410,7 @@ export const economyApiService = {
       claimedCount?: number;
       milestone?: number;
       chestReward?: { coins: number; crystals: number; essence: number; fragments: number };
+      chestBonus?: ChestBonusReward;
       chestHours?: number;
       loginCalendarDay?: number;
       serverGrantedMaterials?: boolean;

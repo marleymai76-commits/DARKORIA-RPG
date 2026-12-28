@@ -93,6 +93,13 @@ import {
   createDefaultSkinCollection,
   normalizeSkinCollection,
 } from './src/data/skins.ts';
+import {
+  DARK_COFFER_RARITY,
+  chestRarityForTier,
+  dragonChestRarity,
+  rollChestBonus,
+  type ChestBonusReward,
+} from './src/data/chestRewards.ts';
 import { ACHIEVEMENTS, createWeeklyMissions, getIsoWeekKey } from './src/data/progression.ts';
 import {
   DAILY_OBJECTIVE_MILESTONES,
@@ -357,6 +364,64 @@ function getOrCreateProgressionRecord(playerId: string): ServerProgressionRecord
     accountProgressionLedger.set(playerId, rec);
   }
   return rec;
+}
+
+/**
+ * Prêmio de raridade ao abrir qualquer baú (regra do dono):
+ * ouro + diamantes (cristais) garantidos e chance de skin só
+ * visual, de acordo com a raridade do baú. Servidor manda.
+ */
+function grantChestBonusServer(
+  wallet: ServerEconomyWallet,
+  prog: ServerProgressionRecord,
+  rarity: ItemRarity
+): ChestBonusReward {
+  const bonus = rollChestBonus(rarity, prog.skins);
+  wallet.coins += bonus.coins;
+  wallet.crystals += bonus.crystals + bonus.duplicateCrystals;
+  if (bonus.heroSkinId || bonus.dragonSkinId) {
+    prog.skins = normalizeSkinCollection({
+      ...prog.skins,
+      ownedHeroSkinIds: [
+        ...prog.skins.ownedHeroSkinIds,
+        ...(bonus.heroSkinId ? [bonus.heroSkinId] : []),
+      ],
+      ownedDragonSkinIds: [
+        ...prog.skins.ownedDragonSkinIds,
+        ...(bonus.dragonSkinId ? [bonus.dragonSkinId] : []),
+      ],
+    });
+  }
+  return bonus;
+}
+
+/** Aplica o Baú Dracônico de Endgame na carteira e na coleção. */
+function applyEndgameChestServer(
+  wallet: ServerEconomyWallet,
+  prog: ServerProgressionRecord,
+  chest: ReturnType<typeof rollEndgameDragonChestReward>
+): void {
+  wallet.coins += chest.coins;
+  wallet.crystals += chest.crystals;
+  wallet.essences += chest.elementalEssence;
+  wallet.fragments += chest.ancestralFragments;
+  wallet.bag['spc_enchant_stone'] = Math.min(
+    999,
+    (wallet.bag['spc_enchant_stone'] ?? 0) + chest.enchantStones
+  );
+  if (chest.heroSkinId || chest.dragonSkinId) {
+    prog.skins = normalizeSkinCollection({
+      ...prog.skins,
+      ownedHeroSkinIds: [
+        ...prog.skins.ownedHeroSkinIds,
+        ...(chest.heroSkinId ? [chest.heroSkinId] : []),
+      ],
+      ownedDragonSkinIds: [
+        ...prog.skins.ownedDragonSkinIds,
+        ...(chest.dragonSkinId ? [chest.dragonSkinId] : []),
+      ],
+    });
+  }
 }
 
 let persistTimer: NodeJS.Timeout | null = null;
@@ -3472,6 +3537,8 @@ async function startServer() {
     }
 
     const rolledItem = rollChestEquipment(tier);
+    const prog = getOrCreateProgressionRecord(playerId);
+    const chestBonus = grantChestBonusServer(wallet, prog, chestRarityForTier(tier));
     const tx = recordWalletTx(wallet, {
       kind: 'buy',
       itemId: `chest_${tier}`,
@@ -3487,6 +3554,8 @@ async function startServer() {
       txId: tx.txId,
       signature: tx.signature,
       rolledItem,
+      chestBonus,
+      skins: prog.skins,
       serverBalances: serializeWalletBalances(wallet),
     });
   });
@@ -3599,6 +3668,7 @@ async function startServer() {
     let consumed = false;
     let rolledItem: EquipmentItem | null = null;
     let bonusFragments = 0;
+    let chestBonus: ChestBonusReward | null = null;
 
     if (def.kind === 'recipe' && def.unlocksRecipeId) {
       wallet.unlockedRecipes.add(def.unlocksRecipeId);
@@ -3673,6 +3743,11 @@ async function startServer() {
       const used = Math.max(0, Math.floor(Number(currentEquipmentCount) || 0));
       wallet.coins += 160;
       wallet.essences += 20;
+      chestBonus = grantChestBonusServer(
+        wallet,
+        getOrCreateProgressionRecord(playerId),
+        DARK_COFFER_RARITY
+      );
       if (used < cap) {
         rolledItem = rollChestEquipment('hunter');
       } else {
@@ -3698,6 +3773,8 @@ async function startServer() {
       bagItemId,
       rolledItem,
       bonusFragments,
+      chestBonus,
+      skins: getOrCreateProgressionRecord(playerId).skins,
       bag: wallet.bag,
       unlockedRecipes: Array.from(wallet.unlockedRecipes),
       serverBalances: serializeWalletBalances(wallet),
@@ -4385,12 +4462,15 @@ async function startServer() {
       wallet.fragments += reward.fragments;
       const beforeChest = wallet.crystals;
       wallet.crystals += reward.crystals;
-      if (reward.crystals > 0) {
+      const chestBonus = grantChestBonusServer(wallet, prog, dragonChestRarity(hours));
+      const totalChestCrystals =
+        reward.crystals + chestBonus.crystals + chestBonus.duplicateCrystals;
+      if (totalChestCrystals > 0) {
         premiumEconomyController?.recordExternalCrystalEvent({
           playerId,
           type: 'earn',
           origin: 'bau_do_dragao',
-          amount: reward.crystals,
+          amount: totalChestCrystals,
           balanceBefore: beforeChest,
           balanceAfter: wallet.crystals,
           status: 'confirmed',
@@ -4401,6 +4481,8 @@ async function startServer() {
       res.json({
         ok: true,
         chestReward: reward,
+        chestBonus,
+        skins: prog.skins,
         chestHours: hours,
         serverBalances: serializeWalletBalances(wallet),
       });
@@ -4510,6 +4592,7 @@ async function startServer() {
         } else {
           wallet.coins += 250;
         }
+        grantChestBonusServer(wallet, prog, reward.rarity);
       } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
         const tpl = EQUIPMENT_TEMPLATE_MAP[reward.equipmentTemplateId];
         if (tpl && capInfo.used < capInfo.max) {
@@ -4619,18 +4702,13 @@ async function startServer() {
           return;
         }
         const nextIdx = (prog.battlePass.claimedBonusLevels ?? 0) + 1;
-        const chest = rollEndgameDragonChestReward(nextIdx);
-        wallet.coins += chest.coins;
-        wallet.essences += chest.elementalEssence;
-        wallet.fragments += chest.ancestralFragments;
-        wallet.bag['spc_enchant_stone'] = Math.min(
-          999,
-          (wallet.bag['spc_enchant_stone'] ?? 0) + chest.enchantStones
-        );
+        const chest = rollEndgameDragonChestReward(nextIdx, prog.skins);
+        applyEndgameChestServer(wallet, prog, chest);
         prog.battlePass.claimedBonusLevels = nextIdx;
         res.json({
           ok: true,
           chest,
+          skins: prog.skins,
           rolledItems: [],
           unlockedHeroes: prog.unlockedHeroes,
           battlePass: prog.battlePass,
@@ -4693,18 +4771,13 @@ async function startServer() {
         return;
       }
       const nextIdx = (prog.battlePass.claimedBonusLevels ?? 0) + 1;
-      const chest = rollEndgameDragonChestReward(nextIdx);
-      wallet.coins += chest.coins;
-      wallet.essences += chest.elementalEssence;
-      wallet.fragments += chest.ancestralFragments;
-      wallet.bag['spc_enchant_stone'] = Math.min(
-        999,
-        (wallet.bag['spc_enchant_stone'] ?? 0) + chest.enchantStones
-      );
+      const chest = rollEndgameDragonChestReward(nextIdx, prog.skins);
+      applyEndgameChestServer(wallet, prog, chest);
       prog.battlePass.claimedBonusLevels = nextIdx;
       res.json({
         ok: true,
         chest,
+        skins: prog.skins,
         battlePass: prog.battlePass,
         bag: wallet.bag,
         serverBalances: serializeWalletBalances(wallet),
@@ -4746,14 +4819,8 @@ async function startServer() {
       let nextBonusIdx = prog.battlePass.claimedBonusLevels ?? 0;
       for (let i = 0; i < pendingBonus; i++) {
         nextBonusIdx += 1;
-        const chest = rollEndgameDragonChestReward(nextBonusIdx);
-        wallet.coins += chest.coins;
-        wallet.essences += chest.elementalEssence;
-        wallet.fragments += chest.ancestralFragments;
-        wallet.bag['spc_enchant_stone'] = Math.min(
-          999,
-          (wallet.bag['spc_enchant_stone'] ?? 0) + chest.enchantStones
-        );
+        const chest = rollEndgameDragonChestReward(nextBonusIdx, prog.skins);
+        applyEndgameChestServer(wallet, prog, chest);
         bonusChests.push(chest);
         claimedCount += 1;
       }

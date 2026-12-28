@@ -1,4 +1,8 @@
-import { grantCosmetics } from './skins.ts';
+import { grantCosmetics, skinCollectionOf } from './skins.ts';
+import {
+  ENDGAME_CHEST_RARITY,
+  rollChestBonus,
+} from './chestRewards.ts';
 import type {
   BattlePassState,
   DragonId,
@@ -19,10 +23,16 @@ export const BATTLE_PASS_SOVEREIGN_TITLE_ID = 'soberano_cinco_dragoes';
 
 export interface EndgameDragonChestReward {
   coins: number;
+  /** Diamantes (cristais) do prêmio de raridade do baú. */
+  crystals: number;
   elementalEssence: number;
   enchantStones: number;
   ancestralFragments: number;
   bonusLevelIndex: number;
+  /** Skin sorteada pelo prêmio de raridade (só visual), se acertar. */
+  heroSkinId?: string;
+  dragonSkinId?: string;
+  skinName?: string;
 }
 
 export type BattlePassRewardKind =
@@ -208,19 +218,27 @@ export function getPendingBonusChestsCount(
 }
 
 export function rollEndgameDragonChestReward(
-  bonusLevelIndex: number
+  bonusLevelIndex: number,
+  owned: { heroSkinIds?: string[]; dragonSkinIds?: string[] } = {}
 ): EndgameDragonChestReward {
-  const coins = 650 + Math.floor(Math.random() * 451); // 650..1100 Ouro
+  // Prêmio de raridade (regra do dono): ouro + cristais garantidos
+  // e chance de skin, de acordo com a raridade épica do baú.
+  const bonus = rollChestBonus(ENDGAME_CHEST_RARITY, owned);
+  const coins = 650 + Math.floor(Math.random() * 451) + bonus.coins; // 650..1100 + raridade
   const elementalEssence = 55 + Math.floor(Math.random() * 41); // 55..95 Essências
   const enchantStones = 2 + Math.floor(Math.random() * 3); // 2..4 Pedras de Encantamento
   const ancestralFragments =
     Math.random() < 0.5 ? 2 + Math.floor(Math.random() * 4) : 0; // 50% chance de 2..5 Fragmentos
   return {
     coins,
+    crystals: bonus.crystals + bonus.duplicateCrystals,
     elementalEssence,
     enchantStones,
     ancestralFragments,
     bonusLevelIndex: Math.max(1, Math.floor(bonusLevelIndex)),
+    heroSkinId: bonus.heroSkinId,
+    dragonSkinId: bonus.dragonSkinId,
+    skinName: bonus.skinName,
   };
 }
 
@@ -232,7 +250,7 @@ export function createBonusLevelBattlePassReward(levelOrBonusIndex: number): Bat
     kind: 'chest',
     label: `Baú Dracônico de Endgame #${bonusIndex}`,
     subtitle:
-      'Recompensa de Nível Bónus: Ouro, Essências Elementais, Pedras de Encantamento e chance de Fragmentos Ancestrais',
+      'Recompensa de Nível Bónus: Ouro, Cristais, Essências, Pedras, chance de Fragmentos e de Skin (raridade épica)',
     rarity: 'epico',
     chestTier: 'arcane',
   };
@@ -311,6 +329,16 @@ export function claimPendingBattlePassLocally(
       } else {
         coins += 250;
       }
+      // Prêmio de raridade do baú: ouro + cristais + chance de skin.
+      const bonus = rollChestBonus(reward.rarity, skinCollectionOf(cosmeticProfile));
+      coins += bonus.coins;
+      crystals += bonus.crystals + bonus.duplicateCrystals;
+      if (bonus.heroSkinId || bonus.dragonSkinId) {
+        cosmeticProfile = grantCosmetics(cosmeticProfile, {
+          heroSkinIds: bonus.heroSkinId ? [bonus.heroSkinId] : undefined,
+          dragonSkinIds: bonus.dragonSkinId ? [bonus.dragonSkinId] : undefined,
+        });
+      }
     } else if (reward.kind === 'equipment' && reward.equipmentTemplateId) {
       const item =
         usedSlots < maxSlots && deps?.instantiateTemplate
@@ -379,8 +407,18 @@ export function claimPendingBattlePassLocally(
     nextBonusIdx += 1;
     // Validate bonus level (> 30) descriptor safely without ever accessing undefined
     getBattlePassRewardForLevel(BATTLE_PASS_MAX_LEVEL + nextBonusIdx, 'free');
-    const chest = rollEndgameDragonChestReward(nextBonusIdx);
+    const chest = rollEndgameDragonChestReward(
+      nextBonusIdx,
+      skinCollectionOf(cosmeticProfile)
+    );
     coins += chest.coins;
+    crystals += chest.crystals;
+    if (chest.heroSkinId || chest.dragonSkinId) {
+      cosmeticProfile = grantCosmetics(cosmeticProfile, {
+        heroSkinIds: chest.heroSkinId ? [chest.heroSkinId] : undefined,
+        dragonSkinIds: chest.dragonSkinId ? [chest.dragonSkinId] : undefined,
+      });
+    }
     essences += chest.elementalEssence;
     fragments += chest.ancestralFragments;
     bag['spc_enchant_stone'] = Math.min(
@@ -648,7 +686,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     free: {
       kind: 'chest',
       label: 'Baú de Caçador',
-      subtitle: 'Equipamento garantido ao resgatar',
+      subtitle: 'Equipamento + ouro, cristais e chance de skin (raridade rara)',
       rarity: 'raro',
       chestTier: 'hunter',
     },
@@ -725,7 +763,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
     premium: {
       kind: 'chest',
       label: 'Baú Arcano',
-      subtitle: 'Alta chance Épico/Lendário',
+      subtitle: 'Alta chance Épico/Lendário + ouro, cristais e chance de skin',
       rarity: 'epico',
       chestTier: 'arcane',
     },
