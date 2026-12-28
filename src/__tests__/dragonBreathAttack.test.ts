@@ -66,7 +66,15 @@ function makeEngine(dragonId: DragonId, level = 30): DarkoriaEngine {
 
 function mountAndSettle(engine: DarkoriaEngine): void {
   engine.step(0.016, input({ toggleMount: true }));
-  for (let i = 0; i < 16; i++) engine.step(0.02, input({ tick: i + 2 }));
+  for (let i = 0; i < 16; i++) {
+    if (engine.pendingLevelUpChoices?.length) {
+      engine.selectEvolution(engine.pendingLevelUpChoices[0].id);
+    }
+    engine.step(0.02, input({ tick: i + 2 }));
+  }
+  if (engine.pendingLevelUpChoices?.length) {
+    engine.selectEvolution(engine.pendingLevelUpChoices[0].id);
+  }
 }
 
 describe('Sopro do dragão — montado, voando e acompanhando', () => {
