@@ -48,6 +48,7 @@ function dummy(engine: DarkoriaEngine, dx: number, dy: number, id = 901) {
     burnTimer: 0,
     burnDps: 0,
     burnTickAccum: 0,
+    noxMarked: false,
   };
 }
 

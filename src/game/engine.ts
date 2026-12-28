@@ -741,7 +741,6 @@ export class DarkoriaEngine {
   private prevLandInput = false;
   private prevMountJumpInput = false;
   private prevMountSkillInput = false;
-  private prevMountAttackInput = false;
   private dismountAfterLanding = false;
   private mountAreaNoticeShown = false;
   private readonly enemySnapOuter: EnemyEntity[] = [];
@@ -4330,7 +4329,6 @@ export class DarkoriaEngine {
     this.prevLandInput = Boolean(input.mountLand);
     this.prevMountJumpInput = Boolean(input.mountJump);
     this.prevMountSkillInput = Boolean(input.mountSkill);
-    this.prevMountAttackInput = Boolean(input.mountAttack);
 
     if (!comp) {
       if (toggleMountPressed) {
