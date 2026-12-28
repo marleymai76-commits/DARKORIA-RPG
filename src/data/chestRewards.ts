@@ -107,7 +107,12 @@ function rollRange(min: number, max: number, rng: () => number): number {
  */
 export function rollChestBonus(
   rarity: ItemRarity,
-  owned: { heroSkinIds?: string[]; dragonSkinIds?: string[] } = {},
+  owned: {
+    heroSkinIds?: string[];
+    dragonSkinIds?: string[];
+    ownedHeroSkinIds?: string[];
+    ownedDragonSkinIds?: string[];
+  } = {},
   rng: () => number = Math.random
 ): ChestBonusReward {
   const def = CHEST_RARITY_REWARDS[rarity] ?? CHEST_RARITY_REWARDS.comum;
@@ -119,8 +124,14 @@ export function rollChestBonus(
     duplicateCrystals: 0,
   };
   if (rng() * 100 < def.skinChancePct) {
-    const ownedHero = new Set(owned.heroSkinIds ?? []);
-    const ownedDragon = new Set(owned.dragonSkinIds ?? []);
+    const ownedHero = new Set([
+      ...(owned.heroSkinIds ?? []),
+      ...(owned.ownedHeroSkinIds ?? []),
+    ]);
+    const ownedDragon = new Set([
+      ...(owned.dragonSkinIds ?? []),
+      ...(owned.ownedDragonSkinIds ?? []),
+    ]);
     const missing = chestSkinPool().filter((c) =>
       c.kind === 'hero' ? !ownedHero.has(c.id) : !ownedDragon.has(c.id)
     );
