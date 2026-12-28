@@ -20,15 +20,16 @@ describe('Botão de chat na batalha (acima do joystick)', () => {
 
   it('chat fica longe do anel do joystick em pé e deitado', () => {
     // Anel: centro a 72px da base, raio 50px -> topo a 122px da base.
-    // Retrato 210px (acima também do selo de montaria, topo ~192px) e
-    // paisagem compacta 156px deixam folga visível nos dois casos.
-    expect(gameplay).toContain("'max(210px, calc(210px + env(safe-area-inset-bottom, 0px)))'");
-    expect(gameplay).toContain("'max(156px, calc(156px + env(safe-area-inset-bottom, 0px)))'");
+    // Em pé o chat fica logo acima do anel (140px); deitado, ao lado do
+    // anel encostado embaixo (144px da lateral), fora do centro e do arco.
+    expect(gameplay).toContain("'max(140px, calc(140px + env(safe-area-inset-bottom, 0px)))'");
+    expect(gameplay).toContain("'max(144px, calc(144px + env(safe-area-inset-left, 0px)))'");
+    expect(gameplay).toContain("'max(18px, calc(18px + env(safe-area-inset-bottom, 0px)))'");
   });
 
   it('chat acompanha o lado do joystick quando os lados estão invertidos', () => {
     expect(gameplay).toContain('profile.settings.swapControlSides');
-    expect(gameplay).toContain("right: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))'");
+    expect(gameplay).toContain("'max(144px, calc(144px + env(safe-area-inset-right, 0px)))'");
   });
 
   it('botão tem alvo de toque de 44px, nome visível e não vaza o toque', () => {

@@ -2291,10 +2291,10 @@ export function GameplayScreen({
           className={`w-full max-w-6xl mx-auto box-border ${
             onOpenSettings
               ? isTouch
-                ? 'pr-[106px] md:pr-[196px]'
+                ? 'pr-[148px] md:pr-[196px]'
                 : 'pr-[94px] md:pr-[196px]'
               : isTouch
-                ? 'pr-[76px] md:pr-[168px]'
+                ? 'pr-[102px] md:pr-[168px]'
                 : 'pr-[56px] md:pr-[168px]'
           }`}
         >
@@ -2586,7 +2586,7 @@ export function GameplayScreen({
               onClick={handleRotateToLandscape}
               className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-200 hover:border-amber-400/75 active:scale-95 transition-all cursor-pointer ${
                 isCompactLandscape || isMobilePortrait
-                  ? 'w-8 h-8'
+                  ? 'w-11 h-11'
                   : 'w-9 h-9 sm:w-10 sm:h-10'
               }`}
               title={isLandscape ? 'Tela deitada — toque para jogar em pé' : 'Tela em pé — toque para jogar deitado'}
@@ -2605,7 +2605,7 @@ export function GameplayScreen({
               onClick={handleOpenSettingsClick}
               className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/30 text-amber-200 hover:border-amber-400/75 hover:text-amber-100 active:scale-95 transition-all cursor-pointer ${
                 isCompactLandscape || isMobilePortrait
-                  ? 'w-8 h-8'
+                  ? 'w-11 h-11'
                   : 'w-9 h-9 sm:w-10 sm:h-10'
               }`}
               title="Configurações"
@@ -2619,7 +2619,7 @@ export function GameplayScreen({
             onClick={handleTogglePause}
             className={`darkoria-panel flex items-center justify-center rounded-xl border border-amber-500/35 text-amber-100 hover:border-amber-400/75 hover:text-amber-200 active:scale-95 transition-all cursor-pointer ${
               isCompactLandscape || (isTouch && !isLandscape)
-                ? 'w-8 h-8'
+                ? 'w-11 h-11'
                 : 'w-9 h-9 sm:w-10 sm:h-10'
             }`}
             aria-label="Menu e pausa da partida"
@@ -2892,15 +2892,26 @@ export function GameplayScreen({
             profile.settings.swapControlSides ? 'items-end' : 'items-start'
           }`}
           style={{
+            // Em pé: logo acima do anel do joystick (topo a ~122px).
+            // Deitado: ao lado do anel, encostado embaixo, aproveitando a
+            // largura sem disputar o centro nem o arco de ação.
             ...(profile.settings.swapControlSides
-              ? { right: 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))' }
-              : { left: 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))' }),
+              ? {
+                  right:
+                    isTouch && isLandscape
+                      ? 'max(144px, calc(144px + env(safe-area-inset-right, 0px)))'
+                      : 'max(12px, calc(12px + env(safe-area-inset-right, 0px)))',
+                }
+              : {
+                  left:
+                    isTouch && isLandscape
+                      ? 'max(144px, calc(144px + env(safe-area-inset-left, 0px)))'
+                      : 'max(12px, calc(12px + env(safe-area-inset-left, 0px)))',
+                }),
             bottom: isTouch
-              ? isCompactLandscape
-                ? 'max(156px, calc(156px + env(safe-area-inset-bottom, 0px)))'
-                : !isLandscape
-                  ? 'max(210px, calc(210px + env(safe-area-inset-bottom, 0px)))'
-                  : 'max(172px, calc(172px + env(safe-area-inset-bottom, 0px)))'
+              ? isLandscape
+                ? 'max(18px, calc(18px + env(safe-area-inset-bottom, 0px)))'
+                : 'max(140px, calc(140px + env(safe-area-inset-bottom, 0px)))'
               : 'max(16px, calc(16px + env(safe-area-inset-bottom, 0px)))',
           }}
         >
