@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Calendar, CheckCircle2, Coins, Flame, Gem, Gift, ScrollText } from 'lucide-react';
+import { RewardArt } from './RewardArt';
 import { audioEngine } from '../services/audio';
 import { PlayerProfile } from '../types/game';
 import {
@@ -78,7 +79,7 @@ export function MissionsScreen({
 
           <div className="flex items-center gap-4 text-sm shrink-0">
             <span className="flex items-center gap-1.5 font-mono-num font-bold text-amber-200">
-              <Coins className="w-4 h-4 text-amber-400" />
+              <RewardArt kind="ouro" className="w-6 h-6" />
               {profile.coins.toLocaleString('pt-BR')}
             </span>
             <button
@@ -90,7 +91,7 @@ export function MissionsScreen({
               className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 flex items-center gap-1.5 font-mono-num font-bold text-sky-200 cursor-pointer"
               title="Ver Metas e Diamantes Gratuitos"
             >
-              <Gem className="w-4 h-4 text-sky-400" />
+              <RewardArt kind="cristal" className="w-6 h-6" />
               <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
             </button>
           </div>
@@ -133,6 +134,10 @@ export function MissionsScreen({
                   <div className="text-[10px] font-bold uppercase tracking-wider text-orange-300">
                     Dia {reward.day}{claimed ? ' ✓' : isNext ? ' · hoje' : ''}
                   </div>
+                  <RewardArt
+                    kind={(['ovo', 'pocao', 'armadura', 'ampulheta', 'espada', 'pergaminho', 'bau'] as const)[reward.day - 1] ?? 'bau'}
+                    className="w-14 h-14 mx-auto"
+                  />
                   <h3 className="font-display text-sm font-bold text-slate-50">
                     {reward.title}
                   </h3>
@@ -287,9 +292,10 @@ export function MissionsScreen({
             })}
           </div>
           <div className="rounded-xl border border-orange-400/40 bg-orange-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
+            <RewardArt kind="bau" className="w-16 h-16" />
             <div className="flex-1 min-w-0">
               <h3 className="font-display text-sm font-bold text-orange-100">
-                🐲 Baú do Dragão {objective.chest.full ? '· CHEIO (12h)' : ''}
+                Baú do Dragão {objective.chest.full ? '· CHEIO (12h)' : ''}
               </h3>
               <p className="text-xs text-slate-300 mt-0.5">
                 Acumulou {objective.chest.hoursAccumulated.toFixed(1).replace('.', ',')}h

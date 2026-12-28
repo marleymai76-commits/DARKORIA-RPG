@@ -16,6 +16,7 @@ import {
   Timer,
   Zap,
 } from 'lucide-react';
+import { RewardArt } from './RewardArt';
 import {
   CAMPAIGN_CHAPTER_MAP,
   CAMPAIGN_DIFFICULTY_MAP,
@@ -418,7 +419,7 @@ export function MatchResultScreen({
           <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] sm:grid-cols-[repeat(3,minmax(0,1fr))] gap-2 sm:gap-2.5">
             <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-amber-500/25 px-3 py-2.5 flex flex-col justify-center">
               <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
-                <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <RewardArt kind="ouro" className="w-7 h-7" />
                 <span className="truncate">Moedas</span>
               </div>
               <div className="font-mono-num tabular-nums text-[clamp(1.05rem,3.5vw,1.35rem)] font-bold leading-tight text-amber-200 mt-0.5">
@@ -428,7 +429,7 @@ export function MatchResultScreen({
 
             <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-sky-500/25 px-3 py-2.5 flex flex-col justify-center">
               <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
-                <Gem className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <RewardArt kind="cristal" className="w-7 h-7" />
                 <span className="truncate">Cristais</span>
               </div>
               <div className="font-mono-num tabular-nums text-[clamp(1.05rem,3.5vw,1.35rem)] font-bold leading-tight text-sky-200 mt-0.5">
@@ -438,7 +439,7 @@ export function MatchResultScreen({
 
             <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-purple-500/25 px-3 py-2.5 flex flex-col justify-center">
               <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
-                <Zap className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <RewardArt kind="pocao" className="w-7 h-7" />
                 <span className="truncate">Essência Elem.</span>
               </div>
               <div className="font-mono-num tabular-nums text-[clamp(1.05rem,3.5vw,1.35rem)] font-bold leading-tight text-purple-200 mt-0.5">
