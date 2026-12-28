@@ -247,14 +247,14 @@ describe('DARKORIA — Sistema Completo de Montaria, Voo e Jornada Dracônica', 
     expect(engine.player.x).toBeLessThanOrEqual(engine.worldSize - engine.player.radius);
   });
 
-  it('aplica regras seguras para Zona Segura [0,0], Masmorras, Arena PvP e cobre todos os 49 mapas 7x7', () => {
+  it('monta em qualquer lugar: Zona Segura [0,0], Masmorras e todos os mapas (Arena PvP só terrestre) e cobre todos os 49 mapas 7x7', () => {
     const compat49 = getAll49MapMountCompatibility();
     expect(compat49.length).toBe(49);
 
     const hub = compat49.find((entry) => entry.coordsKey === '0,0');
     expect(hub?.rules.canMount).toBe(true);
-    expect(hub?.rules.canFly).toBe(false);
-    expect(hub?.rules.canUseMountedCombat).toBe(false);
+    expect(hub?.rules.canFly).toBe(true);
+    expect(hub?.rules.canUseMountedCombat).toBe(true);
 
     const wildTiles = compat49.filter((entry) => entry.coordsKey !== '0,0');
     expect(wildTiles.length).toBe(48);
@@ -264,15 +264,17 @@ describe('DARKORIA — Sistema Completo de Montaria, Voo e Jornada Dracônica', 
     }
 
     const dungeonRules = evaluateMountAreaRules({ mapId: 'deep_dungeon', isDungeon: true });
-    expect(dungeonRules.canMount).toBe(false);
-    expect(dungeonRules.canFly).toBe(false);
+    expect(dungeonRules.canMount).toBe(true);
+    expect(dungeonRules.canFly).toBe(true);
+    expect(dungeonRules.canUseMountedCombat).toBe(true);
+    expect(dungeonRules.autoDismountOnEnter).toBe(false);
 
     const pvpRules = evaluateMountAreaRules({ mapId: 'cursed_forest', isPvpArena: true });
     expect(pvpRules.canMount).toBe(true);
     expect(pvpRules.canFly).toBe(false);
     expect(pvpRules.canUseMountedCombat).toBe(false);
 
-    // Transferir montaria aérea para Zona Segura pousa automaticamente no chão
+    // Regra do dono: montar/voar em qualquer lugar, inclusive Zona Segura
     const hubTile = WORLD_MAP_TILES.find((t) => t.coords.x === 0 && t.coords.y === 0)!;
     const hubEngine = new DarkoriaEngine({
       heroId: 'theron',
@@ -286,12 +288,33 @@ describe('DARKORIA — Sistema Completo de Montaria, Voo e Jornada Dracônica', 
       initialMountState: { mounted: true, mode: 'air', altitude: 140 },
     });
     expect(hubEngine.isPlayerMounted()).toBe(true);
-    expect(hubEngine.isPlayerAirborneMounted()).toBe(false);
-    expect(hubEngine.companion?.mountAltitude ?? 0).toBe(0);
+    expect(hubEngine.isPlayerAirborneMounted()).toBe(true);
+    expect(hubEngine.companion?.mountAltitude ?? 0).toBeGreaterThan(0);
+  });
 
-    // Tentar decolar na Zona Segura é bloqueado
-    hubEngine.step(0.016, makeInput({ mountTakeoff: true }));
-    expect(hubEngine.isPlayerAirborneMounted()).toBe(false);
+  it('fluxo inteiro na masmorra: montar, voar, atacar montado, pousar e apear', () => {
+    const engine = new DarkoriaEngine({
+      heroId: 'kael',
+      mapId: 'deep_dungeon',
+      effectiveStats: { ...HERO_MAP.kael.baseStats },
+      settings: createTestSettings(),
+      activeDragon: { dragonId: 'ignar', level: 32 },
+    });
+    engine.obstacles = [];
+    mountAndSettle(engine);
+    expect(engine.companion?.mountPhase).toBe('mounted_ground');
+    engine.step(0.016, makeInput({ mountTakeoff: true }));
+    stepFrames(engine, 35, 0.02, { moveX: 1, altitudeDelta: 1 });
+    expect(engine.isPlayerAirborneMounted()).toBe(true);
+    const cdBefore = engine.companion?.mountAttackCooldown ?? 0;
+    engine.step(0.016, makeInput({ mountAttack: true }));
+    stepFrames(engine, 5, 0.02, { mountAttack: true });
+    expect(engine.companion?.mountAttackCooldown ?? 0).toBeGreaterThan(cdBefore);
+    engine.step(0.016, makeInput({ mountLand: true }));
+    stepFrames(engine, 120, 0.03, {});
+    expect(engine.companion?.mountPhase).toBe('mounted_ground');
+    engine.step(0.016, makeInput({ toggleMount: true }));
+    expect(engine.isPlayerMounted()).toBe(false);
   });
 
   it('executa as habilidades especiais exclusivas de montaria para todos os 5 dragões', () => {

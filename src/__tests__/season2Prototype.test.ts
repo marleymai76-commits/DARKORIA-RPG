@@ -383,11 +383,11 @@ describe('DARKORIA — Segunda Temporada: O Despertar dos Céus (Etapas 3 & 4)',
     const compat = getSeason2MountCompatibility();
     expect(compat).toHaveLength(16);
     expect(compat.every((c) => c.prototypePlayable && c.landingZoneCount >= 2)).toBe(true);
-    expect(compat.filter((c) => c.rules.canFly)).toHaveLength(15); // 15 zonas abertas + Capital terrestre
+    expect(compat.filter((c) => c.rules.canFly)).toHaveLength(16); // montar/voar em qualquer lugar, inclusive Capital
 
     const rules06 = evaluateMountAreaRules({ mapId: t06.mapId, openWorldTile: t06 });
     expect(rules06.canMount).toBe(true);
-    expect(rules06.canFly).toBe(false); // Zona segura da Capital
+    expect(rules06.canFly).toBe(true); // Zona segura da Capital: voo liberado
 
     const rules11 = evaluateMountAreaRules({ mapId: t11.mapId, openWorldTile: t11 });
     expect(rules11.canMount).toBe(true);

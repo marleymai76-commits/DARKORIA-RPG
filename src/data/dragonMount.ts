@@ -480,17 +480,21 @@ export function evaluateMountAreaRules(params: {
     params.isDungeon || params.mapId === 'deep_dungeon' || params.isCampaignSanctum
   );
 
+  // Regra do dono (2026-12-28): na Temporada 2 o personagem pode
+  // montar no dragão em qualquer lugar — inclusive masmorra, câmara
+  // fechada e santuário da campanha. Nada de botão MONTAR desabilitado
+  // nem desmontagem forçada ao entrar. Altitude menor em interior só
+  // para não atravessar o teto visual.
   if (isDungeonInterior) {
     return {
-      canMount: false,
-      canFly: false,
-      canUseMountedCombat: false,
-      autoLandOnEnter: true,
-      autoDismountOnEnter: true,
-      maxAllowedAltitude: 0,
+      canMount: true,
+      canFly: true,
+      canUseMountedCombat: true,
+      autoLandOnEnter: false,
+      autoDismountOnEnter: false,
+      maxAllowedAltitude: 200,
       zoneLabel: 'Câmara Fechada / Masmorra',
-      lockReason:
-        'Montaria indisponível em interiores e masmorras fechadas para preservar colisões e progressão.',
+      lockReason: null,
     };
   }
 
@@ -510,13 +514,13 @@ export function evaluateMountAreaRules(params: {
   if (isSafe) {
     return {
       canMount: true,
-      canFly: false,
-      canUseMountedCombat: false,
-      autoLandOnEnter: true,
+      canFly: true,
+      canUseMountedCombat: true,
+      autoLandOnEnter: false,
       autoDismountOnEnter: false,
-      maxAllowedAltitude: 0,
+      maxAllowedAltitude: 300,
       zoneLabel: params.openWorldTile?.name ?? 'Cidadela Segura',
-      lockReason: 'Zona Segura da Cidadela: montaria terrestre liberada; voo aéreo restrito.',
+      lockReason: null,
     };
   }
 
