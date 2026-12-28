@@ -194,6 +194,8 @@ export function attachGlbDragonSupport(
   let wingR1: THREE.Object3D | null = null;
   let wingL2: THREE.Object3D | null = null;
   let wingR2: THREE.Object3D | null = null;
+  let breathCone: THREE.Points | null = null;
+  let breathConeMat: THREE.PointsMaterial | null = null;
   const glbMats: THREE.Material[] = [];
 
   const transitionToSlot = (slot: DragonGlbClipSlot, timeScale = 1, fadeDur = 0.16) => {
@@ -332,6 +334,44 @@ export function attachGlbDragonSupport(
         }
         baseRig.root.add(anchor);
 
+        // Cone de sopro preso à boca do modelo GLB. Antes o fogo morava
+        // no corpo procedural, que é removido quando o GLB carrega —
+        // o dragão atacava sem soltar fogo nenhum pela boca.
+        {
+          const breathColors: Record<string, string> = {
+            ignar: '#F97316',
+            glacius: '#38BDF8',
+            sylvara: '#4ADE80',
+            noxar: '#A855F7',
+            aetherion: '#FDE047',
+            kael_guardian: '#F97316',
+            lunara_guardian: '#A855F7',
+          };
+          const count = 90;
+          const positions = new Float32Array(count * 3);
+          for (let i = 0; i < count; i++) {
+            const t = Math.random();
+            const spread = 0.08 + t * 0.55;
+            positions[i * 3] = (Math.random() - 0.5) * 2 * spread;
+            positions[i * 3 + 1] = targetH * 0.78 - t * targetH * 0.34 + (Math.random() - 0.5) * spread;
+            positions[i * 3 + 2] = 0.75 + t * 3.1;
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+          breathConeMat = new THREE.PointsMaterial({
+            color: new THREE.Color(breathColors[dragonId] ?? '#F97316'),
+            size: 0.22,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          breathCone = new THREE.Points(geo, breathConeMat);
+          breathCone.frustumCulled = false;
+          breathCone.visible = false;
+          anchor.add(breathCone);
+        }
+
         wingL1 = findDragonBone(cloned, /^WingL1$/);
         wingR1 = findDragonBone(cloned, /^WingR1$/);
         wingL2 = findDragonBone(cloned, /^WingL2$/);
@@ -394,6 +434,17 @@ export function attachGlbDragonSupport(
       glbAnchor.visible = true;
       const safeDt = Math.min(0.05, Math.max(0.001, safeFinite(dt, 0.016)));
       if (breathTimer > 0) breathTimer = Math.max(0, breathTimer - safeDt);
+      if (breathCone && breathConeMat) {
+        const breathing =
+          breathTimer > 0 ||
+          safeFinite(companion.skillAnimTimer, 0) > 0 ||
+          safeFinite(companion.attackAnimTimer, 0) > 0;
+        breathCone.visible = breathing;
+        if (breathing) {
+          breathConeMat.opacity = 0.55 + Math.sin(safeFinite(elapsedSec, 0) * 34) * 0.25;
+          breathConeMat.size = 0.2 + Math.sin(safeFinite(elapsedSec, 0) * 27) * 0.05;
+        }
+      }
       if (interactTimer > 0) interactTimer = Math.max(0, interactTimer - safeDt);
 
       const safeFacing = safeFinite(companion.facingAngle, Math.PI / 2);
@@ -482,6 +533,14 @@ export function attachGlbDragonSupport(
       wingR1 = null;
       wingL2 = null;
       wingR2 = null;
+      if (breathCone) {
+        breathCone.geometry.dispose();
+        breathCone = null;
+      }
+      if (breathConeMat) {
+        breathConeMat.dispose();
+        breathConeMat = null;
+      }
       glbSaddleSocket = null;
       actions = {};
       if (!baseRigDisposed) {

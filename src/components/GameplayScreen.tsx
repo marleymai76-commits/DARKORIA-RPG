@@ -326,7 +326,7 @@ export function GameplayScreen({
   const mountBoostHeldRef = useRef(false);
   const mountJumpQueuedRef = useRef(false);
   const mountSkillQueuedRef = useRef(false);
-  const mountAttackQueuedRef = useRef(false);
+  const mountAttackHeldRef = useRef(false);
   const finishedOnceRef = useRef(false);
   const settingsRef = useRef(profile.settings);
   const profileRef = useRef(profile);
@@ -914,6 +914,7 @@ export function GameplayScreen({
     mountBoostHeldRef.current = false;
     mountJumpQueuedRef.current = false;
     mountSkillQueuedRef.current = false;
+    mountAttackHeldRef.current = false;
     setNpcModalOpen(false);
     setMapModalOpen(false);
 
@@ -1520,8 +1521,7 @@ export function GameplayScreen({
         const mountSkill = mountSkillQueuedRef.current;
         mountSkillQueuedRef.current = false;
 
-        const mountAttack = mountAttackQueuedRef.current;
-        mountAttackQueuedRef.current = false;
+        const mountAttack = mountAttackHeldRef.current;
 
         const altitudeDelta =
           (mountAscendHeldRef.current ? 1 : 0) - (mountDescendHeldRef.current ? 1 : 0);
@@ -2136,7 +2136,11 @@ export function GameplayScreen({
   }, []);
 
   const handleTriggerMountAttack = useCallback(() => {
-    mountAttackQueuedRef.current = true;
+    mountAttackHeldRef.current = true;
+  }, []);
+
+  const handleTriggerMountAttackEnd = useCallback(() => {
+    mountAttackHeldRef.current = false;
   }, []);
 
   const handleBasicAttackStart = useCallback(() => {
@@ -2848,12 +2852,9 @@ export function GameplayScreen({
       )}
 
       {/* Dragon Mount & Aerial Controls Cluster */}
-      {!hud.isPaused &&
-        !hud.pendingLevelUpChoices &&
-        !hud.pendingEggDiscovery &&
-        !npcModalOpen &&
-        !mapModalOpen &&
-        !torinModalOpen && (
+      {/* Botão MONTAR sempre presente com dragão adulto, no mundo aberto
+          e na batalha: nada de sumir atrás de modal ou de outro botão. */}
+      {hud.dragonMount && (
           <MountControlsCluster
             dragonMount={hud.dragonMount}
             isCompactLandscape={isCompactLandscape}
@@ -2876,6 +2877,7 @@ export function GameplayScreen({
             onMountJump={handleMountJump}
             onTriggerMountSkill={handleTriggerMountSkill}
             onTriggerMountAttack={handleTriggerMountAttack}
+            onTriggerMountAttackEnd={handleTriggerMountAttackEnd}
           />
         )}
 

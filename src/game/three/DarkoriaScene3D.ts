@@ -228,6 +228,7 @@ export class DarkoriaScene3D {
   private companionTier = 2;
   private dragonTrailAccum = 0;
   private prevDragonSkillAnim = 0;
+  private prevDragonAttackAnim = 0;
   private prevDragonFrenzyTimer = 0;
   private frenzyRingAccum = 0;
   private mountAppearance: DragonMountCosmeticAppearance | null = null;
@@ -1727,7 +1728,32 @@ export class DarkoriaScene3D {
             0.42
           );
         }
+        // Sopro pela boca: quando o ataque do dragão dispara (acompanhando,
+        // montado no chão ou voando), acende o fogo na boca do modelo e
+        // joga a rajada elemental na direção que ele está olhando.
+        if (
+          engine.companion.attackAnimTimer > this.prevDragonAttackAnim + 0.1 ||
+          engine.companion.skillAnimTimer > this.prevDragonSkillAnim + 0.1
+        ) {
+          this.companionRig?.triggerFireBreath?.(0.55);
+          const face = engine.companion.facingAngle;
+          const mouthY = companionTerrainY + altWorld + 1.35 + this.companionTier * 0.12;
+          for (let i = 0; i < 4; i++) {
+            const dist = 1.1 + i * 1.05;
+            this.vfx.spawnBurst3D(
+              dx + Math.cos(face) * dist,
+              mouthY - i * 0.16,
+              dz + Math.sin(face) * dist,
+              i % 2 === 0 ? dragonDef.primaryColor : dragonDef.glowColor,
+              this.quality === 'mobile_eco' ? 5 : 9,
+              5.6,
+              0.5,
+              2.6
+            );
+          }
+        }
         this.prevDragonSkillAnim = engine.companion.skillAnimTimer;
+        this.prevDragonAttackAnim = engine.companion.attackAnimTimer;
       }
     }
     this.prevMountPhase = mountPhase;
