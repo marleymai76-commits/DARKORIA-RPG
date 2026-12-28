@@ -219,7 +219,12 @@ export function getPendingBonusChestsCount(
 
 export function rollEndgameDragonChestReward(
   bonusLevelIndex: number,
-  owned: { heroSkinIds?: string[]; dragonSkinIds?: string[] } = {}
+  owned: {
+    heroSkinIds?: string[];
+    dragonSkinIds?: string[];
+    ownedHeroSkinIds?: string[];
+    ownedDragonSkinIds?: string[];
+  } = {}
 ): EndgameDragonChestReward {
   // Prêmio de raridade (regra do dono): ouro + cristais garantidos
   // e chance de skin, de acordo com a raridade épica do baú.
