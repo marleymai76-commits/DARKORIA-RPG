@@ -180,7 +180,13 @@ import {
 import type { DragonMountMode } from './data/dragonMount';
 import type { OpenWorldSessionTransferState } from './game/engine';
 import { clearResumeSession, loadResumeSession } from './game/sessionResume';
-import { applyUnlockGrants, fetchUnlockGrants } from './services/adminUnlock';
+import {
+  applyUnlockGrants,
+  claimUnlockGrants,
+  ensureAllHeroesUnlocked,
+  fetchUnlockGrants,
+} from './services/adminUnlock';
+import { mergeProfileAchievements } from './services/profileMerge';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -467,6 +473,9 @@ export default function App() {
         const grants = await fetchUnlockGrants(token, latestProfileRef.current.playerId);
         if (!cancelled && grants.length > 0) {
           setProfile((prev) => applyUnlockGrants(prev, grants));
+          // Só confirma depois de aplicar: se algo sobrescrever o perfil,
+          // a concessão continua pendente e reaplica na próxima entrada.
+          await claimUnlockGrants(token, latestProfileRef.current.playerId, grants);
         }
       } catch {
         // Sem concessão ou servidor dormindo: tenta na próxima entrada.
@@ -634,7 +643,7 @@ export default function App() {
 
         const shouldUpdateLevel =
           cloud.accountLevel !== null &&
-          cloud.accountLevel !== curr.accountLevel &&
+          cloud.accountLevel > curr.accountLevel &&
           (allowInitialAdopt || (!firstSnapshot && !hasPendingCloudSyncRef.current));
 
         firstSnapshot = false;
@@ -1851,32 +1860,10 @@ export default function App() {
   };
 
   const handleApplyCloudProfile = (cloudData: Partial<PlayerProfile>) => {
-    setProfile((prev) => {
-      const mergedRaw: Partial<PlayerProfile> = {
-        ...prev,
-        ...cloudData,
-        settings: { ...prev.settings, ...(cloudData.settings ?? {}) },
-        stats: { ...prev.stats, ...(cloudData.stats ?? {}) },
-        heroLevels: { ...prev.heroLevels, ...(cloudData.heroLevels ?? {}) },
-        heroXp: { ...prev.heroXp, ...(cloudData.heroXp ?? {}) },
-        skillTrees: { ...prev.skillTrees, ...(cloudData.skillTrees ?? {}) },
-        equipped: { ...prev.equipped, ...(cloudData.equipped ?? {}) },
-        campaign: {
-          ...prev.campaign,
-          ...(cloudData.campaign ?? {}),
-          eggs: { ...prev.campaign.eggs, ...(cloudData.campaign?.eggs ?? {}) },
-          dragons: { ...prev.campaign.dragons, ...(cloudData.campaign?.dragons ?? {}) },
-        },
-        economy: normalizeEconomyState({
-          ...(prev.economy ?? {}),
-          ...(cloudData.economy ?? {}),
-          bag: { ...(prev.economy?.bag ?? {}), ...(cloudData.economy?.bag ?? {}) },
-        }),
-        battlePass: cloudData.battlePass ?? prev.battlePass,
-        skins: mergeSkinCollections(prev.skins, cloudData.skins),
-      };
-      return normalizeProfile(mergedRaw);
-    });
+    // Conquista nunca volta: mescla monotônica aparelho x nuvem
+    // (heróis, dragões, ovos, nível, campanha, exploração, skins,
+    // passe e profissões só avançam).
+    setProfile((prev) => normalizeProfile(mergeProfileAchievements(prev, cloudData)));
   };
 
   const handleMatchFinished = (rawResult: MatchResult) => {
@@ -6049,6 +6036,10 @@ export default function App() {
       isAdminVerifiedRef.current = ok;
       setIsAdminVerified(ok);
       if (!ok) setAdminModalOpen(false);
+      // Conta admin (verificada no servidor): os 5 heróis sempre liberados.
+      // Restaura quem já tinha todos e perdeu no salvamento, e a união
+      // local x nuvem impede apagar de novo.
+      if (ok) setProfile((prev) => ensureAllHeroesUnlocked(prev));
     })();
     return () => {
       active = false;

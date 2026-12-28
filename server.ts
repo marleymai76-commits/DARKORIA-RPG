@@ -354,6 +354,11 @@ function getOrCreateProgressionRecord(playerId: string): ServerProgressionRecord
 
 let persistTimer: NodeJS.Timeout | null = null;
 let lastLoadedState = false;
+// Concessões de desbloqueio do admin: vivem no snapshot autoritativo
+// (Postgres), não só no JSON efêmero do host gratuito.
+let pendingUnlockGrants: unknown = null;
+let adminGrantsSnapshotFn: (() => unknown[]) | null = null;
+let adminGrantsRestoreFn: ((grants: unknown) => void) | null = null;
 
 function serializeServerStateSnapshot() {
   const eggLedger: Record<string, Record<string, VerifiedEggRecord>> = {};
@@ -405,6 +410,7 @@ function serializeServerStateSnapshot() {
     economyLedger,
     playerMarket: playerMarketStore.serialize(),
     progressionLedger: Object.fromEntries(accountProgressionLedger.entries()),
+    unlockGrants: adminGrantsSnapshotFn ? adminGrantsSnapshotFn() : (pendingUnlockGrants ?? []),
     idempotencyKeys: Array.from(economyIdempotencyCache).slice(-20000),
   };
 }
@@ -578,6 +584,11 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
           buybackMap: bbMap,
         });
       }
+    }
+
+    if (Array.isArray(raw.unlockGrants)) {
+      pendingUnlockGrants = raw.unlockGrants;
+      adminGrantsRestoreFn?.(raw.unlockGrants);
     }
 
     // Mercado entre jogadores + profissões (snapshot antigo sem a chave
@@ -1153,6 +1164,16 @@ async function startServer() {
     broadcastAnnouncement: (text, adminEmail) => realtimeServer.broadcastAnnouncement(text, adminEmail),
     kickClient: (target) => realtimeServer.kickClient(target),
     deleteChatMessage: (messageId) => realtimeServer.deleteChatMessage(messageId),
+    onUnlockGrantsChanged: () => schedulePersistState(),
+    applyUnlockToLedger: ({ playerId, heroId }) => {
+      if (heroId && VALID_HERO_IDS.has(heroId)) {
+        const rec = getOrCreateProgressionRecord(playerId);
+        if (!rec.unlockedHeroes.includes(heroId as HeroId)) {
+          rec.unlockedHeroes.push(heroId as HeroId);
+        }
+      }
+      schedulePersistState();
+    },
     setPlayerWalletBalances: ({ playerId, coins, crystals }) => {
       if (!isValidPlayerId(playerId)) return null;
       const wallet = getOrCreateEconomyWallet(playerId);
@@ -1168,6 +1189,9 @@ async function startServer() {
   });
   banCheckFn = adminController.isPlayerBanned;
   muteCheckFn = adminController.isPlayerMuted;
+  adminGrantsSnapshotFn = adminController.getUnlockGrantsSnapshot;
+  adminGrantsRestoreFn = adminController.restoreUnlockGrants;
+  if (pendingUnlockGrants) adminController.restoreUnlockGrants(pendingUnlockGrants);
 
   // Hosts como o Render injetam PORT; respeitar sempre, com fallback local.
   const PORT = Number(process.env.PORT) || 3000;

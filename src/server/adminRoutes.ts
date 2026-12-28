@@ -68,6 +68,10 @@ export interface AdminRouteDeps {
   ) => { id: string; text: string; sentTo: number; timestamp: number };
   kickClient: (target: { clientId?: string; playerId?: string; reason?: string }) => number;
   deleteChatMessage: (messageId: string) => boolean;
+  /** Chamado quando concessões mudam, para persistir no snapshot autoritativo (Postgres). */
+  onUnlockGrantsChanged?: () => void;
+  /** Registra o desbloqueio também no ledger autoritativo do servidor. */
+  applyUnlockToLedger?: (params: { playerId: string; heroId?: string; dragonId?: string }) => void;
   setPlayerWalletBalances?: (params: {
     playerId: string;
     coins?: number;
@@ -185,6 +189,9 @@ export function createAdminController(deps: AdminRouteDeps) {
   }
 
   function persistState(): void {
+    // O JSON local é efêmero no host gratuito: avisa o servidor para
+    // gravar as concessões no snapshot do Postgres também.
+    deps.onUnlockGrantsChanged?.();
     try {
       const resolved = path.resolve(stateFilePath);
       if (!resolved.startsWith(deps.projectRoot + path.sep)) return;
@@ -623,6 +630,7 @@ export function createAdminController(deps: AdminRouteDeps) {
         grantedAt: new Date().toISOString(),
       };
       state.unlockGrants.push(grant);
+      deps.applyUnlockToLedger?.({ playerId, heroId: heroId || undefined, dragonId: dragonId || undefined });
       persistState();
       recordAudit(admin, heroId ? 'PLAYER_UNLOCK_HERO' : 'PLAYER_UNLOCK_DRAGON', playerId, `Desbloqueou ${heroId || dragonId}.`);
       res.json({ ok: true, grant, message: 'Desbloqueio registrado pelo administrador.' });
@@ -676,11 +684,58 @@ export function createAdminController(deps: AdminRouteDeps) {
     });
   }
 
+  /** Concessões para o snapshot autoritativo (Postgres), sem o JSON efêmero. */
+  function getUnlockGrantsSnapshot(): UnlockGrantRecord[] {
+    return state.unlockGrants.map((g) => ({ ...g }));
+  }
+
+  /** Restaura concessões do snapshot, unindo por id (nunca apaga pendente). */
+  function restoreUnlockGrants(grants: unknown): void {
+    if (!Array.isArray(grants)) return;
+    const byId = new Map(state.unlockGrants.map((g) => [g.id, g]));
+    for (const raw of grants) {
+      if (!raw || typeof raw !== 'object') continue;
+      const g = raw as Partial<UnlockGrantRecord>;
+      if (
+        typeof g.id !== 'string' ||
+        typeof g.playerId !== 'string' ||
+        typeof g.targetUid !== 'string'
+      ) {
+        continue;
+      }
+      const existing = byId.get(g.id);
+      if (existing) {
+        if (!existing.claimedAt && typeof g.claimedAt === 'string') {
+          existing.claimedAt = g.claimedAt;
+        }
+        continue;
+      }
+      const record: UnlockGrantRecord = {
+        id: g.id.slice(0, 128),
+        playerId: g.playerId.slice(0, 128),
+        targetUid: g.targetUid.slice(0, 128),
+        ...(typeof g.heroId === 'string' && UNLOCKABLE_HERO_IDS.includes(g.heroId)
+          ? { heroId: g.heroId }
+          : {}),
+        ...(typeof g.dragonId === 'string' && UNLOCKABLE_DRAGON_IDS.includes(g.dragonId)
+          ? { dragonId: g.dragonId }
+          : {}),
+        grantedBy: typeof g.grantedBy === 'string' ? g.grantedBy.slice(0, 120) : 'admin',
+        grantedAt: typeof g.grantedAt === 'string' ? g.grantedAt : new Date().toISOString(),
+        ...(typeof g.claimedAt === 'string' ? { claimedAt: g.claimedAt } : {}),
+      };
+      state.unlockGrants.push(record);
+      byId.set(record.id, record);
+    }
+  }
+
   return {
     mountRoutes,
     isAdminRequest,
     isPlayerBanned,
     isPlayerMuted,
     recordAudit,
+    getUnlockGrantsSnapshot,
+    restoreUnlockGrants,
   };
 }

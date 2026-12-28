@@ -54,6 +54,7 @@ import {
   WorldBossHistoryDoc,
 } from '../types/multiplayer';
 import { PlayerProfile } from '../types/game';
+import { mergeProfileAchievements } from './profileMerge';
 import {
   extractRemoteCoinBalance,
   extractRemoteDiamondBalance,
@@ -835,6 +836,28 @@ export async function syncCloudProfile(
 
     if (shouldWriteUser) {
       if (userExists) {
+        // Mescla monotônica com o que já está na nuvem: aparelho
+        // atrasado nunca apaga conquista salva por outro aparelho/admin
+        // (heróis, dragões, nível, campanha, exploração, skins, passe).
+        try {
+          const remoteSnap = await getDoc(userRef);
+          const remoteProfile = remoteSnap.data()?.profileData as
+            | Partial<PlayerProfile>
+            | undefined;
+          if (remoteProfile && typeof remoteProfile === 'object') {
+            const merged = mergeProfileAchievements(
+              cleanProfileMap as Partial<PlayerProfile>,
+              remoteProfile
+            ) as Record<string, unknown>;
+            const target = cleanProfileMap as Record<string, unknown>;
+            // Só chaves já existentes no mapa limpo (limite das regras).
+            for (const key of Object.keys(target)) {
+              if (merged[key] !== undefined) target[key] = merged[key];
+            }
+          }
+        } catch {
+          // Sem leitura remota, grava o local como antes.
+        }
         try {
           await updateDoc(userRef, {
             playerName,
