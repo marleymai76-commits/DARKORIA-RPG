@@ -122,7 +122,10 @@ import {
 import { BOSS_CATEGORY_BY_ID } from './data/villains';
 import {
   applyPortalCooldown,
+  applyLoginCalendarClaim,
   buildDailyObjective,
+  buildLoginCalendar,
+  getLocalDateKey,
   markDailyMilestoneClaimed,
   markDragonChestClaimed,
   type DailyObjectiveMilestone,
@@ -4751,6 +4754,39 @@ export default function App() {
     }
   };
 
+  const handleClaimLoginCalendarDay = async (): Promise<boolean> => {
+    const calendar = buildLoginCalendar(profile);
+    if (!calendar.canClaimToday || calendar.nextDay === null) return false;
+    const day = calendar.nextDay;
+    const claimKey = `login_calendar:${day}`;
+    if (inFlightClaimsRef.current.has(claimKey)) return false;
+    inFlightClaimsRef.current.add(claimKey);
+    try {
+      const apiRes = await economyApiService.claimProgression({
+        playerId: profile.playerId,
+        action: 'login_calendar_day',
+        payload: { day, date: getLocalDateKey() },
+      });
+      if (!apiRes.ok || apiRes.persistenceStatus !== 'server_synced') {
+        applyServerEconomySnapshot(apiRes);
+        return false;
+      }
+      applyServerEconomySnapshot(apiRes);
+      setProfile((prev) => {
+        const claimed = applyLoginCalendarClaim(prev, day, Date.now(), {
+          materials: Boolean(apiRes.serverGrantedMaterials),
+          hourglasses: Boolean(apiRes.serverGrantedHourglasses),
+        });
+        return apiRes.professions
+          ? { ...claimed, professions: apiRes.professions }
+          : claimed;
+      });
+      return true;
+    } finally {
+      inFlightClaimsRef.current.delete(claimKey);
+    }
+  };
+
   const handleActivateBattlePassPremium = async (): Promise<{ ok: boolean; message: string }> => {
     const bp = normalizeBattlePassState(profile.battlePass);
     if (bp.isPremium) {
@@ -6571,6 +6607,7 @@ export default function App() {
           onClaimWeeklyMission={handleClaimWeeklyMission}
           onClaimDailyObjectiveMilestone={handleClaimDailyObjectiveMilestone}
           onClaimDragonChest={handleClaimDragonChest}
+          onClaimLoginCalendarDay={handleClaimLoginCalendarDay}
           onOpenFreeDiamonds={() => openDiamondMarket('gratuitos')}
           onBack={() => setScreen('menu')}
         />

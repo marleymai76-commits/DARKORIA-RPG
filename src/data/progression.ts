@@ -539,6 +539,13 @@ export const PLAYER_TITLES: TitleDefinition[] = [
     color: '#FDE047',
   },
   {
+    id: 'guardiao_primeiro_sopro',
+    name: 'Guardião do Primeiro Sopro',
+    description:
+      'Título do Dia 7 do calendário de login "O Despertar do Ovo". Só visual, sem poder.',
+    color: '#FB923C',
+  },
+  {
     id: 'guardiao_da_temporada',
     name: 'Guardião da Temporada',
     description:

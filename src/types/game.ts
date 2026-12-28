@@ -891,6 +891,18 @@ export interface DailyObjectiveState {
   claimedMilestones: number[];
   /** Início do acúmulo do baú do dragão (epoch ms). */
   dragonChestSince: number;
+  /**
+   * Calendário de login de 7 dias "O Despertar do Ovo", guardado DENTRO
+   * do dailyObjective de propósito: o perfil está no limite de 40 chaves
+   * do Firestore e nenhuma chave nova pode entrar sem regra publicada.
+   * Conta dias jogados (não consecutivos): faltar nunca zera nem pune.
+   */
+  loginCalendar?: {
+    /** Dias já resgatados: 0..7, sempre em ordem. */
+    claimedDays: number;
+    /** Data local (YYYY-MM-DD) do último resgate, ou null. */
+    lastClaimDate: string | null;
+  };
 }
 
 export interface PlayerProfile {
@@ -1520,6 +1532,7 @@ export type DiamondLedgerOrigin =
   | 'recompensa_diaria'
   | 'objetivo_do_dia'
   | 'bau_do_dragao'
+  | 'calendario_7_dias'
   | 'admin';
 
 export type DiamondLedgerStatus = 'confirmed' | 'pending' | 'declined' | 'refunded';

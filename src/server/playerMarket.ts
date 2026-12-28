@@ -175,6 +175,28 @@ export class PlayerMarketStore {
     return { record, seeded: true };
   }
 
+  /**
+   * Concede materiais de profissão (ex.: calendário de login de 7 dias).
+   * Só concede se o registro já existe no servidor; se ainda não existe,
+   * retorna null e o espelho do perfil vira a semente na 1ª abertura.
+   */
+  grantMaterials(
+    playerId: string,
+    materials: Record<string, number>,
+    nowMs: number = Date.now()
+  ): ProfessionState | null {
+    const record = this.professions.get(playerId);
+    if (!record) return null;
+    this.touchDaily(record, nowMs);
+    const next = { ...record.state.materials };
+    for (const [id, qty] of Object.entries(materials)) {
+      const amount = Math.max(0, Math.floor(qty) || 0);
+      if (amount > 0) next[id] = (next[id] ?? 0) + amount;
+    }
+    record.state = { ...record.state, materials: next };
+    return record.state;
+  }
+
   getOrCreate(playerId: string, nowMs: number = Date.now()): ProfessionRecord {
     let record = this.professions.get(playerId);
     if (!record) {
