@@ -869,7 +869,7 @@
 }
 
 .darkoria-ref-glass-btn {
-  background: linear-gradient(180deg, rgba(16, 20, 34, 0.56) 0%, rgba(9, 11, 20, 0.68) 100%);
+  background: linear-gradient(180deg, rgba(16, 20, 34, 0.42) 0%, rgba(9, 11, 20, 0.52) 100%);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(210, 172, 96, 0.34);
@@ -983,11 +983,12 @@
 }
 
 .darkoria-ref-cta-gold {
-  background: linear-gradient(180deg, #fae08c 0%, #e5a933 38%, #bd7814 78%, #8f530a 100%);
-  border: 2px solid #fff0ba;
+  background: linear-gradient(180deg, #ffe9a8 0%, #ffb02e 34%, #f07300 72%, #b84a00 100%);
+  border: 2px solid #fff3c4;
+  animation: darkoria-gold-pulse 2.6s ease-in-out infinite;
   box-shadow:
     0 0 0 1px rgba(108, 62, 12, 0.95),
-    0 0 24px rgba(245, 158, 11, 0.48),
+    0 0 38px rgba(249, 115, 22, 0.72),
     0 10px 26px rgba(0, 0, 0, 0.82),
     inset 0 2px 0 rgba(255, 250, 224, 0.84),
     inset 0 -3px 6px rgba(102, 52, 6, 0.72);
@@ -1030,9 +1031,16 @@
   .hud-side-rail {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
     pointer-events: auto;
     min-width: 0;
+    padding: 6px 4px;
+    border-radius: 18px;
+    border: 1px solid rgba(234, 184, 78, 0.32);
+    background: linear-gradient(180deg, rgba(10, 8, 18, 0.42), rgba(10, 8, 18, 0.28));
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: inset 0 1px 0 rgba(255, 238, 194, 0.14), 0 10px 26px rgba(0, 0, 0, 0.42);
   }
 
   .hud-btn {
@@ -1167,5 +1175,38 @@
 @media (prefers-reduced-motion: reduce) {
   .darkoria-intro-scene, .darkoria-intro-caption, .darkoria-intro-title {
     animation: none;
+  }
+}
+
+/* Santuário do Eclipse — lobby (conceito do Claude, 2026-12-28):
+   halo dourado atrás do herói, vinheta em camadas, microanimação suave. */
+.darkoria-eclipse-halo {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  width: min(78vw, 520px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 5;
+  background:
+    radial-gradient(circle, transparent 52%, rgba(255, 176, 46, 0.20) 62%, rgba(249, 115, 22, 0.10) 70%, transparent 78%);
+  filter: blur(2px);
+  animation: darkoria-glow-breathe 5.2s ease-in-out infinite;
+}
+.darkoria-eclipse-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background:
+    linear-gradient(180deg, rgba(5, 4, 10, 0.34), transparent 22%, transparent 72%, rgba(5, 4, 10, 0.46)),
+    radial-gradient(ellipse at center, transparent 54%, rgba(5, 4, 10, 0.42) 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .darkoria-eclipse-halo,
+  .darkoria-ref-cta-gold {
+    animation: none !important;
   }
 }

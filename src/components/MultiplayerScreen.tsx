@@ -136,6 +136,9 @@ export function MultiplayerScreen({
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntryDoc[]>([]);
   const [loadingLb, setLoadingLb] = useState(false);
+  // Lixeira do ranking só aparece com a moderação ligada (admin);
+  // jogador comum nunca vê botão de remover.
+  const [showModeration, setShowModeration] = useState(false);
   const [guilds, setGuilds] = useState<GuildDoc[]>([]);
   const [loadingGuilds, setLoadingGuilds] = useState(false);
   const [selectedGuildMembers, setSelectedGuildMembers] = useState<GuildMemberDoc[]>([]);
@@ -490,10 +493,12 @@ export function MultiplayerScreen({
   const myMemberInRoom = currentRoom?.members.find((m) => m.clientId === rtSnap.clientId) ?? null;
 
   return (
-    <div className="min-h-dvh w-full bg-[#06050A] text-slate-100 flex flex-col">
+    <div className="min-h-dvh w-full bg-gradient-to-b from-[#241C3D] via-[#1B1530] to-[#141021] text-slate-100 flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-amber-500/25 bg-[#0B0814]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 overflow-hidden border-b border-amber-400/35 bg-[#211A38]">
+        <img src="/assets/images/lobby_kael.webp" alt="" aria-hidden="true" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-[50%_18%] opacity-30 brightness-125 saturate-[1.1]" />
+        <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#211A38]/95 via-[#211A38]/78 to-[#2A2147]/88" aria-hidden="true" />
+        <div className="relative max-w-6xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -513,7 +518,7 @@ export function MultiplayerScreen({
                   MULTIPLAYER ONLINE
                 </h1>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-300">
                 {rtSnap.connected
                   ? `${rtSnap.onlineCount} caçador(es) conectado(s) · Poder ${powerScore.toLocaleString('pt-BR')}`
                   : rtSnap.reconnecting
@@ -540,7 +545,7 @@ export function MultiplayerScreen({
                   type="button"
                   disabled={authBusy}
                   onClick={handleRestoreFromCloud}
-                  className="min-h-[38px] px-3 rounded-xl bg-[#1A152B] hover:bg-[#251E3D] border border-sky-400/40 text-sky-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="min-h-[38px] px-3 rounded-xl bg-[#2E2650] hover:bg-[#251E3D] border border-sky-400/40 text-sky-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CloudDownload className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Carregar Nuvem</span>
@@ -571,14 +576,14 @@ export function MultiplayerScreen({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 pb-2.5 flex gap-2 overflow-x-auto">
+        <nav aria-label="Seções do multiplayer" className="relative max-w-6xl mx-auto px-3 sm:px-6 pb-3 grid grid-cols-5 gap-1.5 sm:gap-2">
           {(
             [
-              { id: 'rooms', label: 'Salas & Grupos', icon: Swords },
-              { id: 'world_boss', label: 'Chefe Mundial', icon: Crown },
-              { id: 'guilds', label: 'Guildas', icon: Shield },
-              { id: 'ranking', label: 'Ranking Global', icon: Trophy },
-              { id: 'chat', label: 'Chat Global', icon: MessageSquare },
+              { id: 'rooms', label: 'Salas & Grupos', short: 'Salas', icon: Swords },
+              { id: 'world_boss', label: 'Chefe Mundial', short: 'Chefe', icon: Crown },
+              { id: 'guilds', label: 'Guildas', short: 'Guildas', icon: Shield },
+              { id: 'ranking', label: 'Ranking Global', short: 'Ranking', icon: Trophy },
+              { id: 'chat', label: 'Chat Global', short: 'Chat', icon: MessageSquare },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -591,18 +596,20 @@ export function MultiplayerScreen({
                   audioEngine.playUiClick();
                   setTab(item.id);
                 }}
-                className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
+                aria-pressed={active}
+                className={`min-h-[46px] px-1 sm:px-3.5 rounded-xl text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer border transition-colors ${
                   active
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                    : 'bg-[#141022] border-purple-500/25 text-slate-300 hover:border-amber-400/50 hover:text-slate-100'
+                    ? 'bg-amber-400 text-[#241A05] border-amber-200 shadow-[0_6px_18px_rgba(245,197,66,0.35)]'
+                    : 'bg-[#2C2349]/90 border-purple-300/30 text-slate-100 hover:border-amber-300/70 hover:bg-[#362B58]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="sm:hidden">{item.short}</span>
+                <span className="hidden sm:inline">{item.label}</span>
               </button>
             );
           })}
-        </div>
+        </nav>
       </header>
 
       {/* Alerts */}
@@ -614,7 +621,7 @@ export function MultiplayerScreen({
               <button
                 type="button"
                 onClick={() => setCloudNotice(null)}
-                className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                className="text-xs text-slate-300 hover:text-white cursor-pointer"
               >
                 Fechar
               </button>
@@ -628,14 +635,24 @@ export function MultiplayerScreen({
         key={tab}
         className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5"
       >
-        <PaintedMenuBanner image="/assets/images/lobby_ryker.webp" title="Caçadores de Darkoria" subtitle="Guildas, raids e arena — jogue junto, vença junto" accentColor="#2DD4BF" />
+        {tab === 'ranking' ? (
+          <PaintedMenuBanner image="/assets/images/lobby_theron.webp" title="Ranking Global de Caçadores" subtitle="Os caçadores mais fortes de Darkoria, em tempo real" accentColor="#F5C542" />
+        ) : tab === 'guilds' ? (
+          <PaintedMenuBanner image="/assets/images/lobby_morvan.webp" title="Guildas de Darkoria" subtitle="Junte-se a uma guilda e vença junto" accentColor="#A78BFA" />
+        ) : tab === 'world_boss' ? (
+          <PaintedMenuBanner image="/assets/images/lobby_kael.webp" title="Chefe Mundial" subtitle="Raid global com vida compartilhada ao vivo" accentColor="#FB7185" />
+        ) : tab === 'chat' ? (
+          <PaintedMenuBanner image="/assets/images/lobby_lunara.webp" title="Chat Global" subtitle="Converse com os caçadores de Darkoria" accentColor="#38BDF8" />
+        ) : (
+          <PaintedMenuBanner image="/assets/images/lobby_ryker.webp" title="Caçadores de Darkoria" subtitle="Guildas, raids e arena — jogue junto, vença junto" accentColor="#2DD4BF" />
+        )}
         {/* TAB 1: ROOMS, CO-OP DUNGEONS & PVP ARENA */}
         {tab === 'rooms' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left: Active Room OR Create Room */}
             <section className="lg:col-span-5 space-y-4">
               {currentRoom ? (
-                <div className="rounded-2xl border border-amber-400/45 bg-[#120E1E] p-4 sm:p-5 space-y-4 shadow-xl">
+                <div className="rounded-2xl border border-amber-400/45 bg-[#241D3E] p-4 sm:p-5 space-y-4 shadow-xl">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
@@ -657,7 +674,7 @@ export function MultiplayerScreen({
                             )}
                           </div>
                         )}
-                      <p className="text-xs text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-300 mt-0.5">
                         Mapa: {MAPS.find((m) => m.id === currentRoom.mapId)?.name ?? currentRoom.mapId} ·{' '}
                         {currentRoom.members.length}/{currentRoom.maxPlayers} jogadores ·{' '}
                         <span className={rtSnap.connected ? 'text-emerald-300' : 'text-amber-300'}>
@@ -700,7 +717,7 @@ export function MultiplayerScreen({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[11px] text-slate-400">
+                              <div className="text-[11px] text-slate-300">
                                 {HERO_MAP[m.heroId].name} Nv.{m.heroLevel} · Poder{' '}
                                 {m.powerScore.toLocaleString('pt-BR')}
                               </div>
@@ -713,14 +730,14 @@ export function MultiplayerScreen({
                                   <span style={{ color: dDef.glowColor }}>
                                     {dDef.dragonName} Nv.{m.dragonLevel}
                                   </span>
-                                  <span className="text-slate-400">· {dEvo.label}</span>
+                                  <span className="text-slate-300">· {dEvo.label}</span>
                                 </div>
                               )}
                             </div>
                           </div>
                           <span
                             className={`text-xs font-bold shrink-0 ${
-                              m.ready ? 'text-emerald-300' : 'text-slate-400'
+                              m.ready ? 'text-emerald-300' : 'text-slate-300'
                             }`}
                           >
                             {m.ready ? 'Pronto' : 'Aguardando'}
@@ -765,7 +782,7 @@ export function MultiplayerScreen({
                   </div>
 
                   {/* Room Chat */}
-                  <div className="rounded-xl border border-white/10 bg-[#0A0814] overflow-hidden">
+                  <div className="rounded-xl border border-white/10 bg-[#1E1836] overflow-hidden">
                     <div className="px-3 py-2 border-b border-white/10 text-[11px] font-bold text-sky-300 uppercase tracking-wider">
                       Chat do Grupo
                     </div>
@@ -808,7 +825,7 @@ export function MultiplayerScreen({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-purple-500/35 bg-[#120E1E] p-4 sm:p-5 space-y-4">
+                <div className="rounded-2xl border border-purple-500/35 bg-[#241D3E] p-4 sm:p-5 space-y-4">
                   <div className="flex items-center gap-2">
                     <Plus className="w-5 h-5 text-amber-400" />
                     <h2 className="font-display text-lg font-bold text-amber-100">
@@ -829,7 +846,7 @@ export function MultiplayerScreen({
                         className={`rounded-xl border p-3 text-left cursor-pointer transition-colors ${
                           newRoomMode === m
                             ? 'bg-amber-500/15 border-amber-400 text-amber-100'
-                            : 'bg-[#181329] border-white/10 text-slate-300 hover:border-purple-400/50'
+                            : 'bg-[#2E2650] border-white/10 text-slate-300 hover:border-purple-400/50'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -840,7 +857,7 @@ export function MultiplayerScreen({
                             {MODE_LABELS[m].badge}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-400 mt-0.5">{MODE_LABELS[m].desc}</p>
+                        <p className="text-xs text-slate-300 mt-0.5">{MODE_LABELS[m].desc}</p>
                       </button>
                     ))}
                   </div>
@@ -883,7 +900,7 @@ export function MultiplayerScreen({
                           setNewRoomMap(e.target.value as MapId);
                           setCoopCampaignStageId(null);
                         }}
-                        className="w-full rounded-xl bg-[#0A0814] border border-white/15 px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
+                        className="w-full rounded-xl bg-[#1E1836] border border-white/15 px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
                       >
                         {MAPS.map((m) => (
                           <option key={m.id} value={m.id}>
@@ -904,7 +921,7 @@ export function MultiplayerScreen({
                       onChange={(e) => setNewRoomName(e.target.value)}
                       maxLength={36}
                       placeholder="Ex: Caçadores de Eldoria"
-                      className="w-full rounded-xl bg-[#0A0814] border border-white/15 px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
+                      className="w-full rounded-xl bg-[#1E1836] border border-white/15 px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
                     />
                   </div>
 
@@ -922,18 +939,18 @@ export function MultiplayerScreen({
 
             {/* Right: Open Rooms & Live World Presence */}
             <section className="lg:col-span-7 space-y-4">
-              <div className="rounded-2xl border border-purple-500/30 bg-[#120E1E] p-4 sm:p-5 space-y-3">
+              <div className="rounded-2xl border border-purple-500/30 bg-[#241D3E] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display text-lg font-bold text-slate-100">
                     Salas Ativas ({rtSnap.rooms.length})
                   </h2>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-300">
                     Atualização automática em tempo real
                   </span>
                 </div>
 
                 {rtSnap.rooms.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/15 bg-[#0B0814] p-6 text-center text-sm text-slate-400">
+                  <div className="rounded-xl border border-dashed border-white/15 bg-[#1E1836] p-6 text-center text-sm text-slate-300">
                     Nenhuma sala aberta agora. Crie uma sala de Masmorra Co-op, Chefe Mundial ou
                     Arena PvP para convidar outros caçadores!
                   </div>
@@ -946,7 +963,7 @@ export function MultiplayerScreen({
                       return (
                         <div
                           key={room.roomId}
-                          className="rounded-xl bg-[#181329] border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                          className="rounded-xl bg-[#2E2650] border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -960,7 +977,7 @@ export function MultiplayerScreen({
                             <div className="font-display font-bold text-slate-100 mt-0.5">
                               {room.name}
                             </div>
-                            <div className="text-xs text-slate-400">
+                            <div className="text-xs text-slate-300">
                               Líder: {room.hostName} · {mapName} · {room.members.length}/
                               {room.maxPlayers} jogadores
                               {room.campaignStageId && CAMPAIGN_STAGE_MAP[room.campaignStageId]
@@ -988,7 +1005,7 @@ export function MultiplayerScreen({
               </div>
 
               {/* Online Hunters in Shared World */}
-              <div className="rounded-2xl border border-purple-500/30 bg-[#120E1E] p-4 sm:p-5 space-y-3">
+              <div className="rounded-2xl border border-purple-500/30 bg-[#241D3E] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Users className="w-4 h-4 text-emerald-400" />
@@ -1006,7 +1023,7 @@ export function MultiplayerScreen({
                     return (
                       <div
                         key={p.clientId}
-                        className="rounded-xl bg-[#181329] border border-white/10 p-2.5 flex items-center gap-2.5"
+                        className="rounded-xl bg-[#2E2650] border border-white/10 p-2.5 flex items-center gap-2.5"
                       >
                         <HeroAvatar heroId={p.heroId} size="sm" className="rounded-lg shrink-0" />
                         <div className="min-w-0 flex-1">
@@ -1014,7 +1031,7 @@ export function MultiplayerScreen({
                             {p.guildTag ? `[${p.guildTag}] ` : ''}
                             {p.playerName}
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate">
+                          <div className="text-[11px] text-slate-300 truncate">
                             {HERO_MAP[p.heroId].name} Nv.{p.heroLevel} · Poder{' '}
                             {p.powerScore.toLocaleString('pt-BR')}
                           </div>
@@ -1059,7 +1076,7 @@ export function MultiplayerScreen({
                       </p>
                     </div>
                     <div className="text-right">
-                      <div className="text-xs text-slate-400">Status da Raid</div>
+                      <div className="text-xs text-slate-300">Status da Raid</div>
                       <div className="font-display font-bold text-sm text-amber-300">
                         {rtSnap.worldBoss.active ? 'ATIVO AGORA' : 'RENASCENDO...'}
                       </div>
@@ -1108,7 +1125,7 @@ export function MultiplayerScreen({
                       Maiores Contribuidores de Dano ({rtSnap.worldBoss.totalParticipants})
                     </h3>
                     {rtSnap.worldBoss.contributors.length === 0 ? (
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-slate-300">
                         Nenhum dano registrado ainda neste ciclo. Entre na Raid e seja o primeiro!
                       </p>
                     ) : (
@@ -1135,12 +1152,12 @@ export function MultiplayerScreen({
                   </div>
                 </>
               ) : (
-                <p className="text-sm text-slate-400">Conectando ao Chefe Mundial...</p>
+                <p className="text-sm text-slate-300">Conectando ao Chefe Mundial...</p>
               )}
             </section>
 
             {/* Hall of Fame (Firestore worldBossHistory) */}
-            <section className="lg:col-span-5 rounded-2xl border border-amber-500/30 bg-[#120E1E] p-5 space-y-3">
+            <section className="lg:col-span-5 rounded-2xl border border-amber-500/30 bg-[#241D3E] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-400" />
@@ -1159,7 +1176,7 @@ export function MultiplayerScreen({
               </div>
 
               {wbHistory.length === 0 ? (
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-xs text-slate-300 leading-relaxed">
                   Quando um Chefe Mundial for abatido por caçadores autenticados, a vitória ficará
                   registrada permanentemente aqui.
                 </p>
@@ -1168,7 +1185,7 @@ export function MultiplayerScreen({
                   {wbHistory.map((h) => (
                     <div
                       key={h.entryId}
-                      className="rounded-xl bg-[#181329] border border-white/10 p-3 space-y-1 text-xs"
+                      className="rounded-xl bg-[#2E2650] border border-white/10 p-3 space-y-1 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="font-display font-bold text-amber-200">{h.bossName}</div>
@@ -1200,7 +1217,7 @@ export function MultiplayerScreen({
                         MVP: <strong className="text-white">{h.topContributorName}</strong> ·{' '}
                         {h.participantCount} caçadores
                       </div>
-                      <div className="text-[11px] text-slate-400 font-mono-num">
+                      <div className="text-[11px] text-slate-300 font-mono-num">
                         {h.regionName} · {h.totalDamage.toLocaleString('pt-BR')} dano total
                       </div>
                     </div>
@@ -1217,7 +1234,7 @@ export function MultiplayerScreen({
             {/* Left: My Guild OR Create Guild */}
             <section className="lg:col-span-5 space-y-4">
               {myGuild ? (
-                <div className="rounded-2xl border border-amber-400/45 bg-[#120E1E] p-5 space-y-4">
+                <div className="rounded-2xl border border-amber-400/45 bg-[#241D3E] p-5 space-y-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="text-xs font-mono-num font-bold text-amber-300">
@@ -1226,7 +1243,7 @@ export function MultiplayerScreen({
                       <h2 className="font-display text-2xl font-bold text-amber-100">
                         {myGuild.name}
                       </h2>
-                      <p className="text-xs text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-300 mt-0.5">
                         Líder: {myGuild.leaderName} · {myGuild.memberCount}/50 membros · Poder{' '}
                         {myGuild.totalPower.toLocaleString('pt-BR')}
                       </p>
@@ -1251,7 +1268,7 @@ export function MultiplayerScreen({
                         onChange={(e) => setEditDescInput(e.target.value)}
                         maxLength={180}
                         rows={2}
-                        className="w-full rounded-xl bg-[#0A0814] border border-white/15 p-2.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
+                        className="w-full rounded-xl bg-[#1E1836] border border-white/15 p-2.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="button"
@@ -1275,7 +1292,7 @@ export function MultiplayerScreen({
                       {selectedGuildMembers.map((m) => (
                         <div
                           key={m.uid}
-                          className="rounded-lg bg-[#181329] border border-white/10 px-3 py-2 flex items-center justify-between text-xs"
+                          className="rounded-lg bg-[#2E2650] border border-white/10 px-3 py-2 flex items-center justify-between text-xs"
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <HeroAvatar heroId={m.heroId} size="sm" className="w-7 h-7 rounded" />
@@ -1286,7 +1303,7 @@ export function MultiplayerScreen({
                                   <span className="text-[10px] text-amber-300">(Líder)</span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-[10px] text-slate-300">
                                 {HERO_MAP[m.heroId].name} · Conta Nv.{m.accountLevel}
                               </div>
                             </div>
@@ -1300,7 +1317,7 @@ export function MultiplayerScreen({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-purple-500/35 bg-[#120E1E] p-5 space-y-3.5">
+                <div className="rounded-2xl border border-purple-500/35 bg-[#241D3E] p-5 space-y-3.5">
                   <div className="flex items-center gap-2">
                     <Shield className="w-5 h-5 text-amber-400" />
                     <h2 className="font-display text-lg font-bold text-amber-100">
@@ -1321,7 +1338,7 @@ export function MultiplayerScreen({
                       onChange={(e) => setGuildNameInput(e.target.value)}
                       maxLength={32}
                       placeholder="Ex: Ordem do Crepúsculo"
-                      className="w-full rounded-xl bg-[#0A0814] border border-white/15 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
+                      className="w-full rounded-xl bg-[#1E1836] border border-white/15 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1336,7 +1353,7 @@ export function MultiplayerScreen({
                       }
                       maxLength={5}
                       placeholder="Ex: DRK"
-                      className="w-full rounded-xl bg-[#0A0814] border border-white/15 px-3 py-2 text-sm font-mono-num uppercase text-slate-100 focus:outline-none focus:border-amber-400"
+                      className="w-full rounded-xl bg-[#1E1836] border border-white/15 px-3 py-2 text-sm font-mono-num uppercase text-slate-100 focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1347,7 +1364,7 @@ export function MultiplayerScreen({
                       maxLength={180}
                       rows={2}
                       placeholder="Objetivo da guilda, horários de raid..."
-                      className="w-full rounded-xl bg-[#0A0814] border border-white/15 p-2.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
+                      className="w-full rounded-xl bg-[#1E1836] border border-white/15 p-2.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <button
@@ -1363,7 +1380,7 @@ export function MultiplayerScreen({
             </section>
 
             {/* Right: Public Guild Directory */}
-            <section className="lg:col-span-7 rounded-2xl border border-purple-500/30 bg-[#120E1E] p-5 space-y-3">
+            <section className="lg:col-span-7 rounded-2xl border border-purple-500/30 bg-[#241D3E] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-lg font-bold text-slate-100">
                   Guildas de Darkoria ({guilds.length})
@@ -1379,7 +1396,7 @@ export function MultiplayerScreen({
               </div>
 
               {guilds.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/15 bg-[#0B0814] p-6 text-center text-sm text-slate-400">
+                <div className="rounded-xl border border-dashed border-white/15 bg-[#1E1836] p-6 text-center text-sm text-slate-300">
                   Nenhuma guilda fundada ainda. Seja o primeiro a fundar uma Ordem em Darkoria!
                 </div>
               ) : (
@@ -1389,7 +1406,7 @@ export function MultiplayerScreen({
                     return (
                       <div
                         key={g.guildId}
-                        className="rounded-xl bg-[#181329] border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                        className="rounded-xl bg-[#2E2650] border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
@@ -1400,10 +1417,10 @@ export function MultiplayerScreen({
                               {g.name}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
+                          <p className="text-xs text-slate-300 mt-0.5 line-clamp-2">
                             {g.description || 'Guilda ativa de Darkoria.'}
                           </p>
-                          <div className="text-[11px] text-slate-400 mt-1 font-mono-num">
+                          <div className="text-[11px] text-slate-300 mt-1 font-mono-num">
                             Líder: {g.leaderName} · {g.memberCount}/50 membros · Poder{' '}
                             {g.totalPower.toLocaleString('pt-BR')}
                           </div>
@@ -1427,7 +1444,7 @@ export function MultiplayerScreen({
 
         {/* TAB 4: GLOBAL LEADERBOARD (FIRESTORE) */}
         {tab === 'ranking' && (
-          <section className="rounded-2xl border border-amber-500/35 bg-[#120E1E] p-4 sm:p-6 space-y-4">
+          <section className="rounded-2xl border border-amber-300/45 bg-gradient-to-b from-[#2E2650] to-[#241D3E] p-4 sm:p-6 space-y-4 shadow-xl">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-xl font-bold text-amber-100 flex items-center gap-2">
@@ -1440,7 +1457,7 @@ export function MultiplayerScreen({
                     </span>
                   )}
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-300 mt-0.5">
                   Classificação persistente por Poder de Combate, Chefes Abatidos, Dragões Despertos e Modo Pesadelo
                 </p>
                 {(profile.stats.nightmareRankingPoints ?? 0) > 0 && (
@@ -1463,10 +1480,25 @@ export function MultiplayerScreen({
                     <span>Atualizar Meu Ranking</span>
                   </button>
                 )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    aria-pressed={showModeration}
+                    onClick={() => setShowModeration((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      showModeration
+                        ? 'bg-red-500/25 border-red-300/70 text-red-100'
+                        : 'bg-[#2E2650] border-white/20 text-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{showModeration ? 'Fechar moderação' : 'Moderação'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void refreshLeaderboard()}
-                  className="min-h-[38px] px-3 rounded-xl bg-[#1A152B] border border-white/15 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-3 rounded-xl bg-[#2E2650] border border-white/15 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingLb ? 'animate-spin' : ''}`} />
                   <span>Recarregar</span>
@@ -1475,7 +1507,7 @@ export function MultiplayerScreen({
             </div>
 
             {leaderboard.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/15 bg-[#0B0814] p-8 text-center text-sm text-slate-400">
+              <div className="rounded-xl border border-dashed border-white/15 bg-[#1E1836] p-8 text-center text-sm text-slate-300">
                 Nenhum caçador registrado ainda no Ranking Global. Entre com sua conta Google para
                 registrar seu Poder de Combate!
               </div>
@@ -1490,21 +1522,27 @@ export function MultiplayerScreen({
                         ? 'text-slate-200'
                         : idx === 2
                           ? 'text-orange-300'
-                          : 'text-slate-400';
+                          : 'text-slate-300';
                   return (
                     <div
                       key={entry.uid}
-                      className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3 ${
-                        isMe
-                          ? 'bg-amber-500/12 border-amber-400/60'
-                          : 'bg-[#181329] border-white/10'
+                      className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3 ${
+                        idx === 0
+                          ? 'bg-gradient-to-r from-amber-400/30 via-[#3A2F5C] to-[#2E2650] border-amber-300/80 shadow-[0_8px_24px_rgba(245,197,66,0.22)]'
+                          : idx === 1
+                            ? 'bg-gradient-to-r from-slate-300/20 via-[#342B57] to-[#2E2650] border-slate-200/50'
+                            : idx === 2
+                              ? 'bg-gradient-to-r from-orange-400/20 via-[#342B57] to-[#2E2650] border-orange-300/50'
+                              : isMe
+                                ? 'bg-amber-400/15 border-amber-300/70'
+                                : 'bg-[#2E2650] border-white/15'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className={`font-mono-num text-base font-extrabold w-8 ${rankColor}`}>
-                          #{idx + 1}
+                        <span className={`font-mono-num text-lg font-extrabold w-10 shrink-0 ${rankColor}`}>
+                          {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
                         </span>
-                        <HeroAvatar heroId={entry.heroId} size="sm" className="rounded-lg shrink-0" />
+                        <HeroAvatar heroId={entry.heroId} size="md" className="rounded-xl shrink-0 ring-2 ring-amber-300/40" />
                         <div className="min-w-0">
                           <div className="font-display font-bold text-sm text-slate-100 truncate">
                             {entry.guildTag ? `[${entry.guildTag}] ` : ''}
@@ -1519,29 +1557,29 @@ export function MultiplayerScreen({
 
                       <div className="flex items-center gap-4 text-xs font-mono-num">
                         <div className="text-right">
-                          <div className="text-[10px] text-slate-400">Poder</div>
+                          <div className="text-[10px] text-slate-300">Poder</div>
                           <div className="font-extrabold text-amber-200">
                             {entry.powerScore.toLocaleString('pt-BR')}
                           </div>
                         </div>
                         <div className="text-right hidden md:block">
-                          <div className="text-[10px] text-slate-400">Survival</div>
+                          <div className="text-[10px] text-slate-300">Survival</div>
                           <div className="font-bold text-orange-300">
                             {`${String(Math.floor((entry.bestSurvivalSec ?? 0) / 60)).padStart(2, '0')}:${String(Math.floor((entry.bestSurvivalSec ?? 0) % 60)).padStart(2, '0')}`}{' '}
-                            <span className="text-[10px] text-slate-400">
+                            <span className="text-[10px] text-slate-300">
                               ({entry.bestSurvivalKills ?? 0})
                             </span>
                           </div>
                         </div>
                         <div className="text-right hidden sm:block">
-                          <div className="text-[10px] text-slate-400">Chefes</div>
+                          <div className="text-[10px] text-slate-300">Chefes</div>
                           <div className="font-bold text-rose-300">{entry.bossesDefeated}</div>
                         </div>
                         <div className="text-right hidden sm:block">
-                          <div className="text-[10px] text-slate-400">Dragões</div>
+                          <div className="text-[10px] text-slate-300">Dragões</div>
                           <div className="font-bold text-purple-300">{entry.dragonCount}/5</div>
                         </div>
-                        {isAdmin && (
+                        {isAdmin && showModeration && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1577,8 +1615,8 @@ export function MultiplayerScreen({
 
         {/* TAB 5: GLOBAL REAL-TIME CHAT */}
         {tab === 'chat' && (
-          <section className="rounded-2xl border border-sky-500/35 bg-[#120E1E] overflow-hidden flex flex-col h-[66vh] min-h-[420px]">
-            <div className="px-4 py-3 border-b border-white/10 bg-[#171229] flex items-center justify-between">
+          <section className="rounded-2xl border border-sky-500/35 bg-[#241D3E] overflow-hidden flex flex-col h-[66vh] min-h-[420px]">
+            <div className="px-4 py-3 border-b border-white/10 bg-[#2A2147] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-sky-400" />
                 <h2 className="font-display text-base font-bold text-slate-100">
@@ -1592,7 +1630,7 @@ export function MultiplayerScreen({
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5 text-sm">
               {rtSnap.globalChat.length === 0 ? (
-                <p className="text-slate-400 text-xs text-center py-10">
+                <p className="text-slate-300 text-xs text-center py-10">
                   O canal global está pronto. Cumprimente os caçadores ou recrute para sua sala!
                 </p>
               ) : (
@@ -1608,7 +1646,7 @@ export function MultiplayerScreen({
                       className={`rounded-xl px-3 py-2 border ${
                         isSystem
                           ? 'bg-amber-500/12 border-amber-400/45'
-                          : 'bg-[#181329] border-white/10'
+                          : 'bg-[#2E2650] border-white/10'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-xs mb-0.5">
@@ -1633,7 +1671,7 @@ export function MultiplayerScreen({
                 multiplayerService.sendChatMessage('global', globalChatInput);
                 setGlobalChatInput('');
               }}
-              className="p-3 border-t border-white/10 bg-[#0D0A18] flex gap-2"
+              className="p-3 border-t border-white/10 bg-[#241D3E] flex gap-2"
             >
               <input
                 type="text"

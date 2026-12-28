@@ -313,7 +313,8 @@ export function MainMenu({
         target: 'events',
       });
     }
-    return list;
+    // Santuário do Eclipse: no máximo 3 alertas, o resto espera.
+    return list.slice(0, 3);
   }, [
     claimableMissionsCount,
     bpClaimable,
@@ -751,6 +752,12 @@ export function MainMenu({
         onOpenSkinShowcase={() => setSkinShowcaseOpen(true)}
       />
 
+      {/* Santuário do Eclipse (conceito do Claude): halo do eclipse atrás
+          do herói, vinheta em camadas e brasas da arte — o herói pintado
+          segue sendo o maior elemento da tela, sem tocar no giro 360. */}
+      <div className="darkoria-eclipse-halo" aria-hidden="true" />
+      <div className="darkoria-eclipse-vignette" aria-hidden="true" />
+
       <div className="hud-root">
       {/* TOP REGION: Reference-Matched Circular Avatar + Beveled Currencies + Utility Square Buttons */}
       <header
@@ -1127,7 +1134,7 @@ export function MainMenu({
 
         {/* CENTER BREATHING SPACE — Centered Ornate DARKORIA Title Over Live 3D Stage */}
         <div className="flex-1 min-w-0 overflow-hidden flex flex-col items-center justify-start pointer-events-none pt-1 sm:pt-2 px-1">
-          <h1 className="font-display darkoria-ref-logo text-center text-[23px] min-[390px]:text-[27px] sm:text-4xl lg:text-5xl font-extrabold tracking-[0.11em] sm:tracking-[0.16em] leading-none select-none max-w-full truncate">
+          <h1 className="font-display darkoria-ref-logo text-center text-[20px] min-[390px]:text-[24px] sm:text-3xl lg:text-4xl font-extrabold tracking-[0.11em] sm:tracking-[0.16em] leading-none select-none max-w-full truncate">
             DARKORIA
           </h1>
           <button
@@ -1611,7 +1618,7 @@ export function MainMenu({
                 data-i18n-key={LOBBY_I18N_PT_PT['lobby.cta.play'].key}
                 title={LOBBY_I18N_PT_PT['lobby.cta.play'].tooltip}
                 aria-label={`${LOBBY_I18N_PT_PT['lobby.cta.play'].ariaLabel}: ${map.name}`}
-                className="md:hidden darkoria-ref-cta-gold relative overflow-hidden w-full min-w-0 min-h-[48px] sm:min-h-[54px] px-2 sm:px-5 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-[clamp(12px,3.5vw,17px)] tracking-[0.06em] sm:tracking-[0.12em] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
+                className="md:hidden darkoria-ref-cta-gold relative overflow-hidden w-full min-w-0 min-h-[56px] sm:min-h-[60px] px-2 sm:px-5 py-2 rounded-md text-[#1c1003] font-display font-extrabold text-[clamp(12px,3.5vw,17px)] tracking-[0.06em] sm:tracking-[0.12em] flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
               >
                 <span
                   className="pointer-events-none animate-darkoria-sheen absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
