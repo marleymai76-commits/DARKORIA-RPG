@@ -20,7 +20,7 @@ export function RewardArt({
       alt={alt}
       aria-hidden={alt ? undefined : true}
       draggable={false}
-      className={`${className} object-contain shrink-0 select-none`}
+      className={`${className} object-contain shrink-0 select-none brightness-[1.2] saturate-[1.1] drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]`}
     />
   );
 }

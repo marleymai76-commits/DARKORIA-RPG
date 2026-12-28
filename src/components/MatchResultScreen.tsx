@@ -80,11 +80,11 @@ export function MatchResultScreen({
       : null;
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[#09080E] text-slate-100 flex items-center justify-center p-3 sm:p-4">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[#1B1729] text-slate-100 flex items-center justify-center p-3 sm:p-4">
       <div
         className={`w-full max-w-[920px] max-h-[92dvh] overflow-y-auto overflow-x-hidden rounded-[16px] border p-3 sm:p-4 shadow-2xl ${
           isVictory
-            ? 'bg-[#141022] border-amber-500/45'
+            ? 'bg-[#2A2342] border-amber-500/45'
             : 'bg-[#150E16] border-red-500/40'
         }`}
       >
@@ -547,7 +547,7 @@ export function MatchResultScreen({
               audioEngine.playUiClick();
               onBackToMenu();
             }}
-            className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3.5 py-2 rounded-xl bg-[#1E1833] hover:bg-[#292145] border border-purple-500/35 text-slate-100 font-semibold text-[13px] sm:text-[14px] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3.5 py-2 rounded-xl bg-[#3D355E] hover:bg-[#292145] border border-purple-500/35 text-slate-100 font-semibold text-[13px] sm:text-[14px] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Home className="w-4 h-4 shrink-0" />
             <span>Menu Principal</span>

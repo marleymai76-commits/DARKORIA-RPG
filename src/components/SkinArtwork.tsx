@@ -54,7 +54,7 @@ export function SkinArtwork({
           draggable={false}
           loading="lazy"
           onError={() => setError(true)}
-          className="absolute inset-0 w-full h-full object-cover select-none"
+          className="absolute inset-0 w-full h-full object-cover brightness-[1.12] saturate-[1.08] select-none"
           style={{
             objectPosition: isHero ? '50% 38%' : '50% 42%',
             filter: dimmed ? `${art.filter} grayscale(0.35)` : art.filter,
