@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Calendar, CheckCircle2, Coins, Flame, Gem, Gift, ScrollText } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckCircle2, Flame, ScrollText } from 'lucide-react';
 import { RewardArt } from './RewardArt';
 import { audioEngine } from '../services/audio';
 import { PlayerProfile } from '../types/game';
@@ -173,7 +173,7 @@ export function MissionsScreen({
               }}
               className="min-h-[44px] px-5 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-45 text-[#160B02] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
             >
-              <Gift className="w-4 h-4" />
+              <RewardArt kind="bau" className="w-6 h-6" />
               {busyObjective === 'login_calendar'
                 ? 'Resgatando...'
                 : calendar.canClaimToday
@@ -283,10 +283,24 @@ export function MissionsScreen({
                         : 'bg-black/40 border-white/15 text-slate-400'
                   } disabled:cursor-not-allowed`}
                 >
-                  <Gift className="w-4 h-4" />
-                  {milestone} pts{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''} ·{' '}
-                  {reward.coins} ouro + {reward.crystals} cristais + {reward.essence} essência
-                  {reward.fragments > 0 ? ` + ${reward.fragments} frag.` : ''}
+                  <RewardArt kind="bau" className="w-6 h-6" />
+                  <span>
+                    {milestone} pts{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <RewardArt kind="ouro" className="w-5 h-5" /> {reward.coins}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <RewardArt kind="cristal" className="w-5 h-5" /> {reward.crystals}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <RewardArt kind="pocao" className="w-5 h-5" /> {reward.essence} essência
+                  </span>
+                  {reward.fragments > 0 && (
+                    <span className="flex items-center gap-1">
+                      <RewardArt kind="ovo" className="w-5 h-5" /> {reward.fragments} frag.
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -299,15 +313,29 @@ export function MissionsScreen({
               </h3>
               <p className="text-xs text-slate-300 mt-0.5">
                 Acumulou {objective.chest.hoursAccumulated.toFixed(1).replace('.', ',')}h
-                (teto de 12h, anda offline): {objective.chest.reward.coins} ouro
-                {objective.chest.reward.crystals > 0
-                  ? ` + ${objective.chest.reward.crystals} cristais`
-                  : ''}
-                {` + ${objective.chest.reward.essence} essência`}
-                {objective.chest.reward.fragments > 0
-                  ? ` + ${objective.chest.reward.fragments} frag. ancestral`
-                  : ''}
-                .
+                (teto de 12h, anda offline).
+              </p>
+              <p className="mt-1.5 flex flex-wrap items-center gap-3 text-xs font-bold text-slate-200">
+                <span className="flex items-center gap-1">
+                  <RewardArt kind="ouro" className="w-6 h-6" />
+                  {objective.chest.reward.coins} ouro
+                </span>
+                {objective.chest.reward.crystals > 0 && (
+                  <span className="flex items-center gap-1">
+                    <RewardArt kind="cristal" className="w-6 h-6" />
+                    {objective.chest.reward.crystals} cristais
+                  </span>
+                )}
+                <span className="flex items-center gap-1">
+                  <RewardArt kind="pocao" className="w-6 h-6" />
+                  {objective.chest.reward.essence} essência
+                </span>
+                {objective.chest.reward.fragments > 0 && (
+                  <span className="flex items-center gap-1">
+                    <RewardArt kind="ovo" className="w-6 h-6" />
+                    {objective.chest.reward.fragments} frag. ancestral
+                  </span>
+                )}
               </p>
             </div>
             <button
@@ -331,7 +359,7 @@ export function MissionsScreen({
               }}
               className="min-h-[44px] px-5 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-45 text-[#160B02] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
-              <Gift className="w-4 h-4" />
+              <RewardArt kind="bau" className="w-6 h-6" />
               {busyObjective === 'dragon_chest'
                 ? 'Abrindo...'
                 : objective.chest.hoursAccumulated < 1
@@ -401,7 +429,7 @@ export function MissionsScreen({
               }}
               className="min-h-[36px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              <Gem className="w-3.5 h-3.5 text-sky-300" />
+              <RewardArt kind="cristal" className="w-5 h-5" />
               <span>Metas de Diamantes Gratuitos</span>
             </button>
           )}
@@ -477,33 +505,35 @@ export function MissionsScreen({
                     />
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-slate-400">
-                    <span className="text-amber-300 font-mono-num">
+                  {/* Recompensa com arte pintada de cada prêmio (foto do
+                      dono, 2026-12-28: antes era só texto colorido). */}
+                  <div
+                    data-mission-rewards=""
+                    className="mt-2.5 flex flex-wrap items-center gap-3 text-xs font-bold"
+                  >
+                    <span className="flex items-center gap-1.5 text-amber-200 font-mono-num">
+                      <RewardArt kind="ouro" className="w-7 h-7" />
                       +{mission.rewardCoins} moedas
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-sky-300 font-mono-num">
+                    <span className="flex items-center gap-1.5 text-sky-200 font-mono-num">
+                      <RewardArt kind="cristal" className="w-7 h-7" />
                       +{mission.rewardCrystals} cristais
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-purple-300 font-mono-num">
+                    <span className="flex items-center gap-1.5 text-purple-200 font-mono-num">
+                      <RewardArt kind="pergaminho" className="w-7 h-7" />
                       +{mission.rewardAccountXp} XP
                     </span>
                     {(mission.rewardEssence ?? 0) > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-emerald-300 font-mono-num">
-                          +{mission.rewardEssence} Essência
-                        </span>
-                      </>
+                      <span className="flex items-center gap-1.5 text-emerald-200 font-mono-num">
+                        <RewardArt kind="pocao" className="w-7 h-7" />
+                        +{mission.rewardEssence} Essência
+                      </span>
                     )}
                     {(mission.rewardFragments ?? 0) > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-teal-300 font-mono-num">
-                          +{mission.rewardFragments} Frag. Ancestral
-                        </span>
-                      </>
+                      <span className="flex items-center gap-1.5 text-teal-200 font-mono-num">
+                        <RewardArt kind="ovo" className="w-7 h-7" />
+                        +{mission.rewardFragments} Frag. Ancestral
+                      </span>
                     )}
                   </div>
                 </div>
@@ -539,7 +569,7 @@ export function MissionsScreen({
                       }}
                       className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#0B0812] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                     >
-                      <Gift className="w-4 h-4" />
+                      <RewardArt kind="bau" className="w-6 h-6" />
                       <span>{busyMissionId === mission.id ? 'Resgatando...' : 'Resgatar'}</span>
                     </button>
                   ) : (

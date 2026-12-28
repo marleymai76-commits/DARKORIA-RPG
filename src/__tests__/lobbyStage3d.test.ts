@@ -41,3 +41,14 @@ describe('palco 3D do lobby com a skin aplicada', () => {
     expect(palco).toContain('createCompanionDragonRig(');
   });
 });
+
+describe('recompensas das Missões com arte pintada', () => {
+  it('cada prêmio da missão mostra sua arte e Resgatar usa o baú pintado', () => {
+    const src = readComponent('MissionsScreen.tsx');
+    expect(src).toContain('data-mission-rewards');
+    expect(src).toContain('<RewardArt kind="ouro" className="w-7 h-7" />');
+    expect(src).toContain('<RewardArt kind="cristal" className="w-7 h-7" />');
+    expect(src).toContain('<RewardArt kind="pergaminho" className="w-7 h-7" />');
+    expect(src).not.toContain('<Gift');
+  });
+});
