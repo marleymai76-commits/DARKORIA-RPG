@@ -835,6 +835,25 @@ export async function syncCloudProfile(
 
     if (shouldWriteUser) {
       if (userExists) {
+        // União de heróis com o que já está na nuvem: aparelho atrasado
+        // nunca apaga herói desbloqueado salvo por outro aparelho/admin.
+        try {
+          const remoteSnap = await getDoc(userRef);
+          const remoteHeroes = (
+            remoteSnap.data()?.profileData as { unlockedHeroes?: unknown } | undefined
+          )?.unlockedHeroes;
+          if (Array.isArray(remoteHeroes)) {
+            const valid = ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
+            const merged = valid.filter(
+              (id) =>
+                (cleanProfileMap.unlockedHeroes as string[]).includes(id) ||
+                remoteHeroes.includes(id)
+            ) as typeof cleanProfileMap.unlockedHeroes;
+            if (merged.length > 0) cleanProfileMap.unlockedHeroes = merged;
+          }
+        } catch {
+          // Sem leitura remota, grava o local como antes.
+        }
         try {
           await updateDoc(userRef, {
             playerName,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { applyUnlockGrants } from '../services/adminUnlock';
+import {
+  ALL_HERO_IDS,
+  applyUnlockGrants,
+  ensureAllHeroesUnlocked,
+  mergeUnlockedHeroes,
+} from '../services/adminUnlock';
 import { createDefaultProfile } from '../services/storage';
 
 describe('desbloqueio pelo admin', () => {
@@ -18,5 +23,23 @@ describe('desbloqueio pelo admin', () => {
   it('sem concessão, perfil intacto', () => {
     const profile = createDefaultProfile();
     expect(applyUnlockGrants(profile, [])).toBe(profile);
+  });
+
+  it('união local x nuvem nunca apaga herói desbloqueado', () => {
+    expect(mergeUnlockedHeroes(ALL_HERO_IDS, ['kael'])).toEqual(ALL_HERO_IDS);
+    expect(mergeUnlockedHeroes(['kael'], ALL_HERO_IDS)).toEqual(ALL_HERO_IDS);
+    expect(mergeUnlockedHeroes(['kael', 'lunara'], ['kael', 'theron'])).toEqual([
+      'kael',
+      'lunara',
+      'theron',
+    ]);
+    expect(mergeUnlockedHeroes(undefined, undefined)).toEqual(['kael']);
+  });
+
+  it('admin verificado restaura os 5 heróis', () => {
+    const profile = createDefaultProfile();
+    const next = ensureAllHeroesUnlocked(profile);
+    expect(next.unlockedHeroes).toEqual(ALL_HERO_IDS);
+    expect(ensureAllHeroesUnlocked(next)).toBe(next);
   });
 });

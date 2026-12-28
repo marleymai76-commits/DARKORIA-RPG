@@ -180,7 +180,13 @@ import {
 import type { DragonMountMode } from './data/dragonMount';
 import type { OpenWorldSessionTransferState } from './game/engine';
 import { clearResumeSession, loadResumeSession } from './game/sessionResume';
-import { applyUnlockGrants, fetchUnlockGrants } from './services/adminUnlock';
+import {
+  applyUnlockGrants,
+  claimUnlockGrants,
+  ensureAllHeroesUnlocked,
+  fetchUnlockGrants,
+  mergeUnlockedHeroes,
+} from './services/adminUnlock';
 import {
   BuybackEntry,
   CampaignChapterId,
@@ -467,6 +473,9 @@ export default function App() {
         const grants = await fetchUnlockGrants(token, latestProfileRef.current.playerId);
         if (!cancelled && grants.length > 0) {
           setProfile((prev) => applyUnlockGrants(prev, grants));
+          // Só confirma depois de aplicar: se algo sobrescrever o perfil,
+          // a concessão continua pendente e reaplica na próxima entrada.
+          await claimUnlockGrants(token, latestProfileRef.current.playerId, grants);
         }
       } catch {
         // Sem concessão ou servidor dormindo: tenta na próxima entrada.
@@ -1857,6 +1866,9 @@ export default function App() {
         ...cloudData,
         settings: { ...prev.settings, ...(cloudData.settings ?? {}) },
         stats: { ...prev.stats, ...(cloudData.stats ?? {}) },
+        // Desbloqueio é união, nunca sobrescrita: nuvem antiga não apaga
+        // herói liberado neste aparelho (e vice-versa).
+        unlockedHeroes: mergeUnlockedHeroes(prev.unlockedHeroes, cloudData.unlockedHeroes),
         heroLevels: { ...prev.heroLevels, ...(cloudData.heroLevels ?? {}) },
         heroXp: { ...prev.heroXp, ...(cloudData.heroXp ?? {}) },
         skillTrees: { ...prev.skillTrees, ...(cloudData.skillTrees ?? {}) },
@@ -1865,7 +1877,22 @@ export default function App() {
           ...prev.campaign,
           ...(cloudData.campaign ?? {}),
           eggs: { ...prev.campaign.eggs, ...(cloudData.campaign?.eggs ?? {}) },
-          dragons: { ...prev.campaign.dragons, ...(cloudData.campaign?.dragons ?? {}) },
+          dragons: Object.fromEntries(
+            Object.entries(prev.campaign.dragons).map(([id, local]) => {
+              const cloud = cloudData.campaign?.dragons?.[id as keyof typeof prev.campaign.dragons];
+              return [
+                id,
+                cloud
+                  ? {
+                      ...local,
+                      ...cloud,
+                      unlocked: Boolean(local.unlocked || cloud.unlocked),
+                      level: Math.max(local.level ?? 1, cloud.level ?? 1),
+                    }
+                  : local,
+              ];
+            })
+          ) as typeof prev.campaign.dragons,
         },
         economy: normalizeEconomyState({
           ...(prev.economy ?? {}),
@@ -6049,6 +6076,10 @@ export default function App() {
       isAdminVerifiedRef.current = ok;
       setIsAdminVerified(ok);
       if (!ok) setAdminModalOpen(false);
+      // Conta admin (verificada no servidor): os 5 heróis sempre liberados.
+      // Restaura quem já tinha todos e perdeu no salvamento, e a união
+      // local x nuvem impede apagar de novo.
+      if (ok) setProfile((prev) => ensureAllHeroesUnlocked(prev));
     })();
     return () => {
       active = false;
