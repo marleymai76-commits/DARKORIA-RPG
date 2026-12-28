@@ -1,5 +1,6 @@
 import React from 'react';
 import type { EquipmentItem, EquipmentSlot, ItemRarity, MarketCategory } from '../types/game';
+import { REWARD_ART, type RewardArtKind } from '../data/rewardArt';
 
 interface ShopItemArtworkProps {
   id: string;
@@ -443,6 +444,28 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
     effectiveSlot,
     effectiveSubType
   );
+  // Pacote 1 de arte pintada (2026-12-28): base dos itens com desenho
+  // pintado no lugar do vetor; motivos sem arte própria mantêm o SVG.
+  const paintedKind: RewardArtKind | null =
+    motif === 'sword' || motif === 'greatsword' || motif === 'daggers' || motif === 'bow' || motif === 'staff'
+      ? 'espada'
+      : motif === 'chestplate' || motif === 'shield' || motif === 'helm' || motif === 'boots' || motif === 'gauntlets'
+        ? 'armadura'
+        : motif === 'potion'
+          ? 'pocao'
+          : motif === 'chest' || motif === 'starter_pack' || motif === 'event_treasure'
+            ? 'bau'
+            : motif === 'crystal_pack' || motif === 'ore'
+              ? 'cristal'
+              : motif === 'dragon' || motif === 'mount'
+                ? 'ovo'
+                : motif === 'scroll' || motif === 'season_pass'
+                  ? 'pergaminho'
+                  : motif === 'exchange'
+                    ? 'ouro'
+                    : motif === 'convenience'
+                      ? 'ampulheta'
+                      : null;
   const safeId = (equipmentItem?.instanceId ?? id).replace(/[^a-zA-Z0-9_-]/g, '_');
   const gradId = `sia_g_${safeId}`;
   const bgId = `sia_bg_${safeId}`;
@@ -462,6 +485,14 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
         background: `radial-gradient(circle at 50% 44%, ${pal.glow} 0%, ${pal.bgTop} 46%, ${pal.bgBot} 100%)`,
       }}
     >
+      {paintedKind ? (
+        <img
+          src={REWARD_ART[paintedKind]}
+          alt={effectiveName}
+          draggable={false}
+          className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] select-none"
+        />
+      ) : (
       <svg
         viewBox="0 0 120 120"
         className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)]"
@@ -506,6 +537,7 @@ export const ShopItemArtwork: React.FC<ShopItemArtworkProps> = ({
           </>
         )}
       </svg>
+      )}
     </div>
   );
 };

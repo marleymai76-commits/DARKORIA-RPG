@@ -16,6 +16,7 @@ import {
   Sparkles,
   Swords,
 } from 'lucide-react';
+import { RewardArt } from './RewardArt';
 import {
   BATTLE_PASS_BONUS_XP_PER_LEVEL,
   BATTLE_PASS_BUY_LEVEL_COST_CRYSTALS,
@@ -153,10 +154,25 @@ export function BattlePassScreen({
               <Flame className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             ) : isHero ? (
               <Shield className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-            ) : reward.kind === 'equipment' || reward.kind === 'chest' ? (
-              <Swords className="w-4 h-4 text-purple-300 shrink-0 mt-0.5" />
             ) : (
-              <Gift className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+              <RewardArt
+                kind={
+                  reward.kind === 'coins'
+                    ? 'ouro'
+                    : reward.kind === 'crystals'
+                      ? 'cristal'
+                      : reward.kind === 'chest'
+                        ? 'bau'
+                        : reward.kind === 'equipment'
+                          ? 'espada'
+                          : reward.kind === 'essence'
+                            ? 'pocao'
+                            : reward.kind === 'bag_item'
+                              ? 'ampulheta'
+                              : 'pergaminho'
+                }
+                className="w-10 h-10"
+              />
             )}
             <div className="min-w-0">
               <div
@@ -260,7 +276,7 @@ export function BattlePassScreen({
               className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161124] border border-sky-500/35 hover:border-sky-400 font-mono-num font-bold text-sky-200 cursor-pointer"
               title="Abrir Loja de Cristais"
             >
-              <Gem className="w-3.5 h-3.5 text-sky-400" />
+              <RewardArt kind="cristal" className="w-6 h-6" />
               <span data-hud-diamonds="">{profile.crystals.toLocaleString('pt-BR')}</span>
               <span>Cristais</span>
             </button>
@@ -548,7 +564,7 @@ export function BattlePassScreen({
                   }}
                   className="min-h-[46px] px-5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400 hover:brightness-110 disabled:opacity-45 text-[#0B0812] font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
-                  <Gift className="w-4 h-4 shrink-0" />
+                  <RewardArt kind="bau" className="w-7 h-7" />
                   <span>
                     {pendingBonusChests > 0
                       ? `Abrir Baú Dracônico (${pendingBonusChests})`

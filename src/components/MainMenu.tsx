@@ -38,6 +38,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { RewardArt } from './RewardArt';
 import {
   getClaimableBattlePassCount,
   normalizeBattlePassState,
@@ -767,7 +768,7 @@ export function MainMenu({
                   title={LOBBY_I18N_PT_PT['lobby.top.coins'].tooltip}
                   aria-label={LOBBY_I18N_PT_PT['lobby.top.coins'].ariaLabel}
                 >
-                  <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+                  <RewardArt kind="ouro" className="w-5 h-5 sm:w-6 sm:h-6" />
                   <span className="font-mono-num font-bold text-amber-50 truncate">
                     {profile.coins.toLocaleString('pt-BR')}
                   </span>
@@ -782,7 +783,7 @@ export function MainMenu({
                   title={LOBBY_I18N_PT_PT['lobby.top.crystals'].tooltip}
                   aria-label={LOBBY_I18N_PT_PT['lobby.top.crystals'].ariaLabel}
                 >
-                  <Gem className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
+                  <RewardArt kind="cristal" className="w-5 h-5 sm:w-6 sm:h-6" />
                   <span data-hud-diamonds="" className="font-mono-num font-bold text-sky-100 truncate">
                     {profile.crystals.toLocaleString('pt-BR')}
                   </span>
