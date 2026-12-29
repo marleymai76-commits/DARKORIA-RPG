@@ -78,6 +78,8 @@ export function registerSeasonalEventsRoutes(
   runSyncTick: (nowMs?: number) => boolean;
   waitForReady: () => Promise<void>;
   dispose: () => void;
+  getSnapshotState: () => unknown;
+  restoreSnapshotState: (raw: unknown) => void;
 } {
   const storeFilePath = deps.storeFilePath ?? resolveDefaultStoreFilePath();
   const adminDocCache = new Map<string, { allowed: boolean; expiresAt: number }>();
@@ -406,5 +408,24 @@ export function registerSeasonalEventsRoutes(
     runSyncTick: syncTick,
     waitForReady: () => readyPromise,
     dispose: () => clearInterval(ticker),
+    getSnapshotState: () => state,
+    restoreSnapshotState: (raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const incoming = raw as Partial<SeasonalEventsServerState>;
+      if (!incoming.events) return;
+      const incomingUpdatedAt =
+        typeof incoming.updatedAtMs === 'number' ? incoming.updatedAtMs : 0;
+      // Só adota se for mais novo que o local (ou se o local está
+      // todo inativo, caso do host que reiniciou e perdeu o JSON).
+      if (
+        incomingUpdatedAt > state.updatedAtMs ||
+        Object.values(state.events).every((e) => e.status === 'inactive')
+      ) {
+        state = tickSeasonalEvents(
+          normalizeSeasonalEventsState({ ...incoming, auditLogs: state.auditLogs })
+        );
+        writeDiskSnapshot(state);
+      }
+    },
   };
 }

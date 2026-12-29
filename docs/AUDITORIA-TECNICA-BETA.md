@@ -37,22 +37,31 @@ headers ao vivo, cache/PWA, economia e funil site → jogar.
    limite da regra do Firestore) para a próxima chave não quebrar o save em
    silêncio. Pacote renomeado para `darkoria-rpg` versão `0.1.0-beta`.
 
+## Fechado no pacote dos 26% (2026-12-29)
+
+- **C2 — credencial secreta do convidado.** O aparelho gera um segredo,
+  guarda no navegador e o servidor guarda só o hash (no snapshot do
+  Postgres). Sessão de convidado só sai com o segredo certo; saber o
+  playerId não basta mais. Convidado antigo registra o segredo na
+  primeira entrada com o cliente novo, sem perder conquista.
+- **A1 — estados fora do Postgres.** Premium/skins, referral, billing da
+  Play, monetização, bans/mutes/auditoria do admin e eventos sazonais
+  entram no snapshot autoritativo, com restauração que mescla sem
+  apagar registro local.
+- **Funil agregado.** Telemetria aponta para o próprio servidor
+  (`/api/telemetry`), que guarda só contagem por dia/evento
+  (abrir → login → primeira batalha → erro), sem identidade. Leitura
+  em `/api/telemetry/funnel`, só admin. Opt-out e Do Not Track valem.
+- **Jogador novo guiado.** Sem batalha jogada, o cartão do lobby aponta
+  a primeira batalha da Campanha (Primeiros passos), não um portal.
+
 ## Ainda aberto (próximo pacote / decisão do dono)
 
-- **C2 — sessão de convidado só com playerId** (playerId vaza no WebSocket):
-  precisa credencial secreta de convidado + id público separado, com migração
-  que preserve conquistas de convidados atuais. Bloqueador antes de divulgar
-  amplamente.
 - **Backup do banco inativo** (manual, um passo por vez): segredos no GitHub +
   renomear workflow + rodada verde + teste de restauração. Guia em
   `docs/BACKUP-BANCO.md`.
-- **A1 — estados fora do Postgres** (premium/skins, referral, billing, bans em
-  JSON efêmero do Render): incluir no snapshot do banco.
 - Confirmar no painel do Render: `NODE_ENV=production`,
   `ALLOW_PAYMENT_SIMULATION=false`, `DARKORIA_ADMIN_EMAILS`.
-- Telemetria/funil desligados sem `VITE_TELEMETRY_ENDPOINT`; relatar erro só
-  copia texto. Medir visita → jogar → login → primeira batalha antes de
-  chamar mais gente.
 - Arte embutida em JS (Diário ~1,2 MB) e arte leve do lobby com sufixo novo
   para o eco: pacote de desempenho seguinte.
 - Decisões do dono: login e-mail/senha (ativar ou assumir Google+Convidado),

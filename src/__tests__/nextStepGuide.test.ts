@@ -8,11 +8,18 @@ import { createDefaultProfile } from '../services/storage';
 const NOW = new Date('2026-12-29T12:00:00-03:00').getTime();
 
 describe('Guia Visível — próximo passo no lobby', () => {
-  it('jogador novo vê lugar novo do dia com IR AGORA e portal, sem abrir menu', () => {
+  it('jogador novo é guiado para a primeira batalha, não para portal forte', () => {
     const guide = buildNextStepGuide(createDefaultProfile(), NOW);
-    // Pode cair em recompensa pronta se o Diário já tiver marco resgatável;
-    // nos dois casos a ação é de 1 toque e o botão diz o que faz.
-    expect(['IR AGORA', 'ABRIR']).toContain(guide.ctaLabel);
+    expect(guide.kicker).toContain('Primeiros passos');
+    expect(guide.ctaLabel).toBe('IR AGORA');
+    expect(guide.action.kind).toBe('campaign');
+  });
+
+  it('depois da primeira batalha, volta o guia do dia em 1 toque', () => {
+    const profile = createDefaultProfile();
+    profile.stats.matchesPlayed = 1;
+    const guide = buildNextStepGuide(profile, NOW);
+    expect(['IR AGORA', 'ABRIR', 'VER']).toContain(guide.ctaLabel);
     expect(guide.title.length).toBeGreaterThan(3);
     expect(guide.progressPct).toBeGreaterThanOrEqual(0);
     expect(guide.progressPct).toBeLessThanOrEqual(100);
@@ -20,6 +27,7 @@ describe('Guia Visível — próximo passo no lobby', () => {
 
   it('recompensa pronta vem primeiro e resgata em 1 toque', () => {
     const profile = createDefaultProfile();
+    profile.stats.matchesPlayed = 5;
     profile.dailyObjective = {
       ...(profile.dailyObjective ?? ({} as never)),
       date: getLocalDateKey(new Date(NOW)),

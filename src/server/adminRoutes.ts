@@ -729,6 +729,50 @@ export function createAdminController(deps: AdminRouteDeps) {
     }
   }
 
+  /** Bans/mutes/auditoria para o snapshot autoritativo (Postgres). */
+  function getSnapshotState(): unknown {
+    return {
+      auditLogs: state.auditLogs,
+      bannedPlayers: state.bannedPlayers,
+      mutedPlayers: state.mutedPlayers,
+    };
+  }
+
+  /** Mescla bans/mutes/auditoria do snapshot sem apagar os locais. */
+  function restoreSnapshotState(raw: unknown): void {
+    if (!raw || typeof raw !== 'object') return;
+    const incoming = raw as Partial<PersistedAdminState>;
+    if (Array.isArray(incoming.bannedPlayers)) {
+      const seen = new Set(state.bannedPlayers.map((b) => b.playerId));
+      for (const b of incoming.bannedPlayers) {
+        if (b && typeof b.playerId === 'string' && !seen.has(b.playerId)) {
+          state.bannedPlayers.push(b);
+          seen.add(b.playerId);
+        }
+      }
+    }
+    if (Array.isArray(incoming.mutedPlayers)) {
+      const seen = new Set(state.mutedPlayers.map((m) => m.playerId));
+      for (const m of incoming.mutedPlayers) {
+        if (m && typeof m.playerId === 'string' && !seen.has(m.playerId)) {
+          state.mutedPlayers.push(m);
+          seen.add(m.playerId);
+        }
+      }
+    }
+    if (Array.isArray(incoming.auditLogs)) {
+      const seen = new Set(state.auditLogs.map((a) => a.id));
+      for (const entry of incoming.auditLogs) {
+        if (entry && typeof entry.id === 'string' && !seen.has(entry.id)) {
+          state.auditLogs.push(entry);
+          seen.add(entry.id);
+        }
+      }
+      state.auditLogs = state.auditLogs.slice(-MAX_AUDIT_LOGS);
+    }
+    persistState();
+  }
+
   return {
     mountRoutes,
     isAdminRequest,
@@ -737,5 +781,7 @@ export function createAdminController(deps: AdminRouteDeps) {
     recordAudit,
     getUnlockGrantsSnapshot,
     restoreUnlockGrants,
+    getSnapshotState,
+    restoreSnapshotState,
   };
 }

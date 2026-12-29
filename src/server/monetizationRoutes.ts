@@ -128,13 +128,26 @@ function loadLedger(ledgerPath: string | null): {
   return { processedTokenHashes, usedFirstPurchaseSkus, adCooldowns };
 }
 
+type MonetizationLedgerState = {
+  processedTokenHashes: Set<string>;
+  usedFirstPurchaseSkus: Map<string, Set<string>>;
+  adCooldowns: Map<string, { lastFreeChestAdAt: number; lastDailyDoubleDate: string }>;
+};
+
+function serializeLedger(state: MonetizationLedgerState): PersistedMonetizationLedger {
+  return {
+    version: 1,
+    processedTokenHashes: Array.from(state.processedTokenHashes).slice(-MAX_PROCESSED_TOKENS),
+    usedFirstPurchaseSkus: Object.fromEntries(
+      Array.from(state.usedFirstPurchaseSkus.entries()).map(([k, set]) => [k, Array.from(set)])
+    ),
+    adCooldowns: Object.fromEntries(state.adCooldowns.entries()),
+  };
+}
+
 function saveLedgerAtomic(
   ledgerPath: string | null,
-  state: {
-    processedTokenHashes: Set<string>;
-    usedFirstPurchaseSkus: Map<string, Set<string>>;
-    adCooldowns: Map<string, { lastFreeChestAdAt: number; lastDailyDoubleDate: string }>;
-  }
+  state: MonetizationLedgerState
 ): void {
   if (!ledgerPath) return;
   try {
@@ -142,14 +155,7 @@ function saveLedgerAtomic(
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    const serialized: PersistedMonetizationLedger = {
-      version: 1,
-      processedTokenHashes: Array.from(state.processedTokenHashes).slice(-MAX_PROCESSED_TOKENS),
-      usedFirstPurchaseSkus: Object.fromEntries(
-        Array.from(state.usedFirstPurchaseSkus.entries()).map(([k, set]) => [k, Array.from(set)])
-      ),
-      adCooldowns: Object.fromEntries(state.adCooldowns.entries()),
-    };
+    const serialized = serializeLedger(state);
     const tmpPath = `${ledgerPath}.tmp.${process.pid}`;
     fs.writeFileSync(tmpPath, JSON.stringify(serialized), 'utf8');
     fs.renameSync(tmpPath, ledgerPath);
@@ -158,10 +164,15 @@ function saveLedgerAtomic(
   }
 }
 
+export interface MonetizationController {
+  getSnapshotState: () => unknown;
+  restoreSnapshotState: (raw: unknown) => void;
+}
+
 export function registerMonetizationRoutes(
   app: Express,
   options: MonetizationRouteOptions = {}
-): void {
+): MonetizationController {
   const ledgerPath =
     options.persistLedgerPath === null
       ? null
@@ -398,4 +409,42 @@ export function registerMonetizationRoutes(
       verifiedAt: now,
     });
   });
+
+  return {
+    getSnapshotState: () => serializeLedger(ledger),
+    restoreSnapshotState: (raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const incoming = raw as Partial<PersistedMonetizationLedger>;
+      if (Array.isArray(incoming.processedTokenHashes)) {
+        for (const h of incoming.processedTokenHashes.slice(-MAX_PROCESSED_TOKENS)) {
+          if (typeof h === 'string' && h.length === 64) {
+            ledger.processedTokenHashes.add(h);
+          }
+        }
+      }
+      if (incoming.usedFirstPurchaseSkus && typeof incoming.usedFirstPurchaseSkus === 'object') {
+        for (const [k, skus] of Object.entries(incoming.usedFirstPurchaseSkus)) {
+          if (!Array.isArray(skus)) continue;
+          const set = ledger.usedFirstPurchaseSkus.get(k) ?? new Set<string>();
+          for (const sku of skus) {
+            if (typeof sku === 'string' && sku in SERVER_SKU_CATALOG) set.add(sku);
+          }
+          ledger.usedFirstPurchaseSkus.set(k, set);
+        }
+      }
+      if (incoming.adCooldowns && typeof incoming.adCooldowns === 'object') {
+        for (const [k, v] of Object.entries(incoming.adCooldowns)) {
+          if (!v || typeof v !== 'object' || ledger.adCooldowns.has(k)) continue;
+          ledger.adCooldowns.set(k, {
+            lastFreeChestAdAt: Number.isFinite(Number(v.lastFreeChestAdAt))
+              ? Number(v.lastFreeChestAdAt)
+              : 0,
+            lastDailyDoubleDate:
+              typeof v.lastDailyDoubleDate === 'string' ? v.lastDailyDoubleDate : '',
+          });
+        }
+      }
+      saveLedgerAtomic(ledgerPath, ledger);
+    },
+  };
 }

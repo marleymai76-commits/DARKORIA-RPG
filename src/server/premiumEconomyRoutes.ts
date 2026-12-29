@@ -156,6 +156,10 @@ export interface PremiumEconomyController {
     reason?: string;
   };
   trackFreeDiamondsGranted: (playerId: string, amount: number) => void;
+  /** Estado para o snapshot autoritativo (Postgres). */
+  getSnapshotState: () => unknown;
+  /** Mescla o estado do snapshot sem apagar jogador/recibo/pedido local. */
+  restoreSnapshotState: (raw: unknown) => void;
 }
 
 const MAX_LEDGER_ENTRIES = 5000;
@@ -194,7 +198,7 @@ function resolveDefaultPersistPath(): string {
   return path.resolve(process.cwd(), '.data', 'darkoria-premium-economy.json');
 }
 
-function loadPersistedState(filePath: string | null): PersistedPremiumEconomyState {
+function parsePersistedState(rawInput: unknown): PersistedPremiumEconomyState {
   const fallback: PersistedPremiumEconomyState = {
     version: 1,
     products: DEFAULT_PREMIUM_PRODUCTS.map((p) => ({ ...p })),
@@ -208,10 +212,8 @@ function loadPersistedState(filePath: string | null): PersistedPremiumEconomySta
     diamondLedger: [],
     auditLogs: [],
   };
-  if (!filePath || !fs.existsSync(filePath)) return fallback;
-
   try {
-    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<PersistedPremiumEconomyState>;
+    const raw = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Partial<PersistedPremiumEconomyState>;
     const defaultMap = new Map(DEFAULT_PREMIUM_PRODUCTS.map((p) => [p.id, p]));
     const products: PremiumProductDefinition[] = [];
     const seenIds = new Set<string>();
@@ -259,6 +261,15 @@ function loadPersistedState(filePath: string | null): PersistedPremiumEconomySta
     };
   } catch {
     return fallback;
+  }
+}
+
+function loadPersistedState(filePath: string | null): PersistedPremiumEconomyState {
+  if (!filePath || !fs.existsSync(filePath)) return parsePersistedState(null);
+  try {
+    return parsePersistedState(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+  } catch {
+    return parsePersistedState(null);
   }
 }
 
@@ -1745,5 +1756,48 @@ export function registerPremiumEconomyRoutes(
     getFreeCapSummary,
     canGrantFreeDiamonds,
     trackFreeDiamondsGranted,
+    getSnapshotState: () => {
+      state.usedReceiptRefs = Array.from(usedReceiptSet).slice(-10000);
+      return state;
+    },
+    restoreSnapshotState: (raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const incoming = parsePersistedState(raw);
+      const localFresh =
+        Object.keys(state.playerStates).length === 0 &&
+        state.diamondLedger.length === 0 &&
+        state.packOrders.length === 0;
+      if (localFresh) {
+        // Host gratuito reiniciou e o JSON local sumiu: o snapshot
+        // do Postgres é a verdade, inclusive a configuração.
+        state.products = incoming.products;
+        state.timedOffers = incoming.timedOffers;
+        state.packs = incoming.packs;
+        state.campaign = incoming.campaign;
+        state.freeConfig = incoming.freeConfig;
+      }
+      for (const [playerId, ps] of Object.entries(incoming.playerStates)) {
+        if (!state.playerStates[playerId]) state.playerStates[playerId] = ps;
+      }
+      for (const ref of incoming.usedReceiptRefs) {
+        if (typeof ref === 'string') usedReceiptSet.add(ref);
+      }
+      const mergeById = <T>(local: T[], extra: T[], cap: number, keyOf: (e: T) => string): T[] => {
+        const seen = new Set(local.map(keyOf));
+        const merged = [...local];
+        for (const entry of extra) {
+          const id = keyOf(entry);
+          if (id && !seen.has(id)) {
+            merged.push(entry);
+            seen.add(id);
+          }
+        }
+        return merged.slice(0, cap);
+      };
+      state.packOrders = mergeById(state.packOrders, incoming.packOrders, MAX_PACK_ORDERS, (e) => String(e?.orderId ?? ''));
+      state.diamondLedger = mergeById(state.diamondLedger, incoming.diamondLedger, MAX_LEDGER_ENTRIES, (e) => String(e?.id ?? ''));
+      state.auditLogs = mergeById(state.auditLogs, incoming.auditLogs, MAX_AUDIT_LOGS, (e) => String(e?.id ?? ''));
+      persist();
+    },
   };
 }

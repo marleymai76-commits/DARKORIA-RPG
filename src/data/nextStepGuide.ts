@@ -57,6 +57,25 @@ export function buildNextStepGuide(
   const dateKey = getLocalDateKey(new Date(nowMs));
   const exploration = buildDailyExplorationGuide(profile, dateKey);
 
+  // 0) Jogador novo: primeira batalha antes de qualquer portal.
+  // Tutorial curto e honesto — um passo de cada vez, sem menu caçado.
+  if ((profile.stats?.matchesPlayed ?? 0) === 0) {
+    return {
+      kicker: 'Primeiros passos · 1 de 3',
+      title: 'Faça sua primeira batalha na Campanha',
+      detail:
+        'Toque em IR AGORA, escolha a primeira fase e vença. Depois o guia mostra como achar o ovo do seu dragão.',
+      ctaLabel: 'IR AGORA',
+      action: { kind: 'campaign' },
+      reward: null,
+      progressPct: 0,
+      progressLabel: 'Começando a jornada',
+      hasRewardWaiting: false,
+      levelWarning: false,
+      recommendedLevel: null,
+    };
+  }
+
   // 1) Recompensa pronta vem primeiro (Albion/Genshin: avisar e resgatar
   //    em 1 toque, sem caçar menu).
   const dailyMilestone = objective.claimableMilestones[0];

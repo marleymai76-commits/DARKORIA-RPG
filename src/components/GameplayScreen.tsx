@@ -105,6 +105,7 @@ import { WorldMapModal } from './WorldMapModal';
 import { BlacksmithTorinModal } from './BlacksmithTorinModal';
 import { FloatingWorldChat } from './FloatingWorldChat';
 import { getLoreFragmentForCoords, unlockLoreFragment } from '../data/storyExpansion';
+import { trackFunnelOnce } from '../services/telemetry';
 
 interface GameplayScreenProps {
   profile: PlayerProfile;
@@ -247,6 +248,10 @@ export function GameplayScreen({
     });
     setHud(engineRef.current.getHudSnapshot());
   }, [syncDragonId, syncDragonUnlocked, syncDragonLevel, syncDragonTraining]);
+  useEffect(() => {
+    trackFunnelOnce('first_battle');
+  }, []);
+
   useEffect(() => {
     const unsub = multiplayerService.subscribe(setRtSnapshot);
     return () => unsub();
