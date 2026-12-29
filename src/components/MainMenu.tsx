@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Sword,
   Swords,
   Trophy,
@@ -753,7 +754,6 @@ export function MainMenu({
         skinFilter={equippedSkin?.artFilter}
         skinAccentColor={equippedSkin?.accentColor}
         skinName={equippedSkin?.name}
-        onOpenSkinShowcase={() => setSkinShowcaseOpen(true)}
       />
 
       {/* Santuário do Eclipse (conceito do Claude): halo do eclipse atrás
@@ -836,7 +836,7 @@ export function MainMenu({
                     style={{ width: `${Math.max(4, xpPct)}%` }}
                   />
                 </div>
-                <span className="font-mono-num text-[9px] font-bold text-slate-300">Conta {xpPct}%</span>
+                <span className="font-mono-num text-[9px] font-bold text-slate-300 whitespace-nowrap">Nv. {profile.accountLevel} · XP {xpPct}%</span>
               </div>
             </div>
           </div>
@@ -1123,7 +1123,7 @@ export function MainMenu({
                 aria-label={item.ariaLabel}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
-                <span className="font-display text-[9.5px] md:text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
+                <span className="font-display text-[8.5px] md:text-[11px] font-bold tracking-normal text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate max-w-full px-0.5 text-center">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
@@ -1176,7 +1176,7 @@ export function MainMenu({
             aria-expanded={summaryDrawerOpen}
           >
             <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
-            <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-normal max-w-full px-0.5 text-center truncate text-amber-100 whitespace-nowrap truncate">
               Herói · {combatPower}
             </span>
           </button>
@@ -1190,7 +1190,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].ariaLabel}
           >
             <Users className="w-5 h-5 shrink-0 text-purple-300" />
-            <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-normal max-w-full px-0.5 text-center truncate text-purple-100 whitespace-nowrap">
               {LOBBY_I18N_PT_PT['lobby.right.multiplayer'].label}
             </span>
           </button>
@@ -1204,7 +1204,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.ranking'].ariaLabel}
           >
             <Trophy className="w-5 h-5 shrink-0 text-amber-300" />
-            <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap">
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-normal max-w-full px-0.5 text-center truncate text-amber-100 whitespace-nowrap">
               {LOBBY_I18N_PT_PT['lobby.right.ranking'].label}
             </span>
           </button>
@@ -1240,7 +1240,7 @@ export function MainMenu({
                     />
                   )}
                 </span>
-                <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider whitespace-nowrap">
+                <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-normal max-w-full px-0.5 text-center truncate whitespace-nowrap">
                   {s2Access.unlocked
                     ? `Temp. 2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
                     : `Temp. 2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
@@ -1258,7 +1258,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.dragons'].ariaLabel}
           >
             <Flame className="w-5 h-5 shrink-0 text-orange-400" />
-            <span className="font-display text-[9.5px] lg:text-[11px] font-bold text-orange-100 whitespace-nowrap">
+            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-normal text-orange-100 whitespace-nowrap max-w-full px-0.5 text-center truncate">
               Dragões {dragonsHatchedCount}/5
             </span>
           </button>
@@ -1426,12 +1426,44 @@ export function MainMenu({
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
           {/* Guia Visível: próximo passo sempre na tela, sem abrir menu.
               Fica acima da faixa de progresso e do JOGAR, nos dois sentidos. */}
+          <div className="lobby-footer-top flex w-full flex-col items-center gap-2">
+          {/* Faixa da skin no fluxo do rodapé (foto do dono 2026-12-29):
+              placa e Ver skin lado a lado, nunca sobre o cartão do baú
+              nem sobre o botão ABRIR. */}
+          <div className="mx-auto flex w-full max-w-xl items-center gap-2 px-2 sm:px-0">
+            {equippedSkin ? (
+              <div
+                data-lobby-skin-plaque=""
+                className="lobby-skin-plaque pointer-events-none flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 rounded-full border bg-black/65 px-3 py-1.5 text-[11px] font-bold"
+                style={{
+                  color: equippedSkin.accentColor ?? '#fde68a',
+                  borderColor: `${equippedSkin.accentColor ?? '#f59e0b'}66`,
+                }}
+              >
+                <Palette className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{equippedSkin.name}</span>
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1" aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              onClick={() => setSkinShowcaseOpen(true)}
+              data-lobby-skin-showcase-open=""
+              className="lobby-skin-open darkoria-btn-press pointer-events-auto flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/65 px-3 py-1.5 text-[11px] font-bold text-amber-100 cursor-pointer whitespace-nowrap"
+              aria-label="Ver a skin aplicada em destaque na arte pintada"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              Ver skin
+            </button>
+          </div>
           <div className="mx-auto w-full max-w-xl px-2 sm:px-0 pb-0">
             <LobbyNextStepCard
               profile={profile}
               onNavigate={(screen) => onNavigate(screen)}
               onOpenExplorationPortal={onOpenExplorationPortal}
             />
+          </div>
           </div>
           {/* Faixa de progresso (jornada do dragão, objetivo do dia e
               exploração): uma linha só, acima dos botões de jogar, para

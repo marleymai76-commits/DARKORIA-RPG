@@ -16,10 +16,13 @@ function readComponent(name: string): string {
 describe('destaque pintado da skin aplicada no lobby', () => {
   it('o lobby pintado continua e ganha placa da skin + botão Ver skin', () => {
     const stage = readComponent('LobbySpinArtStage.tsx');
+    const menu = readComponent('MainMenu.tsx');
     expect(stage).toContain('<HomeLobbyArt');
-    expect(stage).toContain('data-lobby-skin-plaque');
-    expect(stage).toContain('data-lobby-skin-showcase-open');
-    expect(stage).toContain('Ver skin');
+    // Placa/Ver skin no fluxo do rodapé do MainMenu (foto v82: absoluto
+    // sobrepunha o cartão do baú e o botão ABRIR).
+    expect(menu).toContain('data-lobby-skin-plaque');
+    expect(menu).toContain('data-lobby-skin-showcase-open');
+    expect(menu).toContain('Ver skin');
     expect(stage).not.toContain('data-lobby-stage3d-open');
   });
 

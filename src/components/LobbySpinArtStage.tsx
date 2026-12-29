@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Palette, Rotate3d, Sparkles } from 'lucide-react';
+import { Image as ImageIcon, Rotate3d } from 'lucide-react';
 import type { GameSettings, HeroId } from '../types/game';
 import { HomeLobbyArt } from './HomeLobbyArt';
 import {
@@ -36,7 +36,6 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   skinFilter,
   skinAccentColor,
   skinName,
-  onOpenSkinShowcase,
 }: {
   heroId: HeroId;
   heroName: string;
@@ -44,8 +43,6 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
   skinFilter?: string;
   skinAccentColor?: string;
   skinName?: string;
-  /** Abre o destaque pintado da skin aplicada, sem sair do lobby. */
-  onOpenSkinShowcase?: () => void;
 }) {
   const [anglePosition, setAnglePosition] = useState(0);
   const [hasSpunHero, setHasSpunHero] = useState(false);
@@ -377,37 +374,6 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         </button>
       )}
 
-      {/* Skin aplicada visível no lobby principal (pedido do dono):
-          placa com o nome da skin equipada, na cor dela. */}
-      {skinName && (
-        <div
-          data-lobby-skin-plaque=""
-          className="lobby-skin-plaque pointer-events-none absolute left-3 z-30 flex max-w-[52vw] min-h-[36px] items-center gap-1.5 rounded-full border bg-black/65 px-3 py-1.5 text-[11px] font-bold"
-          style={{
-            color: skinAccentColor ?? '#fde68a',
-            borderColor: `${skinAccentColor ?? '#f59e0b'}66`,
-          }}
-        >
-          <Palette className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{skinName}</span>
-        </div>
-      )}
-
-      {/* Destaque da skin aplicada em arte pintada. O Palco 3D foi
-          reprovado pelo dono (2026-12-28): nada de modelo blocado em
-          primeiro plano no lobby. */}
-      {onOpenSkinShowcase && (
-        <button
-          type="button"
-          onClick={onOpenSkinShowcase}
-          data-lobby-skin-showcase-open=""
-          className="lobby-skin-open darkoria-btn-press absolute right-3 z-30 flex min-h-[44px] items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/65 px-3 py-1.5 text-[11px] font-bold text-amber-100 cursor-pointer whitespace-nowrap"
-          aria-label="Ver a skin aplicada em destaque na arte pintada"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-          Ver skin
-        </button>
-      )}
     </>
   );
 });

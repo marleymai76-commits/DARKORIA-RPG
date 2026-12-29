@@ -1066,8 +1066,9 @@
   }
 
   .hud-btn {
-    width: 56px;
+    width: 68px;
     height: 48px;
+    overflow: hidden;
     border-radius: 12px;
     position: relative;
     flex-shrink: 0;
@@ -1086,7 +1087,7 @@
       padding-block: 2px;
     }
     .hud-side-rail::-webkit-scrollbar { display: none; }
-    .hud-btn { width: 52px; height: 34px; }
+    .hud-btn { width: 64px; height: 34px; }
   }
 
   .hud-badge {
@@ -1360,23 +1361,52 @@
   .lobby-next-step-cta { min-height: 40px; }
 }
 
-/* Apresentação do lobby (foto do dono 2026-12-29): herói protagonista,
-   cartão do guia/baú compacto sem cobrir a cena, pílulas da skin/girar
-   em faixas próprias acima do rodapé (nunca sobre a faixa de progresso),
-   título com placa escura para contraste. Sem blur grande (A25). */
+/* Apresentação do lobby (foto do dono 2026-12-29, correção v82):
+   placa da skin e Ver skin vivem no fluxo do rodapé, acima do cartão
+   do baú — posicionamento absoluto por dvh sobrepunha o ABRIR.
+   Só a dica de girar segue absoluta, acima do rodapé inteiro.
+   Título com placa escura forte para contraste. Sem blur grande (A25). */
 .lobby-title-plaque {
-  background: linear-gradient(180deg, rgba(8,6,14,0.62), rgba(8,6,14,0.28) 78%, transparent);
+  background: linear-gradient(180deg, rgba(5,4,10,0.88), rgba(5,4,10,0.72) 72%, rgba(5,4,10,0.35));
+  border: 1px solid rgba(234,184,78,0.38);
+  box-shadow: 0 10px 26px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,238,194,0.16);
   pointer-events: none;
 }
 .lobby-title-plaque > button { pointer-events: auto; }
-.lobby-skin-plaque, .lobby-skin-open { bottom: 30.5dvh; }
-.lobby-spin-hint { bottom: calc(30.5dvh + 50px); }
+.lobby-title-plaque .darkoria-ref-logo {
+  background: linear-gradient(180deg, #fffbe8 0%, #ffe08a 34%, #f5a623 68%, #ffd166 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 2px 0 rgba(0,0,0,0.95)) drop-shadow(0 0 16px rgba(245,158,11,0.55));
+}
+.lobby-spin-hint { bottom: 43dvh; }
 @media (orientation: landscape) and (max-height: 540px) {
-  .lobby-skin-plaque, .lobby-skin-open { bottom: 19dvh; }
-  .lobby-spin-hint { bottom: calc(19dvh + 50px); }
+  .lobby-spin-hint { bottom: 34dvh; }
 }
 @media (min-width: 768px) {
-  .lobby-skin-plaque, .lobby-skin-open { bottom: 24dvh; }
-  .lobby-spin-hint { bottom: calc(24dvh + 50px); }
+  .lobby-spin-hint { bottom: 36dvh; }
 }
 .hud-side-rail { backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* Paisagem (foto do dono 2026-12-29): herói inteiro e protagonista no
+   centro; cartão do dia e faixa da skin na coluna esquerda, sem cobrir
+   o herói; laterais compactas e roláveis, sem corte nem botão largo
+   de desktop vazando para o celular deitado. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .lobby-footer-top { align-items: flex-start; }
+  .lobby-footer-top > div { width: min(47vw, 540px); max-width: min(47vw, 540px); margin-inline: 0; }
+  .hud-side-rail { max-height: 100%; overflow-y: auto; scrollbar-width: none; }
+  .hud-side-rail::-webkit-scrollbar { display: none; }
+  .hud-btn {
+    width: 68px !important;
+    height: 36px !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    padding-inline: 2px !important;
+  }
+  .hud-btn svg { width: 15px; height: 15px; }
+  .lobby-title-plaque { flex-direction: row; align-items: center; gap: 10px; padding: 4px 12px; }
+  .lobby-title-plaque h1 { font-size: 20px !important; }
+  .lobby-title-plaque > button { margin-top: 0 !important; min-height: 32px !important; }
+  .lobby-next-step > div { padding: 6px 8px; }
+}
