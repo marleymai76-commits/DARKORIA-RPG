@@ -875,6 +875,15 @@ export interface ExplorationJournalState {
   knownNpcIds: string[];
   /** Marcos de % por mapa já resgatados: `${mapId}:${25|50|75|100}`. */
   claimedMilestones: string[];
+  /**
+   * Crônicas dos Heróis (Kael/Morvan/Lunara), guardadas DENTRO do diário
+   * de propósito: o perfil está no limite de chaves do Firestore e
+   * nenhuma chave nova pode entrar sem regra publicada antes.
+   */
+  heroChronicles?: {
+    discoveredChapterIds: string[];
+    completedChapterIds: string[];
+  };
 }
 
 /**

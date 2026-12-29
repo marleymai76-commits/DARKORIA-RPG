@@ -47,8 +47,9 @@ import { AdminPlayBillingTab } from './AdminPlayBillingTab';
 import { AdminSeasonalEventsTab } from './AdminSeasonalEventsTab';
 import { AdminPremiumEconomyTab } from './AdminPremiumEconomyTab';
 import { Admin3DStudioTab } from './Admin3DStudioTab';
+import { AdminHeroChroniclesTab } from './AdminHeroChroniclesTab';
 
-type AdminTab = 'backup' | 'players' | 'live' | 'play_billing' | 'seasonal_events' | 'premium_economy' | 'studio3d' | 'logs';
+type AdminTab = 'backup' | 'players' | 'live' | 'play_billing' | 'seasonal_events' | 'premium_economy' | 'studio3d' | 'hero_chronicles' | 'logs';
 
 interface AuditLogItem {
   id: string;
@@ -757,6 +758,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
           { id: 'seasonal_events', label: 'Eventos Sazonais', icon: ScrollText },
           { id: 'premium_economy', label: 'Economia Premium', icon: Gem },
           { id: 'studio3d', label: '3D Studio', icon: Crown },
+          { id: 'hero_chronicles', label: 'Crônicas dos Heróis', icon: ScrollText },
           { id: 'logs', label: 'Logs', icon: ScrollText },
         ] as const).map((t) => {
           const Icon = t.icon;
@@ -804,6 +806,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
           {tab === 'seasonal_events' && <AdminSeasonalEventsTab firebaseUser={firebaseUser} />}
           {tab === 'premium_economy' && <AdminPremiumEconomyTab onShowToast={showToast} />}
           {tab === 'studio3d' && <Admin3DStudioTab />}
+          {tab === 'hero_chronicles' && <AdminHeroChroniclesTab />}
           {/* TAB 1: BACKUP GERAL */}
           {tab === 'backup' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

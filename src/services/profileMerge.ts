@@ -1,3 +1,4 @@
+import { mergeHeroChroniclesState } from '../data/heroChronicles';
 import { mergeSkinCollections } from '../data/skins';
 import type { PlayerProfile } from '../types/game';
 import { mergeUnlockedHeroes } from './adminUnlock';
@@ -387,6 +388,10 @@ export function mergeProfileAchievements(
       claimedMilestones: unionStrings(
         baseJournal.claimedMilestones,
         incJournal.claimedMilestones
+      ),
+      heroChronicles: mergeHeroChroniclesState(
+        baseJournal.heroChronicles,
+        incJournal.heroChronicles
       ),
     } as unknown as PlayerProfile['explorationJournal'],
     premiumEconomy: {

@@ -10,6 +10,10 @@ import {
 import { getWorldCoordsKey, WORLD_BIOME_META, WORLD_MAP_TILES } from './worldMap.ts';
 import { WORLD_SIDE_QUEST_CHAINS } from './worldQuestsAndEvents.ts';
 import { evaluateSeason2Unlock } from './season2Progression.ts';
+import {
+  createDefaultHeroChroniclesState,
+  normalizeHeroChroniclesState,
+} from './heroChronicles.ts';
 
 /**
  * Diário de exploração: % por mapa com coisas únicas que não se repetem.
@@ -73,7 +77,11 @@ export interface ExplorationJournal {
 }
 
 export function createDefaultExplorationJournalState(): ExplorationJournalState {
-  return { knownNpcIds: [], claimedMilestones: [] };
+  return {
+    knownNpcIds: [],
+    claimedMilestones: [],
+    heroChronicles: createDefaultHeroChroniclesState(),
+  };
 }
 
 export function normalizeExplorationJournalState(
@@ -91,6 +99,7 @@ export function normalizeExplorationJournalState(
   return {
     knownNpcIds: clean(data.knownNpcIds),
     claimedMilestones: clean(data.claimedMilestones),
+    heroChronicles: normalizeHeroChroniclesState(data.heroChronicles),
   };
 }
 
@@ -435,13 +444,9 @@ function hashGuideKey(key: string): number {
 }
 
 /**
- * Região do dia: determinística pela data, sorteada DENTRO dos lugares
- * ainda não visitados (ordem por hash de data+lugar). Veterano que já
- * conhece quase tudo continua recebendo um lugar novo de verdade — antes
- * o sorteio era no catálogo inteiro e o destino nascia "já descoberto",
- * caindo no contrato genérico mesmo havendo lugar novo. Só quando tudo
- * que está liberado já foi descoberto o guia marca completedToday e o
- * próximo passo cai no contrato do dia. Sem chave nova no save.
+ * Região do dia: determinística pela data (igual o dia todo, muda amanhã),
+ * preferindo lugar onde o jogador nunca pisou. Sem chave nova no save:
+ * tudo sai do Diário que já existe, então conquista nunca volta para trás.
  * Região bloqueada (Temporada 2 sem liberar) nunca é apontada.
  */
 export function buildDailyExplorationGuide(
@@ -449,6 +454,9 @@ export function buildDailyExplorationGuide(
   dateKey: string
 ): DailyExplorationGuide | null {
   const journal = buildExplorationJournal(profile);
+  // Catálogo FIXO de destinos (tiles clássicos + territórios T2 quando a
+  // trava oficial libera). O índice vem só da data: visitar o destino do
+  // dia NÃO sorteia outro — sem farm em cadeia varrendo o mapa numa tarde.
   interface CatalogEntry {
     mapId: string;
     destination: ExplorationDestination;
@@ -491,18 +499,10 @@ export function buildDailyExplorationGuide(
     }
   }
   if (catalog.length === 0) return null;
-  const unvisited = catalog.filter((entry) => entry.destination.unvisited);
-  const pool = unvisited.length > 0 ? unvisited : catalog;
-  const entry = [...pool].sort(
-    (a, b) =>
-      hashGuideKey(`exploracao:${dateKey}:${a.mapId}:${a.destination.placeName}`) -
-      hashGuideKey(`exploracao:${dateKey}:${b.mapId}:${b.destination.placeName}`)
-  )[0];
+  const entry = catalog[hashGuideKey(`exploracao:${dateKey}`) % catalog.length];
   const map = journal.maps.find((m) => m.id === entry.mapId);
   if (!map || map.locked) return null;
-  // completedToday só quando não resta lugar novo liberado: aí sim o
-  // guia do próximo passo pode cair no contrato do dia.
-  const completedToday = unvisited.length === 0;
+  const completedToday = !entry.destination.unvisited || map.pct >= 100;
   const claimable = map.claimableMilestones[0] ?? null;
   const nextMilestone =
     claimable ??
@@ -519,10 +519,10 @@ export function buildDailyExplorationGuide(
     levelWarning: (profile.accountLevel ?? 1) < entry.levelMin,
     recommendedLevel: entry.levelMin,
     title: completedToday
-      ? 'Você já descobriu todos os lugares liberados'
+      ? `Destino de hoje já descoberto: ${entry.destination.placeName}`
       : `Descubra ${entry.destination.placeName}`,
     detail: completedToday
-      ? `Todos os lugares liberados já estão no seu Diário (${journal.overallPct}% no total). Hoje o objetivo é o contrato da cidade${pending ? ` — ou continue: ${pending.label.toLowerCase()} em ${map.name}` : ''}.`
+      ? `Você já conhece ${entry.destination.placeName}, em ${map.name} (${map.pct}% no Diário). Amanhã o portal aponta um lugar novo.`
       : `Você ainda não explorou ${entry.destination.placeName}, em ${map.name} (${map.pct}% no Diário). O portal direto de hoje leva você até lá${pending ? ` — depois, ${pending.label.toLowerCase()}` : ''}.`,
     nextMilestone,
     nextReward: nextMilestone ? milestoneReward(nextMilestone) : null,
