@@ -252,6 +252,44 @@ export function GameplayScreen({
     trackFunnelOnce('first_battle');
   }, []);
 
+  // Pergaminho de Rastreio: bússola viva enquanto o efeito dura.
+  // Antes o pergaminho era consumido e nada lia o efeito (item morto).
+  const [trackingCompass, setTrackingCompass] = useState<{
+    eggName: string;
+    direction: string;
+    distMeters: number;
+    secondsLeft: number;
+  } | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      let until = 0;
+      try {
+        until = Number(window.localStorage.getItem('darkoria_tracking_scroll_until') || 0);
+      } catch {
+        until = 0;
+      }
+      const secondsLeft = Math.ceil((until - Date.now()) / 1000);
+      if (secondsLeft <= 0) {
+        setTrackingCompass((prev) => (prev ? null : prev));
+        return;
+      }
+      const dir = engineRef.current?.getTrackingScrollDirection() ?? null;
+      setTrackingCompass(
+        dir
+          ? { ...dir, secondsLeft }
+          : {
+              eggName: 'Ninho oculto',
+              direction: 'outro mapa — siga as pistas',
+              distMeters: 0,
+              secondsLeft,
+            }
+      );
+    };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, []);
+
   useEffect(() => {
     const unsub = multiplayerService.subscribe(setRtSnapshot);
     return () => unsub();
@@ -2406,6 +2444,7 @@ export function GameplayScreen({
                   if (dailyGuide?.completedToday && arrow && !arrow.arrived) return null;
                   return arrow;
                 })()}
+                trackingCompass={trackingCompass}
                 trackedObjective={getActiveTrackedObjective(profile, openWorldTile.coords)}
                 biomeHazard={getSectorBiomeHazard(openWorldTile)}
                 activeEvent={sectorEvent}

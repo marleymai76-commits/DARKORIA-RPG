@@ -735,7 +735,9 @@ export function EggIncubationSanctuary({
                   <span>
                     {ritualEval.canStartRitual
                       ? `INICIAR RITUAL DE ${selectedDef.dragonName}`
-                      : 'REQUISITOS PENDENTES'}
+                      : effectiveSelectedStatus === 'not_found'
+                        ? 'ACHE O OVO PRIMEIRO'
+                        : 'REQUISITOS PENDENTES'}
                   </span>
                 </button>
               ) : !ritualEval.incubationComplete ? (

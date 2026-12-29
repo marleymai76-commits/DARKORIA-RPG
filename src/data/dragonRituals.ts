@@ -415,7 +415,11 @@ export function evaluateDragonUnlock(
     (ritualStarted && (req.incubationDurationSec <= 0 || remainingIncubationSec <= 0));
 
   const bindingDuelWon = Boolean(egg.bindingDuelWon);
+  // Coração da Temporada 1: achar o ovo primeiro. Ritual sem ovo
+  // encontrado era atalho que pulava a jornada (auditoria de evolução).
+  const eggFound = egg.status === 'found';
   const canStartRitual =
+    eggFound &&
     !alreadyUnlocked &&
     !ritualStarted &&
     levelMet &&
