@@ -1,5 +1,5 @@
+name: Darkoria Neon PostgreSQL Backup
 
-.github/workflows/backup-postgres.yml
 # Backup diário do banco real do DARKORIA (Neon Postgres).
 # O plano grátis do Neon não garante cópia diária restaurável, então este
 # workflow faz um pg_dump criptografado e guarda como artefato do Actions
