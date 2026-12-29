@@ -36,6 +36,15 @@ describe('apresentação do lobby (foto 2026-12-29)',()=>{
     expect(css).toContain('.lobby-footer-top > div { width: min(47vw, 540px)');
     expect(css).toContain('width: 68px !important');
   });
+  it('gama alta: preset high em 150% e flagship não cai no eco',()=>{
+    const m=read('src/components/MainMenu.tsx');
+    const st=read('src/components/SettingsModal.tsx');
+    const cap=read('src/game/three/webglCapability.ts');
+    expect(m).toContain('resolutionScale: 1.5');
+    expect(st).toContain('resolutionScale: 1.5');
+    expect(cap).toContain('isFlagshipGpu && cores >= 8');
+    expect(cap).toContain('Mali-G68');
+  });
   it('título com placa de contraste e funções mantidas',()=>{
     const m=read('src/components/MainMenu.tsx');
     expect(m).toContain('lobby-title-plaque');
