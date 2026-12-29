@@ -9,6 +9,7 @@ import {
 } from './season2World.ts';
 import { getWorldCoordsKey, WORLD_BIOME_META, WORLD_MAP_TILES } from './worldMap.ts';
 import { WORLD_SIDE_QUEST_CHAINS } from './worldQuestsAndEvents.ts';
+import { evaluateSeason2Unlock } from './season2Progression.ts';
 
 /**
  * Diário de exploração: % por mapa com coisas únicas que não se repetem.
@@ -28,6 +29,16 @@ export interface ExplorationItem {
   hint?: string;
 }
 
+export interface ExplorationDestination {
+  continent: 'classic' | 'season2';
+  /** Lugar concreto para onde o portal direto leva. */
+  placeName: string;
+  coords?: { x: number; y: number };
+  territoryNumber?: number;
+  /** true quando o jogador ainda nunca pisou neste lugar. */
+  unvisited: boolean;
+}
+
 export interface ExplorationMapProgress {
   id: string;
   name: string;
@@ -41,6 +52,7 @@ export interface ExplorationMapProgress {
   pct: number;
   claimableMilestones: ExplorationMilestone[];
   claimedMilestones: ExplorationMilestone[];
+  destination: ExplorationDestination;
 }
 
 export interface ExplorationObjective {
@@ -48,6 +60,7 @@ export interface ExplorationObjective {
   detail: string;
   mapName: string;
   mapPct: number;
+  destination: ExplorationDestination | null;
 }
 
 export interface ExplorationJournal {
@@ -148,9 +161,12 @@ export function buildExplorationJournal(profile: PlayerProfile): ExplorationJour
   const s2Zaaps = new Set(s2?.unlockedZaaps ?? ['s2_06']);
   const s2Bosses = new Set(s2?.defeatedTerritorialBosses ?? []);
   const s2Secrets = new Set(s2?.discoveredSecrets ?? []);
-  const season2Unlocked = Boolean(
-    s2?.season2Unlocked || profile.campaign.narrative?.season2Unlocked
-  );
+  // Trava oficial da T2 (campanha completa + Azrak), nunca a flag velha
+  // do perfil: o Diário não promete portal que o jogo vai barrar.
+  const season2Unlocked = evaluateSeason2Unlock(
+    profile.campaign.narrative,
+    s2
+  ).unlocked;
 
   const maps: ExplorationMapProgress[] = [];
 
@@ -199,9 +215,17 @@ export function buildExplorationJournal(profile: PlayerProfile): ExplorationJour
       });
     }
     const levels = tiles.flatMap((t) => t.levelRange);
+    const targetTile =
+      tiles.find((t) => !discovered.has(getWorldCoordsKey(t.coords))) ?? tiles[0];
     maps.push(
       finishMap(
         {
+          destination: {
+            continent: 'classic',
+            placeName: targetTile.name,
+            coords: { ...targetTile.coords },
+            unvisited: !discovered.has(getWorldCoordsKey(targetTile.coords)),
+          },
           id: `classic_${biome}`,
           name: meta.label,
           subtitle: `Temporada 1 · Nv. ${Math.min(...levels)}–${Math.max(...levels)}`,
@@ -266,6 +290,12 @@ export function buildExplorationJournal(profile: PlayerProfile): ExplorationJour
     maps.push(
       finishMap(
         {
+          destination: {
+            continent: 'season2',
+            placeName: tile.name,
+            territoryNumber: tile.territoryNumber,
+            unvisited: !visited,
+          },
           id: `season2_${tile.id}`,
           name: tile.name,
           subtitle: `Temporada 2 · Território ${tile.territoryNumber ?? ''} · Nv. ${tile.levelRange[0]}–${tile.levelRange[1]}`,
@@ -295,6 +325,7 @@ export function buildExplorationJournal(profile: PlayerProfile): ExplorationJour
       }.`,
       mapName: claimableMap.name,
       mapPct: claimableMap.pct,
+      destination: claimableMap.destination,
     };
   } else {
     const nextMap = maps.find((m) => !m.locked && m.pct < 100);
@@ -306,6 +337,7 @@ export function buildExplorationJournal(profile: PlayerProfile): ExplorationJour
           detail: nextItem.hint ?? `Continue explorando ${nextMap.name}.`,
           mapName: nextMap.name,
           mapPct: nextMap.pct,
+          destination: nextMap.destination,
         };
       }
     } else if (!season2Unlocked) {
@@ -314,6 +346,7 @@ export function buildExplorationJournal(profile: PlayerProfile): ExplorationJour
         detail: 'Conclua a campanha e derrote Azrak para liberar O Despertar dos Céus.',
         mapName: 'Temporada 2',
         mapPct: 0,
+        destination: null,
       };
     }
   }
@@ -365,5 +398,133 @@ export function recordKnownNpc(
       ...state,
       knownNpcIds: [...state.knownNpcIds, npcId],
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Guia diário de exploração — o Objetivo do dia aponta uma região nova
+// ---------------------------------------------------------------------------
+
+export interface DailyExplorationGuide {
+  mapId: string;
+  mapName: string;
+  mapPct: number;
+  accentColor: string;
+  destination: ExplorationDestination;
+  title: string;
+  detail: string;
+  /** Próximo marco do Diário nesta região (ou o que já dá para resgatar). */
+  nextMilestone: ExplorationMilestone | null;
+  nextReward: { coins: number; crystals: number } | null;
+  rewardClaimable: boolean;
+  /** Descobertas que faltam para o próximo marco (0 se já resgatável). */
+  discoveriesToNextMilestone: number | null;
+  levelLabel: string;
+  /** Destino de hoje já visitado: sem novo portal até amanhã (anti-farm). */
+  completedToday: boolean;
+  levelWarning: boolean;
+  recommendedLevel: number;
+}
+
+function hashGuideKey(key: string): number {
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return hash;
+}
+
+/**
+ * Região do dia: determinística pela data (igual o dia todo, muda amanhã),
+ * preferindo lugar onde o jogador nunca pisou. Sem chave nova no save:
+ * tudo sai do Diário que já existe, então conquista nunca volta para trás.
+ * Região bloqueada (Temporada 2 sem liberar) nunca é apontada.
+ */
+export function buildDailyExplorationGuide(
+  profile: PlayerProfile,
+  dateKey: string
+): DailyExplorationGuide | null {
+  const journal = buildExplorationJournal(profile);
+  // Catálogo FIXO de destinos (tiles clássicos + territórios T2 quando a
+  // trava oficial libera). O índice vem só da data: visitar o destino do
+  // dia NÃO sorteia outro — sem farm em cadeia varrendo o mapa numa tarde.
+  interface CatalogEntry {
+    mapId: string;
+    destination: ExplorationDestination;
+    levelMin: number;
+  }
+  const catalog: CatalogEntry[] = [];
+  for (const tile of WORLD_MAP_TILES) {
+    catalog.push({
+      mapId: `classic_${tile.biome}`,
+      destination: {
+        continent: 'classic',
+        placeName: tile.name,
+        coords: { ...tile.coords },
+        unvisited: !(profile.discoveredMaps ?? ['0,0']).includes(
+          getWorldCoordsKey(tile.coords)
+        ),
+      },
+      levelMin: tile.levelRange[0],
+    });
+  }
+  const season2Unlocked = evaluateSeason2Unlock(
+    profile.campaign.narrative,
+    profile.season2
+  ).unlocked;
+  if (season2Unlocked) {
+    for (const tile of SEASON2_WORLD_TILES) {
+      if (tile.prototypePlayable === false) continue;
+      catalog.push({
+        mapId: `season2_${tile.id}`,
+        destination: {
+          continent: 'season2',
+          placeName: tile.name,
+          territoryNumber: tile.territoryNumber,
+          unvisited: !(profile.season2?.discoveredTerritories ?? ['s2_06']).includes(
+            tile.id
+          ),
+        },
+        levelMin: tile.levelRange[0],
+      });
+    }
+  }
+  if (catalog.length === 0) return null;
+  const entry = catalog[hashGuideKey(`exploracao:${dateKey}`) % catalog.length];
+  const map = journal.maps.find((m) => m.id === entry.mapId);
+  if (!map || map.locked) return null;
+  const completedToday = !entry.destination.unvisited || map.pct >= 100;
+  const claimable = map.claimableMilestones[0] ?? null;
+  const nextMilestone =
+    claimable ??
+    EXPLORATION_MILESTONES.find((m) => !map.claimedMilestones.includes(m)) ??
+    null;
+  const pending = map.items.find((i) => !i.done);
+  return {
+    mapId: map.id,
+    mapName: map.name,
+    mapPct: map.pct,
+    accentColor: map.accentColor,
+    destination: entry.destination,
+    completedToday,
+    levelWarning: (profile.accountLevel ?? 1) < entry.levelMin,
+    recommendedLevel: entry.levelMin,
+    title: completedToday
+      ? `Destino de hoje já descoberto: ${entry.destination.placeName}`
+      : `Descubra ${entry.destination.placeName}`,
+    detail: completedToday
+      ? `Você já conhece ${entry.destination.placeName}, em ${map.name} (${map.pct}% no Diário). Amanhã o portal aponta um lugar novo.`
+      : `Você ainda não explorou ${entry.destination.placeName}, em ${map.name} (${map.pct}% no Diário). O portal direto de hoje leva você até lá${pending ? ` — depois, ${pending.label.toLowerCase()}` : ''}.`,
+    nextMilestone,
+    nextReward: nextMilestone ? milestoneReward(nextMilestone) : null,
+    rewardClaimable: claimable !== null,
+    discoveriesToNextMilestone:
+      nextMilestone === null
+        ? null
+        : Math.max(
+            0,
+            Math.ceil((nextMilestone / 100) * map.totalCount) - map.doneCount
+          ),
+    levelLabel: map.subtitle,
   };
 }
