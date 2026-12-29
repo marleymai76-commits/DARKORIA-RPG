@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { ArrowLeft, Calendar, CheckCircle2, Flame, ScrollText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Calendar, CheckCircle2, Flame, ScrollText, Square, Volume2 } from 'lucide-react';
+import {
+  readAloud,
+  readAloudSupported,
+  stopReadingAloud,
+} from '../services/freeVoice';
 import { RewardArt } from './RewardArt';
 import { audioEngine } from '../services/audio';
 import { PlayerProfile } from '../types/game';
@@ -54,6 +59,29 @@ export function MissionsScreen({
   const objective = buildDailyObjective(profile);
   const calendar = buildLoginCalendar(profile);
   const [busyObjective, setBusyObjective] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const canReadAloud = readAloudSupported();
+
+  useEffect(() => () => stopReadingAloud(), []);
+
+  const toggleReadObjective = () => {
+    if (reading) {
+      stopReadingAloud();
+      setReading(false);
+      return;
+    }
+    const contracts = objective.contracts
+      .map(
+        (c) =>
+          `${c.city}: ${c.title}. ${c.description} Progresso ${c.progress} de ${c.target}${c.done ? ', concluído' : ''}.`
+      )
+      .join(' ');
+    const started = readAloud(
+      `Objetivo do dia. Você tem ${objective.points} de 100 pontos. ${contracts}`,
+      () => setReading(false)
+    );
+    setReading(started);
+  };
 
   return (
     <div className="min-h-dvh w-full bg-[#1B1729] text-slate-100 flex flex-col">
@@ -197,8 +225,25 @@ export function MissionsScreen({
               <ScrollText className="w-5 h-5 text-amber-400" />
               Objetivo do dia · Contratos das cidades
             </h2>
-            <span className="font-mono-num text-sm font-bold text-amber-200">
-              {objective.points}/100 pontos
+            <span className="flex items-center gap-2">
+              {canReadAloud && (
+                <button
+                  type="button"
+                  onClick={toggleReadObjective}
+                  aria-pressed={reading}
+                  className="min-h-[44px] px-3 rounded-xl border border-amber-400/50 bg-black/40 text-amber-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {reading ? (
+                    <Square className="w-4 h-4" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                  {reading ? 'Parar' : 'Ouvir'}
+                </button>
+              )}
+              <span className="font-mono-num text-sm font-bold text-amber-200">
+                {objective.points}/100 pontos
+              </span>
             </span>
           </div>
           <p className="text-xs text-slate-300">

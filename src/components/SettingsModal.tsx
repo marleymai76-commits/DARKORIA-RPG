@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bell, Clapperboard, Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, Bug, Clapperboard, Copy, Cpu, Music, RotateCcw, Sliders, Timer, Volume2, VolumeX, X } from 'lucide-react';
+import { buildBugReportText } from '../services/freeVoice';
 import { MATCH_DURATION_OPTIONS } from '../data/maps';
 import { resolveNotificationPrefs } from '../data/tipsAndEvents';
 import { audioEngine } from '../services/audio';
@@ -26,6 +27,23 @@ export function SettingsModal({
   const [telemetryOptedOut, setTelemetryOptedOutState] = useState<boolean>(() =>
     isTelemetryOptedOut()
   );
+  const [bugDescription, setBugDescription] = useState('');
+  const [bugNote, setBugNote] = useState<string | null>(null);
+
+  const copyBugReport = async () => {
+    const text = buildBugReportText({
+      description: bugDescription,
+      screenLabel: 'Configurações',
+      userAgent: navigator.userAgent,
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setBugNote('Relato copiado. Cole onde for enviar para a equipe.');
+    } catch {
+      setBugNote('Não consegui copiar aqui. Tire uma foto da tela e conte o erro.');
+    }
+  };
 
   const applyGraphicsPreset = (preset: 'auto' | 'high' | 'balanced' | 'mobile_eco') => {
     audioEngine.playUiClick();
@@ -873,6 +891,38 @@ export function SettingsModal({
               <span className="text-amber-200">M</span> Mapa Tático ·{' '}
               <span className="text-amber-200">Esc / P</span> Pausar.
             </div>
+          </div>
+
+          {/* Relatar erro — leve, sem vídeo pesado nem envio escondido */}
+          <div className="rounded-xl bg-[#0D0B16] border border-amber-500/25 p-4 space-y-3">
+            <div className="flex items-center gap-2 font-medium text-slate-200">
+              <Bug className="w-4 h-4 text-amber-300" />
+              Relatar erro
+            </div>
+            <p className="text-xs text-slate-400">
+              Conte o que aconteceu. O botão copia um relato pronto com horário
+              e aparelho — nada é enviado sozinho. Se der, grave a tela com o
+              gravador do celular e envie o vídeo junto.
+            </p>
+            <textarea
+              value={bugDescription}
+              onChange={(e) => setBugDescription(e.target.value.slice(0, 500))}
+              rows={3}
+              placeholder="Ex.: travei ao montar no dragão na masmorra…"
+              className="w-full rounded-lg bg-black/40 border border-white/15 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                void copyBugReport();
+              }}
+              className="min-h-[44px] px-4 rounded-lg bg-amber-600 text-xs font-bold text-white flex items-center gap-2 cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+              Copiar relato do erro
+            </button>
+            {bugNote && <p className="text-xs text-amber-200">{bugNote}</p>}
           </div>
 
           {/* Privacidade / telemetria (opt-out) */}
