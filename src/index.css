@@ -1168,8 +1168,8 @@
 }
 /* Pullback: começa perto e revela a cena inteira, sem borda preta. */
 @keyframes darkoria-intro-zoom-out {
-  from { transform: scale(1.24) translateY(1.5%); }
-  to { transform: scale(1.03) translateY(0); }
+  from { transform: scale(1.14) translateY(1%); }
+  to { transform: scale(1.04) translateY(0); }
 }
 @keyframes darkoria-intro-pan-left {
   from { transform: scale(1.14) translateX(2.5%); }
@@ -1215,14 +1215,14 @@
 }
 /* Mask reveal do título: DARKORIA é revelado por uma máscara que abre. */
 @keyframes darkoria-intro-title {
-  from { opacity: 0; letter-spacing: 0.34em; transform: scale(0.96); clip-path: inset(0 50% 0 50%); }
-  to { opacity: 1; letter-spacing: 0.16em; transform: scale(1); clip-path: inset(0 0 0 0); }
+  from { opacity: 0; transform: scale(0.96); clip-path: inset(0 50% 0 50%); }
+  to { opacity: 1; transform: scale(1); clip-path: inset(0 -10% 0 -10%); }
 }
 .darkoria-intro-scene { animation: darkoria-intro-wipe 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .darkoria-intro-scene.darkoria-intro-glitch {
   animation:
     darkoria-intro-wipe 0.9s cubic-bezier(0.22, 1, 0.36, 1) both,
-    darkoria-intro-glitch 0.55s steps(1, end) 0.25s 1;
+    darkoria-intro-glitch 0.26s steps(1, end) 0.25s 1;
 }
 .darkoria-intro-word {
   display: inline-block;
@@ -1235,10 +1235,9 @@
   opacity: 0.055;
   background-image: radial-gradient(rgba(255, 255, 255, 0.9) 0.6px, transparent 0.7px);
   background-size: 3px 3px;
-  animation: darkoria-intro-grain 0.9s steps(1, end) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .darkoria-intro-scene, .darkoria-intro-scene.darkoria-intro-glitch,
+  .darkoria-intro *, .darkoria-intro-scene, .darkoria-intro-scene.darkoria-intro-glitch,
   .darkoria-intro-word, .darkoria-intro-title, .darkoria-intro-subtitle,
   .darkoria-intro-grain {
     animation: none;

@@ -63,7 +63,7 @@ describe('DARKORIA abertura — dicas de movimento sem prender o jogador', () =>
 
   it('grain e camadas novas nunca bloqueiam o toque', () => {
     expect(component).toContain('darkoria-intro-grain pointer-events-none');
-    expect(component).toContain("!eco &&");
+    expect(component).toContain("performanceMode === 'high' &&");
   });
 
   it('split text preserva a legenda e a acessibilidade', () => {
