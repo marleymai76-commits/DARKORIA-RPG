@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -12,13 +12,15 @@ import {
 } from 'lucide-react';
 import { CAMPAIGN_CHAPTERS, isChapterCompleted } from '../data/campaign';
 import {
+  buildDailyExplorationGuide,
   buildExplorationJournal,
   claimExplorationMilestone,
   EXPLORATION_MILESTONES,
   milestoneReward,
+  type ExplorationDestination,
 } from '../data/explorationJournal';
 import { DRAGON_EGG_MAP, DRAGON_EGGS } from '../data/dragons';
-import { buildDragonJourney } from '../data/strategyPhaseOne';
+import { buildDragonJourney, getLocalDateKey } from '../data/strategyPhaseOne';
 import type { ActiveSeasonalEventPayload } from '../data/globalEventLocations';
 import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion';
 import { audioEngine } from '../services/audio';
@@ -46,6 +48,7 @@ interface AdventureJournalScreenProps {
   initialThreatCoords?: string | null;
   onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
   onUpdateProfile?: (nextProfile: PlayerProfile) => void;
+  onOpenExplorationPortal?: (destination: ExplorationDestination) => void;
   onBack: () => void;
 }
 
@@ -82,11 +85,23 @@ export function AdventureJournalScreen({
   initialThreatCoords,
   onSelectSeasonalEvent,
   onUpdateProfile,
+  onOpenExplorationPortal,
   onBack,
 }: AdventureJournalScreenProps) {
   const [tab, setTab] = useState<JournalTab>(initialTab ?? 'exploration');
-  const exploration = buildExplorationJournal(profile);
-  const journey = buildDragonJourney(profile);
+  const exploration = useMemo(() => buildExplorationJournal(profile), [profile]);
+  const journey = useMemo(() => buildDragonJourney(profile), [profile]);
+  const dailyGuide = useMemo(
+    () => buildDailyExplorationGuide(profile, getLocalDateKey()),
+    [profile]
+  );
+  const [portalOpening, setPortalOpening] = useState<string | null>(null);
+  const openPortal = (destination: ExplorationDestination) => {
+    if (portalOpening) return;
+    setPortalOpening(destination.placeName);
+    audioEngine.playUiClick();
+    onOpenExplorationPortal?.(destination);
+  };
   const [filter, setFilter] = useState<CategoryFilter>('all');
 
   useEffect(() => {
@@ -126,7 +141,7 @@ export function AdventureJournalScreen({
                 audioEngine.playUiClick();
                 onBack();
               }}
-              className="min-w-[42px] min-h-[42px] rounded-xl bg-[#181326] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/60 cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-[#181326] border border-purple-500/30 flex items-center justify-center text-slate-200 hover:border-amber-400/60 cursor-pointer shrink-0"
               aria-label="Voltar ao menu"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -151,7 +166,7 @@ export function AdventureJournalScreen({
               audioEngine.playUiClick();
               setTab('exploration');
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
               tab === 'exploration'
                 ? 'bg-emerald-500 border-emerald-300 text-[#04150D]'
                 : 'bg-[#151024] border-emerald-500/40 text-emerald-200 hover:text-white'
@@ -166,7 +181,7 @@ export function AdventureJournalScreen({
               audioEngine.playUiClick();
               setTab('chronicles');
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
               tab === 'chronicles'
                 ? 'bg-amber-500 border-amber-300 text-[#0B0812]'
                 : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
@@ -180,7 +195,7 @@ export function AdventureJournalScreen({
               audioEngine.playUiClick();
               setTab('chapters');
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
               tab === 'chapters'
                 ? 'bg-purple-500 border-purple-300 text-white'
                 : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
@@ -194,7 +209,7 @@ export function AdventureJournalScreen({
               audioEngine.playUiClick();
               setTab('fragments');
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
               tab === 'fragments'
                 ? 'bg-sky-500 border-sky-300 text-[#071019]'
                 : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
@@ -208,7 +223,7 @@ export function AdventureJournalScreen({
               audioEngine.playUiClick();
               setTab('bestiary');
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
               tab === 'bestiary'
                 ? 'bg-rose-500 border-rose-300 text-white'
                 : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
@@ -222,7 +237,7 @@ export function AdventureJournalScreen({
               audioEngine.playUiClick();
               setTab('threats');
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
               tab === 'threats'
                 ? 'bg-amber-500 border-amber-300 text-[#0B0812]'
                 : 'bg-[#151024] border-amber-500/35 text-amber-200 hover:text-white'
@@ -234,6 +249,150 @@ export function AdventureJournalScreen({
       </header>
 
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {tab === 'exploration' && (
+          <section className="space-y-4">
+            <div className="rounded-2xl bg-[#120F1D] border border-emerald-500/35 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-lg font-bold text-emerald-200">
+                  Exploração de Darkoria
+                </h2>
+                <span className="font-mono-num text-2xl font-bold text-emerald-300">
+                  {exploration.overallPct}%
+                </span>
+              </div>
+              <div className="h-3 rounded-full bg-black/50 border border-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 transition-all"
+                  style={{ width: `${exploration.overallPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-slate-300">
+                {exploration.totalDone} de {exploration.totalItems} descobertas únicas.
+                Nada aqui se repete: cada lugar, segredo, chefe e morador conta uma vez só.
+              </p>
+              {exploration.objective ? (
+                <div className="rounded-xl bg-[#0B0814] border border-amber-400/40 p-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Objetivo atual · {exploration.objective.mapName} ({exploration.objective.mapPct}%)
+                  </div>
+                  <div className="font-display font-bold text-amber-100 mt-0.5">
+                    {exploration.objective.title}
+                  </div>
+                  <p className="text-xs text-slate-300 mt-0.5">{exploration.objective.detail}</p>
+                  {dailyGuide && !dailyGuide.completedToday && (
+                    <button
+                      type="button"
+                      disabled={portalOpening !== null}
+                      onClick={() => openPortal(dailyGuide.destination)}
+                      className="mt-2.5 min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-[#04150D] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Compass className="w-5 h-5" />
+                      {portalOpening
+                        ? 'Abrindo portal…'
+                        : `Portal direto de hoje → ${dailyGuide.destination.placeName}`}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-emerald-300 font-bold">
+                  Você explorou tudo. Darkoria inteiro conhece o seu nome.
+                </p>
+              )}
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+            {exploration.maps.map((map) => (
+              <article
+                key={map.id}
+                className={`rounded-2xl bg-[#120F1D] border p-4 space-y-2.5 ${map.locked ? 'opacity-60' : ''}`}
+                style={{ borderColor: `${map.accentColor}55` }}
+              >
+                <div className="relative -mx-4 -mt-4 mb-1 h-28 overflow-hidden rounded-t-2xl">
+                  <img src={regionArtFor(map.name)} alt={map.name} draggable={false} loading="lazy" className={`h-full w-full object-cover select-none ${map.locked ? 'grayscale brightness-50' : 'brightness-110'}`} />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#120F1D] via-transparent to-transparent" />
+                  {map.locked && <span className="absolute top-2 right-2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-bold text-slate-200">Bloqueado</span>}
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="font-display font-bold text-amber-100 truncate">
+                      {map.name}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">{map.subtitle}</p>
+                  </div>
+                  <span
+                    className="font-mono-num text-xl font-bold shrink-0"
+                    style={{ color: map.accentColor }}
+                  >
+                    {map.pct}%
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full bg-black/50 border border-white/10 overflow-hidden">
+                  <div
+                    className="h-full transition-all"
+                    style={{ width: `${map.pct}%`, backgroundColor: map.accentColor }}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXPLORATION_MILESTONES.map((milestone) => {
+                    const claimed = map.claimedMilestones.includes(milestone);
+                    const claimable = map.claimableMilestones.includes(milestone);
+                    const reward = milestoneReward(milestone);
+                    return (
+                      <button
+                        key={milestone}
+                        type="button"
+                        disabled={!claimable}
+                        onClick={() => {
+                          const res = claimExplorationMilestone(profile, map.id, milestone);
+                          if (res) {
+                            audioEngine.playUiClick();
+                            onUpdateProfile?.(res.profile);
+                          }
+                        }}
+                        className={`min-h-[44px] px-2.5 rounded-lg border text-[11px] font-bold ${
+                          claimable
+                            ? 'bg-amber-500 border-amber-300 text-[#0B0812] cursor-pointer animate-pulse'
+                            : claimed
+                              ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
+                              : 'bg-black/40 border-white/15 text-slate-400'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1">
+                          {milestone}%{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''}
+                          <img src={REWARD_ART.ouro} alt="" className="w-4 h-4 rounded object-cover" />{reward.coins}
+                          {reward.crystals > 0 && (<><img src={REWARD_ART.cristal} alt="" className="w-4 h-4 rounded object-cover" />{reward.crystals}</>)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {map.locked ? (
+                  <p className="text-xs text-slate-400">
+                    Termine a Primeira Temporada para liberar este território.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {map.items.map((item) => (
+                      <li key={item.id} className="flex items-start gap-2 text-xs">
+                        <span className={item.done ? 'text-emerald-300' : 'text-slate-500'}>
+                          {item.done ? '✓' : '○'}
+                        </span>
+                        <span className={item.done ? 'text-slate-400 line-through' : 'text-slate-200'}>
+                          {item.label}
+                          {!item.done && item.hint ? (
+                            <span className="text-slate-500"> — {item.hint}</span>
+                          ) : null}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            ))}
+            </div>
+          </section>
+        )}
+
         <PaintedMenuBanner image="/assets/images/lobby_lunara.webp" title="Diário de Exploração" subtitle="Sua jornada pelos reinos, região por região" accentColor="#A78BFA" />
         {/* Progress Summary Row */}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -327,135 +486,6 @@ export function AdventureJournalScreen({
             Cuidar do ovo todo dia acelera -12h; perder um dia não pune.
           </p>
         </section>
-
-        {tab === 'exploration' && (
-          <section className="space-y-4">
-            <div className="rounded-2xl bg-[#120F1D] border border-emerald-500/35 p-4 space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-lg font-bold text-emerald-200">
-                  Exploração de Darkoria
-                </h2>
-                <span className="font-mono-num text-2xl font-bold text-emerald-300">
-                  {exploration.overallPct}%
-                </span>
-              </div>
-              <div className="h-3 rounded-full bg-black/50 border border-white/10 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 transition-all"
-                  style={{ width: `${exploration.overallPct}%` }}
-                />
-              </div>
-              <p className="text-xs text-slate-300">
-                {exploration.totalDone} de {exploration.totalItems} descobertas únicas.
-                Nada aqui se repete: cada lugar, segredo, chefe e morador conta uma vez só.
-              </p>
-              {exploration.objective ? (
-                <div className="rounded-xl bg-[#0B0814] border border-amber-400/40 p-3">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    Objetivo atual · {exploration.objective.mapName} ({exploration.objective.mapPct}%)
-                  </div>
-                  <div className="font-display font-bold text-amber-100 mt-0.5">
-                    {exploration.objective.title}
-                  </div>
-                  <p className="text-xs text-slate-300 mt-0.5">{exploration.objective.detail}</p>
-                </div>
-              ) : (
-                <p className="text-sm text-emerald-300 font-bold">
-                  Você explorou tudo. Darkoria inteiro conhece o seu nome.
-                </p>
-              )}
-            </div>
-
-            {exploration.maps.map((map) => (
-              <article
-                key={map.id}
-                className={`rounded-2xl bg-[#120F1D] border p-4 space-y-2.5 ${map.locked ? 'opacity-60' : ''}`}
-                style={{ borderColor: `${map.accentColor}55` }}
-              >
-                <div className="relative -mx-4 -mt-4 mb-1 h-28 overflow-hidden rounded-t-2xl">
-                  <img src={regionArtFor(map.name)} alt={map.name} draggable={false} loading="lazy" className={`h-full w-full object-cover select-none ${map.locked ? 'grayscale brightness-50' : 'brightness-110'}`} />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#120F1D] via-transparent to-transparent" />
-                  {map.locked && <span className="absolute top-2 right-2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-bold text-slate-200">Bloqueado</span>}
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="font-display font-bold text-amber-100 truncate">
-                      {map.name}
-                    </h3>
-                    <p className="text-[11px] text-slate-400">{map.subtitle}</p>
-                  </div>
-                  <span
-                    className="font-mono-num text-xl font-bold shrink-0"
-                    style={{ color: map.accentColor }}
-                  >
-                    {map.pct}%
-                  </span>
-                </div>
-                <div className="h-2.5 rounded-full bg-black/50 border border-white/10 overflow-hidden">
-                  <div
-                    className="h-full transition-all"
-                    style={{ width: `${map.pct}%`, backgroundColor: map.accentColor }}
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXPLORATION_MILESTONES.map((milestone) => {
-                    const claimed = map.claimedMilestones.includes(milestone);
-                    const claimable = map.claimableMilestones.includes(milestone);
-                    const reward = milestoneReward(milestone);
-                    return (
-                      <button
-                        key={milestone}
-                        type="button"
-                        disabled={!claimable}
-                        onClick={() => {
-                          const res = claimExplorationMilestone(profile, map.id, milestone);
-                          if (res) {
-                            audioEngine.playUiClick();
-                            onUpdateProfile?.(res.profile);
-                          }
-                        }}
-                        className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-bold ${
-                          claimable
-                            ? 'bg-amber-500 border-amber-300 text-[#0B0812] cursor-pointer animate-pulse'
-                            : claimed
-                              ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
-                              : 'bg-black/40 border-white/15 text-slate-400'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1">
-                          {milestone}%{claimed ? ' ✓' : claimable ? ' · Resgatar' : ''}
-                          <img src={REWARD_ART.ouro} alt="" className="w-4 h-4 rounded object-cover" />{reward.coins}
-                          {reward.crystals > 0 && (<><img src={REWARD_ART.cristal} alt="" className="w-4 h-4 rounded object-cover" />{reward.crystals}</>)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {map.locked ? (
-                  <p className="text-xs text-slate-400">
-                    Termine a Primeira Temporada para liberar este território.
-                  </p>
-                ) : (
-                  <ul className="space-y-1">
-                    {map.items.map((item) => (
-                      <li key={item.id} className="flex items-start gap-2 text-xs">
-                        <span className={item.done ? 'text-emerald-300' : 'text-slate-500'}>
-                          {item.done ? '✓' : '○'}
-                        </span>
-                        <span className={item.done ? 'text-slate-400 line-through' : 'text-slate-200'}>
-                          {item.label}
-                          {!item.done && item.hint ? (
-                            <span className="text-slate-500"> — {item.hint}</span>
-                          ) : null}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </article>
-            ))}
-          </section>
-        )}
 
         {tab === 'chronicles' && (
           <>

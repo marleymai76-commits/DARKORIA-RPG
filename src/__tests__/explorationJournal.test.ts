@@ -81,3 +81,80 @@ describe('Diário de exploração (% por mapa)', () => {
     expect(magma?.pct).toBeGreaterThan(0);
   });
 });
+
+import { buildDailyExplorationGuide } from '../data/explorationJournal';
+
+describe('Guia diário de exploração (região nova + portal direto)', () => {
+  it('aponta lugar nunca visitado, com destino de portal e próximo marco', () => {
+    const guide = buildDailyExplorationGuide(createDefaultProfile(), '2026-12-29');
+    expect(guide).toBeTruthy();
+    if (!guide) return;
+    expect(guide.destination.unvisited).toBe(true);
+    expect(guide.destination.placeName.length).toBeGreaterThan(2);
+    if (guide.destination.continent === 'classic') {
+      expect(guide.destination.coords).toBeTruthy();
+    } else {
+      expect(guide.destination.territoryNumber).toBeGreaterThan(0);
+    }
+    expect(guide.nextMilestone).toBeTruthy();
+    expect(guide.nextReward?.coins).toBeGreaterThan(0);
+    expect(guide.discoveriesToNextMilestone).not.toBeNull();
+  });
+
+  it('é estável no mesmo dia e nunca aponta região bloqueada da T2', () => {
+    const profile = createDefaultProfile();
+    const a = buildDailyExplorationGuide(profile, '2026-12-29');
+    const b = buildDailyExplorationGuide(profile, '2026-12-29');
+    expect(a?.mapId).toBe(b?.mapId);
+    for (let day = 1; day <= 28; day += 1) {
+      const guide = buildDailyExplorationGuide(
+        profile,
+        `2027-01-${String(day).padStart(2, '0')}`
+      );
+      // Sem liberar a Temporada 2, o guia fica na Temporada 1.
+      expect(guide?.destination.continent).toBe('classic');
+    }
+  });
+
+  it('todo mapa do Diário tem destino de portal; objetivo também', () => {
+    const journal = buildExplorationJournal(createDefaultProfile());
+    for (const map of journal.maps) {
+      expect(map.destination.placeName.length).toBeGreaterThan(2);
+    }
+    expect(journal.objective?.destination).toBeTruthy();
+  });
+});
+
+describe('Guia diário anti-farm em cadeia', () => {
+  it('visitar o destino do dia não sorteia outro portal no mesmo dia', () => {
+    const profile = createDefaultProfile();
+    const guide = buildDailyExplorationGuide(profile, '2026-12-29');
+    expect(guide?.completedToday).toBe(false);
+    if (!guide?.destination.coords) return;
+    const visited = {
+      ...profile,
+      discoveredMaps: [
+        ...(profile.discoveredMaps ?? ['0,0']),
+        `${guide.destination.coords.x},${guide.destination.coords.y}`,
+      ],
+    };
+    const after = buildDailyExplorationGuide(visited, '2026-12-29');
+    expect(after?.destination.placeName).toBe(guide.destination.placeName);
+    expect(after?.completedToday).toBe(true);
+  });
+
+  it('flag velha de T2 sem campanha completa não aponta território', () => {
+    const profile = createDefaultProfile();
+    profile.season2 = {
+      ...(profile.season2 as NonNullable<typeof profile.season2>),
+      season2Unlocked: true,
+    };
+    for (let day = 1; day <= 28; day += 1) {
+      const guide = buildDailyExplorationGuide(
+        profile,
+        `2027-02-${String(day).padStart(2, '0')}`
+      );
+      expect(guide?.destination.continent).toBe('classic');
+    }
+  });
+});

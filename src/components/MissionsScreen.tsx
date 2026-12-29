@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Calendar, CheckCircle2, Flame, ScrollText, Square, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, BookOpen, Calendar, CheckCircle2, Compass, Flame, ScrollText, Square, Volume2 } from 'lucide-react';
 import {
   readAloud,
   readAloudSupported,
@@ -16,6 +16,10 @@ import {
   type DailyObjectiveMilestone,
 } from '../data/strategyPhaseOne';
 import {
+  buildDailyExplorationGuide,
+  type ExplorationDestination,
+} from '../data/explorationJournal';
+import {
   CHEST_RARITY_REWARDS,
   dragonChestRarity,
 } from '../data/chestRewards';
@@ -30,6 +34,8 @@ interface MissionsScreenProps {
   onClaimDragonChest?: () => Promise<boolean> | boolean;
   onClaimLoginCalendarDay?: () => Promise<boolean> | boolean;
   onOpenFreeDiamonds?: () => void;
+  onOpenExplorationPortal?: (destination: ExplorationDestination) => void;
+  onOpenJournal?: () => void;
   onBack: () => void;
 }
 
@@ -41,6 +47,8 @@ export function MissionsScreen({
   onClaimDragonChest,
   onClaimLoginCalendarDay,
   onOpenFreeDiamonds,
+  onOpenExplorationPortal,
+  onOpenJournal,
   onBack,
 }: MissionsScreenProps) {
   const [tab, setTab] = useState<'daily' | 'weekly'>('daily');
@@ -57,6 +65,10 @@ export function MissionsScreen({
 
   const activeMissions = tab === 'daily' ? profile.missions : weeklyList;
   const objective = buildDailyObjective(profile);
+  const explorationGuide = useMemo(
+    () => buildDailyExplorationGuide(profile, objective.date),
+    [profile, objective.date]
+  );
   const calendar = buildLoginCalendar(profile);
   const [busyObjective, setBusyObjective] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -77,7 +89,11 @@ export function MissionsScreen({
       )
       .join(' ');
     const started = readAloud(
-      `Objetivo do dia. Você tem ${objective.points} de 100 pontos. ${contracts}`,
+      `Objetivo do dia. Você tem ${objective.points} de 100 pontos. ${contracts}${
+        explorationGuide
+          ? ` Exploração do dia: ${explorationGuide.title}. ${explorationGuide.detail}`
+          : ''
+      }`,
       () => setReading(false)
     );
     setReading(started);
@@ -246,6 +262,82 @@ export function MissionsScreen({
               </span>
             </span>
           </div>
+          {explorationGuide && (
+            <div
+              className="rounded-xl border bg-black/30 p-3.5 space-y-2.5"
+              style={{ borderColor: `${explorationGuide.accentColor}88` }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-bold text-emerald-100 flex items-center gap-2">
+                  <Compass className="w-5 h-5 text-emerald-300" />
+                  Exploração do dia · {explorationGuide.mapName}
+                </h3>
+                <span className="font-mono-num text-xs font-bold text-emerald-200">
+                  Diário {explorationGuide.mapPct}%
+                </span>
+              </div>
+              <div className="font-display font-bold text-slate-50">
+                {explorationGuide.title}
+              </div>
+              <p className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                <span className="rounded-md bg-emerald-500 px-2 py-0.5 text-[#04150D]">
+                  {explorationGuide.completedToday
+                    ? 'Destino de hoje concluído · amanhã tem lugar novo'
+                    : 'Lugar novo · nunca visitado'}
+                </span>
+                {explorationGuide.levelWarning && !explorationGuide.completedToday && (
+                  <span className="rounded-md bg-red-500 px-2 py-0.5 text-white">
+                    Região forte: nível recomendado {explorationGuide.recommendedLevel}+
+                  </span>
+                )}
+                <span className="text-slate-300">{explorationGuide.levelLabel}</span>
+              </p>
+              <p className="text-xs text-slate-300">{explorationGuide.detail}</p>
+              {explorationGuide.nextMilestone && explorationGuide.nextReward && (
+                <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-amber-100">
+                  <span>
+                    {explorationGuide.rewardClaimable
+                      ? `Marco de ${explorationGuide.nextMilestone}% do Diário pronto para resgatar:`
+                      : `Faltam ${explorationGuide.discoveriesToNextMilestone} descobertas para ${explorationGuide.nextMilestone}% do Diário →`}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <RewardArt kind="ouro" className="w-5 h-5" /> {explorationGuide.nextReward.coins} ouro
+                  </span>
+                  {explorationGuide.nextReward.crystals > 0 && (
+                    <span className="flex items-center gap-1">
+                      <RewardArt kind="cristal" className="w-5 h-5" /> {explorationGuide.nextReward.crystals} cristais
+                    </span>
+                  )}
+                </p>
+              )}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  disabled={explorationGuide.completedToday}
+                  onClick={() => {
+                    if (explorationGuide.completedToday) return;
+                    audioEngine.playUiClick();
+                    onOpenExplorationPortal?.(explorationGuide.destination);
+                  }}
+                  className="min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#04150D] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Compass className="w-5 h-5" />
+                  Portal direto → {explorationGuide.destination.placeName}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenJournal?.();
+                  }}
+                  className="min-h-[44px] w-full sm:w-auto px-4 rounded-xl border border-emerald-400/50 bg-black/40 text-emerald-100 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <BookOpen className="w-5 h-5" />
+                  Abrir Diário de Exploração
+                </button>
+              </div>
+            </div>
+          )}
           <p className="text-xs text-slate-300">
             Três contratos curtos por dia. Perder um dia não pune: amanhã chegam
             contratos novos e o Baú do Dragão continua acumulando. Cada ponto

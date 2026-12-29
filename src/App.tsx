@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import type { JournalTab } from './components/AdventureJournalScreen';
+import type { ExplorationDestination } from './data/explorationJournal';
 import type { DiamondMarketSectionTab } from './components/DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './components/GlobalActiveEventsIndicator';
 import { GlobalWorldEventAlert } from './components/GlobalWorldEventAlert';
@@ -429,6 +430,7 @@ export default function App() {
   const [journalInitialTab, setJournalInitialTab] = useState<JournalTab | undefined>(undefined);
   const [multiplayerInitialTab, setMultiplayerInitialTab] = useState<'rooms' | 'world_boss' | 'guilds' | 'ranking' | 'chat'>('rooms');
   const [journalThreatCoords, setJournalThreatCoords] = useState<string | null>(null);
+  const [journalReturnScreen, setJournalReturnScreen] = useState<'menu' | 'missions'>('menu');
   const [gameplayFocusedMapCoords, setGameplayFocusedMapCoords] = useState<string | null>(null);
   const [shopArea, setShopArea] = useState<'loja' | 'cristais'>('loja');
   const [diamondMarketSection, setDiamondMarketSection] =
@@ -1263,8 +1265,27 @@ export default function App() {
 
   const handleStartOpenWorld = (
     targetContinent?: import('./types/game').WorldContinentId,
-    targetTerritoryNumber?: number
+    targetTerritoryNumber?: number,
+    portalCoords?: { x: number; y: number }
   ) => {
+    // Destino de portal inválido = no-op: não toca perfil nem tela, nunca
+    // marca descoberto o lugar errado por fallback silencioso.
+    if (
+      portalCoords &&
+      (!Number.isInteger(portalCoords.x) ||
+        !Number.isInteger(portalCoords.y) ||
+        !getWorldTileByCoords(portalCoords.x, portalCoords.y))
+    ) {
+      return;
+    }
+    if (
+      targetTerritoryNumber !== undefined &&
+      (!Number.isInteger(targetTerritoryNumber) ||
+        !getSeason2TileByNumber(targetTerritoryNumber) ||
+        getSeason2TileByNumber(targetTerritoryNumber)?.prototypePlayable === false)
+    ) {
+      return;
+    }
     if (activeMultiplayerMatch) {
       multiplayerService.leaveRoom();
     }
@@ -1288,6 +1309,12 @@ export default function App() {
       }
       const s2Num = targetTerritoryNumber ?? profile.season2?.currentTerritoryNumber ?? 6;
       const targetS2Tile = getSeason2TileByNumber(s2Num) ?? getSeason2TileByNumber(6)!;
+      const hadDiscoveredS2 = Boolean(
+        profile.season2?.discoveredTerritories?.includes(targetS2Tile.id)
+      );
+      const hadZaapS2 = Boolean(
+        profile.season2?.unlockedZaaps?.includes(targetS2Tile.id)
+      );
       setProfile((prev) => {
         const s2 = prev.season2 ?? createDefaultSeason2PlayerState();
         const discovered = new Set(s2.discoveredTerritories);
@@ -1315,20 +1342,35 @@ export default function App() {
           if (!accessRes.allowed) {
             setOpenWorldActive(false);
             setScreen('menu');
-            setProfile((prev) => ({
-              ...prev,
-              season2: {
-                ...(prev.season2 ?? createDefaultSeason2PlayerState()),
-                activeContinent: 'darkoria_classic',
-                season2Unlocked: false,
-              },
-            }));
+            setProfile((prev) => {
+              const s2prev = prev.season2 ?? createDefaultSeason2PlayerState();
+              return {
+                ...prev,
+                season2: {
+                  ...s2prev,
+                  activeContinent: 'darkoria_classic',
+                  season2Unlocked: false,
+                  // Desfaz só o que esta entrada adicionou; o que já era
+                  // conquista do jogador nunca volta para trás.
+                  discoveredTerritories: hadDiscoveredS2
+                    ? s2prev.discoveredTerritories
+                    : (s2prev.discoveredTerritories ?? []).filter(
+                        (id) => id !== targetS2Tile.id
+                      ),
+                  unlockedZaaps: hadZaapS2
+                    ? s2prev.unlockedZaaps
+                    : (s2prev.unlockedZaaps ?? []).filter(
+                        (id) => id !== targetS2Tile.id
+                      ),
+                },
+              };
+            });
             setSeason2LockAccessOverride(accessRes.access);
             setSeason2LockModalOpen(true);
           }
         });
     } else {
-      const targetCoords = profile.currentCoords ?? getDefaultWorldCoords();
+      const targetCoords = portalCoords ?? profile.currentCoords ?? getDefaultWorldCoords();
       const targetTile =
         getWorldTileByCoords(targetCoords.x, targetCoords.y) ??
         getWorldTileByCoords(0, 0);
@@ -1355,6 +1397,19 @@ export default function App() {
     setLastResult(null);
     setMatchKey((k) => k + 1);
     setScreen('gameplay');
+  };
+
+  // Portal direto do Diário/Objetivo do dia: leva ao lugar não explorado.
+  // Temporada 2 continua barrada pela trava existente dentro de
+  // handleStartOpenWorld; nada de progresso é apagado no caminho.
+  const handleExplorationPortal = (destination: ExplorationDestination) => {
+    if (destination.continent === 'season2') {
+      if (!Number.isInteger(destination.territoryNumber)) return;
+      handleStartOpenWorld('despertar_dos_ceus', destination.territoryNumber);
+      return;
+    }
+    if (!destination.coords) return;
+    handleStartOpenWorld('darkoria_classic', undefined, destination.coords);
   };
 
   const triggerMapTransitionOverlay = (tile: WorldMapTile) => {
@@ -6348,10 +6403,12 @@ export default function App() {
           initialThreatCoords={journalThreatCoords}
           onSelectSeasonalEvent={setSelectedSeasonalEvent}
           onUpdateProfile={setProfile}
+          onOpenExplorationPortal={handleExplorationPortal}
           onBack={() => {
             setJournalInitialTab(undefined);
             setJournalThreatCoords(null);
-            setScreen('menu');
+            setScreen(journalReturnScreen);
+            setJournalReturnScreen('menu');
           }}
         />
       )}
@@ -6689,6 +6746,12 @@ export default function App() {
           onClaimDragonChest={handleClaimDragonChest}
           onClaimLoginCalendarDay={handleClaimLoginCalendarDay}
           onOpenFreeDiamonds={() => openDiamondMarket('gratuitos')}
+          onOpenExplorationPortal={handleExplorationPortal}
+          onOpenJournal={() => {
+            setJournalInitialTab('exploration');
+            setJournalReturnScreen('missions');
+            setScreen('journal');
+          }}
           onBack={() => setScreen('menu')}
         />
       )}
