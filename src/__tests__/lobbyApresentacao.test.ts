@@ -8,33 +8,31 @@ describe('apresentação do lobby (foto 2026-12-29)',()=>{
     expect(c).toContain('hidden text-[11px]');
     expect(c).toContain('truncate font-display');
   });
-  it('skin/Ver skin no fluxo do rodapé, sem sobrepor baú/ABRIR (foto v82)',()=>{
+  it('Ver skin na folha Mais, sem placa sobre o herói (Lobby C)',()=>{
     const m=read('src/components/MainMenu.tsx');
     const s=read('src/components/LobbySpinArtStage.tsx');
-    const css=read('src/index.css');
-    expect(m).toContain('lobby-skin-plaque');
-    expect(m).toContain('lobby-skin-open');
-    expect(m.indexOf('lobby-skin-plaque')).toBeLessThan(m.indexOf('<LobbyNextStepCard'));
+    expect(m).not.toContain('lobby-skin-plaque');
+    expect(m).toContain("label: 'Ver skin'");
+    expect(m).toContain('data-lobby-skin-showcase-open');
     expect(s).not.toContain('lobby-skin-plaque');
     expect(s).toContain('lobby-spin-hint');
-    expect(css).not.toContain('30.5dvh');
-    expect(css).toContain('.lobby-spin-hint { bottom: 43dvh; }');
   });
-  it('rótulos laterais cabem no botão e título com contraste',()=>{
+  it('rótulos do arco >= 10px e título dourado sem placa, nowrap',()=>{
     const m=read('src/components/MainMenu.tsx');
     const css=read('src/index.css');
-    expect(css).toContain('width: 68px');
-    expect(m).toContain('text-[8.5px]');
-    expect(css).toContain('.lobby-title-plaque .darkoria-ref-logo');
+    expect(css).toMatch(/\.throne-arc-label \{[^}]*font-size: 10px;/s);
+    expect(m).toContain('throne-title font-display darkoria-ref-logo');
+    expect(m).not.toContain('lobby-title-plaque');
+    expect(css).toMatch(/\.throne-title \{[^}]*white-space: nowrap;/s);
   });
-  it('paisagem: cartão à esquerda, laterais compactas, herói livre',()=>{
+  it('paisagem: arco raso nos lados, cartão Mundo Aberto à esquerda, herói livre',()=>{
     const m=read('src/components/MainMenu.tsx');
     const css=read('src/index.css');
-    expect(m).toContain('lobby-footer-top');
-    expect(m).toContain('XP {xpPct}%');
-    expect(m).not.toContain('Conta {xpPct}%');
-    expect(css).toContain('.lobby-footer-top > div { width: min(47vw, 540px)');
-    expect(css).toContain('width: 68px !important');
+    expect(m).toContain('throne-world');
+    expect(m).toContain('XP ${xpPct}%');
+    const land=css.slice(css.indexOf('Paisagem: arco raso'));
+    expect(land).toContain('justify-content: space-between');
+    expect(land).toMatch(/\.throne-world \{[^}]*left: 12px;/s);
   });
   it('gama alta: preset high em 150% e flagship não cai no eco',()=>{
     const m=read('src/components/MainMenu.tsx');
@@ -49,9 +47,32 @@ describe('apresentação do lobby (foto 2026-12-29)',()=>{
     expect(scene).toContain("(!this.isMobileDevice || this.quality === 'high')");
     expect(scene).toContain("this.isMobileDevice && this.quality !== 'high' ? 0.5 : 1.0");
   });
-  it('título com placa de contraste e funções mantidas',()=>{
+  it('funções mantidas no Trono: convite, guia do dia e JOGAR',()=>{
     const m=read('src/components/MainMenu.tsx');
-    expect(m).toContain('lobby-title-plaque');
-    for(const t of ['Convide e ganhe','LobbyNextStepCard','lobby-progress-strip']) expect(m).toContain(t);
+    for(const t of ['Convide e ganhe','LobbyNextStepCard','throne-pill','handleStartPlay']) expect(m).toContain(t);
+  });
+});
+
+describe('Lobby C · Trono de Guerra (escolha do dono 2026-12-29)',()=>{
+  it('retrato: arco elíptico sobre o JOGAR, sem laterais nem dock',()=>{
+    const m=read('src/components/MainMenu.tsx');
+    const css=read('src/index.css');
+    expect(css).toContain('--rx: min(41vw, 164px);');
+    expect(css).toContain('--ry: 88px;');
+    expect(m).not.toContain('hud-side-rail');
+    expect(m).not.toContain('leftNavItems');
+  });
+  it('paisagem: arte inteira com preenchimento vivo e fade nas bordas',()=>{
+    const css=read('src/index.css');
+    const art=read('src/components/HomeLobbyArt.tsx');
+    expect(art).toContain('lobby-art-fill');
+    expect(art).toContain('showFill');
+    expect(css).toContain('transform: scale(1.12);');
+    expect(css).toContain('28.125dvh + 32px');
+    expect(css).toContain("[data-lobby-eco='true'] .lobby-art-fill");
+  });
+  it('funções mantidas: Mais com todo o resto em até 2 toques',()=>{
+    const m=read('src/components/MainMenu.tsx');
+    for(const t of ['Convide e ganhe','Ver skin','LobbyNextStepCard','throne-more-grid','handleStartPlay']) expect(m).toContain(t);
   });
 });

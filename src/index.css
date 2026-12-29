@@ -1410,3 +1410,630 @@
   .lobby-title-plaque > button { margin-top: 0 !important; min-height: 32px !important; }
   .lobby-next-step > div { padding: 6px 8px; }
 }
+
+/* Lobby simplificado (fotos do dono 2026-12-29, v83): retrato com
+   menos camadas e herói protagonista; paisagem com arte preenchendo
+   a largura, título inteiro e laterais roláveis visíveis. Chips de
+   progresso saem do lobby — Jornada/Exploração seguem no Diário e
+   Objetivo/contratos em Missões; o cartão do dia mostra o próximo
+   passo e o baú. Nenhuma função removida. */
+@media (orientation: portrait) and (max-width: 640px) {
+  .hud-root { padding-top: calc(env(safe-area-inset-top, 0px) + 6px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+  .lobby-progress-strip { display: none !important; }
+  .hud-side-rail { background: transparent; border-color: transparent; box-shadow: none; padding: 2px; gap: 5px; }
+  .hud-btn { width: 54px; height: 46px; border-radius: 14px; }
+  .hud-btn svg { width: 18px; height: 18px; }
+  .hud-btn span { font-size: 7.5px !important; }
+  .lobby-title-plaque { padding: 3px 12px 5px; border-radius: 16px; }
+  .lobby-title-plaque h1 { font-size: 22px !important; }
+  .lobby-title-plaque > button { min-height: 30px !important; font-size: 10px; padding-inline: 10px; }
+  .lobby-skin-row { max-width: 100%; }
+  .lobby-skin-plaque { min-height: 32px !important; background: rgba(0,0,0,0.38) !important; font-size: 10px; }
+  .lobby-skin-open { min-height: 36px !important; font-size: 10px; }
+  .hud-bottom-dock { gap: 6px; }
+  .lobby-spin-hint { bottom: 38dvh; }
+  .darkoria-ref-glass-btn, .darkoria-ref-plaque { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .hud-root { padding-top: calc(env(safe-area-inset-top, 0px) + 4px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  /* Arte preenche a largura: preenchimento vivo da própria arte e
+     bordas da arte principal fundindo com ele, herói inteiro. */
+  .lobby-art-fill { opacity: 0.95; filter: blur(18px) brightness(1.02) saturate(1.1); }
+  .lobby-art-main {
+    height: 100dvh;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, black 18%, black 82%, transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, black 18%, black 82%, transparent 100%);
+  }
+  .darkoria-eclipse-vignette {
+    background: linear-gradient(180deg, rgba(5,4,10,0.30), transparent 18%, transparent 76%, rgba(5,4,10,0.42));
+  }
+  .lobby-hero-stage { width: min(72vw, 760px) !important; top: 10% !important; bottom: 12% !important; }
+  /* Meio com altura real: laterais inteiras/roláveis visíveis. */
+  .lobby-middle { padding-inline: 6px; }
+  .lobby-center { overflow: visible; padding-top: 0; }
+  .hud-side-rail {
+    align-self: stretch; justify-content: flex-start !important;
+    max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
+    touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgba(234,184,78,0.55) transparent;
+    -webkit-mask-image: linear-gradient(180deg, black 88%, transparent 100%);
+    mask-image: linear-gradient(180deg, black 88%, transparent 100%);
+  }
+  .hud-side-rail::-webkit-scrollbar { display: block; width: 4px; }
+  .hud-side-rail::-webkit-scrollbar-thumb { background: rgba(234,184,78,0.55); border-radius: 4px; }
+  .hud-btn { width: 68px !important; height: 40px !important; }
+  .hud-badge { top: 2px; right: 2px; }
+  .lobby-title-plaque { flex-wrap: nowrap; white-space: nowrap; }
+  .lobby-title-plaque > button { min-height: 36px !important; }
+  /* Rodapé em uma linha de topo: skin discreta + um cartão do dia. */
+  .hud-bottom-dock { gap: 4px; padding-inline: 8px; }
+  .lobby-footer-top { flex-direction: row; align-items: stretch; gap: 8px; }
+  .lobby-footer-top > div { width: auto; max-width: none; margin-inline: 0; }
+  .lobby-skin-row { flex: 0 1 34vw; align-self: center; padding-inline: 0; }
+  .lobby-day-card { flex: 1 1 auto; min-width: 0; padding-inline: 0; }
+  .lobby-skin-plaque { min-height: 34px !important; font-size: 10px; }
+  .lobby-skin-open { min-height: 40px !important; }
+  .lobby-next-step > div { padding: 5px 8px; }
+  .lobby-next-step-cta { min-height: 42px; }
+  .lobby-progress-strip { display: none !important; }
+  /* Dock + modos/JOGAR compactos, alvos >= 40px. */
+  .lobby-footer-bottom { align-items: stretch; }
+  .lobby-dock-row button { min-height: 44px !important; }
+  .lobby-mode-stack { flex-direction: row; flex-wrap: wrap; width: 300px; gap: 4px; }
+  .lobby-mode-stack > button:not(.darkoria-ref-cta-gold) { flex: 1 1 44%; min-height: 36px !important; }
+  .lobby-mode-stack .darkoria-ref-cta-gold { flex: 1 1 100%; min-height: 48px !important; font-size: 20px !important; }
+  .lobby-spin-hint { bottom: 46dvh; }
+  .lobby-legal { background: rgba(0,0,0,0.45); border-radius: 8px; padding: 2px 6px; }
+  .darkoria-ref-glass-btn, .darkoria-ref-plaque { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+/* ============================================================
+   Lobby C · Trono de Guerra (escolha do dono, 2026-12-29)
+   Topo enxuto + título sem placa + pílula do dia + arco de 6
+   sobre o JOGAR. Laterais/dock/placa da skin/cartão grande/
+   chips/banners saem da tela principal; tudo vive na folha
+   Mais (máx. 2 toques). Botões sólidos, sem backdrop-blur
+   (Galaxy A25). Alvos >= 44px, rótulos do arco >= 10px.
+   ============================================================ */
+.throne-root {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 6px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+}
+.throne-header {
+  position: relative;
+  z-index: 30;
+  pointer-events: auto;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: 8px;
+  box-sizing: border-box;
+}
+.throne-topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.throne-profile {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: linear-gradient(180deg, #f9df8a, #c88d2c 55%, #5e370a);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
+  border: none;
+}
+.throne-level {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: #141722;
+  border: 1px solid #e3b353;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fef3c7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.throne-currency {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(214, 174, 92, 0.55);
+  background: linear-gradient(180deg, rgba(24, 30, 44, 0.94), rgba(11, 14, 23, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 234, 176, 0.24), 0 6px 18px rgba(0, 0, 0, 0.72);
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.throne-currency-crystal { border-color: rgba(96, 195, 250, 0.6); }
+.throne-utils {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.throne-util {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 12px;
+  border: 1px solid rgba(210, 172, 96, 0.48);
+  background: linear-gradient(180deg, rgba(27, 34, 50, 0.96), rgba(12, 15, 24, 0.98));
+  box-shadow: inset 0 1px 0 rgba(255, 232, 175, 0.22), 0 8px 20px rgba(0, 0, 0, 0.74);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fde68a;
+  cursor: pointer;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.throne-util-wide {
+  width: auto;
+  min-width: 64px;
+  flex-direction: row;
+  gap: 6px;
+  padding-inline: 10px;
+  font-size: 11px;
+}
+.throne-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: min(288px, calc(100vw - 16px));
+  border-radius: 16px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: #0f111d;
+  padding: 12px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.8);
+  z-index: 50;
+}
+.throne-panel-close {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: #cbd5e1;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  margin-block: -10px;
+}
+.throne-title-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+.throne-title {
+  margin: 0;
+  font-size: clamp(26px, 7.2vw, 40px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  white-space: nowrap;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+.throne-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(94vw, 560px);
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  background: linear-gradient(180deg, rgba(23, 17, 38, 0.94), rgba(13, 10, 24, 0.96));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 238, 194, 0.16);
+  font-size: 12px;
+  font-weight: 700;
+  color: #fffbeb;
+  cursor: pointer;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.throne-pill-prize {
+  flex-shrink: 0;
+  border-radius: 9999px;
+  padding: 3px 8px;
+  background: linear-gradient(180deg, #f43f5e, #dc2626 55%, #991b1b);
+  border: 1px solid rgba(254, 243, 199, 0.85);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.throne-middle { min-height: 0; pointer-events: none; }
+.throne-footer {
+  position: relative;
+  z-index: 30;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: 8px;
+  box-sizing: border-box;
+}
+/* Arco elíptico do retrato: ângulos 170/140/110/70/40/10 graus,
+   rx min(41vw,164px), ry 88px (76px em tela baixa). Nenhum botão
+   atrás do JOGAR: o arco inteiro fica acima dele. */
+.throne-arc {
+  --rx: min(41vw, 164px);
+  --ry: 88px;
+  position: relative;
+  width: 100%;
+  height: calc(var(--ry) + 36px);
+  pointer-events: none;
+}
+@media (orientation: portrait) and (max-height: 680px) {
+  .throne-arc { --ry: 76px; }
+}
+.throne-arc-group { display: contents; }
+.throne-arc-btn {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 2px;
+  border-radius: 16px;
+  border: 1px solid rgba(234, 184, 78, 0.55);
+  background: linear-gradient(180deg, rgba(27, 34, 50, 0.96), rgba(12, 15, 24, 0.98));
+  box-shadow: inset 0 1px 0 rgba(255, 232, 175, 0.22), 0 10px 24px rgba(0, 0, 0, 0.78);
+  color: #f1f5f9;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.throne-arc-label {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.throne-arc-sub {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #fcd34d;
+  white-space: nowrap;
+}
+.throne-arc-pos-0 { left: calc(50% + var(--rx) * -0.985); top: calc(100% - 26px - var(--ry) * 0.174); }
+.throne-arc-pos-1 { left: calc(50% + var(--rx) * -0.766); top: calc(100% - 26px - var(--ry) * 0.643); }
+.throne-arc-pos-2 { left: calc(50% + var(--rx) * -0.342); top: calc(100% - 26px - var(--ry) * 0.94); }
+.throne-arc-pos-3 { left: calc(50% + var(--rx) * 0.342); top: calc(100% - 26px - var(--ry) * 0.94); }
+.throne-arc-pos-4 { left: calc(50% + var(--rx) * 0.766); top: calc(100% - 26px - var(--ry) * 0.643); }
+.throne-arc-pos-5 { left: calc(50% + var(--rx) * 0.985); top: calc(100% - 26px - var(--ry) * 0.174); }
+.throne-play {
+  position: relative;
+  overflow: hidden;
+  width: min(76vw, 320px);
+  min-width: 120px;
+  height: 64px;
+  min-height: 60px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #1c1003;
+  cursor: pointer;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.throne-world {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(94vw, 420px);
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(110, 172, 232, 0.65);
+  background: linear-gradient(90deg, rgba(16, 40, 74, 0.96), rgba(28, 63, 110, 0.94) 55%, rgba(16, 36, 66, 0.96));
+  box-shadow: inset 0 1px 0 rgba(206, 232, 255, 0.36), 0 8px 22px rgba(0, 0, 0, 0.78);
+  font-size: 12.5px;
+  color: #e0f2fe;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* Folhas inferiores (Hoje / Mundo / Mais) */
+.throne-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.throne-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 2, 8, 0.62);
+  cursor: pointer;
+  border: none;
+}
+.throne-sheet {
+  position: relative;
+  width: min(560px, 100vw);
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 20px 20px 0 0;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-bottom: none;
+  background: #0d101b;
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.8);
+  box-sizing: border-box;
+}
+.throne-sheet-more { width: min(640px, 100vw); }
+.throne-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.throne-more-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+.throne-more-title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.85);
+}
+.throne-more-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.throne-more-cell {
+  position: relative;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid rgba(234, 184, 78, 0.32);
+  background: linear-gradient(180deg, rgba(27, 34, 50, 0.96), rgba(12, 15, 24, 0.98));
+  color: #f1f5f9;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.throne-more-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  max-width: 100%;
+}
+.throne-more-sub {
+  font-size: 10px;
+  line-height: 1.1;
+  color: #cbd5e1;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Giro: área central livre; dica acima do trono, sem cobrir o arco. */
+.lobby-hero-stage {
+  width: min(72vw, 560px) !important;
+  top: 16% !important;
+  bottom: 32% !important;
+}
+.lobby-spin-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 272px); }
+@media (orientation: portrait) and (max-height: 680px) {
+  .lobby-spin-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 252px); }
+}
+
+/* Paisagem: arco raso, 3 de cada lado do JOGAR usando os lados;
+   Mundo Aberto vira cartão à esquerda, sem cobrir arco nem herói. */
+@media (orientation: landscape) {
+  .throne-header { padding-inline: 12px; }
+  .throne-title-row {
+    flex-direction: row;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 0;
+  }
+  .throne-title { font-size: clamp(22px, 3.2vw, 34px); }
+  .throne-pill { width: auto; flex: 0 1 520px; min-width: 0; }
+  .throne-footer {
+    display: block;
+    height: 84px;
+    padding-inline: 0;
+  }
+  .throne-arc {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 6px;
+    height: 64px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding-inline: clamp(8px, 5vw, 110px);
+    box-sizing: border-box;
+  }
+  .throne-arc-group {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+  }
+  .throne-arc-btn {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    width: 52px;
+    height: 52px;
+  }
+  .throne-arc-left .throne-arc-btn:nth-child(2) { transform: translateY(-8px); }
+  .throne-arc-left .throne-arc-btn:nth-child(3) { transform: translateY(-16px); }
+  .throne-arc-right .throne-arc-btn:nth-child(1) { transform: translateY(-16px); }
+  .throne-arc-right .throne-arc-btn:nth-child(2) { transform: translateY(-8px); }
+  .throne-play {
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    transform: translateX(-50%);
+    width: min(38vw, 330px);
+    height: 58px;
+    min-height: 58px;
+    font-size: 20px;
+  }
+  .throne-play:active { transform: translateX(-50%) scale(0.97); }
+  .throne-world {
+    position: absolute;
+    left: 12px;
+    bottom: 104px;
+    width: min(252px, 34vw);
+    min-height: 48px;
+  }
+  .lobby-hero-stage {
+    width: min(56vw, 760px) !important;
+    top: 12% !important;
+    bottom: 18% !important;
+  }
+  .lobby-spin-hint { bottom: 156px; }
+  .throne-sheet {
+    width: min(720px, 96vw);
+    border-radius: 20px;
+    border-bottom: 1px solid rgba(251, 191, 36, 0.45);
+    margin-bottom: 12px;
+  }
+  .throne-sheet-more { width: min(720px, 96vw); }
+  /* Arte paisagem: principal contain na altura inteira (100dvh),
+     sem corte/deformação; preenchimento vivo da própria arte em
+     cover escala 1.12 com arquitetura reconhecível nos lados;
+     fade de 32px nas bordas da arte principal. Blur único, só no
+     preenchimento: desligado no eco/A25, reduzido no médio,
+     mantido no alto/S25. */
+  .lobby-art-fill {
+    transform: scale(1.12);
+    opacity: 0.95;
+    filter: blur(14px) brightness(0.94) saturate(1.06);
+  }
+  [data-lobby-perf='balanced'] .lobby-art-fill {
+    filter: blur(8px) brightness(0.92) saturate(1.04);
+  }
+  [data-lobby-eco='true'] .lobby-art-fill {
+    filter: brightness(0.86) saturate(1.02);
+    opacity: 0.92;
+  }
+  .lobby-art-main {
+    height: 100dvh;
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent calc(50% - 28.125dvh),
+      black calc(50% - 28.125dvh + 32px),
+      black calc(50% + 28.125dvh - 32px),
+      transparent calc(50% + 28.125dvh)
+    );
+    mask-image: linear-gradient(
+      90deg,
+      transparent calc(50% - 28.125dvh),
+      black calc(50% - 28.125dvh + 32px),
+      black calc(50% + 28.125dvh - 32px),
+      transparent calc(50% + 28.125dvh)
+    );
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .throne-root {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+  }
+  .throne-footer { height: 76px; }
+  .throne-world { bottom: 96px; }
+  .lobby-spin-hint { bottom: 148px; }
+}
+
+/* Topo em tela estreita: carteira encolhe (valor trunca, toque e
+   aria-label completos) e Conta/Admin ocupam a linha do título,
+   à direita, sem apertar Avisos/Som/Opções nem cortar o título. */
+.throne-wallet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.throne-title-row { position: relative; }
+.throne-top-extra {
+  position: absolute;
+  right: 0;
+  top: 15px;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+@media (max-width: 430px) {
+  .throne-currency { padding-inline: 8px; font-size: 12px; }
+  .throne-currency img, .throne-currency svg { width: 20px; height: 20px; }
+}
+@media (orientation: landscape) {
+  .throne-top-extra {
+    position: static;
+    transform: none;
+    flex-shrink: 0;
+  }
+}
