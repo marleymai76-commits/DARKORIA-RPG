@@ -329,9 +329,11 @@ export class DarkoriaScene3D {
       isMobileDevice: this.isMobileDevice,
       isSoftwareGl: this.isSoftwareGl,
     });
+    // Sombras reais também no celular de gama alta (S25 Ultra, preset
+    // high); balanced/eco no celular seguem sem shadow map (A25 leve).
     const castShadows =
       !this.isSoftwareGl &&
-      !this.isMobileDevice &&
+      (!this.isMobileDevice || quality === 'high') &&
       this.userShadowsEnabled &&
       quality !== 'mobile_eco';
     const chapterId = engine.campaignStageDef?.chapterId ?? null;
@@ -1076,7 +1078,7 @@ export class DarkoriaScene3D {
 
       const castShadows =
         !this.isSoftwareGl &&
-        !this.isMobileDevice &&
+        (!this.isMobileDevice || this.quality === 'high') &&
         this.userShadowsEnabled &&
         this.quality !== 'mobile_eco' &&
         this.adaptiveScaler.getState().allowDynamicShadows;

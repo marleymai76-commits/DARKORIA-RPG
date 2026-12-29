@@ -547,7 +547,9 @@ export function MainMenu({
       onUpdateSettings({
         performanceMode: 'high',
         targetFps: 60,
-        resolutionScale: 1.0,
+        // Gama alta (ex.: S25 Ultra): escala máxima já no preset,
+        // sem apagar a escolha de 150% do dono ao trocar de preset.
+        resolutionScale: 1.5,
         shadowsEnabled: true,
         bloomEnabled: true,
       });

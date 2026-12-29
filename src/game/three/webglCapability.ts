@@ -98,7 +98,12 @@ function probeDeviceHardware(): DeviceHardwareProfile {
     );
 
   let tier: ResolvedGraphicsTier;
-  if (isSoftwareGl || isWeakGpu || (isMobile && (deviceMemoryGb <= 3 || cores <= 4))) {
+  if (isFlagshipGpu && cores >= 8 && !isSoftwareGl) {
+    // Gama alta (ex.: S25 Ultra/Adreno 8xx): high mesmo se o navegador
+    // esconder deviceMemory — a suposição de 3 GB derrubava o aparelho
+    // forte para o modo leve. GPU fraca (A25) continua no eco abaixo.
+    tier = 'high';
+  } else if (isSoftwareGl || isWeakGpu || (isMobile && (deviceMemoryGb <= 3 || cores <= 4))) {
     tier = 'mobile_eco';
   } else if (isMobile) {
     // Mid-range Android phones (4GB–6GB RAM or mid GPUs) default to Medium; flagship Androids to Balanced/High
