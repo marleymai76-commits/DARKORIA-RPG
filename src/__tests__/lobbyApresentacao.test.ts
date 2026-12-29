@@ -27,6 +27,15 @@ describe('apresentação do lobby (foto 2026-12-29)',()=>{
     expect(m).toContain('text-[8.5px]');
     expect(css).toContain('.lobby-title-plaque .darkoria-ref-logo');
   });
+  it('paisagem: cartão à esquerda, laterais compactas, herói livre',()=>{
+    const m=read('src/components/MainMenu.tsx');
+    const css=read('src/index.css');
+    expect(m).toContain('lobby-footer-top');
+    expect(m).toContain('XP {xpPct}%');
+    expect(m).not.toContain('Conta {xpPct}%');
+    expect(css).toContain('.lobby-footer-top > div { width: min(47vw, 540px)');
+    expect(css).toContain('width: 68px !important');
+  });
   it('título com placa de contraste e funções mantidas',()=>{
     const m=read('src/components/MainMenu.tsx');
     expect(m).toContain('lobby-title-plaque');

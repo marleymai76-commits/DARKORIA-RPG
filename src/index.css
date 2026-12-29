@@ -1387,3 +1387,26 @@
   .lobby-spin-hint { bottom: 36dvh; }
 }
 .hud-side-rail { backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* Paisagem (foto do dono 2026-12-29): herói inteiro e protagonista no
+   centro; cartão do dia e faixa da skin na coluna esquerda, sem cobrir
+   o herói; laterais compactas e roláveis, sem corte nem botão largo
+   de desktop vazando para o celular deitado. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .lobby-footer-top { align-items: flex-start; }
+  .lobby-footer-top > div { width: min(47vw, 540px); max-width: min(47vw, 540px); margin-inline: 0; }
+  .hud-side-rail { max-height: 100%; overflow-y: auto; scrollbar-width: none; }
+  .hud-side-rail::-webkit-scrollbar { display: none; }
+  .hud-btn {
+    width: 68px !important;
+    height: 36px !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    padding-inline: 2px !important;
+  }
+  .hud-btn svg { width: 15px; height: 15px; }
+  .lobby-title-plaque { flex-direction: row; align-items: center; gap: 10px; padding: 4px 12px; }
+  .lobby-title-plaque h1 { font-size: 20px !important; }
+  .lobby-title-plaque > button { margin-top: 0 !important; min-height: 32px !important; }
+  .lobby-next-step > div { padding: 6px 8px; }
+}

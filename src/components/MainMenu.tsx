@@ -836,7 +836,7 @@ export function MainMenu({
                     style={{ width: `${Math.max(4, xpPct)}%` }}
                   />
                 </div>
-                <span className="font-mono-num text-[9px] font-bold text-slate-300">Conta {xpPct}%</span>
+                <span className="font-mono-num text-[9px] font-bold text-slate-300 whitespace-nowrap">Nv. {profile.accountLevel} · XP {xpPct}%</span>
               </div>
             </div>
           </div>
@@ -1426,6 +1426,7 @@ export function MainMenu({
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
           {/* Guia Visível: próximo passo sempre na tela, sem abrir menu.
               Fica acima da faixa de progresso e do JOGAR, nos dois sentidos. */}
+          <div className="lobby-footer-top flex w-full flex-col items-center gap-2">
           {/* Faixa da skin no fluxo do rodapé (foto do dono 2026-12-29):
               placa e Ver skin lado a lado, nunca sobre o cartão do baú
               nem sobre o botão ABRIR. */}
@@ -1462,6 +1463,7 @@ export function MainMenu({
               onNavigate={(screen) => onNavigate(screen)}
               onOpenExplorationPortal={onOpenExplorationPortal}
             />
+          </div>
           </div>
           {/* Faixa de progresso (jornada do dragão, objetivo do dia e
               exploração): uma linha só, acima dos botões de jogar, para
