@@ -7,13 +7,15 @@ import {
   discoverChapter,
   HERO_CHRONICLE_CHAPTERS,
   mergeHeroChroniclesState,
+  nextMemoryQuoteForMap,
   normalizeHeroChroniclesState,
+  unreadChapterCount,
 } from '../data/heroChronicles';
 import { MAPS } from '../data/maps';
 import { splitNarrationChunks } from '../services/freeVoice';
 import { normalizeExplorationJournalState } from '../data/explorationJournal';
 
-describe('Crônicas dos Heróis — fundação sem cânone inventado', () => {
+describe('Crônicas dos Heróis — textos aprovados em cima do existente', () => {
   it('tem 5 capítulos para Kael, Morvan e Lunara, em regiões reais', () => {
     const mapIds = new Set(MAPS.map((m) => m.id));
     for (const heroId of ['kael', 'morvan', 'lunara'] as const) {
@@ -27,21 +29,43 @@ describe('Crônicas dos Heróis — fundação sem cânone inventado', () => {
     expect(HERO_CHRONICLE_CHAPTERS).toHaveLength(15);
   });
 
-  it('nenhum capítulo nasce aprovado nem com texto de narração', () => {
+  it('15 capítulos aprovados com texto, título e fala marcante', () => {
     for (const chapter of HERO_CHRONICLE_CHAPTERS) {
-      expect(chapter.status).toBe('aguardando_aprovacao');
-      expect(chapter.narrationText).toBeNull();
-      expect(canDiscoverChapter(chapter, createDefaultHeroChroniclesState())).toBe(
-        false
-      );
+      expect(chapter.status).toBe('aprovado');
+      expect(chapter.title.length).toBeGreaterThan(0);
+      expect(chapter.quote.length).toBeGreaterThan(0);
+      expect(chapter.narrationText?.length ?? 0).toBeGreaterThan(200);
     }
+    // Ligações do jogo preservadas: Kael/Ignar, Lunara/Glacius, Morvan/Noxar.
+    expect(chaptersForHero('kael')[0].narrationText).toContain('Ignar');
+    expect(chaptersForHero('lunara')[0].narrationText).toContain('Glacius');
+    expect(chaptersForHero('morvan')[0].narrationText).toContain('Noxar');
   });
 
-  it('capítulo sem aprovação não descobre nem completa', () => {
-    const chapter = chaptersForHero('kael')[0];
-    const state = discoverChapter(createDefaultHeroChroniclesState(), chapter);
-    expect(state.discoveredChapterIds).toEqual([]);
-    expect(completeChapter(state, chapter).completedChapterIds).toEqual([]);
+  it('capítulo I descobre; II só depois de ler o I', () => {
+    const [first, second] = chaptersForHero('kael');
+    let state = createDefaultHeroChroniclesState();
+    expect(canDiscoverChapter(first, state)).toBe(true);
+    expect(canDiscoverChapter(second, state)).toBe(false);
+    state = discoverChapter(state, first);
+    expect(state.discoveredChapterIds).toEqual([first.id]);
+    expect(canDiscoverChapter(second, state)).toBe(false);
+    state = completeChapter(state, first);
+    expect(canDiscoverChapter(second, state)).toBe(true);
+  });
+
+  it('fala no mapa: uma por região, nunca repete, fila por ordem', () => {
+    let state = createDefaultHeroChroniclesState();
+    // Floresta Amaldiçoada tem Lunara III e Morvan III: ambos travados no início.
+    expect(nextMemoryQuoteForMap(state, 'cursed_forest')).toBeNull();
+    const kaelFirst = nextMemoryQuoteForMap(state, 'eldoria_ruins');
+    expect(kaelFirst?.id).toBe('kael_cronica_1');
+    state = discoverChapter(state, kaelFirst!);
+    // Já descoberto não repete; Morvan II segue travado sem ler o I.
+    expect(nextMemoryQuoteForMap(state, 'eldoria_ruins')).toBeNull();
+    expect(unreadChapterCount(state)).toBe(1);
+    state = completeChapter(state, kaelFirst!);
+    expect(unreadChapterCount(state)).toBe(0);
   });
 
   it('capítulo aprovado exige texto e capítulo anterior concluído', () => {

@@ -18,6 +18,13 @@ import {
 } from 'lucide-react';
 import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
 import { buildDailyExplorationGuide, recordKnownNpc } from '../data/explorationJournal';
+import {
+  discoverChapter,
+  nextMemoryQuoteForMap,
+  normalizeHeroChroniclesState,
+  HERO_CHRONICLE_HEROES,
+  type HeroChronicleChapter,
+} from '../data/heroChronicles';
 import { buildGuideArrow } from '../data/nextStepGuide';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
@@ -166,6 +173,7 @@ interface GameplayScreenProps {
   onConsumeFocusedEventCoords?: () => void;
   onOpenSeasonalEventDetails?: (event: ActiveSeasonalEventPayload) => void;
   onOpenThreatChronicles?: () => void;
+  onOpenHeroChronicles?: () => void;
 }
 
 export function GameplayScreen({
@@ -201,8 +209,38 @@ export function GameplayScreen({
   onConsumeFocusedEventCoords,
   onOpenSeasonalEventDetails,
   onOpenThreatChronicles,
+  onOpenHeroChronicles,
 }: GameplayScreenProps) {
   const [torinModalOpen, setTorinModalOpen] = useState(false);
+  const [memoryQuote, setMemoryQuote] = useState<HeroChronicleChapter | null>(null);
+  const memoryQuoteShownRef = useRef<string | null>(null);
+
+  // Crônicas: ao entrar numa região, no máximo UMA fala marcante, uma
+  // única vez por capítulo. Marca descoberto (save dentro do Diário de
+  // Exploração, sem chave nova) e some sozinha — nunca trava o jogo.
+  useEffect(() => {
+    if (!profile.explorationJournal) return;
+    const state = normalizeHeroChroniclesState(
+      profile.explorationJournal.heroChronicles
+    );
+    const chapter = nextMemoryQuoteForMap(state, profile.selectedMapId);
+    if (!chapter || memoryQuoteShownRef.current === chapter.id) return;
+    memoryQuoteShownRef.current = chapter.id;
+    const nextProfile: PlayerProfile = {
+      ...profile,
+      explorationJournal: {
+        ...profile.explorationJournal,
+        heroChronicles: discoverChapter(state, chapter),
+      },
+    };
+    playerRepository.saveProfile(nextProfile);
+    onUpdateProfile?.(nextProfile);
+    setMemoryQuote(chapter);
+    const timer = window.setTimeout(() => setMemoryQuote(null), 9000);
+    return () => window.clearTimeout(timer);
+    // Só na entrada do mapa/partida; perfil muda ao salvar a descoberta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.selectedMapId, matchKey]);
   const [rtSnapshot, setRtSnapshot] = useState<RealtimeSnapshot>(() =>
     multiplayerService.getSnapshot()
   );
@@ -2576,6 +2614,37 @@ export function GameplayScreen({
           </div>
         )}
       </div>
+
+      {memoryQuote && (
+        <div className="pointer-events-auto fixed left-1/2 -translate-x-1/2 top-[max(96px,calc(88px+env(safe-area-inset-top,0px)))] z-[85] w-[min(92vw,430px)] rounded-2xl border border-amber-400/60 bg-[#120F1D]/95 px-4 py-3 shadow-2xl">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300">
+            Memória Antiga · {memoryQuote.regionName}
+          </p>
+          <p className="mt-1 text-sm text-slate-100 leading-snug">
+            {HERO_CHRONICLE_HEROES.find((h) => h.heroId === memoryQuote.heroId)?.heroName}:{' '}
+            <span className="italic">“{memoryQuote.quote}”</span>
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMemoryQuote(null);
+                onOpenHeroChronicles?.();
+              }}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 text-[#0B0812] text-xs font-display font-bold cursor-pointer"
+            >
+              Ler no Diário
+            </button>
+            <button
+              type="button"
+              onClick={() => setMemoryQuote(null)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-500/50 text-amber-200 text-xs font-display font-bold cursor-pointer"
+            >
+              Depois
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Unified Top-Right Column (Utility Buttons + Minimap + Combo + Compact Event Card) */}
       <div
