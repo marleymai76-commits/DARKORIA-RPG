@@ -114,7 +114,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
 
   const embers = useMemo(() => {
     if (eco) return [];
-    const count = performanceMode === 'high' ? 26 : 14;
+    const count = performanceMode === 'high' ? 26 : 8;
     return Array.from({ length: count }, (_, index) => {
       const seed = (index * 37 + 13) % 100;
       return {
@@ -140,7 +140,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
 
   return (
     <div
-      className="fixed inset-0 z-[90] overflow-hidden bg-black text-white select-none"
+      className="darkoria-intro fixed inset-0 z-[90] overflow-hidden bg-black text-white select-none"
       role="dialog"
       aria-label="Abertura de Darkoria"
     >
@@ -148,7 +148,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       <div
         key={scene.id}
         className={`darkoria-intro-scene absolute inset-0 ${
-          !eco && scene.tone === 'threat' ? 'darkoria-intro-glitch' : ''
+          performanceMode === 'high' && scene.tone === 'threat' ? 'darkoria-intro-glitch' : ''
         }`}
       >
         {scene.kind === 'dragons' || scene.kind === 'heroes' ? (
@@ -195,7 +195,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       />
       {/* Grain leve de filme, só na abertura e fora do preset eco.
           Sem toque e abaixo dos botões: nunca prende o jogador. */}
-      {!eco && (
+      {performanceMode === 'high' && (
         <div
           aria-hidden="true"
           className="darkoria-intro-grain pointer-events-none absolute inset-0"
@@ -266,7 +266,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       <button
         type="button"
         onClick={finish}
-        className="absolute right-4 top-4 z-10 flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/55 px-4 text-sm font-bold text-white backdrop-blur-sm cursor-pointer"
+        className="absolute right-4 top-4 z-10 flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/65 px-4 text-sm font-bold text-white cursor-pointer"
         aria-label="Pular abertura"
       >
         Pular
@@ -286,7 +286,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
         <button
           type="button"
           onClick={next}
-          className="absolute bottom-8 right-4 z-10 flex min-h-[44px] items-center gap-1 rounded-full border border-white/20 bg-black/45 px-4 text-sm font-semibold text-white/90 backdrop-blur-sm cursor-pointer"
+          className="absolute bottom-8 right-4 z-10 flex min-h-[44px] items-center gap-1 rounded-full border border-white/20 bg-black/65 px-4 text-sm font-semibold text-white/90 cursor-pointer"
           aria-label="Próxima cena"
         >
           Próxima
