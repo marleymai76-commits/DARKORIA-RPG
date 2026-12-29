@@ -208,10 +208,17 @@ function defaultStateFilePath(): string {
   return path.join(dataDir, 'referral-state.json');
 }
 
+export interface ReferralController {
+  /** Estado para o snapshot autoritativo (Postgres). */
+  getSnapshotState: () => ReferralState;
+  /** Mescla o estado do snapshot sem apagar códigos/resgates locais. */
+  restoreSnapshotState: (raw: unknown) => void;
+}
+
 export function registerReferralRoutes(
   app: Express,
   deps: ReferralRouteDeps
-): void {
+): ReferralController {
   const stateFilePath = deps.stateFilePath ?? defaultStateFilePath();
   const now = deps.now ?? (() => Date.now());
   let state: ReferralState = { codes: {}, claims: {} };
@@ -365,4 +372,27 @@ export function registerReferralRoutes(
       inviterReward: { coins: INVITER_COINS, crystals: INVITER_CRYSTALS },
     });
   });
+
+  return {
+    getSnapshotState: () => state,
+    restoreSnapshotState: (raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const incoming = raw as Partial<ReferralState>;
+      if (incoming.codes && typeof incoming.codes === 'object') {
+        for (const [code, rec] of Object.entries(incoming.codes)) {
+          if (rec && typeof rec === 'object' && !state.codes[code]) {
+            state.codes[code] = rec;
+          }
+        }
+      }
+      if (incoming.claims && typeof incoming.claims === 'object') {
+        for (const [uid, rec] of Object.entries(incoming.claims)) {
+          if (rec && typeof rec === 'object' && !state.claims[uid]) {
+            state.claims[uid] = rec;
+          }
+        }
+      }
+      persist();
+    },
+  };
 }

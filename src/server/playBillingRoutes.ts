@@ -292,17 +292,15 @@ function createGooglePlayRestVerifier(packageNameOverride?: string): GooglePlayV
   };
 }
 
-function loadState(ledgerPath: string | null): PersistedPlayBillingState {
+function parseState(rawInput: unknown): PersistedPlayBillingState {
   const fallback: PersistedPlayBillingState = {
     version: 1,
     products: createDefaultPlayBillingCatalog(),
     transactions: [],
     auditLogs: [],
   };
-  if (!ledgerPath || !fs.existsSync(ledgerPath)) return fallback;
-
   try {
-    const raw = JSON.parse(fs.readFileSync(ledgerPath, 'utf8')) as Partial<PersistedPlayBillingState>;
+    const raw = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Partial<PersistedPlayBillingState>;
     const defaultProducts = createDefaultPlayBillingCatalog();
     const productMap = new Map(defaultProducts.map((p) => [p.productId, p]));
     if (Array.isArray(raw.products)) {
@@ -340,6 +338,15 @@ function loadState(ledgerPath: string | null): PersistedPlayBillingState {
   }
 }
 
+function loadState(ledgerPath: string | null): PersistedPlayBillingState {
+  if (!ledgerPath || !fs.existsSync(ledgerPath)) return parseState(null);
+  try {
+    return parseState(JSON.parse(fs.readFileSync(ledgerPath, 'utf8')));
+  } catch {
+    return parseState(null);
+  }
+}
+
 function saveStateAtomic(ledgerPath: string | null, state: PersistedPlayBillingState): void {
   if (!ledgerPath) return;
   try {
@@ -355,7 +362,15 @@ function saveStateAtomic(ledgerPath: string | null, state: PersistedPlayBillingS
   }
 }
 
-export function registerPlayBillingRoutes(app: Express, options: PlayBillingRouteOptions): void {
+export interface PlayBillingController {
+  getSnapshotState: () => unknown;
+  restoreSnapshotState: (raw: unknown) => void;
+}
+
+export function registerPlayBillingRoutes(
+  app: Express,
+  options: PlayBillingRouteOptions
+): PlayBillingController {
   const ledgerPath =
     options.persistLedgerPath === null
       ? null
@@ -1116,4 +1131,34 @@ export function registerPlayBillingRoutes(app: Express, options: PlayBillingRout
     const { tokenHash: _omit, ...safeTx } = tx;
     res.json({ ok: true, transaction: safeTx });
   });
+
+  return {
+    getSnapshotState: () => state,
+    restoreSnapshotState: (raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const incoming = parseState(raw);
+      if (state.transactions.length === 0) {
+        state.products = incoming.products;
+      }
+      const txSeen = new Set(state.transactions.map((t) => String(t?.txId ?? '')));
+      for (const tx of incoming.transactions) {
+        const id = String(tx?.txId ?? '');
+        if (id && !txSeen.has(id)) {
+          state.transactions.push(tx);
+          txSeen.add(id);
+        }
+      }
+      state.transactions = state.transactions.slice(0, MAX_TRANSACTIONS);
+      const auditSeen = new Set(state.auditLogs.map((a) => String(a?.id ?? '')));
+      for (const entry of incoming.auditLogs) {
+        const id = String(entry?.id ?? '');
+        if (id && !auditSeen.has(id)) {
+          state.auditLogs.push(entry);
+          auditSeen.add(id);
+        }
+      }
+      state.auditLogs = state.auditLogs.slice(0, MAX_AUDIT_LOGS);
+      persist();
+    },
+  };
 }

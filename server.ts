@@ -37,6 +37,11 @@ import { registerPremiumEconomyRoutes } from './src/server/premiumEconomyRoutes.
 import { registerSeasonalEventsRoutes } from './src/server/seasonalEventsRoutes.ts';
 import { registerReferralRoutes } from './src/server/referralRoutes.ts';
 import {
+  decideGuestSession,
+  normalizeGuestCredentialRecord,
+  type GuestCredentialRecord,
+} from './src/server/guestCredential.ts';
+import {
   PlayerMarketStore,
   publicListing,
   type ProfessionRecord,
@@ -320,6 +325,17 @@ const economyIdempotencyCache = new Set<string>();
 /** Profissões autoritativas + anúncios do mercado entre jogadores. */
 const playerMarketStore = new PlayerMarketStore();
 const accountIdentityBindings = new Map<string, string>(); // playerId -> 'fb:<uid>' | 'guest'
+/** Hash da credencial secreta de cada convidado (C2); vive no snapshot. */
+const accountGuestCredentials = new Map<string, GuestCredentialRecord>();
+/** Funil agregado (sem identidade): "AAAA-MM-DD:evento" -> contagem. */
+const telemetryCounts = new Map<string, number>();
+const TELEMETRY_EVENTS: ReadonlySet<string> = new Set([
+  'app_open',
+  'login',
+  'first_battle',
+  'error',
+  'unhandled_rejection',
+]);
 
 interface ServerProgressionRecord {
   playerId: string;
@@ -432,6 +448,36 @@ let pendingUnlockGrants: unknown = null;
 let adminGrantsSnapshotFn: (() => unknown[]) | null = null;
 let adminGrantsRestoreFn: ((grants: unknown) => void) | null = null;
 
+/**
+ * A1 da auditoria: estados que viviam só em JSON efêmero do host
+ * (premium, referral, billing, monetização, bans/mutes do admin,
+ * eventos sazonais) entram no snapshot autoritativo do Postgres.
+ * Cada controlador registra como ler/restaurar o próprio estado;
+ * a restauração mescla sem apagar o que já existe (conquista e
+ * registro de compra nunca voltam para trás).
+ */
+interface ControllerSnapshotBridge {
+  get: () => unknown;
+  restore: (raw: unknown) => void;
+}
+const controllerSnapshotBridges = new Map<string, ControllerSnapshotBridge>();
+const pendingControllerSnapshots = new Map<string, unknown>();
+
+function registerControllerSnapshot(
+  key: string,
+  bridge: ControllerSnapshotBridge
+): void {
+  controllerSnapshotBridges.set(key, bridge);
+  if (pendingControllerSnapshots.has(key)) {
+    try {
+      bridge.restore(pendingControllerSnapshots.get(key));
+    } catch (err) {
+      console.error(`[snapshot] Falha ao restaurar estado ${key}:`, err);
+    }
+    pendingControllerSnapshots.delete(key);
+  }
+}
+
 function serializeServerStateSnapshot() {
   const eggLedger: Record<string, Record<string, VerifiedEggRecord>> = {};
   for (const [playerId, map] of accountEggLedger.entries()) {
@@ -475,6 +521,8 @@ function serializeServerStateSnapshot() {
     version: 1,
     savedAt: Date.now(),
     identityBindings: Object.fromEntries(accountIdentityBindings.entries()),
+    guestCredentials: Object.fromEntries(accountGuestCredentials.entries()),
+    telemetryCounts: Object.fromEntries(telemetryCounts.entries()),
     eggLedger,
     incubationLedger,
     dragonLedger,
@@ -483,6 +531,12 @@ function serializeServerStateSnapshot() {
     playerMarket: playerMarketStore.serialize(),
     progressionLedger: Object.fromEntries(accountProgressionLedger.entries()),
     unlockGrants: adminGrantsSnapshotFn ? adminGrantsSnapshotFn() : (pendingUnlockGrants ?? []),
+    controllerStates: Object.fromEntries([
+      ...pendingControllerSnapshots.entries(),
+      ...Array.from(controllerSnapshotBridges.entries()).map(
+        ([key, bridge]) => [key, bridge.get()] as const
+      ),
+    ]),
     idempotencyKeys: Array.from(economyIdempotencyCache).slice(-20000),
   };
 }
@@ -544,6 +598,26 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
       for (const [k, v] of Object.entries(raw.identityBindings as Record<string, unknown>)) {
         if (typeof v === 'string' && PLAYER_ID_REGEX.test(k)) {
           accountIdentityBindings.set(k, v);
+        }
+      }
+    }
+
+    // Credencial de convidado nunca é apagada ao aplicar snapshot:
+    // o registro já conhecido (JSON local) vence, o snapshot preenche
+    // os que faltam. Apagar aqui reabriria a conta para qualquer um.
+    if (raw.guestCredentials && typeof raw.guestCredentials === 'object') {
+      for (const [k, v] of Object.entries(raw.guestCredentials as Record<string, unknown>)) {
+        if (!PLAYER_ID_REGEX.test(k) || accountGuestCredentials.has(k)) continue;
+        const rec = normalizeGuestCredentialRecord(v);
+        if (rec) accountGuestCredentials.set(k, rec);
+      }
+    }
+
+    if (raw.telemetryCounts && typeof raw.telemetryCounts === 'object') {
+      for (const [k, v] of Object.entries(raw.telemetryCounts as Record<string, unknown>)) {
+        const count = Math.max(0, Math.floor(Number(v) || 0));
+        if (count > 0 && k.length <= 40) {
+          telemetryCounts.set(k, Math.max(telemetryCounts.get(k) ?? 0, count));
         }
       }
     }
@@ -661,6 +735,23 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
     if (Array.isArray(raw.unlockGrants)) {
       pendingUnlockGrants = raw.unlockGrants;
       adminGrantsRestoreFn?.(raw.unlockGrants);
+    }
+
+    if (raw.controllerStates && typeof raw.controllerStates === 'object') {
+      for (const [key, value] of Object.entries(
+        raw.controllerStates as Record<string, unknown>
+      )) {
+        const bridge = controllerSnapshotBridges.get(key);
+        if (bridge) {
+          try {
+            bridge.restore(value);
+          } catch (err) {
+            console.error(`[snapshot] Falha ao restaurar estado ${key}:`, err);
+          }
+        } else if (!pendingControllerSnapshots.has(key)) {
+          pendingControllerSnapshots.set(key, value);
+        }
+      }
     }
 
     // Mercado entre jogadores + profissões (snapshot antigo sem a chave
@@ -1286,6 +1377,10 @@ async function startServer() {
   banCheckFn = adminController.isPlayerBanned;
   muteCheckFn = adminController.isPlayerMuted;
   adminGrantsSnapshotFn = adminController.getUnlockGrantsSnapshot;
+  registerControllerSnapshot('admin', {
+    get: adminController.getSnapshotState,
+    restore: adminController.restoreSnapshotState,
+  });
   adminGrantsRestoreFn = adminController.restoreUnlockGrants;
   if (pendingUnlockGrants) adminController.restoreUnlockGrants(pendingUnlockGrants);
 
@@ -1392,7 +1487,7 @@ async function startServer() {
   });
 
   adminController.mountRoutes(app);
-  registerReferralRoutes(app, {
+  const referralController = registerReferralRoutes(app, {
     verifyFirebaseIdToken,
     creditInviter: ({ playerId, coins, crystals }) => {
       if (!isValidPlayerId(playerId)) return null;
@@ -1406,11 +1501,19 @@ async function startServer() {
       return { coins: wallet.coins, crystals: wallet.crystals };
     },
   });
-  registerMonetizationRoutes(app, { verifyFirebaseIdToken });
+  registerControllerSnapshot('referral', {
+    get: referralController.getSnapshotState,
+    restore: referralController.restoreSnapshotState,
+  });
+  const monetizationController = registerMonetizationRoutes(app, { verifyFirebaseIdToken });
+  registerControllerSnapshot('monetization', {
+    get: monetizationController.getSnapshotState,
+    restore: monetizationController.restoreSnapshotState,
+  });
 
   let premiumEconomyController: ReturnType<typeof registerPremiumEconomyRoutes> | null = null;
 
-  registerPlayBillingRoutes(app, {
+  const playBillingController = registerPlayBillingRoutes(app, {
     verifyFirebaseIdToken,
     onPurchaseConfirmed: (tx) => {
       // Find any bound playerId for this Firebase UID, fallback to UID-derived playerId
@@ -1449,6 +1552,11 @@ async function startServer() {
     },
   });
 
+  registerControllerSnapshot('playBilling', {
+    get: playBillingController.getSnapshotState,
+    restore: playBillingController.restoreSnapshotState,
+  });
+
   premiumEconomyController = registerPremiumEconomyRoutes(app, {
     getOrCreateWallet: getOrCreateEconomyWallet,
     serializeWalletBalances: (w) => ({
@@ -1481,6 +1589,14 @@ async function startServer() {
     },
   });
   getSeasonalSnapshotFn = seasonalEventsController.getActiveSnapshot;
+  registerControllerSnapshot('premium', {
+    get: premiumEconomyController.getSnapshotState,
+    restore: premiumEconomyController.restoreSnapshotState,
+  });
+  registerControllerSnapshot('seasonal', {
+    get: seasonalEventsController.getSnapshotState,
+    restore: seasonalEventsController.restoreSnapshotState,
+  });
 
   // Authoritative session issuance & cryptographic Firebase ID token binding
   app.post('/api/auth/session', async (req, res) => {
@@ -1523,6 +1639,22 @@ async function startServer() {
       return;
     }
 
+    // C2: sessão de convidado exige a credencial secreta do aparelho.
+    // Saber o playerId (que aparece no multiplayer) não basta mais.
+    const guestDecision = decideGuestSession(
+      accountGuestCredentials.get(playerId),
+      (req.body as { guestSecret?: unknown } | undefined)?.guestSecret,
+      now
+    );
+    if (!guestDecision.ok) {
+      res.status(guestDecision.status).json({ ok: false, error: guestDecision.error });
+      return;
+    }
+    if (guestDecision.claim) {
+      accountGuestCredentials.set(playerId, guestDecision.claim);
+      schedulePersistState();
+    }
+
     if (!existingBinding) {
       accountIdentityBindings.set(playerId, 'guest');
     }
@@ -1535,6 +1667,34 @@ async function startServer() {
       wsToken: sessionToken,
       exp,
     });
+  });
+
+  // Funil agregado da beta: só contagem por dia/evento, sem identidade,
+  // sem IP guardado, sem propriedades. Leitura só para admin.
+  app.post('/api/telemetry', (req, res) => {
+    const event = (req.body as { event?: unknown } | undefined)?.event;
+    if (typeof event !== 'string' || !TELEMETRY_EVENTS.has(event)) {
+      res.status(400).json({ ok: false, error: 'invalid_event' });
+      return;
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const key = `${day}:${event}`;
+    telemetryCounts.set(key, (telemetryCounts.get(key) ?? 0) + 1);
+    // Teto de chaves: guarda ~120 dias de funil.
+    if (telemetryCounts.size > 600) {
+      const oldest = Array.from(telemetryCounts.keys()).sort()[0];
+      if (oldest) telemetryCounts.delete(oldest);
+    }
+    schedulePersistState();
+    res.status(202).json({ ok: true });
+  });
+
+  app.get('/api/telemetry/funnel', async (req, res) => {
+    if (!(await adminController.isAdminRequest(req))) {
+      res.status(403).json({ ok: false, error: 'not_admin' });
+      return;
+    }
+    res.json({ ok: true, counts: Object.fromEntries(telemetryCounts.entries()) });
   });
 
   // Health & real-time multiplayer metadata endpoint

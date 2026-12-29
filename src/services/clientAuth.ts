@@ -15,6 +15,38 @@ const inFlightRequests = new Map<string, Promise<ServerAuthSession | null>>();
 
 const EXPIRY_SAFETY_WINDOW_MS = 60_000;
 
+/**
+ * Credencial secreta do convidado (C2): gerada uma vez neste aparelho,
+ * guardada no navegador e apresentada ao servidor para emitir a sessão.
+ * Sem ela, saber o playerId não permite entrar na conta de outro.
+ * Nunca é enviada quando há login Google (a conta é do Firebase).
+ */
+const GUEST_SECRET_STORAGE_PREFIX = 'darkoria_guest_secret_';
+
+export function getOrCreateGuestSecret(playerId: string): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const key = `${GUEST_SECRET_STORAGE_PREFIX}${playerId}`;
+    const existing = window.localStorage.getItem(key);
+    if (existing && /^[A-Za-z0-9_-]{32,128}$/.test(existing)) {
+      return existing;
+    }
+    const bytes = new Uint8Array(32);
+    window.crypto.getRandomValues(bytes);
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    const secret = window
+      .btoa(binary)
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    window.localStorage.setItem(key, secret);
+    return secret;
+  } catch {
+    return null;
+  }
+}
+
 function isSessionFresh(session: ServerAuthSession, currentUid: string | null): boolean {
   if (session.authUid !== currentUid) {
     return false;
@@ -101,7 +133,9 @@ export async function ensureServerSession(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           playerId: normalizedId,
-          ...(firebaseIdToken ? { firebaseIdToken } : {}),
+          ...(firebaseIdToken
+            ? { firebaseIdToken }
+            : { guestSecret: getOrCreateGuestSecret(normalizedId) ?? undefined }),
         }),
       });
 

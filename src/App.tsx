@@ -9,6 +9,7 @@ import { LoginModal } from './components/LoginModal';
 import type { TrainDragonResult } from './components/MyDragonsScreen';
 import type { MarketActionFeedback } from './components/ShopScreen';
 import { SplashScreen } from './components/SplashScreen';
+import { trackFunnelOnce } from './services/telemetry';
 import { hasSeenIntro, markIntroSeen, shouldAutoShowIntro } from './data/introCinematic';
 import { ScreenLoadingFallback } from './components/ScreenLoadingFallback';
 import {
@@ -502,6 +503,10 @@ export default function App() {
       cancelled = true;
     };
   }, [authReady, firebaseUser, adminModalOpen]);
+
+  useEffect(() => {
+    if (firebaseUser?.uid) trackFunnelOnce('login');
+  }, [firebaseUser?.uid]);
 
   useEffect(() => {
     firebaseUserRef.current = firebaseUser;

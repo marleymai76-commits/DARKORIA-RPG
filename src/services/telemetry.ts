@@ -2,10 +2,9 @@
  * Telemetria leve e privada do DARKORIA (analytics + crash reporting mínimos).
  *
  * Princípios (LGPD / privacidade por padrão):
- * - DESLIGADA sem configuração: só envia se VITE_TELEMETRY_ENDPOINT estiver
- *   definido no build (URL pública https; http só em localhost p/ dev).
- *   Sem a variável, nenhum evento sai do navegador e nenhum listener é
- *   registrado.
+ * - Destino: VITE_TELEMETRY_ENDPOINT se definido; senão o próprio
+ *   servidor do jogo (/api/telemetry), que só guarda contagem agregada
+ *   por dia/evento. Sem backend configurado, fica desligada.
  * - Sem dados pessoais: nenhum nome, e-mail, uid, playerId, IP (pelo cliente),
  *   cookie ou identificador persistente. Sem ID de sessão gravado.
  * - Eventos de uma lista fechada e propriedades de uma lista fechada,
@@ -18,11 +17,15 @@
 
 export type TelemetryEventName =
   | 'app_open'
+  | 'login'
+  | 'first_battle'
   | 'error'
   | 'unhandled_rejection';
 
 const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   'app_open',
+  'login',
+  'first_battle',
   'error',
   'unhandled_rejection',
 ]);
@@ -57,7 +60,13 @@ export interface TelemetryDeps {
 function readConfiguredEndpoint(): string {
   try {
     const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-    return String(env?.VITE_TELEMETRY_ENDPOINT ?? '').trim();
+    const explicit = String(env?.VITE_TELEMETRY_ENDPOINT ?? '').trim();
+    if (explicit) return explicit;
+    // Funil no próprio servidor: só contagem agregada, sem identidade.
+    const apiBase = String(env?.VITE_API_BASE_URL ?? env?.VITE_API_URL ?? '')
+      .trim()
+      .replace(/\/+$/, '');
+    return apiBase ? `${apiBase}/api/telemetry` : '';
   } catch {
     return '';
   }
@@ -250,6 +259,23 @@ export function initTelemetry(deps: TelemetryDeps = {}): boolean {
       });
     }
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Evento de funil uma vez por sessão do navegador (login, 1ª batalha). */
+export function trackFunnelOnce(event: 'login' | 'first_battle'): boolean {
+  try {
+    const key = `darkoria_funnel_${event}`;
+    if (typeof window !== 'undefined' && window.sessionStorage.getItem(key) === '1') {
+      return false;
+    }
+    const sent = trackTelemetryEvent(event, { source: 'web' });
+    if (sent && typeof window !== 'undefined') {
+      window.sessionStorage.setItem(key, '1');
+    }
+    return sent;
   } catch {
     return false;
   }
