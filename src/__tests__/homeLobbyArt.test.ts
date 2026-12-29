@@ -66,7 +66,7 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     expect(resolveLobbyEmberCount('balanced')).toBeLessThan(
       resolveLobbyEmberCount('high')
     );
-    expect(resolveLobbyEmberCount('auto')).toBeGreaterThan(0);
+    expect(resolveLobbyEmberCount('auto')).toBeGreaterThanOrEqual(10); // brasas visíveis no lobby (2026-12-28)
   });
 
   it('12 ângulos do giro 360° seguem lobby_<heroi>_<sufixo>.webp', () => {
