@@ -3,6 +3,11 @@ import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import { isAdminEmail } from './adminAuth.ts';
 import {
+  mergeEntriesById,
+  resolveIncomingSavedAt,
+  type SnapshotRestoreMeta,
+} from './snapshotMerge.ts';
+import {
   DEFAULT_EVENT_DURATION_DAYS,
   SEASONAL_EVENTS_CATALOG,
   type SeasonalEventsServerState,
@@ -79,7 +84,7 @@ export function registerSeasonalEventsRoutes(
   waitForReady: () => Promise<void>;
   dispose: () => void;
   getSnapshotState: () => unknown;
-  restoreSnapshotState: (raw: unknown) => void;
+  restoreSnapshotState: (raw: unknown, meta?: SnapshotRestoreMeta) => void;
 } {
   const storeFilePath = deps.storeFilePath ?? resolveDefaultStoreFilePath();
   const adminDocCache = new Map<string, { allowed: boolean; expiresAt: number }>();
@@ -98,17 +103,30 @@ export function registerSeasonalEventsRoutes(
     return null;
   }
 
+  let loadedFromDisk = false;
   function loadState(): SeasonalEventsServerState {
     const primary = readStateFromFile(storeFilePath);
-    if (primary) return primary;
+    if (primary) {
+      loadedFromDisk = true;
+      return primary;
+    }
     if (!deps.storeFilePath && storeFilePath !== LEGACY_STORE_FILE_PATH) {
       const legacy = readStateFromFile(LEGACY_STORE_FILE_PATH);
-      if (legacy) return legacy;
+      if (legacy) {
+        loadedFromDisk = true;
+        return legacy;
+      }
     }
     return createInitialSeasonalEventsState();
   }
 
   let state: SeasonalEventsServerState = loadState();
+  // Estado inicial sem arquivo (host reiniciou e perdeu o JSON): o
+  // updatedAtMs dele é "agora", mas ele não sabe de nada — snapshot do
+  // Postgres/Firestore manda. Já estado carregado do disco ou mutado
+  // (ex.: admin desativou o evento) nunca é sobrescrito por snapshot
+  // mais velho: evento desativado não ressuscita.
+  let stateIsPristine = !loadedFromDisk;
 
   function writeDiskSnapshot(next: SeasonalEventsServerState): void {
     try {
@@ -134,12 +152,13 @@ export function registerSeasonalEventsRoutes(
       const decoded = decodeFirestoreValue({ mapValue: { fields: rawDoc.fields } }) as Partial<SeasonalEventsServerState>;
       if (!decoded || typeof decoded !== 'object' || !decoded.events) return;
       const remoteUpdatedAt = typeof decoded.updatedAtMs === 'number' ? decoded.updatedAtMs : 0;
-      if (remoteUpdatedAt > state.updatedAtMs || Object.values(state.events).every((e) => e.status === 'inactive')) {
+      if (remoteUpdatedAt > state.updatedAtMs || stateIsPristine) {
         const normalized = tickSeasonalEvents(normalizeSeasonalEventsState({
           ...decoded,
           auditLogs: state.auditLogs,
         }));
         state = normalized;
+        stateIsPristine = false;
         writeDiskSnapshot(state);
         deps.onSeasonalEventsChanged?.(buildBroadcastPayload('snapshot', null, Date.now()));
       }
@@ -175,6 +194,7 @@ export function registerSeasonalEventsRoutes(
     nowMs = Date.now()
   ): void {
     state = next;
+    stateIsPristine = false;
     writeDiskSnapshot(state);
     if (broadcastKind) {
       deps.onSeasonalEventsChanged?.(buildBroadcastPayload(broadcastKind, changedEventId, nowMs));
@@ -409,21 +429,36 @@ export function registerSeasonalEventsRoutes(
     waitForReady: () => readyPromise,
     dispose: () => clearInterval(ticker),
     getSnapshotState: () => state,
-    restoreSnapshotState: (raw) => {
+    restoreSnapshotState: (raw, meta) => {
       if (!raw || typeof raw !== 'object') return;
       const incoming = raw as Partial<SeasonalEventsServerState>;
       if (!incoming.events) return;
       const incomingUpdatedAt =
-        typeof incoming.updatedAtMs === 'number' ? incoming.updatedAtMs : 0;
-      // Só adota se for mais novo que o local (ou se o local está
-      // todo inativo, caso do host que reiniciou e perdeu o JSON).
-      if (
-        incomingUpdatedAt > state.updatedAtMs ||
-        Object.values(state.events).every((e) => e.status === 'inactive')
-      ) {
-        state = tickSeasonalEvents(
-          normalizeSeasonalEventsState({ ...incoming, auditLogs: state.auditLogs })
+        typeof incoming.updatedAtMs === 'number' && Number.isFinite(incoming.updatedAtMs)
+          ? incoming.updatedAtMs
+          : resolveIncomingSavedAt(raw, meta);
+      // Só adota se for mais novo que o local, ou se o local é o estado
+      // inicial vazio (host que reiniciou). "Tudo inativo" NÃO basta:
+      // evento desativado pelo admin também fica tudo inativo, e um
+      // snapshot velho ressuscitaria o evento.
+      if (incomingUpdatedAt > state.updatedAtMs || stateIsPristine) {
+        const mergedAudit = mergeEntriesById(
+          state.auditLogs,
+          Array.isArray(incoming.auditLogs) ? incoming.auditLogs : [],
+          {
+            cap: 250,
+            keyOf: (entry) => String(entry?.id ?? ''),
+            timeOf: (entry) => entry?.timestampMs ?? 0,
+          }
         );
+        state = tickSeasonalEvents(
+          normalizeSeasonalEventsState({
+            ...incoming,
+            auditLogs: mergedAudit,
+            updatedAtMs: incomingUpdatedAt || state.updatedAtMs,
+          })
+        );
+        stateIsPristine = false;
         writeDiskSnapshot(state);
       }
     },

@@ -30,6 +30,12 @@ import {
   INVITER_COINS,
   referralCodeFor,
 } from '../services/referral.ts';
+import {
+  isIncomingAuthoritative,
+  resolveIncomingSavedAt,
+  stateFileSavedAt,
+  type SnapshotRestoreMeta,
+} from './snapshotMerge.ts';
 
 export { INVITER_COINS, INVITER_CRYSTALS, INVITER_DAILY_CAP };
 
@@ -57,6 +63,8 @@ export interface ReferralClaimRecord {
 }
 
 export interface ReferralState {
+  /** Idade do estado p/ mescla de snapshot (A1); legado usa mtime. */
+  savedAt?: number;
   codes: Record<string, ReferralCodeRecord>;
   /** Chave: uid do convidado. Um convite premiado por uid, para sempre. */
   claims: Record<string, ReferralClaimRecord>;
@@ -212,7 +220,7 @@ export interface ReferralController {
   /** Estado para o snapshot autoritativo (Postgres). */
   getSnapshotState: () => ReferralState;
   /** Mescla o estado do snapshot sem apagar códigos/resgates locais. */
-  restoreSnapshotState: (raw: unknown) => void;
+  restoreSnapshotState: (raw: unknown, meta?: SnapshotRestoreMeta) => void;
 }
 
 export function registerReferralRoutes(
@@ -230,6 +238,7 @@ export function registerReferralRoutes(
       ) as Partial<ReferralState>;
       if (raw && typeof raw === 'object') {
         state = {
+          savedAt: stateFileSavedAt(stateFilePath, raw.savedAt) || undefined,
           codes:
             raw.codes && typeof raw.codes === 'object' ? raw.codes : {},
           claims:
@@ -241,7 +250,8 @@ export function registerReferralRoutes(
     state = { codes: {}, claims: {} };
   }
 
-  function persist(): void {
+  function persist(preserveSavedAt = false): void {
+    if (!preserveSavedAt) state.savedAt = now();
     try {
       fs.mkdirSync(path.dirname(stateFilePath), { recursive: true });
       const tmp = `${stateFilePath}.${process.pid}.tmp`;
@@ -375,24 +385,43 @@ export function registerReferralRoutes(
 
   return {
     getSnapshotState: () => state,
-    restoreSnapshotState: (raw) => {
+    restoreSnapshotState: (raw, meta) => {
       if (!raw || typeof raw !== 'object') return;
       const incoming = raw as Partial<ReferralState>;
+      const incomingSavedAt = resolveIncomingSavedAt(raw, meta);
+      const localHasData =
+        Object.keys(state.codes).length > 0 || Object.keys(state.claims).length > 0;
+      const authoritative = isIncomingAuthoritative(
+        incomingSavedAt,
+        state.savedAt ?? 0,
+        localHasData
+      );
       if (incoming.codes && typeof incoming.codes === 'object') {
         for (const [code, rec] of Object.entries(incoming.codes)) {
-          if (rec && typeof rec === 'object' && !state.codes[code]) {
-            state.codes[code] = rec;
-          }
+          if (!rec || typeof rec !== 'object') continue;
+          const existing = state.codes[code];
+          // Código é conquista (união); playerId atualizado só vem do
+          // lado mais novo, snapshot velho não aponta o bônus p/ trás.
+          if (!existing || authoritative) state.codes[code] = rec;
         }
       }
       if (incoming.claims && typeof incoming.claims === 'object') {
         for (const [uid, rec] of Object.entries(incoming.claims)) {
-          if (rec && typeof rec === 'object' && !state.claims[uid]) {
+          if (!rec || typeof rec !== 'object') continue;
+          const existing = state.claims[uid];
+          // Claim é imutável: em conflito fica o primeiro (mais antigo).
+          if (
+            !existing ||
+            (typeof rec.claimedAt === 'number' &&
+              typeof existing.claimedAt === 'number' &&
+              rec.claimedAt < existing.claimedAt)
+          ) {
             state.claims[uid] = rec;
           }
         }
       }
-      persist();
+      state.savedAt = Math.max(state.savedAt ?? 0, incomingSavedAt) || undefined;
+      persist(true);
     },
   };
 }

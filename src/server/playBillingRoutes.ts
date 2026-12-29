@@ -10,6 +10,13 @@ import {
   type PlayProductId,
 } from '../data/playBillingCatalog.ts';
 import { isAdminEmail } from './adminAuth.ts';
+import {
+  isIncomingAuthoritative,
+  mergeEntriesById,
+  resolveIncomingSavedAt,
+  stateFileSavedAt,
+  type SnapshotRestoreMeta,
+} from './snapshotMerge.ts';
 
 
 export type PlayPurchaseStatus =
@@ -122,6 +129,8 @@ export interface PlayBillingRouteOptions {
 
 interface PersistedPlayBillingState {
   version: 1;
+  /** Idade do estado p/ mescla de snapshot (A1); legado usa mtime. */
+  savedAt?: number;
   products: PlayBillingProductConfig[];
   transactions: PlayBillingTransactionRecord[];
   auditLogs: PlayBillingAuditEntry[];
@@ -327,6 +336,10 @@ function parseState(rawInput: unknown): PersistedPlayBillingState {
     }
     return {
       version: 1,
+      savedAt:
+        typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && raw.savedAt > 0
+          ? raw.savedAt
+          : undefined,
       products: Array.from(productMap.values()),
       transactions: Array.isArray(raw.transactions)
         ? raw.transactions.slice(0, MAX_TRANSACTIONS)
@@ -341,7 +354,9 @@ function parseState(rawInput: unknown): PersistedPlayBillingState {
 function loadState(ledgerPath: string | null): PersistedPlayBillingState {
   if (!ledgerPath || !fs.existsSync(ledgerPath)) return parseState(null);
   try {
-    return parseState(JSON.parse(fs.readFileSync(ledgerPath, 'utf8')));
+    const parsed = parseState(JSON.parse(fs.readFileSync(ledgerPath, 'utf8')));
+    parsed.savedAt = stateFileSavedAt(ledgerPath, parsed.savedAt) || undefined;
+    return parsed;
   } catch {
     return parseState(null);
   }
@@ -364,7 +379,7 @@ function saveStateAtomic(ledgerPath: string | null, state: PersistedPlayBillingS
 
 export interface PlayBillingController {
   getSnapshotState: () => unknown;
-  restoreSnapshotState: (raw: unknown) => void;
+  restoreSnapshotState: (raw: unknown, meta?: SnapshotRestoreMeta) => void;
 }
 
 export function registerPlayBillingRoutes(
@@ -380,7 +395,10 @@ export function registerPlayBillingRoutes(
   const verifier = options.verifier ?? createGooglePlayRestVerifier(options.packageName);
   const state = loadState(ledgerPath);
 
-  const persist = () => saveStateAtomic(ledgerPath, state);
+  const persist = (preserveSavedAt = false) => {
+    if (!preserveSavedAt) state.savedAt = Date.now();
+    saveStateAtomic(ledgerPath, state);
+  };
 
   const pushAudit = (entry: Omit<PlayBillingAuditEntry, 'id' | 'timestamp'>): PlayBillingAuditEntry => {
     const full: PlayBillingAuditEntry = {
@@ -1134,31 +1152,66 @@ export function registerPlayBillingRoutes(
 
   return {
     getSnapshotState: () => state,
-    restoreSnapshotState: (raw) => {
+    restoreSnapshotState: (raw, meta) => {
       if (!raw || typeof raw !== 'object') return;
       const incoming = parseState(raw);
-      if (state.transactions.length === 0) {
-        state.products = incoming.products;
+      const incomingSavedAt = resolveIncomingSavedAt(raw, meta);
+      const localSavedAt = state.savedAt ?? 0;
+      const authoritative = isIncomingAuthoritative(
+        incomingSavedAt,
+        localSavedAt,
+        localSavedAt > 0 || state.transactions.length > 0
+      );
+      // Produto: config do lado mais novo; por produto, updatedAt maior
+      // vence (snapshot velho não reativa produto desativado).
+      const incomingById = new Map(incoming.products.map((p) => [p.productId, p]));
+      state.products = state.products.map((localProduct) => {
+        const incomingProduct = incomingById.get(localProduct.productId);
+        if (!incomingProduct) return localProduct;
+        if (authoritative) return incomingProduct;
+        return (incomingProduct.updatedAt ?? 0) > (localProduct.updatedAt ?? 0)
+          ? incomingProduct
+          : localProduct;
+      });
+      const txRank = (tx: PlayBillingTransactionRecord): number =>
+        tx?.status === 'REFUNDED' || tx?.status === 'REVOKED'
+          ? 3
+          : tx?.status === 'FAILED' || tx?.status === 'CANCELED'
+            ? 2
+            : tx?.status === 'PURCHASED'
+              ? 1
+              : 0;
+      const mergedTx = mergeEntriesById(state.transactions, incoming.transactions, {
+        cap: MAX_TRANSACTIONS,
+        keyOf: (tx) => String(tx?.txId ?? ''),
+        timeOf: (tx) => tx?.updatedAt ?? tx?.createdAt ?? 0,
+        rankOf: txRank,
+      });
+      // Entrega/consumo/ack são monotônicos: nunca voltam para false.
+      const flagsByTx = new Map<string, { delivered: boolean; consumed: boolean; acknowledged: boolean }>();
+      for (const tx of [...state.transactions, ...incoming.transactions]) {
+        if (!tx?.txId) continue;
+        const flags = flagsByTx.get(tx.txId) ?? {
+          delivered: false,
+          consumed: false,
+          acknowledged: false,
+        };
+        flags.delivered ||= Boolean(tx.delivered);
+        flags.consumed ||= Boolean(tx.consumed);
+        flags.acknowledged ||= Boolean(tx.acknowledged);
+        flagsByTx.set(tx.txId, flags);
       }
-      const txSeen = new Set(state.transactions.map((t) => String(t?.txId ?? '')));
-      for (const tx of incoming.transactions) {
-        const id = String(tx?.txId ?? '');
-        if (id && !txSeen.has(id)) {
-          state.transactions.push(tx);
-          txSeen.add(id);
-        }
-      }
-      state.transactions = state.transactions.slice(0, MAX_TRANSACTIONS);
-      const auditSeen = new Set(state.auditLogs.map((a) => String(a?.id ?? '')));
-      for (const entry of incoming.auditLogs) {
-        const id = String(entry?.id ?? '');
-        if (id && !auditSeen.has(id)) {
-          state.auditLogs.push(entry);
-          auditSeen.add(id);
-        }
-      }
-      state.auditLogs = state.auditLogs.slice(0, MAX_AUDIT_LOGS);
-      persist();
+      state.transactions = mergedTx.map((tx) => ({
+        ...tx,
+        ...(flagsByTx.get(tx.txId) ?? {}),
+      }));
+      state.auditLogs = mergeEntriesById(state.auditLogs, incoming.auditLogs, {
+        cap: MAX_AUDIT_LOGS,
+        keyOf: (entry) => String(entry?.id ?? ''),
+        timeOf: (entry) => entry?.timestamp ?? 0,
+      });
+      state.savedAt = Math.max(localSavedAt, incomingSavedAt) || undefined;
+      persist(true);
     },
   };
 }

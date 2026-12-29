@@ -125,8 +125,8 @@ describe('Guia diário de exploração (região nova + portal direto)', () => {
   });
 });
 
-describe('Guia diário anti-farm em cadeia', () => {
-  it('visitar o destino do dia não sorteia outro portal no mesmo dia', () => {
+describe('Guia diário do veterano (sorteio dentro dos não visitados)', () => {
+  it('visitar o destino aponta o próximo lugar novo, nunca um já conhecido', () => {
     const profile = createDefaultProfile();
     const guide = buildDailyExplorationGuide(profile, '2026-12-29');
     expect(guide?.completedToday).toBe(false);
@@ -139,8 +139,39 @@ describe('Guia diário anti-farm em cadeia', () => {
       ],
     };
     const after = buildDailyExplorationGuide(visited, '2026-12-29');
-    expect(after?.destination.placeName).toBe(guide.destination.placeName);
-    expect(after?.completedToday).toBe(true);
+    // Ainda há lugar novo: o guia segue para ele em vez de nascer
+    // "já descoberto" e cair no contrato genérico.
+    expect(after?.destination.unvisited).toBe(true);
+    expect(after?.destination.placeName).not.toBe(guide.destination.placeName);
+    expect(after?.completedToday).toBe(false);
+  });
+
+  it('veterano com quase tudo descoberto recebe o lugar que falta, todo dia', async () => {
+    const { WORLD_MAP_TILES, getWorldCoordsKey } = await import('../data/worldMap');
+    const allKeys = WORLD_MAP_TILES.map((t) => getWorldCoordsKey(t.coords));
+    const missing = allKeys[allKeys.length - 1];
+    const profile = createDefaultProfile();
+    profile.discoveredMaps = allKeys.filter((k) => k !== missing);
+    for (let day = 1; day <= 28; day += 1) {
+      const guide = buildDailyExplorationGuide(
+        profile,
+        `2027-03-${String(day).padStart(2, '0')}`
+      );
+      expect(guide?.completedToday).toBe(false);
+      expect(guide?.destination.unvisited).toBe(true);
+      expect(
+        `${guide?.destination.coords?.x},${guide?.destination.coords?.y}`
+      ).toBe(missing);
+    }
+  });
+
+  it('só marca completedToday quando tudo liberado já foi descoberto', async () => {
+    const { WORLD_MAP_TILES, getWorldCoordsKey } = await import('../data/worldMap');
+    const profile = createDefaultProfile();
+    profile.discoveredMaps = WORLD_MAP_TILES.map((t) => getWorldCoordsKey(t.coords));
+    const guide = buildDailyExplorationGuide(profile, '2026-12-29');
+    expect(guide?.completedToday).toBe(true);
+    expect(guide?.destination.unvisited).toBe(false);
   });
 
   it('flag velha de T2 sem campanha completa não aponta território', () => {

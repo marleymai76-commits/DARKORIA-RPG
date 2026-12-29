@@ -160,6 +160,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
   const [guilds, setGuilds] = useState<GuildDoc[]>([]);
   const [announcementText, setAnnouncementText] = useState('');
   const [modReason, setModReason] = useState('Conduta inadequada');
+  const [guestResetPlayerId, setGuestResetPlayerId] = useState('');
 
   // Logs tab state
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
@@ -649,7 +650,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
   };
 
   const handleModerate = async (
-    endpoint: '/api/admin/moderate/kick' | '/api/admin/moderate/mute' | '/api/admin/moderate/ban',
+    endpoint:
+      | '/api/admin/moderate/kick'
+      | '/api/admin/moderate/mute'
+      | '/api/admin/moderate/ban'
+      | '/api/admin/guest-credential/reset',
     body: Record<string, unknown>,
     okMsg: string
   ) => {
@@ -1195,6 +1200,42 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({ firebase
                 >
                   <RefreshCw className="w-4 h-4" />
                 </button>
+              </div>
+
+              {/* Recuperação de convidado (C2): reset só pelo admin */}
+              <div className="rounded-xl border border-amber-700/50 bg-[#171008] p-4 flex flex-col gap-2">
+                <h3 className="text-xs font-bold text-amber-200">
+                  Resetar credencial de convidado
+                </h3>
+                <p className="text-[11px] leading-relaxed text-zinc-400">
+                  Para jogador convidado travado com &quot;credencial não confere&quot;.
+                  Apaga só a credencial registrada; progresso e saldo ficam intactos.
+                  Depois do reset, ele entra de novo como convidado no aparelho dele.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={guestResetPlayerId}
+                    maxLength={128}
+                    onChange={(e) => setGuestResetPlayerId(e.target.value)}
+                    placeholder="playerId do jogador (ex.: hunter_...)"
+                    className="flex-1 px-3 py-2 rounded-lg bg-black/60 border border-amber-500/40 text-xs font-mono text-amber-100"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !guestResetPlayerId.trim()}
+                    onClick={() =>
+                      void handleModerate(
+                        '/api/admin/guest-credential/reset',
+                        { playerId: guestResetPlayerId.trim() },
+                        `Credencial de convidado resetada: ${guestResetPlayerId.trim()}`
+                      ).then(() => setGuestResetPlayerId(''))
+                    }
+                    className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-xs font-bold text-black cursor-pointer shrink-0"
+                  >
+                    Resetar credencial
+                  </button>
+                </div>
               </div>
 
               {/* Online players by quadrant */}

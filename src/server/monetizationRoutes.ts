@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
+import {
+  isIncomingAuthoritative,
+  resolveIncomingSavedAt,
+  stateFileSavedAt,
+  type SnapshotRestoreMeta,
+} from './snapshotMerge.ts';
 
 export interface MonetizationRouteOptions {
   verifyFirebaseIdToken?: (
@@ -21,6 +27,8 @@ interface ServerSkuSpec {
 
 interface PersistedMonetizationLedger {
   version: 1;
+  /** Idade do estado p/ mescla de snapshot (A1); legado usa mtime. */
+  savedAt?: number;
   processedTokenHashes: string[];
   usedFirstPurchaseSkus: Record<string, string[]>;
   adCooldowns: Record<string, { lastFreeChestAdAt: number; lastDailyDoubleDate: string }>;
@@ -77,22 +85,20 @@ function resolveDefaultLedgerPath(): string {
   return path.resolve(process.cwd(), 'data', 'monetization_ledger.json');
 }
 
-function loadLedger(ledgerPath: string | null): {
-  processedTokenHashes: Set<string>;
-  usedFirstPurchaseSkus: Map<string, Set<string>>;
-  adCooldowns: Map<string, { lastFreeChestAdAt: number; lastDailyDoubleDate: string }>;
-} {
+function loadLedger(ledgerPath: string | null): MonetizationLedgerState {
   const processedTokenHashes = new Set<string>();
   const usedFirstPurchaseSkus = new Map<string, Set<string>>();
   const adCooldowns = new Map<string, { lastFreeChestAdAt: number; lastDailyDoubleDate: string }>();
+  let loadedSavedAt = 0;
 
   if (!ledgerPath || !fs.existsSync(ledgerPath)) {
-    return { processedTokenHashes, usedFirstPurchaseSkus, adCooldowns };
+    return { processedTokenHashes, usedFirstPurchaseSkus, adCooldowns, savedAt: 0 };
   }
 
   try {
     const raw = fs.readFileSync(ledgerPath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<PersistedMonetizationLedger>;
+    loadedSavedAt = stateFileSavedAt(ledgerPath, parsed.savedAt);
     if (Array.isArray(parsed.processedTokenHashes)) {
       for (const h of parsed.processedTokenHashes.slice(-MAX_PROCESSED_TOKENS)) {
         if (typeof h === 'string' && h.length === 64) processedTokenHashes.add(h);
@@ -125,10 +131,11 @@ function loadLedger(ledgerPath: string | null): {
     // Keep server bootable if ledger file is corrupted or unreadable
   }
 
-  return { processedTokenHashes, usedFirstPurchaseSkus, adCooldowns };
+  return { processedTokenHashes, usedFirstPurchaseSkus, adCooldowns, savedAt: loadedSavedAt };
 }
 
 type MonetizationLedgerState = {
+  savedAt: number;
   processedTokenHashes: Set<string>;
   usedFirstPurchaseSkus: Map<string, Set<string>>;
   adCooldowns: Map<string, { lastFreeChestAdAt: number; lastDailyDoubleDate: string }>;
@@ -137,6 +144,7 @@ type MonetizationLedgerState = {
 function serializeLedger(state: MonetizationLedgerState): PersistedMonetizationLedger {
   return {
     version: 1,
+    savedAt: state.savedAt || undefined,
     processedTokenHashes: Array.from(state.processedTokenHashes).slice(-MAX_PROCESSED_TOKENS),
     usedFirstPurchaseSkus: Object.fromEntries(
       Array.from(state.usedFirstPurchaseSkus.entries()).map(([k, set]) => [k, Array.from(set)])
@@ -166,7 +174,7 @@ function saveLedgerAtomic(
 
 export interface MonetizationController {
   getSnapshotState: () => unknown;
-  restoreSnapshotState: (raw: unknown) => void;
+  restoreSnapshotState: (raw: unknown, meta?: SnapshotRestoreMeta) => void;
 }
 
 export function registerMonetizationRoutes(
@@ -180,6 +188,11 @@ export function registerMonetizationRoutes(
         (process.env.NODE_ENV === 'test' ? null : resolveDefaultLedgerPath());
 
   const ledger = loadLedger(ledgerPath);
+
+  const persistLedger = (preserveSavedAt = false): void => {
+    if (!preserveSavedAt) ledger.savedAt = Date.now();
+    saveLedgerAtomic(ledgerPath, ledger);
+  };
 
   const recordProcessedTokenHash = (tokenHash: string): void => {
     if (ledger.processedTokenHashes.size >= MAX_PROCESSED_TOKENS) {
@@ -315,7 +328,7 @@ export function registerMonetizationRoutes(
     recordProcessedTokenHash(tokenHash);
     usedForCaller.add(sku);
     ledger.usedFirstPurchaseSkus.set(caller.key, usedForCaller);
-    saveLedgerAtomic(ledgerPath, ledger);
+    persistLedger();
 
     res.json({
       ok: true,
@@ -399,7 +412,7 @@ export function registerMonetizationRoutes(
     if (placement === 'free_chest_12h') state.lastFreeChestAdAt = now;
     if (placement === 'daily_double') state.lastDailyDoubleDate = serverTodayUtc;
     ledger.adCooldowns.set(caller.key, state);
-    saveLedgerAtomic(ledgerPath, ledger);
+    persistLedger();
 
     res.json({
       ok: true,
@@ -412,15 +425,31 @@ export function registerMonetizationRoutes(
 
   return {
     getSnapshotState: () => serializeLedger(ledger),
-    restoreSnapshotState: (raw) => {
+    restoreSnapshotState: (raw, meta) => {
       if (!raw || typeof raw !== 'object') return;
       const incoming = raw as Partial<PersistedMonetizationLedger>;
+      const incomingSavedAt = resolveIncomingSavedAt(raw, meta);
+      const localHasData =
+        ledger.processedTokenHashes.size > 0 ||
+        ledger.usedFirstPurchaseSkus.size > 0 ||
+        ledger.adCooldowns.size > 0;
+      const authoritative = isIncomingAuthoritative(
+        incomingSavedAt,
+        ledger.savedAt,
+        localHasData
+      );
       if (Array.isArray(incoming.processedTokenHashes)) {
-        for (const h of incoming.processedTokenHashes.slice(-MAX_PROCESSED_TOKENS)) {
-          if (typeof h === 'string' && h.length === 64) {
-            ledger.processedTokenHashes.add(h);
-          }
-        }
+        // Anti-replay é união; no teto, quem sobrevive é o lado mais
+        // novo (as chaves dele entram por último na ordem do Set).
+        const incomingHashes = incoming.processedTokenHashes
+          .slice(-MAX_PROCESSED_TOKENS)
+          .filter((h): h is string => typeof h === 'string' && h.length === 64);
+        const ordered = authoritative
+          ? [...ledger.processedTokenHashes, ...incomingHashes]
+          : [...incomingHashes, ...ledger.processedTokenHashes];
+        ledger.processedTokenHashes = new Set(
+          ordered.slice(-MAX_PROCESSED_TOKENS)
+        );
       }
       if (incoming.usedFirstPurchaseSkus && typeof incoming.usedFirstPurchaseSkus === 'object') {
         for (const [k, skus] of Object.entries(incoming.usedFirstPurchaseSkus)) {
@@ -434,17 +463,26 @@ export function registerMonetizationRoutes(
       }
       if (incoming.adCooldowns && typeof incoming.adCooldowns === 'object') {
         for (const [k, v] of Object.entries(incoming.adCooldowns)) {
-          if (!v || typeof v !== 'object' || ledger.adCooldowns.has(k)) continue;
+          if (!v || typeof v !== 'object') continue;
+          const incomingAt = Number.isFinite(Number(v.lastFreeChestAdAt))
+            ? Number(v.lastFreeChestAdAt)
+            : 0;
+          const incomingDate =
+            typeof v.lastDailyDoubleDate === 'string' ? v.lastDailyDoubleDate : '';
+          const existing = ledger.adCooldowns.get(k);
+          // Cooldown nunca volta para trás: fica o uso mais recente dos
+          // dois lados (snapshot velho não libera vídeo de novo).
           ledger.adCooldowns.set(k, {
-            lastFreeChestAdAt: Number.isFinite(Number(v.lastFreeChestAdAt))
-              ? Number(v.lastFreeChestAdAt)
-              : 0,
+            lastFreeChestAdAt: Math.max(existing?.lastFreeChestAdAt ?? 0, incomingAt),
             lastDailyDoubleDate:
-              typeof v.lastDailyDoubleDate === 'string' ? v.lastDailyDoubleDate : '',
+              (existing?.lastDailyDoubleDate ?? '') > incomingDate
+                ? (existing?.lastDailyDoubleDate ?? '')
+                : incomingDate,
           });
         }
       }
-      saveLedgerAtomic(ledgerPath, ledger);
+      ledger.savedAt = Math.max(ledger.savedAt, incomingSavedAt);
+      persistLedger(true);
     },
   };
 }
