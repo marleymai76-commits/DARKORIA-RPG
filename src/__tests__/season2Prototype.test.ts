@@ -197,6 +197,7 @@ describe('DARKORIA — Segunda Temporada: O Despertar dos Céus (Etapas 3 & 4)',
     const stubTextures: ProceduralTexturePack = {
       groundColor: dummyTex,
       groundBump: dummyTex,
+      groundNormal: dummyTex,
       groundRoughness: dummyTex,
       stoneColor: dummyTex,
       stoneBump: dummyTex,
