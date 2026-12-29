@@ -947,7 +947,8 @@ export class DarkoriaScene3D {
       this.renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(this.renderPass);
 
-      const bloomScale = this.isMobileDevice ? 0.5 : 1.0;
+      // Gama alta: bloom em resolução cheia; metade só balanced/eco.
+      const bloomScale = this.isMobileDevice && this.quality !== 'high' ? 0.5 : 1.0;
       const profile = this.cinematicProfile;
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(
