@@ -8,14 +8,24 @@ describe('apresentação do lobby (foto 2026-12-29)',()=>{
     expect(c).toContain('hidden text-[11px]');
     expect(c).toContain('truncate font-display');
   });
-  it('pílulas skin/girar em faixas próprias, sem sobrepor progresso',()=>{
+  it('skin/Ver skin no fluxo do rodapé, sem sobrepor baú/ABRIR (foto v82)',()=>{
+    const m=read('src/components/MainMenu.tsx');
     const s=read('src/components/LobbySpinArtStage.tsx');
     const css=read('src/index.css');
-    expect(s).toContain('lobby-skin-plaque');
-    expect(s).toContain('lobby-skin-open');
+    expect(m).toContain('lobby-skin-plaque');
+    expect(m).toContain('lobby-skin-open');
+    expect(m.indexOf('lobby-skin-plaque')).toBeLessThan(m.indexOf('<LobbyNextStepCard'));
+    expect(s).not.toContain('lobby-skin-plaque');
     expect(s).toContain('lobby-spin-hint');
-    expect(s).not.toContain('bottom-[17.5%]');
-    expect(css).toContain('.lobby-spin-hint { bottom: calc(30.5dvh + 50px); }');
+    expect(css).not.toContain('30.5dvh');
+    expect(css).toContain('.lobby-spin-hint { bottom: 43dvh; }');
+  });
+  it('rótulos laterais cabem no botão e título com contraste',()=>{
+    const m=read('src/components/MainMenu.tsx');
+    const css=read('src/index.css');
+    expect(css).toContain('width: 68px');
+    expect(m).toContain('text-[8.5px]');
+    expect(css).toContain('.lobby-title-plaque .darkoria-ref-logo');
   });
   it('título com placa de contraste e funções mantidas',()=>{
     const m=read('src/components/MainMenu.tsx');
