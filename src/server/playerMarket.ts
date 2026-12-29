@@ -529,17 +529,20 @@ export class PlayerMarketStore {
     };
   }
 
-  loadSnapshot(raw: unknown): void {
-    this.professions.clear();
-    this.listings.clear();
-    if (!raw || typeof raw !== 'object') return;
+  private parseSnapshot(raw: unknown): {
+    professions: Map<string, ProfessionRecord>;
+    listings: Map<string, PlayerMarketListing>;
+  } {
+    const professions = new Map<string, ProfessionRecord>();
+    const listings = new Map<string, PlayerMarketListing>();
+    if (!raw || typeof raw !== 'object') return { professions, listings };
     const data = raw as { professions?: unknown; listings?: unknown };
     if (data.professions && typeof data.professions === 'object') {
       for (const [playerId, value] of Object.entries(
         data.professions as Record<string, Record<string, unknown>>
       )) {
         if (!value || typeof value !== 'object') continue;
-        this.professions.set(playerId, {
+        professions.set(playerId, {
           playerId,
           sellerName: sanitizeSellerName(value.sellerName),
           state: normalizeProfessionState(value.state),
@@ -564,7 +567,7 @@ export class PlayerMarketStore {
           MARKET_ITEM_MAP[value.itemId] &&
           ['active', 'sold', 'cancelled', 'expired'].includes(value.status)
         ) {
-          this.listings.set(value.id, {
+          listings.set(value.id, {
             ...value,
             quantity: Math.max(1, Math.floor(Number(value.quantity) || 1)),
             unitPriceCoins: Math.max(1, Math.floor(Number(value.unitPriceCoins) || 1)),
@@ -572,6 +575,65 @@ export class PlayerMarketStore {
           });
         }
       }
+    }
+    return { professions, listings };
+  }
+
+  loadSnapshot(raw: unknown): void {
+    const parsed = this.parseSnapshot(raw);
+    this.professions.clear();
+    this.listings.clear();
+    for (const [playerId, record] of parsed.professions) {
+      this.professions.set(playerId, record);
+    }
+    for (const [id, listing] of parsed.listings) {
+      this.listings.set(id, listing);
+    }
+  }
+
+  /**
+   * Mescla de boot (A1): snapshot velho não apaga profissão/anúncio do
+   * novo, e anúncio em estado final (vendido/cancelado/expirado) nunca
+   * volta a ficar ativo por causa do outro lado.
+   */
+  mergeSnapshot(raw: unknown, incomingAuthoritative: boolean): void {
+    const parsed = this.parseSnapshot(raw);
+    for (const [playerId, incoming] of parsed.professions) {
+      const existing = this.professions.get(playerId);
+      if (!existing) {
+        this.professions.set(playerId, incoming);
+        continue;
+      }
+      const noticesById = new Map<string, SaleNotice>();
+      for (const notice of [...existing.saleNotices, ...incoming.saleNotices]) {
+        if (!noticesById.has(notice.id)) noticesById.set(notice.id, notice);
+      }
+      const base = incomingAuthoritative ? incoming : existing;
+      this.professions.set(playerId, {
+        ...base,
+        seededAt:
+          existing.seededAt > 0 && incoming.seededAt > 0
+            ? Math.min(existing.seededAt, incoming.seededAt)
+            : Math.max(existing.seededAt, incoming.seededAt),
+        saleNotices: Array.from(noticesById.values())
+          .sort((a, b) => (b.soldAt ?? 0) - (a.soldAt ?? 0))
+          .slice(0, 20),
+      });
+    }
+    for (const [id, incoming] of parsed.listings) {
+      const existing = this.listings.get(id);
+      if (!existing) {
+        this.listings.set(id, incoming);
+        continue;
+      }
+      const existingTerminal = existing.status !== 'active';
+      const incomingTerminal = incoming.status !== 'active';
+      if (existingTerminal && !incomingTerminal) continue;
+      if (incomingTerminal && !existingTerminal) {
+        this.listings.set(id, incoming);
+        continue;
+      }
+      if (incomingAuthoritative) this.listings.set(id, incoming);
     }
   }
 }

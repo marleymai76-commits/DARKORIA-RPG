@@ -33,6 +33,14 @@ import type {
   PremiumTimedOffer,
 } from '../types/game.ts';
 import { isAdminEmail } from './adminAuth.ts';
+import {
+  isIncomingAuthoritative,
+  mergeEntriesById,
+  resolveIncomingSavedAt,
+  stateFileSavedAt,
+  unionStrings,
+  type SnapshotRestoreMeta,
+} from './snapshotMerge.ts';
 
 
 export interface WalletLike {
@@ -71,6 +79,8 @@ export interface PremiumAuditEntry {
 
 interface PersistedPremiumEconomyState {
   version: 1;
+  /** Idade do estado p/ mescla de snapshot (A1); legado usa mtime. */
+  savedAt?: number;
   products: PremiumProductDefinition[];
   timedOffers: PremiumTimedOffer[];
   packs: DiamondPackConfig[];
@@ -159,7 +169,7 @@ export interface PremiumEconomyController {
   /** Estado para o snapshot autoritativo (Postgres). */
   getSnapshotState: () => unknown;
   /** Mescla o estado do snapshot sem apagar jogador/recibo/pedido local. */
-  restoreSnapshotState: (raw: unknown) => void;
+  restoreSnapshotState: (raw: unknown, meta?: SnapshotRestoreMeta) => void;
 }
 
 const MAX_LEDGER_ENTRIES = 5000;
@@ -231,6 +241,10 @@ function parsePersistedState(rawInput: unknown): PersistedPremiumEconomyState {
 
     return {
       version: 1,
+      savedAt:
+        typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && raw.savedAt > 0
+          ? raw.savedAt
+          : undefined,
       products,
       timedOffers: Array.isArray(raw.timedOffers) ? raw.timedOffers : [],
       packs:
@@ -267,7 +281,9 @@ function parsePersistedState(rawInput: unknown): PersistedPremiumEconomyState {
 function loadPersistedState(filePath: string | null): PersistedPremiumEconomyState {
   if (!filePath || !fs.existsSync(filePath)) return parsePersistedState(null);
   try {
-    return parsePersistedState(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+    const parsed = parsePersistedState(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+    parsed.savedAt = stateFileSavedAt(filePath, parsed.savedAt) || undefined;
+    return parsed;
   } catch {
     return parsePersistedState(null);
   }
@@ -297,9 +313,10 @@ export function registerPremiumEconomyRoutes(
         (process.env.NODE_ENV === 'test' ? null : resolveDefaultPersistPath());
 
   const state = loadPersistedState(persistPath);
-  const usedReceiptSet = new Set<string>(state.usedReceiptRefs);
+  let usedReceiptSet = new Set<string>(state.usedReceiptRefs);
 
-  const persist = () => {
+  const persist = (preserveSavedAt = false) => {
+    if (!preserveSavedAt) state.savedAt = Date.now();
     state.usedReceiptRefs = Array.from(usedReceiptSet).slice(-10000);
     saveStateAtomic(persistPath, state);
     deps.scheduleServerPersist?.();
@@ -1760,44 +1777,184 @@ export function registerPremiumEconomyRoutes(
       state.usedReceiptRefs = Array.from(usedReceiptSet).slice(-10000);
       return state;
     },
-    restoreSnapshotState: (raw) => {
+    restoreSnapshotState: (raw, meta) => {
       if (!raw || typeof raw !== 'object') return;
       const incoming = parsePersistedState(raw);
-      const localFresh =
-        Object.keys(state.playerStates).length === 0 &&
-        state.diamondLedger.length === 0 &&
-        state.packOrders.length === 0;
-      if (localFresh) {
-        // Host gratuito reiniciou e o JSON local sumiu: o snapshot
-        // do Postgres é a verdade, inclusive a configuração.
+      const incomingSavedAt = resolveIncomingSavedAt(raw, meta);
+      const localSavedAt = state.savedAt ?? 0;
+      const localHasData =
+        localSavedAt > 0 ||
+        Object.keys(state.playerStates).length > 0 ||
+        state.diamondLedger.length > 0 ||
+        state.packOrders.length > 0;
+      const authoritative = isIncomingAuthoritative(
+        incomingSavedAt,
+        localSavedAt,
+        localHasData
+      );
+      if (authoritative) {
+        // Configuração (produtos/ofertas/pacotes/campanha/tetos) só vem
+        // do lado mais novo: snapshot velho não reativa oferta encerrada
+        // nem desfaz teto ajustado pelo admin.
         state.products = incoming.products;
         state.timedOffers = incoming.timedOffers;
         state.packs = incoming.packs;
         state.campaign = incoming.campaign;
         state.freeConfig = incoming.freeConfig;
       }
-      for (const [playerId, ps] of Object.entries(incoming.playerStates)) {
-        if (!state.playerStates[playerId]) state.playerStates[playerId] = ps;
-      }
-      for (const ref of incoming.usedReceiptRefs) {
-        if (typeof ref === 'string') usedReceiptSet.add(ref);
-      }
-      const mergeById = <T>(local: T[], extra: T[], cap: number, keyOf: (e: T) => string): T[] => {
-        const seen = new Set(local.map(keyOf));
-        const merged = [...local];
-        for (const entry of extra) {
-          const id = keyOf(entry);
-          if (id && !seen.has(id)) {
-            merged.push(entry);
-            seen.add(id);
+
+      const normalizePlayerState = (
+        ps: PremiumPlayerState | undefined
+      ): PremiumPlayerState => {
+        const base = createDefaultPremiumPlayerState();
+        if (!ps || typeof ps !== 'object') return base;
+        return {
+          ...base,
+          ...ps,
+          equippedCosmetics: {
+            ...base.equippedCosmetics,
+            ...(ps.equippedCosmetics ?? {}),
+            heroSkins: { ...(ps.equippedCosmetics?.heroSkins ?? {}) },
+          },
+          equipmentVisualStyles: { ...(ps.equipmentVisualStyles ?? {}) },
+          loadoutPresets: Array.isArray(ps.loadoutPresets) ? ps.loadoutPresets : [],
+        };
+      };
+
+      // Conquista é união; campo mutável/consumível vem do lado mais
+      // novo; contador de teto nunca volta dentro do mesmo dia/semana.
+      const mergePlayerState = (
+        localRaw: PremiumPlayerState,
+        incomingRaw: PremiumPlayerState
+      ): PremiumPlayerState => {
+        const local = normalizePlayerState(localRaw);
+        const inc = normalizePlayerState(incomingRaw);
+        const newer = authoritative ? inc : local;
+        const older = authoritative ? local : inc;
+        const counterFor = (
+          newerValue: number,
+          newerKey: string,
+          olderValue: number,
+          olderKey: string
+        ): { value: number; key: string } => {
+          if (newerKey === olderKey) {
+            return { value: Math.max(newerValue || 0, olderValue || 0), key: newerKey };
+          }
+          return newerKey > olderKey
+            ? { value: newerValue || 0, key: newerKey }
+            : { value: olderValue || 0, key: olderKey };
+        };
+        const daily = counterFor(
+          newer.freeEarnedToday,
+          newer.freeEarnedTodayDate ?? '',
+          older.freeEarnedToday,
+          older.freeEarnedTodayDate ?? ''
+        );
+        const weekly = counterFor(
+          newer.freeEarnedWeek,
+          newer.freeEarnedWeekKey ?? '',
+          older.freeEarnedWeek,
+          older.freeEarnedWeekKey ?? ''
+        );
+        const visualStyles = { ...older.equipmentVisualStyles };
+        for (const [key, style] of Object.entries(newer.equipmentVisualStyles)) {
+          const existing = visualStyles[key];
+          if (!existing || (style?.appliedAt ?? 0) >= (existing.appliedAt ?? 0)) {
+            visualStyles[key] = style;
           }
         }
-        return merged.slice(0, cap);
+        const equipped = { ...older.equippedCosmetics, ...newer.equippedCosmetics };
+        for (const key of Object.keys(equipped) as Array<keyof typeof equipped>) {
+          if (equipped[key] === null || equipped[key] === undefined) {
+            (equipped as Record<string, unknown>)[key] = older.equippedCosmetics[key];
+          }
+        }
+        equipped.heroSkins = {
+          ...older.equippedCosmetics.heroSkins,
+          ...newer.equippedCosmetics.heroSkins,
+        };
+        return {
+          ...newer,
+          ownedProductIds: unionStrings(local.ownedProductIds, inc.ownedProductIds),
+          ownedRelicIds: unionStrings(local.ownedRelicIds, inc.ownedRelicIds),
+          claimedRelicMilestones: unionStrings(
+            local.claimedRelicMilestones,
+            inc.claimedRelicMilestones
+          ),
+          unlockedTitleIds: unionStrings(local.unlockedTitleIds, inc.unlockedTitleIds),
+          unlockedAuraIds: unionStrings(local.unlockedAuraIds, inc.unlockedAuraIds),
+          unlockedTransmogStyles: unionStrings(
+            local.unlockedTransmogStyles,
+            inc.unlockedTransmogStyles
+          ),
+          claimedFreeMilestoneIds: unionStrings(
+            local.claimedFreeMilestoneIds,
+            inc.claimedFreeMilestoneIds
+          ),
+          equipmentVisualStyles: visualStyles,
+          equippedCosmetics: equipped,
+          loadoutPresets: mergeEntriesById(local.loadoutPresets, inc.loadoutPresets, {
+            cap: MAX_LOADOUT_PRESETS,
+            keyOf: (preset) => String(preset?.id ?? ''),
+            timeOf: (preset) => preset?.updatedAt ?? 0,
+          }),
+          storageExpansionTier: Math.max(
+            local.storageExpansionTier || 0,
+            inc.storageExpansionTier || 0
+          ),
+          unlockedLoadoutPresets: Math.max(
+            local.unlockedLoadoutPresets || 0,
+            inc.unlockedLoadoutPresets || 0
+          ),
+          autoOrganizeUnlocked: Boolean(local.autoOrganizeUnlocked || inc.autoOrganizeUnlocked),
+          freeEarnedToday: daily.value,
+          freeEarnedTodayDate: daily.key,
+          freeEarnedWeek: weekly.value,
+          freeEarnedWeekKey: weekly.key,
+        };
       };
-      state.packOrders = mergeById(state.packOrders, incoming.packOrders, MAX_PACK_ORDERS, (e) => String(e?.orderId ?? ''));
-      state.diamondLedger = mergeById(state.diamondLedger, incoming.diamondLedger, MAX_LEDGER_ENTRIES, (e) => String(e?.id ?? ''));
-      state.auditLogs = mergeById(state.auditLogs, incoming.auditLogs, MAX_AUDIT_LOGS, (e) => String(e?.id ?? ''));
-      persist();
+
+      for (const [playerId, ps] of Object.entries(incoming.playerStates)) {
+        const existing = state.playerStates[playerId];
+        state.playerStates[playerId] = existing
+          ? mergePlayerState(existing, ps)
+          : normalizePlayerState(ps);
+      }
+
+      const incomingRefs = incoming.usedReceiptRefs.filter(
+        (ref): ref is string => typeof ref === 'string'
+      );
+      const orderedRefs = authoritative
+        ? [...usedReceiptSet, ...incomingRefs]
+        : [...incomingRefs, ...usedReceiptSet];
+      usedReceiptSet = new Set(orderedRefs.slice(-10000));
+
+      const orderRank = (order: DiamondPackOrderRecord): number =>
+        order?.status === 'refunded'
+          ? 3
+          : order?.status === 'declined'
+            ? 2
+            : order?.status === 'confirmed'
+              ? 1
+              : 0;
+      state.packOrders = mergeEntriesById(state.packOrders, incoming.packOrders, {
+        cap: MAX_PACK_ORDERS,
+        keyOf: (order) => String(order?.orderId ?? ''),
+        timeOf: (order) => order?.updatedAt ?? order?.createdAt ?? 0,
+        rankOf: orderRank,
+      });
+      state.diamondLedger = mergeEntriesById(state.diamondLedger, incoming.diamondLedger, {
+        cap: MAX_LEDGER_ENTRIES,
+        keyOf: (entry) => String(entry?.id ?? ''),
+        timeOf: (entry) => entry?.timestamp ?? 0,
+      });
+      state.auditLogs = mergeEntriesById(state.auditLogs, incoming.auditLogs, {
+        cap: MAX_AUDIT_LOGS,
+        keyOf: (entry) => String(entry?.id ?? ''),
+        timeOf: (entry) => entry?.timestamp ?? 0,
+      });
+      state.savedAt = Math.max(localSavedAt, incomingSavedAt) || undefined;
+      persist(true);
     },
   };
 }

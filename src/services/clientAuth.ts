@@ -10,6 +10,77 @@ export interface ServerAuthSession {
   authUid: string | null;
 }
 
+export const GUEST_CREDENTIAL_MISMATCH_EVENT = 'darkoria:guest-credential-mismatch';
+
+export const GUEST_CREDENTIAL_MISMATCH_MESSAGE =
+  'A credencial de convidado deste aparelho não confere com a registrada para esta conta. ' +
+  'Seu progresso não foi apagado. Para recuperar o acesso: vincule sua conta Google neste aparelho ' +
+  '(se este aparelho ainda tiver a credencial original) ou peça ao administrador para resetar a ' +
+  'credencial de convidado informando o seu ID de jogador. Depois do reset, entre de novo como ' +
+  'convidado neste aparelho para registrar uma credencial nova.';
+
+export interface GuestCredentialMismatch {
+  playerId: string;
+  message: string;
+  recovery: string[];
+  at: number;
+}
+
+const guestCredentialMismatches = new Map<string, GuestCredentialMismatch>();
+
+/** Último mismatch de credencial de convidado (null se a sessão abriu). */
+export function getGuestCredentialMismatch(
+  playerId: string
+): GuestCredentialMismatch | null {
+  return guestCredentialMismatches.get(playerId.trim()) ?? null;
+}
+
+/**
+ * Interpreta a recusa do servidor sem silêncio (C2): mismatch de
+ * credencial vira estado + evento para a tela mostrar a recuperação,
+ * em vez de a sessão só voltar null e o jogador ficar travado.
+ */
+export function parseGuestCredentialMismatch(
+  status: number,
+  body: unknown,
+  playerId: string,
+  now: number = Date.now()
+): GuestCredentialMismatch | null {
+  if (status !== 403 || !body || typeof body !== 'object') return null;
+  const data = body as { error?: unknown; message?: unknown; recovery?: unknown };
+  if (data.error !== 'guest_credential_mismatch') return null;
+  return {
+    playerId,
+    message:
+      typeof data.message === 'string' && data.message.trim()
+        ? data.message
+        : GUEST_CREDENTIAL_MISMATCH_MESSAGE,
+    recovery: Array.isArray(data.recovery)
+      ? data.recovery.filter((r): r is string => typeof r === 'string')
+      : ['google_link', 'admin_reset'],
+    at: now,
+  };
+}
+
+const guestCredentialMismatchNotified = new Set<string>();
+
+function recordGuestCredentialMismatch(mismatch: GuestCredentialMismatch): void {
+  guestCredentialMismatches.set(mismatch.playerId, mismatch);
+  // Avisa uma vez por jogador até a sessão abrir: as APIs tentam de novo
+  // a cada chamada e a tela de recuperação não pode reabrir em loop.
+  if (guestCredentialMismatchNotified.has(mismatch.playerId)) return;
+  guestCredentialMismatchNotified.add(mismatch.playerId);
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent(GUEST_CREDENTIAL_MISMATCH_EVENT, { detail: mismatch })
+      );
+    }
+  } catch {
+    // Sem janela (teste/SSR): o estado acima continua consultável.
+  }
+}
+
 const sessionCache = new Map<string, ServerAuthSession>();
 const inFlightRequests = new Map<string, Promise<ServerAuthSession | null>>();
 
@@ -133,14 +204,23 @@ export async function ensureServerSession(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           playerId: normalizedId,
-          ...(firebaseIdToken
-            ? { firebaseIdToken }
-            : { guestSecret: getOrCreateGuestSecret(normalizedId) ?? undefined }),
+          ...(firebaseIdToken ? { firebaseIdToken } : {}),
+          // A credencial vai junto também no vínculo Google: vincular a
+          // um convidado que já tem credencial exige provar que este
+          // aparelho é o dono dela.
+          guestSecret: getOrCreateGuestSecret(normalizedId) ?? undefined,
         }),
       });
 
       if (!res.ok) {
         sessionCache.delete(normalizedId);
+        const errorBody = await res.json().catch(() => null);
+        const mismatch = parseGuestCredentialMismatch(
+          res.status,
+          errorBody,
+          normalizedId
+        );
+        if (mismatch) recordGuestCredentialMismatch(mismatch);
         return null;
       }
 
@@ -173,6 +253,8 @@ export async function ensureServerSession(
         authUid: currentUid,
       };
 
+      guestCredentialMismatches.delete(normalizedId);
+      guestCredentialMismatchNotified.delete(normalizedId);
       sessionCache.set(normalizedId, session);
       return session;
     } catch {

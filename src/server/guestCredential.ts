@@ -77,3 +77,62 @@ export function normalizeGuestCredentialRecord(
         : 0,
   };
 }
+
+/** Mensagem única de recuperação (servidor e cliente mostram a mesma). */
+export const GUEST_CREDENTIAL_MISMATCH_MESSAGE =
+  'A credencial de convidado deste aparelho não confere com a registrada para esta conta. ' +
+  'Seu progresso não foi apagado. Para recuperar o acesso: vincule sua conta Google neste aparelho ' +
+  '(se este aparelho ainda tiver a credencial original) ou peça ao administrador para resetar a ' +
+  'credencial de convidado informando o seu ID de jogador. Depois do reset, entre de novo como ' +
+  'convidado neste aparelho para registrar uma credencial nova.';
+
+export type GuestCredentialMergeResult = Map<string, GuestCredentialRecord>;
+
+/**
+ * Mescla credenciais de um snapshot no boot (A1):
+ * - Snapshot mais novo (autoritativo): o conjunto dele manda, inclusive
+ *   a AUSÊNCIA — é assim que o reset feito pelo admin propaga e não é
+ *   ressuscitado pelo JSON local velho.
+ * - Snapshot mais velho: só preenche quem falta; nunca troca nem apaga
+ *   a credencial já conhecida (trocar aqui trancaria o dono de verdade).
+ * Snapshot sem a chave (formato antigo) não apaga nada: quem chama só
+ * invoca isto quando a chave existe.
+ */
+export function mergeGuestCredentials(
+  existing: ReadonlyMap<string, GuestCredentialRecord>,
+  incomingRaw: Record<string, unknown>,
+  incomingAuthoritative: boolean,
+  isValidPlayerId: (playerId: string) => boolean
+): GuestCredentialMergeResult {
+  const incoming = new Map<string, GuestCredentialRecord>();
+  for (const [playerId, raw] of Object.entries(incomingRaw)) {
+    if (!isValidPlayerId(playerId)) continue;
+    const rec = normalizeGuestCredentialRecord(raw);
+    if (rec) incoming.set(playerId, rec);
+  }
+  if (incomingAuthoritative) return incoming;
+  const merged = new Map(existing);
+  for (const [playerId, rec] of incoming.entries()) {
+    if (!merged.has(playerId)) merged.set(playerId, rec);
+  }
+  return merged;
+}
+
+/**
+ * Vincular Google a um playerId de convidado que já tem credencial exige
+ * apresentar a credencial certa — senão bastaria saber o playerId (que
+ * aparece no multiplayer) e logar com qualquer Google para furar a conta
+ * alheia. Quem perdeu a credencial recupera pelo reset do admin; depois
+ * do reset (sem credencial registrada) o vínculo volta a ser livre.
+ * Conta já vinculada ao mesmo Google não passa por aqui.
+ */
+export function canBindFirebaseToGuest(
+  existing: GuestCredentialRecord | undefined,
+  providedSecret: unknown
+): boolean {
+  if (!existing) return true;
+  if (!isValidGuestSecret(providedSecret)) return false;
+  const a = Buffer.from(hashGuestSecret(providedSecret), 'utf8');
+  const b = Buffer.from(existing.secretHash, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}

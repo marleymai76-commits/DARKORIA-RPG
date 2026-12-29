@@ -37,10 +37,22 @@ import { registerPremiumEconomyRoutes } from './src/server/premiumEconomyRoutes.
 import { registerSeasonalEventsRoutes } from './src/server/seasonalEventsRoutes.ts';
 import { registerReferralRoutes } from './src/server/referralRoutes.ts';
 import {
+  canBindFirebaseToGuest,
   decideGuestSession,
-  normalizeGuestCredentialRecord,
+  GUEST_CREDENTIAL_MISMATCH_MESSAGE,
+  mergeGuestCredentials,
   type GuestCredentialRecord,
 } from './src/server/guestCredential.ts';
+import {
+  ControllerSnapshotQueue,
+  mergeEntriesById,
+  mergeIdentityBinding,
+  mergeUnlockGrantLists,
+  planSnapshotApply,
+  snapshotSavedAt,
+  unionStrings,
+  type SnapshotRestoreMeta,
+} from './src/server/snapshotMerge.ts';
 import {
   PlayerMarketStore,
   publicListing,
@@ -444,7 +456,7 @@ let persistTimer: NodeJS.Timeout | null = null;
 let lastLoadedState = false;
 // Concessões de desbloqueio do admin: vivem no snapshot autoritativo
 // (Postgres), não só no JSON efêmero do host gratuito.
-let pendingUnlockGrants: unknown = null;
+let pendingUnlockGrants: unknown[] = [];
 let adminGrantsSnapshotFn: (() => unknown[]) | null = null;
 let adminGrantsRestoreFn: ((grants: unknown) => void) | null = null;
 
@@ -458,23 +470,27 @@ let adminGrantsRestoreFn: ((grants: unknown) => void) | null = null;
  */
 interface ControllerSnapshotBridge {
   get: () => unknown;
-  restore: (raw: unknown) => void;
+  restore: (raw: unknown, meta?: SnapshotRestoreMeta) => void;
 }
 const controllerSnapshotBridges = new Map<string, ControllerSnapshotBridge>();
-const pendingControllerSnapshots = new Map<string, unknown>();
+// Boot coleta JSON local E Postgres antes de os controladores existirem:
+// a fila guarda os dois lados com o savedAt de cada um e aplica do mais
+// velho para o mais novo (antes, o pendente local descartava o Postgres).
+const pendingControllerSnapshots = new ControllerSnapshotQueue();
+/** savedAt do snapshot inteiro mais novo já aplicado neste boot. */
+let appliedSnapshotSavedAt = 0;
 
 function registerControllerSnapshot(
   key: string,
   bridge: ControllerSnapshotBridge
 ): void {
   controllerSnapshotBridges.set(key, bridge);
-  if (pendingControllerSnapshots.has(key)) {
+  for (const entry of pendingControllerSnapshots.drain(key)) {
     try {
-      bridge.restore(pendingControllerSnapshots.get(key));
+      bridge.restore(entry.state, { savedAt: entry.savedAt });
     } catch (err) {
       console.error(`[snapshot] Falha ao restaurar estado ${key}:`, err);
     }
-    pendingControllerSnapshots.delete(key);
   }
 }
 
@@ -530,9 +546,9 @@ function serializeServerStateSnapshot() {
     economyLedger,
     playerMarket: playerMarketStore.serialize(),
     progressionLedger: Object.fromEntries(accountProgressionLedger.entries()),
-    unlockGrants: adminGrantsSnapshotFn ? adminGrantsSnapshotFn() : (pendingUnlockGrants ?? []),
+    unlockGrants: adminGrantsSnapshotFn ? adminGrantsSnapshotFn() : pendingUnlockGrants,
     controllerStates: Object.fromEntries([
-      ...pendingControllerSnapshots.entries(),
+      ...Object.entries(pendingControllerSnapshots.newestByKey()),
       ...Array.from(controllerSnapshotBridges.entries()).map(
         ([key, bridge]) => [key, bridge.get()] as const
       ),
@@ -576,40 +592,187 @@ function schedulePersistState(): void {
   persistTimer.unref();
 }
 
+let telemetryPersistTimer: NodeJS.Timeout | null = null;
 /**
- * Aplica um snapshot de estado autoritativo (vindo do JSON local ou do
- * Postgres) substituindo os ledgers em memória. Retorna false se o
- * snapshot for inválido.
+ * Telemetria é contagem agregada: agrupar a gravação (30s) em vez de
+ * gravar o snapshot inteiro a cada evento do funil.
+ */
+function scheduleTelemetryPersist(): void {
+  if (telemetryPersistTimer) return;
+  telemetryPersistTimer = setTimeout(() => {
+    telemetryPersistTimer = null;
+    schedulePersistState();
+  }, 30_000);
+  telemetryPersistTimer.unref();
+}
+
+/**
+ * Mescla o registro de progressão de um jogador entre dois snapshots:
+ * conquista é união/máximo (herói, nível, resgate, skin, passe nunca
+ * voltam), campo mutável (equipado, último resgate) vem do lado novo.
+ */
+function mergeProgressionRecord(
+  existing: ServerProgressionRecord,
+  incoming: ServerProgressionRecord,
+  incomingAuthoritative: boolean
+): ServerProgressionRecord {
+  const newer = incomingAuthoritative ? incoming : existing;
+  const older = incomingAuthoritative ? existing : incoming;
+  const heroLevels = { ...older.heroLevels };
+  for (const [heroId, level] of Object.entries(newer.heroLevels)) {
+    const key = heroId as HeroId;
+    heroLevels[key] = Math.max(heroLevels[key] ?? 1, Number(level) || 1);
+  }
+  const mergeClaimedMap = <T,>(
+    a: Record<string, T[]> | undefined,
+    b: Record<string, T[]> | undefined
+  ): Record<string, T[]> => {
+    const out: Record<string, T[]> = {};
+    for (const source of [a, b]) {
+      if (!source || typeof source !== 'object') continue;
+      for (const [key, values] of Object.entries(source)) {
+        if (!Array.isArray(values)) continue;
+        out[key] = Array.from(new Set([...(out[key] ?? []), ...values]));
+      }
+    }
+    return out;
+  };
+  const battlePass = {
+    ...newer.battlePass,
+    level: Math.max(existing.battlePass.level, incoming.battlePass.level),
+    xp: Math.max(existing.battlePass.xp, incoming.battlePass.xp),
+    isPremium: Boolean(existing.battlePass.isPremium || incoming.battlePass.isPremium),
+    claimedFreeLevels: Array.from(
+      new Set([
+        ...existing.battlePass.claimedFreeLevels,
+        ...incoming.battlePass.claimedFreeLevels,
+      ])
+    ).sort((a, b) => a - b),
+    claimedPremiumLevels: Array.from(
+      new Set([
+        ...existing.battlePass.claimedPremiumLevels,
+        ...incoming.battlePass.claimedPremiumLevels,
+      ])
+    ).sort((a, b) => a - b),
+    bonusLevel: Math.max(
+      existing.battlePass.bonusLevel ?? 0,
+      incoming.battlePass.bonusLevel ?? 0
+    ),
+    claimedBonusLevels: Math.max(
+      existing.battlePass.claimedBonusLevels ?? 0,
+      incoming.battlePass.claimedBonusLevels ?? 0
+    ),
+  };
+  const skins = normalizeSkinCollection(
+    {
+      ...newer.skins,
+      ownedHeroSkinIds: unionStrings(
+        existing.skins.ownedHeroSkinIds,
+        incoming.skins.ownedHeroSkinIds
+      ),
+      ownedDragonSkinIds: unionStrings(
+        existing.skins.ownedDragonSkinIds,
+        incoming.skins.ownedDragonSkinIds
+      ),
+      ownedEmoteIds: unionStrings(existing.skins.ownedEmoteIds, incoming.skins.ownedEmoteIds),
+      ownedTitleIds: unionStrings(existing.skins.ownedTitleIds, incoming.skins.ownedTitleIds),
+      contractPointsLifetime: Math.max(
+        existing.skins.contractPointsLifetime,
+        incoming.skins.contractPointsLifetime
+      ),
+    },
+    {
+      claimedFreeLevels: battlePass.claimedFreeLevels,
+      claimedPremiumLevels: battlePass.claimedPremiumLevels,
+    }
+  );
+  const loginDays = Math.max(
+    existing.loginCalendarClaimedDays,
+    incoming.loginCalendarClaimedDays
+  );
+  return {
+    ...newer,
+    unlockedHeroes: unionStrings(
+      existing.unlockedHeroes,
+      incoming.unlockedHeroes
+    ) as HeroId[],
+    heroLevels,
+    claimedDailyMissions: mergeClaimedMap(
+      existing.claimedDailyMissions,
+      incoming.claimedDailyMissions
+    ),
+    claimedWeeklyMissions: mergeClaimedMap(
+      existing.claimedWeeklyMissions,
+      incoming.claimedWeeklyMissions
+    ),
+    claimedAchievements: unionStrings(
+      existing.claimedAchievements,
+      incoming.claimedAchievements
+    ),
+    claimedDailyObjectiveMilestones: mergeClaimedMap(
+      existing.claimedDailyObjectiveMilestones,
+      incoming.claimedDailyObjectiveMilestones
+    ),
+    lastDragonChestClaimAt:
+      existing.lastDragonChestClaimAt === null
+        ? incoming.lastDragonChestClaimAt
+        : incoming.lastDragonChestClaimAt === null
+          ? existing.lastDragonChestClaimAt
+          : Math.max(existing.lastDragonChestClaimAt, incoming.lastDragonChestClaimAt),
+    loginCalendarClaimedDays: loginDays,
+    loginCalendarLastClaimDate:
+      loginDays === newer.loginCalendarClaimedDays
+        ? newer.loginCalendarLastClaimDate
+        : older.loginCalendarLastClaimDate,
+    fiveDragonsMasteryClaimed: Boolean(
+      existing.fiveDragonsMasteryClaimed || incoming.fiveDragonsMasteryClaimed
+    ),
+    battlePass,
+    skins,
+  };
+}
+
+/**
+ * Aplica um snapshot (JSON local ou Postgres) MESCLANDO por idade (A1):
+ * o snapshot mais novo (savedAt) vence por registro nos campos mutáveis,
+ * conquista é união e registro que só existe no lado velho é preservado
+ * — nada é limpo/apagado. Antes, o JSON local velho aplicado primeiro
+ * bloqueava o Postgres novo e a conquista regredia no próximo persist.
+ * Retorna false se o snapshot for inválido.
  */
 function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
   if (!raw || typeof raw !== 'object') return false;
   try {
-    accountIdentityBindings.clear();
-    accountEggLedger.clear();
-    accountIncubationLedger.clear();
-    accountDragonLedger.clear();
-    accountCampaignLedger.clear();
-    accountEconomyLedger.clear();
-    accountProgressionLedger.clear();
+    const incomingSavedAt = snapshotSavedAt(raw);
+    const authoritative =
+      planSnapshotApply(appliedSnapshotSavedAt, incomingSavedAt) === 'authoritative';
     // Idempotência nunca é apagada ao aplicar snapshot: as chaves do
     // snapshot são unidas às já conhecidas (anti-replay entre JSON/Postgres).
 
     if (raw.identityBindings && typeof raw.identityBindings === 'object') {
       for (const [k, v] of Object.entries(raw.identityBindings as Record<string, unknown>)) {
         if (typeof v === 'string' && PLAYER_ID_REGEX.test(k)) {
-          accountIdentityBindings.set(k, v);
+          accountIdentityBindings.set(
+            k,
+            mergeIdentityBinding(accountIdentityBindings.get(k), v, authoritative)
+          );
         }
       }
     }
 
-    // Credencial de convidado nunca é apagada ao aplicar snapshot:
-    // o registro já conhecido (JSON local) vence, o snapshot preenche
-    // os que faltam. Apagar aqui reabriria a conta para qualquer um.
+    // Credencial de convidado por idade: snapshot mais novo manda,
+    // inclusive na ausência (reset do admin propaga); snapshot velho só
+    // preenche quem falta e nunca troca a credencial conhecida.
     if (raw.guestCredentials && typeof raw.guestCredentials === 'object') {
-      for (const [k, v] of Object.entries(raw.guestCredentials as Record<string, unknown>)) {
-        if (!PLAYER_ID_REGEX.test(k) || accountGuestCredentials.has(k)) continue;
-        const rec = normalizeGuestCredentialRecord(v);
-        if (rec) accountGuestCredentials.set(k, rec);
+      const merged = mergeGuestCredentials(
+        accountGuestCredentials,
+        raw.guestCredentials as Record<string, unknown>,
+        authoritative,
+        (playerId) => PLAYER_ID_REGEX.test(playerId)
+      );
+      accountGuestCredentials.clear();
+      for (const [playerId, rec] of merged.entries()) {
+        accountGuestCredentials.set(playerId, rec);
       }
     }
 
@@ -622,49 +785,35 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
       }
     }
 
-    if (raw.eggLedger && typeof raw.eggLedger === 'object') {
-      for (const [pid, recMap] of Object.entries(raw.eggLedger as Record<string, unknown>)) {
+    const mergeDragonMapLedger = <T,>(
+      ledger: Map<string, Map<DragonId, T>>,
+      rawLedger: unknown
+    ): void => {
+      if (!rawLedger || typeof rawLedger !== 'object') return;
+      for (const [pid, recMap] of Object.entries(rawLedger as Record<string, unknown>)) {
         if (!recMap || typeof recMap !== 'object') continue;
-        const m = new Map<DragonId, VerifiedEggRecord>();
-        for (const [eid, rec] of Object.entries(recMap as Record<string, VerifiedEggRecord>)) {
-          if (rec && (VALID_DRAGON_IDS as readonly string[]).includes(eid)) {
-            m.set(eid as DragonId, rec);
+        const existing = ledger.get(pid);
+        const merged = new Map<DragonId, T>(existing ?? []);
+        for (const [eid, rec] of Object.entries(recMap as Record<string, T>)) {
+          if (!rec || !(VALID_DRAGON_IDS as readonly string[]).includes(eid)) continue;
+          const dragonId = eid as DragonId;
+          if (authoritative || !merged.has(dragonId)) {
+            merged.set(dragonId, rec);
           }
         }
-        accountEggLedger.set(pid, m);
+        ledger.set(pid, merged);
       }
-    }
-
-    if (raw.incubationLedger && typeof raw.incubationLedger === 'object') {
-      for (const [pid, recMap] of Object.entries(raw.incubationLedger as Record<string, unknown>)) {
-        if (!recMap || typeof recMap !== 'object') continue;
-        const m = new Map<DragonId, ServerIncubationRecord>();
-        for (const [eid, rec] of Object.entries(recMap as Record<string, ServerIncubationRecord>)) {
-          if (rec && (VALID_DRAGON_IDS as readonly string[]).includes(eid)) {
-            m.set(eid as DragonId, rec);
-          }
-        }
-        accountIncubationLedger.set(pid, m);
-      }
-    }
-
-    if (raw.dragonLedger && typeof raw.dragonLedger === 'object') {
-      for (const [pid, recMap] of Object.entries(raw.dragonLedger as Record<string, unknown>)) {
-        if (!recMap || typeof recMap !== 'object') continue;
-        const m = new Map<DragonId, ServerDragonRecord>();
-        for (const [did, rec] of Object.entries(recMap as Record<string, ServerDragonRecord>)) {
-          if (rec && (VALID_DRAGON_IDS as readonly string[]).includes(did)) {
-            m.set(did as DragonId, rec);
-          }
-        }
-        accountDragonLedger.set(pid, m);
-      }
-    }
+    };
+    mergeDragonMapLedger(accountEggLedger, raw.eggLedger);
+    mergeDragonMapLedger(accountIncubationLedger, raw.incubationLedger);
+    mergeDragonMapLedger(accountDragonLedger, raw.dragonLedger);
 
     if (raw.campaignLedger && typeof raw.campaignLedger === 'object') {
       for (const [pid, cState] of Object.entries(raw.campaignLedger as Record<string, NarrativeCampaignState>)) {
         if (cState && typeof cState === 'object') {
-          accountCampaignLedger.set(pid, cState);
+          if (authoritative || !accountCampaignLedger.has(pid)) {
+            accountCampaignLedger.set(pid, cState);
+          }
         }
       }
     }
@@ -698,7 +847,7 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
             }
           }
         }
-        accountEconomyLedger.set(pid, {
+        const incomingWallet: ServerEconomyWallet = {
           playerId: pid,
           coins: Math.max(0, Math.floor(Number(rawWallet.coins) || 0)),
           crystals: Math.max(0, Math.floor(Number(rawWallet.crystals) || 0)),
@@ -728,12 +877,42 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
             ? (rawWallet.transactions as ServerEconomyWallet['transactions'])
             : [],
           buybackMap: bbMap,
-        });
+        };
+        const existingWallet = accountEconomyLedger.get(pid);
+        if (!existingWallet) {
+          accountEconomyLedger.set(pid, incomingWallet);
+        } else {
+          // Saldo/mochila/estoque: lado mais novo. Receita desbloqueada
+          // e histórico de transações: união (conquista/registro).
+          const base = authoritative ? incomingWallet : existingWallet;
+          const other = authoritative ? existingWallet : incomingWallet;
+          accountEconomyLedger.set(pid, {
+            ...base,
+            unlockedRecipes: new Set([
+              ...existingWallet.unlockedRecipes,
+              ...incomingWallet.unlockedRecipes,
+            ]),
+            transactions: mergeEntriesById(
+              existingWallet.transactions,
+              incomingWallet.transactions,
+              {
+                cap: 60,
+                keyOf: (tx) => String(tx?.txId ?? ''),
+                timeOf: (tx) => tx?.timestamp ?? 0,
+              }
+            ),
+            buybackMap: new Map([...other.buybackMap, ...base.buybackMap]),
+            dailyRewardStreak: Math.max(
+              existingWallet.dailyRewardStreak,
+              incomingWallet.dailyRewardStreak
+            ),
+          });
+        }
       }
     }
 
     if (Array.isArray(raw.unlockGrants)) {
-      pendingUnlockGrants = raw.unlockGrants;
+      pendingUnlockGrants = mergeUnlockGrantLists(pendingUnlockGrants, raw.unlockGrants);
       adminGrantsRestoreFn?.(raw.unlockGrants);
     }
 
@@ -744,24 +923,29 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
         const bridge = controllerSnapshotBridges.get(key);
         if (bridge) {
           try {
-            bridge.restore(value);
+            bridge.restore(value, { savedAt: incomingSavedAt });
           } catch (err) {
             console.error(`[snapshot] Falha ao restaurar estado ${key}:`, err);
           }
-        } else if (!pendingControllerSnapshots.has(key)) {
-          pendingControllerSnapshots.set(key, value);
+        } else {
+          // Guarda TODOS os lados com a idade: o registro do
+          // controlador aplica do mais velho para o mais novo.
+          pendingControllerSnapshots.add(key, value, incomingSavedAt);
         }
       }
     }
 
-    // Mercado entre jogadores + profissões (snapshot antigo sem a chave
-    // simplesmente começa vazio; a semente do perfil migra na 1ª abertura).
-    playerMarketStore.loadSnapshot(raw.playerMarket);
+    // Mercado entre jogadores + profissões: mescla, nunca limpa o que
+    // o outro snapshot tinha (snapshot antigo sem a chave não apaga).
+    if (raw.playerMarket && typeof raw.playerMarket === 'object') {
+      playerMarketStore.mergeSnapshot(raw.playerMarket, authoritative);
+    }
 
     if (raw.progressionLedger && typeof raw.progressionLedger === 'object') {
       for (const [pid, rawProg] of Object.entries(raw.progressionLedger as Record<string, ServerProgressionRecord>)) {
         if (!rawProg || typeof rawProg !== 'object') continue;
-        accountProgressionLedger.set(pid, {
+        const battlePass = normalizeBattlePassState(rawProg.battlePass);
+        const incomingProg: ServerProgressionRecord = {
           playerId: pid,
           unlockedHeroes: Array.isArray(rawProg.unlockedHeroes) ? rawProg.unlockedHeroes : ['kael'],
           heroLevels: rawProg.heroLevels ?? { kael: 1, lunara: 1, morvan: 1, ryker: 1, theron: 1 },
@@ -786,14 +970,19 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
               ? rawProg.loginCalendarLastClaimDate
               : null,
           fiveDragonsMasteryClaimed: Boolean(rawProg.fiveDragonsMasteryClaimed),
-          battlePass: normalizeBattlePassState(rawProg.battlePass),
+          battlePass,
           skins: normalizeSkinCollection(rawProg.skins, {
-            claimedFreeLevels: normalizeBattlePassState(rawProg.battlePass)
-              .claimedFreeLevels,
-            claimedPremiumLevels: normalizeBattlePassState(rawProg.battlePass)
-              .claimedPremiumLevels,
+            claimedFreeLevels: battlePass.claimedFreeLevels,
+            claimedPremiumLevels: battlePass.claimedPremiumLevels,
           }),
-        });
+        };
+        const existingProg = accountProgressionLedger.get(pid);
+        accountProgressionLedger.set(
+          pid,
+          existingProg
+            ? mergeProgressionRecord(existingProg, incomingProg, authoritative)
+            : incomingProg
+        );
       }
     }
 
@@ -804,6 +993,7 @@ function applyServerStateSnapshot(raw: Record<string, unknown>): boolean {
         }
       }
     }
+    appliedSnapshotSavedAt = Math.max(appliedSnapshotSavedAt, incomingSavedAt);
     return true;
   } catch (err) {
     console.error('[server] Failed to apply persisted server state:', err);
@@ -817,6 +1007,11 @@ function loadServerStateSync(): void {
   try {
     if (!fs.existsSync(SERVER_STATE_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(SERVER_STATE_FILE, 'utf8')) as Record<string, unknown>;
+    // Snapshot legado sem savedAt: a idade é o mtime do arquivo, para a
+    // comparação com o Postgres não tratar o local como "agora".
+    if (!snapshotSavedAt(raw)) {
+      raw.savedAt = Math.floor(fs.statSync(SERVER_STATE_FILE).mtimeMs);
+    }
     applyServerStateSnapshot(raw);
   } catch (err) {
     console.error('[server] Failed to load persisted server state:', err);
@@ -1382,7 +1577,7 @@ async function startServer() {
     restore: adminController.restoreSnapshotState,
   });
   adminGrantsRestoreFn = adminController.restoreUnlockGrants;
-  if (pendingUnlockGrants) adminController.restoreUnlockGrants(pendingUnlockGrants);
+  if (pendingUnlockGrants.length > 0) adminController.restoreUnlockGrants(pendingUnlockGrants);
 
   // Hosts como o Render injetam PORT; respeitar sempre, com fallback local.
   const PORT = Number(process.env.PORT) || 3000;
@@ -1476,7 +1671,9 @@ async function startServer() {
   });
 
   app.use('/api', (req, res, next) => {
-    if (req.method !== 'GET') {
+    // Telemetria tem persistência agrupada própria (30s): não gravar o
+    // snapshot inteiro a cada evento do funil.
+    if (req.method !== 'GET' && req.path !== '/telemetry') {
       res.on('finish', () => {
         if (res.statusCode < 400) {
           schedulePersistState();
@@ -1621,6 +1818,26 @@ async function startServer() {
         res.status(403).json({ ok: false, error: 'account_ownership_mismatch' });
         return;
       }
+      // Vincular Google a convidado que já tem credencial registrada
+      // exige a credencial certa deste aparelho: sem isso, saber o
+      // playerId + qualquer Google furaria a conta alheia. Quem perdeu
+      // a credencial recupera pelo reset do administrador (abaixo).
+      if (
+        existingBinding !== fbTag &&
+        !canBindFirebaseToGuest(
+          accountGuestCredentials.get(playerId),
+          (req.body as { guestSecret?: unknown } | undefined)?.guestSecret
+        )
+      ) {
+        res.status(403).json({
+          ok: false,
+          error: 'guest_credential_mismatch',
+          message: GUEST_CREDENTIAL_MISMATCH_MESSAGE,
+          recovery: ['admin_reset'],
+          playerId,
+        });
+        return;
+      }
       accountIdentityBindings.set(playerId, fbTag);
       const sessionToken = signToken({ playerId, sessionId: fbTag, exp });
       res.json({
@@ -1647,7 +1864,20 @@ async function startServer() {
       now
     );
     if (!guestDecision.ok) {
-      res.status(guestDecision.status).json({ ok: false, error: guestDecision.error });
+      res.status(guestDecision.status).json({
+        ok: false,
+        error: guestDecision.error,
+        ...(guestDecision.error === 'guest_credential_mismatch'
+          ? {
+              message: GUEST_CREDENTIAL_MISMATCH_MESSAGE,
+              recovery: ['google_link', 'admin_reset'],
+              playerId,
+            }
+          : {
+              message:
+                'Atualize o jogo para a versão mais recente para entrar como convidado com segurança.',
+            }),
+      });
       return;
     }
     if (guestDecision.claim) {
@@ -1669,9 +1899,44 @@ async function startServer() {
     });
   });
 
+  // Recuperação C2: SOMENTE admin já autenticado (verificado no
+  // servidor) reseta a credencial de convidado de um playerId. Apaga só
+  // o hash da credencial — progresso, saldo e vínculo ficam intactos — e
+  // o próximo acesso como convidado registra uma credencial nova.
+  // Não existe caminho público de reset: saber o playerId não basta.
+  app.post('/api/admin/guest-credential/reset', async (req, res) => {
+    const admin = await adminController.getAdminIdentity(req);
+    if (!admin) {
+      res.status(403).json({ ok: false, error: 'not_admin' });
+      return;
+    }
+    const playerId = (req.body as { playerId?: unknown } | undefined)?.playerId;
+    if (!isValidPlayerId(playerId)) {
+      res.status(400).json({ ok: false, error: 'invalid_player_id' });
+      return;
+    }
+    const hadCredential = accountGuestCredentials.delete(playerId);
+    adminController.recordAudit(
+      admin,
+      'GUEST_CREDENTIAL_RESET',
+      playerId,
+      hadCredential
+        ? 'Credencial de convidado resetada pelo administrador para recuperação de acesso.'
+        : 'Reset de credencial de convidado solicitado, mas não havia credencial registrada.'
+    );
+    schedulePersistState();
+    res.json({ ok: true, playerId, reset: hadCredential });
+  });
+
   // Funil agregado da beta: só contagem por dia/evento, sem identidade,
   // sem IP guardado, sem propriedades. Leitura só para admin.
-  app.post('/api/telemetry', (req, res) => {
+  const telemetryRateLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  app.post('/api/telemetry', telemetryRateLimiter, (req, res) => {
     const event = (req.body as { event?: unknown } | undefined)?.event;
     if (typeof event !== 'string' || !TELEMETRY_EVENTS.has(event)) {
       res.status(400).json({ ok: false, error: 'invalid_event' });
@@ -1685,7 +1950,7 @@ async function startServer() {
       const oldest = Array.from(telemetryCounts.keys()).sort()[0];
       if (oldest) telemetryCounts.delete(oldest);
     }
-    schedulePersistState();
+    scheduleTelemetryPersist();
     res.status(202).json({ ok: true });
   });
 

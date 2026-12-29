@@ -151,7 +151,11 @@ import {
 } from './data/globalEventLocations';
 import { audioEngine } from './services/audio';
 import { campaignApiService } from './services/campaignApi';
-import { invalidateServerSession } from './services/clientAuth';
+import {
+  GUEST_CREDENTIAL_MISMATCH_EVENT,
+  invalidateServerSession,
+  type GuestCredentialMismatch,
+} from './services/clientAuth';
 import { syncDiamondsUI } from './services/currencySync';
 import { dragonPersistenceService } from './services/dragonPersistence';
 import { EconomyApiResult, economyApiService } from './services/economyApi';
@@ -395,6 +399,8 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setAuthReloadTick] = useState(0);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [guestCredentialMismatch, setGuestCredentialMismatch] =
+    useState<GuestCredentialMismatch | null>(null);
   const [activeGuildId, setActiveGuildId] = useState<string>('');
   const [activeGuildTag, setActiveGuildTag] = useState<string>('');
   const [activeMultiplayerMatch, setActiveMultiplayerMatch] =
@@ -507,6 +513,18 @@ export default function App() {
   useEffect(() => {
     if (firebaseUser?.uid) trackFunnelOnce('login');
   }, [firebaseUser?.uid]);
+
+  // C2: credencial de convidado que não confere mostra tela de
+  // recuperação (nunca trava em silêncio). O progresso local continua.
+  useEffect(() => {
+    const onMismatch = (event: Event) => {
+      const detail = (event as CustomEvent<GuestCredentialMismatch>).detail;
+      if (detail?.playerId) setGuestCredentialMismatch(detail);
+    };
+    window.addEventListener(GUEST_CREDENTIAL_MISMATCH_EVENT, onMismatch);
+    return () =>
+      window.removeEventListener(GUEST_CREDENTIAL_MISMATCH_EVENT, onMismatch);
+  }, []);
 
   useEffect(() => {
     firebaseUserRef.current = firebaseUser;
@@ -6227,6 +6245,48 @@ export default function App() {
 
   return (
     <>
+      {guestCredentialMismatch && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/85 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Credencial de convidado não confere"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-amber-400/60 bg-[#140f22] p-5 text-left shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+            <h2 className="font-display text-base font-bold tracking-wide text-amber-200">
+              Credencial de convidado não confere
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-200">
+              {guestCredentialMismatch.message}
+            </p>
+            <p className="mt-3 text-[11px] text-slate-400">
+              Seu ID de jogador (informe ao administrador para o reset):
+            </p>
+            <p className="mt-1 select-all break-all rounded-lg bg-black/60 px-3 py-2 font-mono text-xs text-amber-100">
+              {guestCredentialMismatch.playerId}
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGuestCredentialMismatch(null);
+                  setLoginModalOpen(true);
+                }}
+                className="min-h-[42px] rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-4 text-sm font-bold text-[#0B0812] cursor-pointer"
+              >
+                Vincular conta Google
+              </button>
+              <button
+                type="button"
+                onClick={() => setGuestCredentialMismatch(null)}
+                className="min-h-[42px] rounded-xl border border-white/15 bg-[#1d1631] px-4 text-sm font-semibold text-slate-200 cursor-pointer"
+              >
+                Entendi, vou pedir o reset ao administrador
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {adminAnnouncement && (
         <div
           className="fixed top-2 left-1/2 -translate-x-1/2 z-[100] max-w-[calc(100vw-24px)] sm:max-w-[540px] w-full px-3.5 py-2 rounded-xl border-2 border-amber-400/90 bg-gradient-to-r from-[#1a1004]/95 via-[#2e1c07]/95 to-[#1a1004]/95 text-amber-100 shadow-[0_8px_28px_rgba(245,158,11,0.35)] flex items-center justify-between gap-2"

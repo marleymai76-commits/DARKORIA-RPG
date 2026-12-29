@@ -6,6 +6,13 @@ import fs from 'fs';
 import path from 'path';
 import type { RealtimeAdminSnapshot } from '../multiplayer/realtimeServer.ts';
 import { hasAdminEmailsConfigured, isAdminEmail } from './adminAuth.ts';
+import {
+  isIncomingAuthoritative,
+  mergeEntriesById,
+  resolveIncomingSavedAt,
+  stateFileSavedAt,
+  type SnapshotRestoreMeta,
+} from './snapshotMerge.ts';
 
 
 export interface AdminAuditEntry {
@@ -49,6 +56,8 @@ interface PersistedAdminState {
   bannedPlayers: BannedPlayerRecord[];
   mutedPlayers: MutedPlayerRecord[];
   unlockGrants: UnlockGrantRecord[];
+  /** Idade do estado p/ mescla de snapshot (A1); legado usa mtime. */
+  savedAt?: number;
 }
 
 const UNLOCKABLE_HERO_IDS = ['kael', 'lunara', 'morvan', 'ryker', 'theron'];
@@ -176,19 +185,29 @@ export function createAdminController(deps: AdminRouteDeps) {
     unlockGrants: [],
   };
 
+  // Idade do estado local p/ decidir a mescla no boot (A1). Arquivo
+  // legado sem savedAt usa o mtime; sem arquivo, 0 (snapshot manda).
+  let stateSavedAt = 0;
   try {
     if (fs.existsSync(stateFilePath)) {
       const raw = JSON.parse(fs.readFileSync(stateFilePath, 'utf8')) as Partial<PersistedAdminState>;
-      if (Array.isArray(raw.auditLogs)) state.auditLogs = raw.auditLogs.slice(-MAX_AUDIT_LOGS);
+      // Auditoria é newest-first: o teto guarda os MAIS NOVOS.
+      if (Array.isArray(raw.auditLogs)) state.auditLogs = raw.auditLogs.slice(0, MAX_AUDIT_LOGS);
       if (Array.isArray(raw.bannedPlayers)) state.bannedPlayers = raw.bannedPlayers;
       if (Array.isArray(raw.mutedPlayers)) state.mutedPlayers = raw.mutedPlayers;
       if (Array.isArray(raw.unlockGrants)) state.unlockGrants = raw.unlockGrants;
+      stateSavedAt = stateFileSavedAt(stateFilePath, raw.savedAt);
+      state.savedAt = stateSavedAt || undefined;
     }
   } catch {
     // Keep clean in-memory state if file is unreadable
   }
 
-  function persistState(): void {
+  function persistState(preserveSavedAt = false): void {
+    if (!preserveSavedAt) {
+      stateSavedAt = Date.now();
+      state.savedAt = stateSavedAt;
+    }
     // O JSON local é efêmero no host gratuito: avisa o servidor para
     // gravar as concessões no snapshot do Postgres também.
     deps.onUnlockGrantsChanged?.();
@@ -320,6 +339,14 @@ export function createAdminController(deps: AdminRouteDeps) {
   async function isAdminRequest(req: Request): Promise<boolean> {
     const result = await authenticateAdmin(req);
     return result.ok;
+  }
+
+  /** Identidade do admin verificado (p/ auditoria de ação sensível). */
+  async function getAdminIdentity(
+    req: Request
+  ): Promise<{ uid: string; email: string } | null> {
+    const result = await authenticateAdmin(req);
+    return result.ok ? result.admin : null;
   }
 
   function addDirectoryToArchive(archive: Archiver, absDir: string, relBase: string): void {
@@ -735,47 +762,64 @@ export function createAdminController(deps: AdminRouteDeps) {
       auditLogs: state.auditLogs,
       bannedPlayers: state.bannedPlayers,
       mutedPlayers: state.mutedPlayers,
+      savedAt: stateSavedAt || undefined,
     };
   }
 
-  /** Mescla bans/mutes/auditoria do snapshot sem apagar os locais. */
-  function restoreSnapshotState(raw: unknown): void {
+  /**
+   * Mescla bans/mutes/auditoria por idade (A1): o lado mais novo manda
+   * em ban/mute — inclusive na AUSÊNCIA, para unban/unmute propagar e
+   * snapshot velho não ressuscitar banimento removido. Auditoria é
+   * união por id mantendo os registros mais novos dentro do teto.
+   */
+  function restoreSnapshotState(raw: unknown, meta?: SnapshotRestoreMeta): void {
     if (!raw || typeof raw !== 'object') return;
     const incoming = raw as Partial<PersistedAdminState>;
-    if (Array.isArray(incoming.bannedPlayers)) {
-      const seen = new Set(state.bannedPlayers.map((b) => b.playerId));
-      for (const b of incoming.bannedPlayers) {
-        if (b && typeof b.playerId === 'string' && !seen.has(b.playerId)) {
-          state.bannedPlayers.push(b);
+    const incomingSavedAt = resolveIncomingSavedAt(raw, meta);
+    const localHasData =
+      state.bannedPlayers.length > 0 ||
+      state.mutedPlayers.length > 0 ||
+      state.auditLogs.length > 0;
+    const authoritative = isIncomingAuthoritative(
+      incomingSavedAt,
+      stateSavedAt,
+      localHasData
+    );
+    if (authoritative) {
+      if (Array.isArray(incoming.bannedPlayers)) {
+        const seen = new Set<string>();
+        state.bannedPlayers = incoming.bannedPlayers.filter((b) => {
+          if (!b || typeof b.playerId !== 'string' || seen.has(b.playerId)) return false;
           seen.add(b.playerId);
-        }
+          return true;
+        });
       }
-    }
-    if (Array.isArray(incoming.mutedPlayers)) {
-      const seen = new Set(state.mutedPlayers.map((m) => m.playerId));
-      for (const m of incoming.mutedPlayers) {
-        if (m && typeof m.playerId === 'string' && !seen.has(m.playerId)) {
-          state.mutedPlayers.push(m);
+      if (Array.isArray(incoming.mutedPlayers)) {
+        const seen = new Set<string>();
+        state.mutedPlayers = incoming.mutedPlayers.filter((m) => {
+          if (!m || typeof m.playerId !== 'string' || seen.has(m.playerId)) return false;
           seen.add(m.playerId);
-        }
+          return true;
+        });
       }
     }
+    // Lado velho: ban/mute dele NÃO entra (poderia ressuscitar unban).
     if (Array.isArray(incoming.auditLogs)) {
-      const seen = new Set(state.auditLogs.map((a) => a.id));
-      for (const entry of incoming.auditLogs) {
-        if (entry && typeof entry.id === 'string' && !seen.has(entry.id)) {
-          state.auditLogs.push(entry);
-          seen.add(entry.id);
-        }
-      }
-      state.auditLogs = state.auditLogs.slice(-MAX_AUDIT_LOGS);
+      state.auditLogs = mergeEntriesById(state.auditLogs, incoming.auditLogs, {
+        cap: MAX_AUDIT_LOGS,
+        keyOf: (a) => (a && typeof a.id === 'string' ? a.id : ''),
+        timeOf: (a) => Date.parse(a?.timestamp ?? '') || 0,
+      });
     }
-    persistState();
+    stateSavedAt = Math.max(stateSavedAt, incomingSavedAt);
+    state.savedAt = stateSavedAt || undefined;
+    persistState(true);
   }
 
   return {
     mountRoutes,
     isAdminRequest,
+    getAdminIdentity,
     isPlayerBanned,
     isPlayerMuted,
     recordAudit,
