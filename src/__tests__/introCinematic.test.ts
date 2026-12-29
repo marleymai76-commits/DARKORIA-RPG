@@ -103,3 +103,30 @@ describe('DARKORIA abertura — dicas de movimento sem prender o jogador', () =>
     expect(introCss).not.toContain('blur(');
   });
 });
+
+
+describe('DARKORIA abertura — narração no lugar da música', () => {
+  const component = readFileSync(
+    path.resolve('src/components/IntroCinematic.tsx'),
+    'utf8'
+  );
+
+  it('não toca trilha procedural durante a abertura', () => {
+    expect(component).toContain('audioEngine.setBgmTrack(null)');
+    expect(component).not.toContain('setBgmTrack(scene.track)');
+    expect(component).not.toContain('playAmbientDragonEcho');
+  });
+
+  it('narra a legenda da cena e para ao pular/sair', () => {
+    expect(component).toContain('readAloud(');
+    expect(component).toContain('scene.caption');
+    expect(component).toContain('stopReadingAloud()');
+    expect(component).toContain("aria-label={narrationOn ? 'Desligar narração' : 'Ligar narração'}");
+  });
+
+  it('movimento em camadas sem vídeo pesado nem bloqueio de toque', () => {
+    expect(component).toContain('darkoria-intro-fog pointer-events-none');
+    expect(component).toContain('darkoria-intro-light pointer-events-none');
+    expect(component).not.toContain('<video');
+  });
+});

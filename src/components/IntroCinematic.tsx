@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Play, SkipForward } from 'lucide-react';
+import { ChevronRight, Play, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import {
   INTRO_SCENES,
   INTRO_TOTAL_DURATION_MS,
@@ -7,6 +7,7 @@ import {
   type IntroCameraMove,
 } from '../data/introCinematic';
 import { audioEngine } from '../services/audio';
+import { readAloud, readAloudSupported, stopReadingAloud } from '../services/freeVoice';
 import { isEcoPerformanceMode } from '../game/three/webglCapability';
 
 interface IntroCinematicProps {
@@ -30,7 +31,11 @@ const CAMERA_ANIMATION: Record<IntroCameraMove, string> = {
 export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps) {
   const [sceneIndex, setSceneIndex] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [narrationOn, setNarrationOn] = useState(true);
   const closedRef = useRef(false);
+  const sceneStartedAtRef = useRef(0);
+  const narrationDoneRef = useRef(true);
+  const advanceTimerRef = useRef<number | null>(null);
   const eco = isEcoPerformanceMode(performanceMode as never);
   const scene = INTRO_SCENES[sceneIndex];
   const isFinale = scene.kind === 'finale';
@@ -38,11 +43,13 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
   const finish = useCallback(() => {
     if (closedRef.current) return;
     closedRef.current = true;
+    stopReadingAloud();
     audioEngine.setBgmTrack('menu');
     onClose();
   }, [onClose]);
 
   const next = useCallback(() => {
+    stopReadingAloud();
     audioEngine.playUiClick();
     if (sceneIndex >= INTRO_SCENES.length - 1) {
       finish();
@@ -51,37 +58,64 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
     }
   }, [finish, sceneIndex]);
 
-  // Avanço automático das cenas + barra de progresso.
+  // Narração conduz a cena: sem música procedural (o dono achou esquisita).
+  // A cena avança quando a voz termina E o tempo mínimo passou; teto de
+  // segurança para a voz nunca prender o jogador. Sem voz, só a legenda.
   useEffect(() => {
-    const startedAt = performance.now();
+    sceneStartedAtRef.current = performance.now();
+    narrationDoneRef.current = true;
     const baseElapsed = INTRO_SCENES.slice(0, sceneIndex).reduce(
       (sum, item) => sum + item.durationMs,
       0
     );
     setElapsedMs(baseElapsed);
     const tick = window.setInterval(() => {
-      setElapsedMs(baseElapsed + (performance.now() - startedAt));
+      setElapsedMs(baseElapsed + (performance.now() - sceneStartedAtRef.current));
     }, 120);
-    const advance = window.setTimeout(() => {
-      if (sceneIndex >= INTRO_SCENES.length - 1) {
-        finish();
-      } else {
-        setSceneIndex((index) => index + 1);
-      }
-    }, scene.durationMs);
+
+    const advance = () => {
+      if (closedRef.current) return;
+      if (sceneIndex >= INTRO_SCENES.length - 1) finish();
+      else setSceneIndex((index) => index + 1);
+    };
+    const scheduleAdvance = () => {
+      const waited = performance.now() - sceneStartedAtRef.current;
+      const remaining = Math.max(0, scene.durationMs - waited);
+      if (advanceTimerRef.current) window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = window.setTimeout(advance, remaining);
+    };
+
+    audioEngine.unlockAudio();
+    audioEngine.setBgmTrack(null);
+    let spoken = false;
+    if (narrationOn && readAloudSupported()) {
+      narrationDoneRef.current = false;
+      spoken = readAloud(
+        scene.caption,
+        () => {
+          narrationDoneRef.current = true;
+          scheduleAdvance();
+        },
+        { rate: 0.92, pitch: 0.82 }
+      );
+      if (!spoken) narrationDoneRef.current = true;
+    }
+    if (!spoken) scheduleAdvance();
+    // Teto: mesmo se a voz travar, a cena anda.
+    const cap = window.setTimeout(advance, scene.durationMs + 4500);
+
+    const onVisibility = () => {
+      if (document.hidden) stopReadingAloud();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearInterval(tick);
-      window.clearTimeout(advance);
+      window.clearTimeout(cap);
+      if (advanceTimerRef.current) window.clearTimeout(advanceTimerRef.current);
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopReadingAloud();
     };
-  }, [finish, scene.durationMs, sceneIndex]);
-
-  // Trilha procedural por cena (menu → chefe na ameaça → menu no final).
-  useEffect(() => {
-    audioEngine.unlockAudio();
-    audioEngine.setBgmTrack(scene.track);
-    if (scene.id === 'dragoes') audioEngine.playAmbientDragonEcho();
-    if (scene.kind === 'finale') audioEngine.playEpicStart();
-  }, [scene.id, scene.kind, scene.track]);
+  }, [finish, narrationOn, scene.caption, scene.durationMs, sceneIndex]);
 
   // Pré-carga preguiçosa das artes seguintes, sem travar a entrada.
   useEffect(() => {
@@ -161,7 +195,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
                 style={{
                   animation: eco
                     ? undefined
-                    : `darkoria-intro-fade-in 0.9s ease-out ${index * 0.45}s both`,
+                    : `darkoria-intro-fade-in 0.9s ease-out ${index * 0.45}s both, darkoria-intro-panel-drift ${scene.durationMs}ms ease-in-out ${index * 0.3}s both`,
                 }}
               >
                 <img
@@ -194,6 +228,14 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
             : 'bg-[radial-gradient(ellipse_at_center,transparent_52%,rgba(0,0,0,0.55)_100%)]'
         }`}
       />
+      {/* Névoa e feixe de luz em camadas: movimento real sobre a arte,
+          sem arquivo de vídeo pesado e sem bloquear o toque. */}
+      {!eco && (
+        <>
+          <div aria-hidden="true" className="darkoria-intro-fog pointer-events-none absolute inset-x-[-20%] bottom-[-10%] h-1/2" />
+          <div aria-hidden="true" className="darkoria-intro-light pointer-events-none absolute inset-0" />
+        </>
+      )}
       {/* Grain leve de filme, só na abertura e fora do preset eco.
           Sem toque e abaixo dos botões: nunca prende o jogador. */}
       {performanceMode === 'high' && (
@@ -264,6 +306,19 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       </div>
 
       {/* Controles: pular sempre visível, avançar cena, progresso */}
+      <button
+        type="button"
+        onClick={() => {
+          if (narrationOn) stopReadingAloud();
+          setNarrationOn((value) => !value);
+        }}
+        className="absolute left-4 top-4 z-10 flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-black/65 px-4 text-sm font-bold text-white cursor-pointer"
+        aria-label={narrationOn ? 'Desligar narração' : 'Ligar narração'}
+        aria-pressed={narrationOn}
+      >
+        {narrationOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+        Narração
+      </button>
       <button
         type="button"
         onClick={finish}
