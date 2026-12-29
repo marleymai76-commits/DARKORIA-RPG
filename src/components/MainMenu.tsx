@@ -80,6 +80,8 @@ import { InvitePanel } from './InvitePanel';
 import { LobbySpinArtStage } from './LobbySpinArtStage';
 import { LobbySkinShowcase } from './LobbySkinShowcase';
 import { LOBBY_ART_URLS } from './HomeLobbyArt';
+import { LobbyNextStepCard } from './LobbyNextStepCard';
+import type { ExplorationDestination } from '../data/explorationJournal';
 
 
 // O fundo do lobby é a arte pintada do herói selecionado
@@ -115,6 +117,8 @@ interface MainMenuProps {
   onGrantReward?: (coins: number, crystals: number) => void;
   /** Abre direto na aba Ranking Global (botão Ranking do lobby). */
   onOpenRanking?: () => void;
+  /** Guia Visível: portal direto do cartão do próximo passo. */
+  onOpenExplorationPortal?: (destination: ExplorationDestination) => void;
 }
 
 interface NotificationEntry {
@@ -146,6 +150,7 @@ export function MainMenu({
   onOpenAdmin,
   onGrantReward,
   onOpenRanking,
+  onOpenExplorationPortal,
 }: MainMenuProps) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
@@ -1427,6 +1432,15 @@ export function MainMenu({
       {/* BOTTOM REGION: Clear Mode Banners + INVENTÁRIO/EQUIP./BUILDS + Gold JOGAR CTA */}
       <footer className="relative z-30 w-full min-w-0 pointer-events-none bg-gradient-to-t from-[#06070C]/74 via-[#080A12]/38 to-transparent">
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
+          {/* Guia Visível: próximo passo sempre na tela, sem abrir menu.
+              Fica acima da faixa de progresso e do JOGAR, nos dois sentidos. */}
+          <div className="mx-auto w-full max-w-xl px-2 sm:px-0 pb-1.5">
+            <LobbyNextStepCard
+              profile={profile}
+              onNavigate={(screen) => onNavigate(screen)}
+              onOpenExplorationPortal={onOpenExplorationPortal}
+            />
+          </div>
           {/* Faixa de progresso (jornada do dragão, objetivo do dia e
               exploração): uma linha só, acima dos botões de jogar, para
               nunca cobrir o rosto do herói nem o dragão no centro. */}

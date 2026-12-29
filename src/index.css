@@ -1316,3 +1316,25 @@
       radial-gradient(ellipse at center, transparent 48%, rgba(5,4,10,0.55) 100%);
   }
 }
+
+/* Guia Visível: cartão do próximo passo no lobby. Pulso só no botão de
+   ação e no ponto de prêmio; movimento reduzido desliga tudo. */
+@keyframes lobby-next-step-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55), 0 8px 20px rgba(0,0,0,0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0), 0 8px 20px rgba(0,0,0,0.45); }
+}
+.lobby-next-step-cta { animation: lobby-next-step-pulse 1.8s ease-in-out infinite; }
+@keyframes lobby-next-step-dot-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.35); }
+}
+.lobby-next-step-dot { animation: lobby-next-step-dot-pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .lobby-next-step-cta, .lobby-next-step-dot { animation: none; }
+}
+/* Celular deitado: cartão compacto, título e botão sempre visíveis. */
+@media (max-height: 500px) {
+  .lobby-next-step > div { padding: 6px 8px; }
+  .lobby-next-step p.line-clamp-2 { display: none; }
+  .lobby-next-step-cta { min-height: 40px; }
+}
