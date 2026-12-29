@@ -7,6 +7,7 @@ import {
   normalizeAnglePosition,
   type LobbyArtAngleKey,
 } from './lobbySpinGesture';
+import { isEcoPerformanceMode } from '../game/three/webglCapability';
 
 /**
  * Arte pintada do lobby, uma cena por herói.
@@ -147,6 +148,8 @@ export function getNextLobbyArtHeroId(heroId: HeroId): HeroId {
 export function resolveLobbyEmberCount(
   performanceMode: GameSettings['performanceMode']
 ): number {
+  // 'auto' em celular fraco resolve para eco: sem brasas (auditoria beta).
+  if (isEcoPerformanceMode(performanceMode)) return 0;
   switch (performanceMode) {
     case 'mobile_eco':
       return 0;
@@ -453,7 +456,7 @@ export function HomeLobbyArt({
   // o idle. Respeita economia de dados e o preset eco.
   useEffect(() => {
     if (!currentLoaded || typeof window === 'undefined') return;
-    if (performanceMode === 'mobile_eco' && !preloadAngles) return;
+    if (isEcoPerformanceMode(performanceMode) && !preloadAngles) return;
     const saveData = (
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection?.saveData;

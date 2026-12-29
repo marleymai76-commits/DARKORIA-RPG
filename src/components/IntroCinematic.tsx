@@ -7,6 +7,7 @@ import {
   type IntroCameraMove,
 } from '../data/introCinematic';
 import { audioEngine } from '../services/audio';
+import { isEcoPerformanceMode } from '../game/three/webglCapability';
 
 interface IntroCinematicProps {
   /** Preset gráfico do perfil: 'mobile_eco' reduz efeitos (sem brasas/câmera). */
@@ -30,7 +31,7 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
   const [sceneIndex, setSceneIndex] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
   const closedRef = useRef(false);
-  const eco = performanceMode === 'mobile_eco';
+  const eco = isEcoPerformanceMode(performanceMode as never);
   const scene = INTRO_SCENES[sceneIndex];
   const isFinale = scene.kind === 'finale';
 

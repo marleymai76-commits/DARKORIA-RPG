@@ -85,6 +85,8 @@ export interface DatabasePersistenceStatus {
   configured: boolean;
   migrated: boolean;
   migrationError: string | null;
+  /** Erro ao LER o snapshot no boot: gravar por cima apagaria conquistas. */
+  loadError: string | null;
   lastSavedAt: number | null;
   lastSaveError: string | null;
   revision: number | null;
@@ -94,6 +96,7 @@ const status: DatabasePersistenceStatus = {
   configured: false,
   migrated: false,
   migrationError: null,
+  loadError: null,
   lastSavedAt: null,
   lastSaveError: null,
   revision: null,
@@ -194,29 +197,50 @@ export async function runDatabaseMigrations(): Promise<DatabasePersistenceStatus
   return getDatabasePersistenceStatus();
 }
 
+export type LoadAuthoritativeStateResult =
+  | { kind: 'loaded'; state: Record<string, unknown> }
+  | { kind: 'empty' }
+  | { kind: 'error'; message: string };
+
 /**
- * Lê o snapshot autoritativo do Postgres. Retorna `null` quando não há banco,
- * não há snapshot ainda (primeiro boot com banco) ou a leitura falha.
+ * Lê o snapshot autoritativo distinguindo banco VAZIO de ERRO de leitura
+ * (auditoria beta 2026-12-29, crítico C1): tratar erro como vazio fazia o
+ * boot gravar o estado local (efêmero) por cima do Postgres e apagar
+ * saldos/dragões/campanha de todo mundo. Em erro: nada é gravado no banco
+ * (scheduleAuthoritativeStateSave fica bloqueado) e o /healthz responde 503.
  */
-export async function loadAuthoritativeState(): Promise<Record<string, unknown> | null> {
-  if (!isPostgresConfigured() || !status.migrated) return null;
+export async function loadAuthoritativeStateResult(): Promise<LoadAuthoritativeStateResult> {
+  if (!isPostgresConfigured() || !status.migrated) return { kind: 'empty' };
   const pool = getPostgresPool();
-  if (!pool) return null;
+  if (!pool) {
+    status.loadError = 'pool_unavailable';
+    return { kind: 'error', message: 'pool_unavailable' };
+  }
   try {
     const result = await pool.query<{ state: unknown; revision: string }>(
       `SELECT state, revision FROM darkoria_state_snapshot WHERE id = 'main'`
     );
     const row = result.rows[0];
-    if (!row || !row.state || typeof row.state !== 'object') return null;
+    status.loadError = null;
+    if (!row) return { kind: 'empty' };
+    if (!row.state || typeof row.state !== 'object') {
+      status.loadError = 'snapshot_invalido';
+      return { kind: 'error', message: 'snapshot_invalido' };
+    }
     status.revision = Number(row.revision) || null;
-    return row.state as Record<string, unknown>;
+    return { kind: 'loaded', state: row.state as Record<string, unknown> };
   } catch (err) {
-    console.error(
-      '[postgres] Falha ao ler snapshot; seguindo no fallback JSON:',
-      err instanceof Error ? err.message : err
-    );
-    return null;
+    const message = err instanceof Error ? err.message : 'load_failed';
+    status.loadError = message;
+    console.error('[postgres] Falha ao ler snapshot; NÃO gravar por cima:', message);
+    return { kind: 'error', message };
   }
+}
+
+/** Compatibilidade: estado ou null (vazio/erro). Prefira o Result no boot. */
+export async function loadAuthoritativeState(): Promise<Record<string, unknown> | null> {
+  const result = await loadAuthoritativeStateResult();
+  return result.kind === 'loaded' ? result.state : null;
 }
 
 async function saveSnapshotNow(snapshot: Record<string, unknown>): Promise<void> {
@@ -306,7 +330,8 @@ let pendingSnapshot: Record<string, unknown> | null = null;
  * em seguida. Sem banco/migração, é no-op. Nunca lança.
  */
 export function scheduleAuthoritativeStateSave(snapshot: Record<string, unknown>): void {
-  if (!isPostgresConfigured() || !status.migrated) return;
+  // Boot com erro de leitura: gravar apagaria o estado real do banco (C1).
+  if (!isPostgresConfigured() || !status.migrated || status.loadError) return;
   pendingSnapshot = snapshot;
   if (saveInFlight) return;
 

@@ -66,7 +66,9 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     expect(resolveLobbyEmberCount('balanced')).toBeLessThan(
       resolveLobbyEmberCount('high')
     );
-    expect(resolveLobbyEmberCount('auto')).toBeGreaterThanOrEqual(10); // brasas visíveis no lobby (2026-12-28)
+    // 'auto' resolve pelo aparelho: celular fraco (eco) = 0 brasas;
+    // aparelho forte mantém brasas visíveis no lobby (auditoria beta 2026-12-29).
+    expect([0, 10, 14, 18]).toContain(resolveLobbyEmberCount('auto'));
   });
 
   it('12 ângulos do giro 360° seguem lobby_<heroi>_<sufixo>.webp', () => {
@@ -185,7 +187,7 @@ describe('DARKORIA — arte pintada do lobby por herói', () => {
     // Service worker: cache novo (apaga o envenenado) e imagem só com
     // Content-Type de imagem.
     const swSrc = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
-    expect(swSrc).toContain("darkoria-v2");
+    expect(swSrc).toContain("darkoria-v3"); // v3: teto de cache (auditoria beta)
     expect(swSrc).toContain('looksLikeImage');
   });
 });
