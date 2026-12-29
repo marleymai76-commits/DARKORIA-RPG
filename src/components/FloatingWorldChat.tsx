@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
-import { MessageSquare, Send, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { MessageSquare, Mic, Send, Square, X } from 'lucide-react';
+import {
+  appendDictation,
+  dictationSupported,
+  startDictation,
+  type DictationSession,
+} from '../services/freeVoice';
 import { WorldChatMessage } from '../services/multiplayer';
 
 interface FloatingWorldChatProps {
@@ -20,6 +26,39 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<'local' | 'global' | 'guild'>('local');
   const [draft, setDraft] = useState('');
+  const [listening, setListening] = useState(false);
+  const [dictationNote, setDictationNote] = useState<string | null>(null);
+  const dictationRef = useRef<DictationSession | null>(null);
+  const canDictate = dictationSupported();
+
+  useEffect(
+    () => () => {
+      dictationRef.current?.stop();
+    },
+    []
+  );
+
+  const toggleDictation = () => {
+    if (listening) {
+      dictationRef.current?.stop();
+      return;
+    }
+    setDictationNote('Ouvindo… fale e confira o texto antes de enviar.');
+    const session = startDictation({
+      onText: (text) => setDraft((prev) => appendDictation(prev, text)),
+      onEnd: () => {
+        setListening(false);
+        dictationRef.current = null;
+      },
+      onError: (message) => setDictationNote(message),
+    });
+    if (session) {
+      dictationRef.current = session;
+      setListening(true);
+    } else {
+      setDictationNote('Ditado não disponível neste navegador. Você pode digitar.');
+    }
+  };
 
   const messages = tab === 'local' ? localChat : tab === 'guild' ? guildChat : globalChat;
 
@@ -103,6 +142,12 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
         )}
       </div>
 
+      {dictationNote && (
+        <div className="shrink-0 px-2 py-1 text-[10px] leading-snug text-amber-200 bg-[#171321] border-t border-zinc-800">
+          {dictationNote}
+        </div>
+      )}
+
       {/* Input */}
       <form onSubmit={handleSubmit} className="shrink-0 flex items-center gap-1 p-1.5 border-t border-zinc-800 bg-[#111420]">
         <input
@@ -113,12 +158,28 @@ export const FloatingWorldChat: React.FC<FloatingWorldChatProps> = ({
           placeholder="Enviar mensagem..."
           className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
         />
+        {canDictate && (
+          <button
+            type="button"
+            onClick={toggleDictation}
+            aria-pressed={listening}
+            className={`min-w-11 min-h-11 rounded flex items-center justify-center cursor-pointer ${
+              listening
+                ? 'bg-red-600 text-white'
+                : 'bg-zinc-800 border border-zinc-700 text-amber-200'
+            }`}
+            aria-label={listening ? 'Parar ditado' : 'Ditar mensagem por voz'}
+            title={listening ? 'Parar' : 'Falar para escrever'}
+          >
+            {listening ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+        )}
         <button
           type="submit"
-          className="p-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white cursor-pointer"
+          className="min-w-11 min-h-11 rounded bg-amber-600 hover:bg-amber-500 text-white cursor-pointer flex items-center justify-center"
           aria-label="Enviar"
         >
-          <Send className="w-3 h-3" />
+          <Send className="w-4 h-4" />
         </button>
       </form>
     </div>
