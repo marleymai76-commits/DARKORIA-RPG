@@ -17,7 +17,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { CAMPAIGN_STAGE_MAP } from '../data/campaign';
-import { recordKnownNpc } from '../data/explorationJournal';
+import { buildDailyExplorationGuide, recordKnownNpc } from '../data/explorationJournal';
+import { buildGuideArrow } from '../data/nextStepGuide';
 import { DRAGON_EGG_MAP, DRAGON_SKILLS_MAP } from '../data/dragons';
 import { HERO_MAP } from '../data/heroes';
 import { DRAGON_SKIN_MAP, getEquippedHeroSkin, skinCollectionOf } from '../data/skins';
@@ -27,6 +28,7 @@ import {
   PORTAL_COOLDOWN_HOURS,
   formatPortalCountdown,
   portalReigniteAt,
+  getLocalDateKey,
 } from '../data/strategyPhaseOne';
 import { getDefaultWorldCoords, getWorldCoordsKey, getWorldTileByCoords, getWorldTileById } from '../data/worldMap';
 import {
@@ -205,6 +207,12 @@ export function GameplayScreen({
   );
   const { activeEvents: activeSeasonalEvents, serverNowMs: seasonalServerNowMs } =
     useGlobalSeasonalEvents(profile.playerId);
+  // Guia Visível: destino do dia calculado 1x por perfil/dia (celular fraco).
+  const dailyGuide = useMemo(
+    () => buildDailyExplorationGuide(profile, getLocalDateKey()),
+    [profile]
+  );
+  const dailyGuideDestination = dailyGuide?.destination ?? null;
   const regionalEventGuidance = useMemo(() => {
     if (!openWorldTile) return [];
     return getRegionalEventGuidance(
@@ -2387,6 +2395,12 @@ export function GameplayScreen({
             {/* Open World 7x7: Stacked Pistas, Biome Hazard (e.g. Fissuras de Magma), Dynamic Event (e.g. Fenda Arcana) & Blessing */}
             {openWorldTile && (
               <OpenWorldTrackerHUD
+                dailyGuideArrow={(() => {
+                  const arrow = buildGuideArrow(openWorldTile.coords, dailyGuideDestination);
+                  // Concluído hoje e fora do destino: chip some, sem poluir.
+                  if (dailyGuide?.completedToday && arrow && !arrow.arrived) return null;
+                  return arrow;
+                })()}
                 trackedObjective={getActiveTrackedObjective(profile, openWorldTile.coords)}
                 biomeHazard={getSectorBiomeHazard(openWorldTile)}
                 activeEvent={sectorEvent}
@@ -3462,6 +3476,12 @@ export function GameplayScreen({
             season2State={profile.season2}
             narrativeCampaign={profile.campaign.narrative}
             currentTileId={openWorldTile?.id ?? null}
+            dailyGuideCoordsKey={
+              dailyGuideDestination?.continent === 'classic' && dailyGuideDestination.coords
+                ? getWorldCoordsKey(dailyGuideDestination.coords)
+                : null
+            }
+            dailyGuidePlaceName={dailyGuideDestination?.placeName ?? null}
             isAdmin={isAdmin}
             onTeleportZaap={(tile) => {
               const target =

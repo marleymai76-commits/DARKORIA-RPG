@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import type { JournalTab } from './components/AdventureJournalScreen';
-import type { ExplorationDestination } from './data/explorationJournal';
+import { buildDailyExplorationGuide, type ExplorationDestination } from './data/explorationJournal';
 import type { DiamondMarketSectionTab } from './components/DiamondMarketModal';
 import { GlobalActiveEventsIndicator } from './components/GlobalActiveEventsIndicator';
 import { GlobalWorldEventAlert } from './components/GlobalWorldEventAlert';
@@ -1410,6 +1410,26 @@ export default function App() {
     }
     if (!destination.coords) return;
     handleStartOpenWorld('darkoria_classic', undefined, destination.coords);
+  };
+
+  // Portal do Guia Visível (lobby): recalcula o destino do dia do perfil
+  // mais recente e só viaja se for exatamente ele e ainda não visitado.
+  // Anti-farm não depende só do botão: destino trocado/concluído é recusado.
+  const handleDailyGuidePortal = (destination: ExplorationDestination) => {
+    const guide = buildDailyExplorationGuide(
+      latestProfileRef.current,
+      getLocalDateKey()
+    );
+    if (!guide || guide.completedToday) return;
+    const today = guide.destination;
+    const samePlace =
+      today.continent === destination.continent &&
+      today.placeName === destination.placeName &&
+      today.coords?.x === destination.coords?.x &&
+      today.coords?.y === destination.coords?.y &&
+      today.territoryNumber === destination.territoryNumber;
+    if (!samePlace) return;
+    handleExplorationPortal(today);
   };
 
   const triggerMapTransitionOverlay = (tile: WorldMapTile) => {
@@ -6248,6 +6268,7 @@ export default function App() {
             setScreen(nextScreen);
           }}
           onStartHunt={startNewHunt}
+          onOpenExplorationPortal={handleDailyGuidePortal}
           onStartOpenWorld={handleStartOpenWorld}
           onStartFinalChallenge={handleStartFinalChallenge}
           onOpenSettings={() => setSettingsOpen(true)}

@@ -63,6 +63,9 @@ interface WorldMapModalProps {
   narrativeCampaign?: NarrativeCampaignState | null;
   currentTileId?: string | null;
   isAdmin?: boolean;
+  /** Guia Visível: chave "x,y" do lugar novo do dia (marcador pulsante). */
+  dailyGuideCoordsKey?: string | null;
+  dailyGuidePlaceName?: string | null;
 }
 
 const GRID_ROWS = (() => {
@@ -95,6 +98,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   narrativeCampaign,
   currentTileId,
   isAdmin = false,
+  dailyGuideCoordsKey,
+  dailyGuidePlaceName,
 }) => {
   const s2Access = useMemo(
     () =>
@@ -406,6 +411,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                       const isCurrent =
                         isOpenWorld && !currentTileId?.startsWith('s2_') && key === currentKey;
                       const isSelected = key === selectedTileKey;
+                      const isDailyGuide = Boolean(dailyGuideCoordsKey) && key === dailyGuideCoordsKey;
                       const hasUnlockedZaap = tile.hasZaap && zaapSet.has(key);
                       const biome = WORLD_BIOME_META[tile.biome];
                       const sectorQuests = getQuestsInSector(tile.coords);
@@ -418,7 +424,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                           onClick={() => setSelectedKey(key)}
                           title={`${tile.name} (${biome.shortLabel} · Nv.${tile.levelRange[0]}-${tile.levelRange[1]})${sectorQuests.length ? ' · Missão/Pista' : ''}${cluster ? ` · Evento: ${cluster.events.map((e) => e.name).join(', ')}` : ''}`}
                           className={`relative min-h-[42px] sm:min-h-[54px] p-0.5 sm:p-1 rounded-md border text-left flex flex-col justify-between transition cursor-pointer ${
-                            isSelected
+                            isDailyGuide
+                              ? 'ring-2 ring-amber-300 border-amber-200 z-10 animate-pulse'
+                              : isSelected
                               ? 'ring-2 ring-amber-400 border-amber-300 z-10'
                               : isCurrent
                                 ? 'border-sky-400'
@@ -435,8 +443,15 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                           }}
                         >
                           <div className="flex items-center justify-between gap-0.5 w-full">
-                            <span className="text-[9px] sm:text-[10px] font-mono font-bold text-zinc-300/95">
-                              [{x},{y}]
+                            <span className="flex items-center gap-1">
+                              <span className="text-[9px] sm:text-[10px] font-mono font-bold text-zinc-300/95">
+                                [{x},{y}]
+                              </span>
+                              {isDailyGuide && (
+                                <span className="rounded bg-amber-400 px-1 text-[8px] font-extrabold text-[#1c1003] leading-tight">
+                                  HOJE
+                                </span>
+                              )}
                             </span>
                             <div className="flex items-center gap-0.5">
                               {cluster && (
@@ -494,6 +509,11 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3 h-3 text-amber-300" /> Você
                 </span>
+                {dailyGuidePlaceName && (
+                  <span className="inline-flex items-center gap-1 text-amber-200 font-bold">
+                    <Compass className="w-3 h-3" /> Hoje: {dailyGuidePlaceName}
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1">
                   <Shield className="w-3 h-3 text-amber-300" /> Zona Segura
                 </span>

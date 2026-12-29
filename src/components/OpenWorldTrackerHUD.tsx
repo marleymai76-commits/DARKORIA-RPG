@@ -15,6 +15,7 @@ import type {
   TrackedObjectiveInfo,
 } from '../data/worldQuestsAndEvents';
 import type { ActiveBlessingBuff } from '../types/game';
+import type { GuideArrow } from '../data/nextStepGuide';
 
 const HUD_CARD_AUTO_HIDE_MS = 8000;
 const HUD_CARD_FADE_MS = 250;
@@ -89,6 +90,8 @@ interface OpenWorldTrackerHUDProps {
   activeBlessing?: ActiveBlessingBuff | null;
   blizzardImmune?: boolean;
   isInCombat?: boolean;
+  /** Guia Visível: seta para o lugar novo do dia (sempre visível no mundo). */
+  dailyGuideArrow?: GuideArrow | null;
   onOpenQuestAction?: () => void;
   onInteractEvent?: () => void;
   onOpenWorldMap?: () => void;
@@ -102,6 +105,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
   activeBlessing,
   blizzardImmune,
   isInCombat = false,
+  dailyGuideArrow,
   onOpenQuestAction,
   onInteractEvent,
   onOpenWorldMap,
@@ -135,7 +139,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
   const showEvent = Boolean(activeEvent && eventCardId && !dismissedIds[eventCardId]);
   const showBlessing = Boolean(hasBlessing && blessingCardId && !dismissedIds[blessingCardId]);
 
-  if (!showQuest && !showHazard && !showEvent && !showBlessing) {
+  if (!showQuest && !showHazard && !showEvent && !showBlessing && !dailyGuideArrow) {
     return null;
   }
 
@@ -144,6 +148,30 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
 
   return (
     <div className="pointer-events-none flex flex-col gap-[8px] w-full max-w-full">
+      {/* Guia Visível no mundo: seta + distância até o lugar novo do dia.
+          Tocar abre o mapa com o marcador. Não some sozinho. */}
+      {dailyGuideArrow && (
+        <button
+          type="button"
+          onClick={onOpenWorldMap}
+          aria-label={`Guia de hoje: ${dailyGuideArrow.label}. Abrir mapa`}
+          className="pointer-events-auto flex w-fit max-w-full items-center gap-1.5 rounded-full border border-amber-400/60 bg-[#171126]/92 px-2.5 py-1.5 text-left shadow-md cursor-pointer"
+        >
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/25 border border-amber-300/60" aria-hidden="true">
+            {dailyGuideArrow.arrived ? (
+              <Sparkles className="w-3 h-3 text-amber-200" />
+            ) : (
+              <Navigation2
+                className="w-3 h-3 text-amber-200 transition-transform duration-300"
+                style={{ transform: `rotate(${dailyGuideArrow.rotationDeg}deg)` }}
+              />
+            )}
+          </span>
+          <span className={`truncate text-[10.5px] font-extrabold text-amber-100 ${isInCombat ? 'max-w-[130px]' : ''}`}>
+            Hoje: {dailyGuideArrow.label}
+          </span>
+        </button>
+      )}
 
       {/* Active Side Quest / Clue Compass Tracker */}
       {showQuest && trackedObjective && questCardId && (
