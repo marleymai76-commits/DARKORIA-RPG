@@ -358,7 +358,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
             angleVelocityRef.current = 2.4;
             startAngleInertia();
           }}
-          className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+          className="lobby-spin-hint darkoria-btn-press absolute left-1/2 z-30 flex min-h-[36px] -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/60 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 cursor-pointer whitespace-nowrap"
           aria-label="Girar o personagem na arte do lobby"
         >
           <Rotate3d className="h-3.5 w-3.5 text-amber-300" />
@@ -369,7 +369,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
         <button
           type="button"
           onClick={returnToFrontal}
-          className="darkoria-btn-press absolute bottom-[17.5%] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+          className="lobby-spin-hint darkoria-btn-press absolute left-1/2 z-30 flex min-h-[36px] -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/60 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 cursor-pointer whitespace-nowrap"
           aria-label="Voltar à arte frontal do lobby"
         >
           <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
@@ -382,7 +382,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
       {skinName && (
         <div
           data-lobby-skin-plaque=""
-          className="pointer-events-none absolute bottom-[17.5%] left-3 z-30 flex max-w-[46vw] items-center gap-1.5 rounded-full border bg-black/55 px-3 py-1.5 text-[11px] font-bold backdrop-blur-sm"
+          className="lobby-skin-plaque pointer-events-none absolute left-3 z-30 flex max-w-[52vw] min-h-[36px] items-center gap-1.5 rounded-full border bg-black/65 px-3 py-1.5 text-[11px] font-bold"
           style={{
             color: skinAccentColor ?? '#fde68a',
             borderColor: `${skinAccentColor ?? '#f59e0b'}66`,
@@ -401,7 +401,7 @@ export const LobbySpinArtStage = memo(function LobbySpinArtStage({
           type="button"
           onClick={onOpenSkinShowcase}
           data-lobby-skin-showcase-open=""
-          className="darkoria-btn-press absolute bottom-[17.5%] right-3 z-30 flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-amber-100 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+          className="lobby-skin-open darkoria-btn-press absolute right-3 z-30 flex min-h-[44px] items-center gap-1.5 rounded-full border border-amber-400/45 bg-black/65 px-3 py-1.5 text-[11px] font-bold text-amber-100 cursor-pointer whitespace-nowrap"
           aria-label="Ver a skin aplicada em destaque na arte pintada"
         >
           <Sparkles className="h-3.5 w-3.5 text-amber-300" />
