@@ -123,6 +123,10 @@ export function SplashScreen({
           <p className="mt-2 font-display text-[11px] sm:text-xs font-semibold tracking-[0.26em] text-amber-100/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
             A LENDA DOS CINCO DRAGÕES
           </p>
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-black/55 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]" />
+            Beta aberto · grátis no celular
+          </p>
         </header>
 
         {/* Central Portal Card */}

@@ -187,7 +187,7 @@ export function LoginAuthPanel({
   };
 
   return (
-    <div className="darkoria-panel relative w-full rounded-2xl border border-amber-400/50 p-5 sm:p-6 text-left shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+    <div className="relative w-full overflow-hidden rounded-[1.75rem] border border-amber-300/45 bg-gradient-to-b from-[#17102a]/95 via-[#0d0919]/96 to-[#070510]/98 p-5 sm:p-7 text-left shadow-[0_30px_80px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(251,191,36,0.25),0_0_0_1px_rgba(0,0,0,0.6)] backdrop-blur-sm">
       {onClose && (
         <button
           type="button"
@@ -202,11 +202,16 @@ export function LoginAuthPanel({
         </button>
       )}
 
-      <div className="text-center mb-4">
-        <h2 className="font-display text-lg sm:text-xl font-bold tracking-wider text-amber-200">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/90 to-transparent" />
+      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-amber-200 bg-[#17102a] shadow-[0_0_12px_rgba(251,191,36,0.8)]" />
+      <div className="text-center mb-5">
+        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.34em] text-amber-300/80">
+          {mode === 'link' ? 'Proteja sua lenda' : 'Ache o ovo · Crie seu dragão · Voe montado nele'}
+        </p>
+        <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-[0.14em] text-amber-100 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
           {mode === 'link' ? 'VINCULAR CONTA DE CAÇADOR' : 'PORTAL DE ENTRADA'}
         </h2>
-        <p className="mt-1 text-xs text-slate-300/90 leading-relaxed">
+        <p className="mx-auto mt-2 max-w-sm text-[13px] text-slate-300/95 leading-relaxed">
           {mode === 'link'
             ? 'Conecte sua conta para proteger seus dragões, equipamentos e Passe de Batalha na nuvem.'
             : 'Entre com sua conta para sincronizar seu progresso na nuvem ou comece agora.'}
@@ -218,12 +223,12 @@ export function LoginAuthPanel({
         type="button"
         disabled={isBusy}
         onClick={() => void handleGoogleLogin()}
-        className="darkoria-btn-press w-full min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-[#0B0812] font-bold text-sm flex items-center justify-center gap-2.5 shadow-[0_0_24px_rgba(245,158,11,0.34)] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        className="darkoria-btn-press w-full min-h-[56px] px-5 rounded-2xl bg-gradient-to-b from-white to-amber-50 hover:from-amber-50 hover:to-white text-[#17102a] font-extrabold text-[15px] flex items-center justify-center gap-3 border border-amber-200/90 shadow-[0_10px_30px_rgba(0,0,0,0.55),0_0_24px_rgba(245,158,11,0.28)] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
       >
         {busyAction === 'google' ? (
           <Loader2 className="w-4 h-4 animate-spin" />
         ) : (
-          <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shadow-xs">
+          <span className="w-7 h-7 rounded-full bg-white ring-1 ring-black/10 flex items-center justify-center shadow-sm">
             <GoogleLogoSvg />
           </span>
         )}
@@ -424,7 +429,7 @@ export function LoginAuthPanel({
       </form>
 
       </>)}
-      <p className="mt-3 text-center text-[11px] text-slate-400">Login com e-mail e senha em breve.</p>
+      <p className="mt-3 text-center text-[11px] text-slate-500">E-mail e senha em breve</p>
 
       {/* Secondary Guest Option (only on SplashScreen) */}
       {onContinueAsGuest && (
@@ -435,7 +440,7 @@ export function LoginAuthPanel({
               audioEngine.playUiClick();
               onContinueAsGuest();
             }}
-            className="darkoria-btn-press w-full min-h-[42px] px-4 rounded-xl bg-[#140F22]/90 hover:bg-[#1D1631] border border-white/15 hover:border-amber-400/40 text-slate-200 text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50"
+            className="darkoria-btn-press w-full min-h-[50px] px-4 rounded-2xl bg-amber-400/[0.07] hover:bg-amber-400/[0.13] border border-amber-300/35 hover:border-amber-300/70 text-amber-100 text-sm font-bold tracking-wide cursor-pointer disabled:opacity-50"
           >
             Jogar como Convidado
           </button>

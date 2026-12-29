@@ -148,7 +148,8 @@ export function splitNarrationChunks(text: string, maxLength = 850): string[] {
 /** Lê um texto em voz alta com a voz do aparelho. Sem custo, sem conta. */
 export function readAloud(
   text: string,
-  onEnd?: () => void
+  onEnd?: () => void,
+  options?: { rate?: number; pitch?: number }
 ): boolean {
   if (!readAloudSupported()) return false;
   const chunks = splitNarrationChunks(text);
@@ -161,7 +162,8 @@ export function readAloud(
   chunks.forEach((chunk, index) => {
     const utterance = new SpeechSynthesisUtterance(chunk);
     utterance.lang = 'pt-BR';
-    utterance.rate = 1;
+    utterance.rate = options?.rate ?? 1;
+    utterance.pitch = options?.pitch ?? 1;
     if (ptVoice) utterance.voice = ptVoice;
     if (onEnd && index === chunks.length - 1) {
       utterance.onend = onEnd;
