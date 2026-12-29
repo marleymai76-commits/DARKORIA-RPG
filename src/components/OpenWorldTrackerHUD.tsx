@@ -92,6 +92,13 @@ interface OpenWorldTrackerHUDProps {
   isInCombat?: boolean;
   /** Guia Visível: seta para o lugar novo do dia (sempre visível no mundo). */
   dailyGuideArrow?: GuideArrow | null;
+  /** Bússola do Pergaminho de Rastreio ativa neste mapa. */
+  trackingCompass?: {
+    eggName: string;
+    direction: string;
+    distMeters: number;
+    secondsLeft: number;
+  } | null;
   onOpenQuestAction?: () => void;
   onInteractEvent?: () => void;
   onOpenWorldMap?: () => void;
@@ -106,6 +113,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
   blizzardImmune,
   isInCombat = false,
   dailyGuideArrow,
+  trackingCompass,
   onOpenQuestAction,
   onInteractEvent,
   onOpenWorldMap,
@@ -139,7 +147,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
   const showEvent = Boolean(activeEvent && eventCardId && !dismissedIds[eventCardId]);
   const showBlessing = Boolean(hasBlessing && blessingCardId && !dismissedIds[blessingCardId]);
 
-  if (!showQuest && !showHazard && !showEvent && !showBlessing && !dailyGuideArrow) {
+  if (!showQuest && !showHazard && !showEvent && !showBlessing && !dailyGuideArrow && !trackingCompass) {
     return null;
   }
 
@@ -171,6 +179,20 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
             Hoje: {dailyGuideArrow.label}
           </span>
         </button>
+      )}
+
+      {/* Pergaminho de Rastreio: direção e distância do ninho neste mapa. */}
+      {trackingCompass && (
+        <div
+          role="status"
+          aria-label={`Bússola de rastreio: ${trackingCompass.eggName} a ${trackingCompass.distMeters} metros para ${trackingCompass.direction}, ${trackingCompass.secondsLeft} segundos restantes`}
+          className="pointer-events-auto flex w-fit max-w-full items-center gap-1.5 rounded-full border border-sky-400/60 bg-[#0B1626]/92 px-2.5 py-1.5 shadow-md"
+        >
+          <Compass className="w-3.5 h-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+          <span className="truncate text-[10.5px] font-extrabold text-sky-100">
+            {trackingCompass.eggName}: {trackingCompass.distMeters}m · {trackingCompass.direction} · {trackingCompass.secondsLeft}s
+          </span>
+        </div>
       )}
 
       {/* Active Side Quest / Clue Compass Tracker */}
