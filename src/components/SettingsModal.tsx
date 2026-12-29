@@ -218,7 +218,7 @@ export function SettingsModal({
                   Auto deteta o GPU/RAM Android e reduz escala/VFX automaticamente se o FPS cair abaixo de 45 FPS
                 </div>
               </div>
-              <div className="flex flex-wrap justify-end items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
                 <button
                   type="button"
                   onClick={() => applyGraphicsPreset('auto')}
@@ -303,7 +303,7 @@ export function SettingsModal({
                   75% acelera GPUs móveis; 150% é o mais nítido e o mais pesado (celular forte)
                 </div>
               </div>
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+              <div className="flex flex-wrap justify-end items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
                 {([0.75, 1.0, 1.25, 1.5] as const).map((scale) => (
                   <button
                     key={scale}
