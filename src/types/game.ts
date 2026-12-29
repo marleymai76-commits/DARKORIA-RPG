@@ -716,7 +716,7 @@ export interface GameSettings {
   screenShake: boolean;
   performanceMode: 'auto' | 'high' | 'balanced' | 'mobile_eco';
   targetFps: 30 | 60;
-  resolutionScale: 0.75 | 1.0 | 1.25;
+  resolutionScale: 0.75 | 1.0 | 1.25 | 1.5;
   bloomEnabled: boolean;
   shadowsEnabled: boolean;
   showFpsCounter: boolean;

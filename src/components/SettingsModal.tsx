@@ -300,11 +300,11 @@ export function SettingsModal({
               <div>
                 <div className="font-medium text-slate-200">Escala de Renderização 3D</div>
                 <div className="text-xs text-slate-400">
-                  75% acelera GPUs móveis; 125% aumenta nitidez em telas HD
+                  75% acelera GPUs móveis; 150% é o mais nítido e o mais pesado (celular forte)
                 </div>
               </div>
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
-                {([0.75, 1.0, 1.25] as const).map((scale) => (
+              <div className="flex flex-wrap justify-end items-center gap-1 p-1 rounded-lg bg-[#08060F] border border-purple-500/25 shrink-0">
+                {([0.75, 1.0, 1.25, 1.5] as const).map((scale) => (
                   <button
                     key={scale}
                     type="button"

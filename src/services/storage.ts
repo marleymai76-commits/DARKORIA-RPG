@@ -1087,7 +1087,9 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined)
           ? 0.75
           : raw.settings?.resolutionScale === 1.25
             ? 1.25
-            : 1.0,
+            : raw.settings?.resolutionScale === 1.5
+              ? 1.5
+              : 1.0,
       bloomEnabled:
         typeof raw.settings?.bloomEnabled === 'boolean'
           ? raw.settings.bloomEnabled

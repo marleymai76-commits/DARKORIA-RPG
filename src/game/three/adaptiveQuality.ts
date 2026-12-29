@@ -66,11 +66,17 @@ export function computeResponsiveDpr(params: {
   // cortava depois, então descer de tier não baixava a resolução de verdade
   // em nenhum celular de DPR alto — o jogo travava "mesmo na resolução baixa".
   const cappedDpr = Math.min(params.devicePixelRatio || 1, maxDpr);
-  const baseDpr = cappedDpr * (params.userResolutionScale || 1);
+  // Escala do jogador acima de 100% (125%/150%) sobe o teto junto: sem isso
+  // o teto do preset cortava a escolha e 150% seria só um botão sem efeito.
+  // Teto absoluto de 2.5 protege a GPU; o multiplicador adaptativo continua
+  // reduzindo sozinho se o FPS cair (celular fraco não fica preso no pesado).
+  const userScale = Math.max(0.5, Math.min(1.5, params.userResolutionScale || 1));
+  const effectiveMaxDpr = Math.min(2.5, maxDpr * Math.max(1, userScale));
+  const baseDpr = cappedDpr * userScale;
   const scaled = baseDpr * Math.max(0.5, Math.min(1.0, params.adaptiveScaleMultiplier));
   // Quantize to 0.05 steps to avoid micro-thrashing render target reallocations
   const quantized = Math.round(scaled * 20) / 20;
-  return Math.min(maxDpr, Math.max(0.5, quantized));
+  return Math.min(effectiveMaxDpr, Math.max(0.5, quantized));
 }
 
 /**
