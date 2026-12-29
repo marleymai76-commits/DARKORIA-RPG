@@ -44,6 +44,9 @@ describe('apresentação do lobby (foto 2026-12-29)',()=>{
     expect(st).toContain('resolutionScale: 1.5');
     expect(cap).toContain('isFlagshipGpu && cores >= 8');
     expect(cap).toContain('Mali-G68');
+    const scene=read('src/game/three/DarkoriaScene3D.ts');
+    expect(scene).toContain("(!this.isMobileDevice || quality === 'high')");
+    expect(scene).toContain("(!this.isMobileDevice || this.quality === 'high')");
   });
   it('título com placa de contraste e funções mantidas',()=>{
     const m=read('src/components/MainMenu.tsx');
