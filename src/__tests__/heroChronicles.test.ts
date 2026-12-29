@@ -10,6 +10,7 @@ import {
   normalizeHeroChroniclesState,
 } from '../data/heroChronicles';
 import { MAPS } from '../data/maps';
+import { splitNarrationChunks } from '../services/freeVoice';
 import { normalizeExplorationJournalState } from '../data/explorationJournal';
 
 describe('Crônicas dos Heróis — fundação sem cânone inventado', () => {
@@ -79,6 +80,18 @@ describe('Crônicas dos Heróis — fundação sem cânone inventado', () => {
     expect(normalizeHeroChroniclesState(null)).toEqual(
       createDefaultHeroChroniclesState()
     );
+  });
+
+  it('narração longa é fatiada sem perder texto (limite de 900 do TTS)', () => {
+    const longText = Array.from(
+      { length: 40 },
+      (_, i) => `Frase número ${i} da memória antiga do herói.`
+    ).join(' ');
+    const chunks = splitNarrationChunks(longText);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(850);
+    expect(chunks.join(' ')).toBe(longText);
+    expect(splitNarrationChunks('   ')).toEqual([]);
   });
 
   it('união aparelho x nuvem: conquista nunca volta para trás', () => {

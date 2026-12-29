@@ -118,28 +118,57 @@ export function startDictation(handlers: {
   };
 }
 
+/**
+ * Fatia um texto longo em pedaços de até `maxLength` caracteres, cortando
+ * em fim de frase quando dá. Capítulo de crônica passa de 900 caracteres:
+ * sem fatiar, a narração pararia no meio sem avisar.
+ */
+export function splitNarrationChunks(text: string, maxLength = 850): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const chunks: string[] = [];
+  let rest = clean;
+  while (rest.length > maxLength) {
+    const windowText = rest.slice(0, maxLength);
+    const cut = Math.max(
+      windowText.lastIndexOf('. '),
+      windowText.lastIndexOf('! '),
+      windowText.lastIndexOf('? '),
+      windowText.lastIndexOf('; ')
+    );
+    const at = cut > maxLength * 0.4 ? cut + 1 : windowText.lastIndexOf(' ');
+    const end = at > 0 ? at : maxLength;
+    chunks.push(rest.slice(0, end).trim());
+    rest = rest.slice(end).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks.filter(Boolean);
+}
+
 /** Lê um texto em voz alta com a voz do aparelho. Sem custo, sem conta. */
 export function readAloud(
   text: string,
   onEnd?: () => void
 ): boolean {
   if (!readAloudSupported()) return false;
-  const clean = text.replace(/\s+/g, ' ').trim().slice(0, 900);
-  if (!clean) return false;
+  const chunks = splitNarrationChunks(text);
+  if (chunks.length === 0) return false;
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(clean);
-  utterance.lang = 'pt-BR';
-  utterance.rate = 1;
   const voices = window.speechSynthesis.getVoices();
   const ptVoice =
     voices.find((v) => v.lang?.toLowerCase().startsWith('pt-br')) ??
     voices.find((v) => v.lang?.toLowerCase().startsWith('pt'));
-  if (ptVoice) utterance.voice = ptVoice;
-  if (onEnd) {
-    utterance.onend = onEnd;
-    utterance.onerror = onEnd;
-  }
-  window.speechSynthesis.speak(utterance);
+  chunks.forEach((chunk, index) => {
+    const utterance = new SpeechSynthesisUtterance(chunk);
+    utterance.lang = 'pt-BR';
+    utterance.rate = 1;
+    if (ptVoice) utterance.voice = ptVoice;
+    if (onEnd && index === chunks.length - 1) {
+      utterance.onend = onEnd;
+      utterance.onerror = onEnd;
+    }
+    window.speechSynthesis.speak(utterance);
+  });
   return true;
 }
 

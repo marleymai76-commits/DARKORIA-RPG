@@ -26,7 +26,20 @@ export function HeroChroniclesPanel({ profile }: { profile: PlayerProfile }) {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
 
-  useEffect(() => () => stopReadingAloud(), []);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopReadingAloud();
+        setPlayingId(null);
+        setPaused(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopReadingAloud();
+    };
+  }, []);
 
   const play = (chapter: HeroChronicleChapter) => {
     if (!chapter.narrationText) return;
