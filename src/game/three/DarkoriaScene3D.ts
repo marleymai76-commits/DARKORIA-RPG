@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -57,6 +56,21 @@ import { DragonElementalFx } from './dragonElementalFx';
 import { applySkinTintToModel, type SkinTintColors } from './skinTint3d';
 import { VfxManager3D } from './vfx3d';
 import { isSoftwareWebGL, resolvePerformancePreset } from './webglCapability';
+import {
+  AmbientParticlesHandle,
+  buildAmbientParticles,
+  buildCinematicFinalPass,
+  buildNightEnvironmentScene,
+  buildNightSkyDome,
+  buildVolumetricBeams,
+  CinematicFinalPassHandle,
+  CinematicProfile,
+  CinematicSkyHandle,
+  computeMotionBlurAmount,
+  resolveCinematicProfile,
+  VolumetricBeamsHandle,
+} from './cinematicGraphics3d';
+import type { ResolvedScenePalette3D } from './materials';
 import { WorldTransitions3D } from './worldTransitions3d';
 import { buildMapLandmarks3D, MapLandmarks3DHandle } from './mapLandmarks3d';
 import { isSeason2TileId } from '../../data/season2World';
@@ -201,7 +215,16 @@ export class DarkoriaScene3D {
   private renderPass: RenderPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private outputPass: OutputPass | null = null;
-  private readonly baseBloomStrength = 0.24;
+  private baseBloomStrength = 0.24;
+  // Pacote cinematográfico: céu noturno, partículas da região, feixes
+  // volumétricos e passe final (color grading + motion blur leve).
+  private cinematicProfile: CinematicProfile | null = null;
+  private cinematicPalette: ResolvedScenePalette3D | null = null;
+  private cinematicMapId: DarkoriaEngine['map']['id'] | null = null;
+  private nightSky: CinematicSkyHandle | null = null;
+  private ambientParticles: AmbientParticlesHandle | null = null;
+  private volumetricBeams: VolumetricBeamsHandle | null = null;
+  private cinematicFinalPass: CinematicFinalPassHandle | null = null;
 
   // Dynamic 3-point & reusable 3-PointLight combat pool (zero runtime light instantiation for Android 60 FPS)
   private readonly hemiLight: THREE.HemisphereLight;
@@ -313,6 +336,10 @@ export class DarkoriaScene3D {
       quality !== 'mobile_eco';
     const chapterId = engine.campaignStageDef?.chapterId ?? null;
     const palette = resolveBiomePaletteForScene(engine.map.id, chapterId);
+    this.cinematicPalette = palette;
+    this.cinematicMapId = engine.map.id;
+    this.cinematicProfile = resolveCinematicProfile(quality, engine.map.id);
+    this.baseBloomStrength = this.cinematicProfile.bloomStrength || 0.24;
     this.fallbackBgHex = palette.fogColor || 0x0b0816;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -377,6 +404,8 @@ export class DarkoriaScene3D {
     // GPU de entrada (Mali-G68) e o hemisfério compensa o brilho.
     this.envTexture = this.createEnvTexture();
     this.scene.environment = quality === 'mobile_eco' ? null : this.envTexture;
+    // Intensidade contida: reflexo noturno sem lavar o dark fantasy.
+    this.scene.environmentIntensity = 0.55;
 
     // Angled Isometric 3D Camera (shallow 38° FOV for rich tabletop ARPG depth)
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, engine.worldSize > 3000 ? 240 : 165);
@@ -528,6 +557,24 @@ export class DarkoriaScene3D {
       options?.worldTile ?? null
     );
     this.scene.add(this.env3D.group);
+
+    // Céu noturno procedural + partículas da região + feixes volumétricos.
+    // No eco (Galaxy A25) céu/feixes nascem desligados e as partículas caem
+    // para o mínimo; trocar de qualidade ao vivo só liga/desliga visibilidade.
+    {
+      const profile = this.cinematicProfile;
+      this.nightSky = buildNightSkyDome(palette);
+      this.nightSky.group.visible = profile.skyDome;
+      this.scene.add(this.nightSky.group);
+      this.volumetricBeams = buildVolumetricBeams(
+        { ...profile, beamCount: Math.max(3, profile.beamCount) },
+        palette
+      );
+      this.volumetricBeams.group.visible = profile.volumetricBeams;
+      this.scene.add(this.volumetricBeams.group);
+      this.ambientParticles = buildAmbientParticles(profile, palette, 900);
+      this.scene.add(this.ambientParticles.points);
+    }
     if (!this.env3D.diagnostics.usedFallback) {
       this.hemiLight.color.lerp(new THREE.Color(this.env3D.diagnostics.accentColorHex), 0.18);
       this.keyLight.color.lerp(new THREE.Color(this.env3D.diagnostics.accentColorHex), 0.14);
@@ -765,15 +812,29 @@ export class DarkoriaScene3D {
   }
 
   private createEnvTexture(): THREE.Texture {
+    // HDRI procedural noturno do bioma (céu + lua + clarão) em vez do
+    // ambiente de estúdio genérico: reflexo combina com o dark fantasy.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    const tex = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
+    const palette = this.cinematicPalette;
+    const envScene = palette
+      ? buildNightEnvironmentScene(palette)
+      : new THREE.Scene();
+    const tex = pmrem.fromScene(envScene, 0.04).texture;
+    envScene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose?.();
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const mat of mats) mat.dispose();
+    });
     pmrem.dispose();
     return tex;
   }
 
   private disposePostProcessingComposer(): void {
+    if (this.cinematicFinalPass) {
+      this.cinematicFinalPass.dispose();
+      this.cinematicFinalPass = null;
+    }
     if (this.bloomPass) {
       this.bloomPass.dispose();
       this.bloomPass = null;
@@ -885,17 +946,24 @@ export class DarkoriaScene3D {
       this.composer.addPass(this.renderPass);
 
       const bloomScale = this.isMobileDevice ? 0.5 : 1.0;
+      const profile = this.cinematicProfile;
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(
           Math.max(1, Math.floor(initW * dpr * bloomScale)),
           Math.max(1, Math.floor(initH * dpr * bloomScale))
         ),
         this.baseBloomStrength,
-        0.36,
-        0.92
+        profile?.bloomRadius ?? 0.36,
+        profile?.bloomThreshold ?? 0.92
       );
       this.bloomPass.enabled = this.adaptiveScaler.getState().allowBloom && this.userBloomEnabled;
       this.composer.addPass(this.bloomPass);
+
+      // Passe final cinematográfico: color grading + motion blur leve.
+      if (profile?.finalGradePass && this.cinematicPalette) {
+        this.cinematicFinalPass = buildCinematicFinalPass(profile, this.cinematicPalette);
+        this.composer.addPass(this.cinematicFinalPass.pass);
+      }
 
       this.outputPass = new OutputPass();
       this.composer.addPass(this.outputPass);
@@ -993,6 +1061,18 @@ export class DarkoriaScene3D {
       this.resolutionScale = settings.resolutionScale ?? 1.0;
       this.userBloomEnabled = settings.bloomEnabled ?? true;
       this.userShadowsEnabled = settings.shadowsEnabled ?? true;
+
+      // Eco ao vivo desliga o pesado na hora (céu, feixes, partículas e IBL).
+      if (this.cinematicMapId) {
+        this.cinematicProfile = resolveCinematicProfile(this.quality, this.cinematicMapId);
+        this.baseBloomStrength = this.cinematicProfile.bloomStrength || this.baseBloomStrength;
+        if (this.nightSky) this.nightSky.group.visible = this.cinematicProfile.skyDome;
+        if (this.volumetricBeams) {
+          this.volumetricBeams.group.visible = this.cinematicProfile.volumetricBeams;
+        }
+        this.ambientParticles?.setActiveCount(this.cinematicProfile.particleCount);
+        this.scene.environment = this.cinematicProfile.environmentIbl ? this.envTexture : null;
+      }
 
       const castShadows =
         !this.isSoftwareGl &&
@@ -1589,6 +1669,35 @@ export class DarkoriaScene3D {
     const isMountBoost = Boolean(engine.companion?.mountBoost);
     this.activeMountAltWorld = altWorld;
     this.activeMountBoost = isMountBoost && mountPhase !== 'dismounted';
+
+    // Céu/partículas/feixes acompanham o herói; motion blur segue a
+    // velocidade e o voo (leve, com teto — parado é zero).
+    if (!frozen) {
+      if (this.nightSky?.group.visible) this.nightSky.update(elapsed, px, pz);
+      if (this.volumetricBeams?.group.visible) {
+        this.volumetricBeams.update(elapsed, px, pz);
+      }
+      this.ambientParticles?.update(elapsed, simDt, px, pz);
+    }
+    if (this.cinematicFinalPass && this.cinematicProfile) {
+      const speed = Math.hypot(
+        safeFinite(engine.player.vx, 0),
+        safeFinite(engine.player.vy, 0)
+      );
+      const amount = frozen
+        ? 0
+        : computeMotionBlurAmount(
+            speed,
+            mountPhase !== 'dismounted',
+            this.activeMountBoost,
+            this.cinematicProfile
+          );
+      this.cinematicFinalPass.setMotion(
+        amount,
+        safeFinite(engine.player.vx, 0),
+        -safeFinite(engine.player.vy, 0) * 0.7
+      );
+    }
 
     const targetMountBlend =
       mountPhase === 'dismounted'
@@ -3282,6 +3391,9 @@ export class DarkoriaScene3D {
       this.season2Env3D.dispose();
     }
     this.modelFactory.dispose(true);
+    this.nightSky?.dispose();
+    this.volumetricBeams?.dispose();
+    this.ambientParticles?.dispose();
     this.vfx.dispose();
     this.env3D.dispose();
     this.textures.dispose();

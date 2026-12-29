@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CampaignChapterId, MapId } from '../../types/game';
+import { createNormalMapFromHeightCanvas } from './pbrMaps';
 
 /**
  * World coordinate conversion:
@@ -524,6 +525,7 @@ function seededRandom(seed: number): () => number {
 export interface ProceduralTexturePack {
   groundColor: THREE.CanvasTexture;
   groundBump: THREE.CanvasTexture;
+  groundNormal: THREE.CanvasTexture;
   groundRoughness: THREE.CanvasTexture;
   stoneColor: THREE.CanvasTexture;
   stoneBump: THREE.CanvasTexture;
@@ -601,8 +603,13 @@ export interface GroundFissureHandle {
  */
 export function applyAntiTilingGroundShader(
   material: THREE.MeshStandardMaterial,
-  palette: BiomePalette3D | ResolvedScenePalette3D
+  palette: BiomePalette3D | ResolvedScenePalette3D,
+  wetness = 0.4
 ): GroundFissureHandle {
+  const groundWetness = Math.min(1, Math.max(0, Number.isFinite(wetness) ? wetness : 0.4));
+  const skyReflectCol = new THREE.Color(palette.skyTint)
+    .lerp(new THREE.Color(0xbdd2ff), 0.45)
+    .multiplyScalar(0.55);
   const soilCol = new THREE.Color(palette.stoneDark).multiplyScalar(0.98);
   const trailCol = new THREE.Color(palette.stoneLight).multiplyScalar(1.1);
   const mossCol = new THREE.Color(palette.macroTintA).multiplyScalar(1.14);
@@ -626,6 +633,8 @@ export function applyAntiTilingGroundShader(
     shader.uniforms.uGlowTint = { value: glowCol };
     shader.uniforms.uFissureHdr = { value: fissureHdr };
     shader.uniforms.uTime = timeUniform;
+    shader.uniforms.uWetness = { value: groundWetness };
+    shader.uniforms.uSkyReflect = { value: skyReflectCol };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -651,6 +660,9 @@ export function applyAntiTilingGroundShader(
         uniform vec3 uGlowTint;
         uniform vec3 uFissureHdr;
         uniform float uTime;
+        uniform float uWetness;
+        uniform vec3 uSkyReflect;
+        float dkPuddle = 0.0;
 
         float dkHash(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -745,6 +757,13 @@ export function applyAntiTilingGroundShader(
         // Subtle battlefield lighting focus (brighter combat center, deeper shadowed border)
         terrainCol *= (0.94 + centralFocus * 0.14);
 
+        // Poças molhadas: ruído procedural de baixa frequência; água escurece
+        // o chão e (no roughness/emissive) reflete o céu — fosco não brilha.
+        float puddleNoise = dkFbm(wp * 0.062 + vec2(-8.4, 12.9));
+        dkPuddle = smoothstep(0.56, 0.74, puddleNoise) * uWetness;
+        dkPuddle *= 0.45 + 0.55 * trailMask;
+        terrainCol *= 1.0 - dkPuddle * 0.38;
+
         diffuseColor.rgb = terrainCol;`
       )
       .replace(
@@ -754,17 +773,24 @@ export function applyAntiTilingGroundShader(
         float dampPatch = smoothstep(0.54, 0.76, dkFbm(wpR * 0.09 + vec2(6.3, -4.1)));
         float stoneSheen = smoothstep(0.5, 0.85, dkFbm(wpR * 0.16 + vec2(-3.2, 8.7)));
         roughnessFactor = mix(roughnessFactor, 0.32, dampPatch * 0.55);
-        roughnessFactor = mix(roughnessFactor, 0.52, stoneSheen * 0.25);`
+        roughnessFactor = mix(roughnessFactor, 0.52, stoneSheen * 0.25);
+        // Molhado brilha: poça com roughness quase de espelho; o resto fosco.
+        roughnessFactor = mix(roughnessFactor, 0.06, dkPuddle);`
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uFissureHdr * dkArcaneFissure;`
+        totalEmissiveRadiance += uFissureHdr * dkArcaneFissure;
+        // Reflexo do céu/lua na poça: forte no ângulo rasante (fresnel).
+        vec3 dkViewDir = normalize(cameraPosition - vDarkoriaWorldPos);
+        float dkFresnel = pow(1.0 - clamp(abs(dkViewDir.y), 0.0, 1.0), 2.2);
+        float dkRipple = 0.85 + 0.15 * sin(uTime * 2.6 + vDarkoriaWorldPos.x * 3.1 + vDarkoriaWorldPos.z * 2.7);
+        totalEmissiveRadiance += uSkyReflect * dkPuddle * (0.12 + dkFresnel * 0.75) * dkRipple;`
       );
   };
   const cacheCh = 'chapterId' in palette && palette.chapterId ? palette.chapterId : 'biome';
   material.customProgramCacheKey = () =>
-    `darkoria_ground_v7_${cacheCh}_${palette.accentNum}_${palette.crackGlow}`;
+    `darkoria_ground_v8_${cacheCh}_${palette.accentNum}_${palette.crackGlow}_${groundWetness.toFixed(2)}`;
 
   return {
     update: (elapsedSec: number) => {
@@ -1182,6 +1208,14 @@ export function createProceduralTexturePack(
   groundBump.wrapT = THREE.RepeatWrapping;
   groundBump.anisotropy = aniso;
 
+  // Normal map de verdade (relevo que reage à luz), derivado do heightmap
+  // procedural do chão via Sobel — pedras e juntas ganham volume sem geometria.
+  const groundNormal = createNormalMapFromHeightCanvas(
+    bumpCanvas,
+    quality === 'mobile_eco' ? 1.4 : 2.2,
+    aniso
+  );
+
   const groundRoughness = new THREE.CanvasTexture(roughCanvas);
   groundRoughness.wrapS = THREE.RepeatWrapping;
   groundRoughness.wrapT = THREE.RepeatWrapping;
@@ -1542,6 +1576,7 @@ export function createProceduralTexturePack(
   return {
     groundColor,
     groundBump,
+    groundNormal,
     groundRoughness,
     stoneColor,
     stoneBump,
@@ -1557,6 +1592,7 @@ export function createProceduralTexturePack(
     dispose: () => {
       groundColor.dispose();
       groundBump.dispose();
+      groundNormal.dispose();
       groundRoughness.dispose();
       stoneColor.dispose();
       stoneBump.dispose();

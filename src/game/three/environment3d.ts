@@ -14,6 +14,7 @@ import {
   WORLD_SCALE,
 } from './materials';
 import { buildMapCourtyardStyle3D } from './mapCourtyardStyle3d';
+import { resolveCinematicProfile } from './cinematicGraphics3d';
 
 export interface EnvironmentVisualDiagnostics {
   worldTileId: string | null;
@@ -795,6 +796,7 @@ export function buildEnvironment3D(
   textures.groundColor.repeat.set(tileScale, tileScale);
   textures.groundBump.repeat.set(tileScale, tileScale);
   textures.groundRoughness.repeat.set(tileScale, tileScale);
+  textures.groundNormal.repeat.set(tileScale, tileScale);
 
   const groundMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -802,6 +804,8 @@ export function buildEnvironment3D(
       map: textures.groundColor,
       bumpMap: textures.groundBump,
       bumpScale: regionOverride ? regionOverride.groundBumpScale : 0.28,
+      normalMap: textures.groundNormal,
+      normalScale: new THREE.Vector2(isEco ? 0.45 : 0.85, isEco ? 0.45 : 0.85),
       roughnessMap: textures.groundRoughness,
       roughness: regionOverride
         ? regionOverride.groundRoughness
@@ -815,7 +819,11 @@ export function buildEnvironment3D(
           : 0.08,
     })
   );
-  const groundFissures = applyAntiTilingGroundShader(groundMat, palette);
+  const groundFissures = applyAntiTilingGroundShader(
+    groundMat,
+    palette,
+    resolveCinematicProfile(quality, map.id).groundWetness
+  );
 
   const groundMesh = new THREE.Mesh(groundGeo, groundMat);
   groundMesh.receiveShadow = true;
