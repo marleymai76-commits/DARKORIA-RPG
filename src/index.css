@@ -1157,14 +1157,19 @@
 }
 
 /* Abertura cinematográfica (história no início): câmera lenta sobre a arte
-   oficial, crossfade entre cenas, brasas e legenda que sobe. */
+   oficial, crossfade entre cenas, brasas e legenda que sobe.
+   Dicas de movimento (2026-12-28): easy em tudo, pullback, wipe suave,
+   split text palavra por palavra, mask reveal no título, grain leve e
+   glitch curto só na cena de sombra. Estado base sempre visível: esconder
+   só dentro do keyframe, para reduced-motion nunca sumir com o texto. */
 @keyframes darkoria-intro-zoom-in {
   from { transform: scale(1.02); }
   to { transform: scale(1.16); }
 }
+/* Pullback: começa perto e revela a cena inteira, sem borda preta. */
 @keyframes darkoria-intro-zoom-out {
-  from { transform: scale(1.16); }
-  to { transform: scale(1.03); }
+  from { transform: scale(1.24) translateY(1.5%); }
+  to { transform: scale(1.03) translateY(0); }
 }
 @keyframes darkoria-intro-pan-left {
   from { transform: scale(1.14) translateX(2.5%); }
@@ -1178,26 +1183,67 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes darkoria-intro-caption {
-  from { opacity: 0; transform: translateY(14px); }
+/* Wipe suave de névoa: a cena nova entra revelando de baixo para cima. */
+@keyframes darkoria-intro-wipe {
+  from { opacity: 0; clip-path: inset(10% 0 0 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+/* Split text: cada palavra da legenda sobe com easy, em cascata. */
+@keyframes darkoria-intro-word {
+  from { opacity: 0; transform: translateY(0.45em); }
   to { opacity: 1; transform: translateY(0); }
+}
+/* Glitch curto, só na cena de sombra (Azrak): tremor rápido sem borrar. */
+@keyframes darkoria-intro-glitch {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-5px, 1px, 0) skewX(-1.2deg); }
+  36% { transform: translate3d(4px, -1px, 0) skewX(1deg); }
+  54% { transform: translate3d(-3px, 0, 0); }
+  72% { transform: translate3d(2px, 1px, 0); }
+}
+/* Grain leve: pontos estáticos com tremor mínimo, só transform/opacity. */
+@keyframes darkoria-intro-grain {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-1.5%, 1%, 0); }
+  50% { transform: translate3d(1%, -1.5%, 0); }
+  75% { transform: translate3d(-1%, -1%, 0); }
 }
 @keyframes darkoria-intro-ember-rise {
   0% { transform: translate3d(0, 0, 0); opacity: 0; }
   12% { opacity: 0.9; }
   100% { transform: translate3d(var(--ember-drift, 18px), -105dvh, 0); opacity: 0; }
 }
+/* Mask reveal do título: DARKORIA é revelado por uma máscara que abre. */
 @keyframes darkoria-intro-title {
-  from { opacity: 0; letter-spacing: 0.34em; transform: scale(0.96); }
-  to { opacity: 1; letter-spacing: 0.16em; transform: scale(1); }
+  from { opacity: 0; letter-spacing: 0.34em; transform: scale(0.96); clip-path: inset(0 50% 0 50%); }
+  to { opacity: 1; letter-spacing: 0.16em; transform: scale(1); clip-path: inset(0 0 0 0); }
 }
-.darkoria-intro-scene { animation: darkoria-intro-fade-in 0.9s ease-out both; }
-.darkoria-intro-caption { animation: darkoria-intro-caption 0.8s ease-out 0.35s both; }
-.darkoria-intro-title { animation: darkoria-intro-title 1.6s ease-out 0.3s both; }
+.darkoria-intro-scene { animation: darkoria-intro-wipe 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.darkoria-intro-scene.darkoria-intro-glitch {
+  animation:
+    darkoria-intro-wipe 0.9s cubic-bezier(0.22, 1, 0.36, 1) both,
+    darkoria-intro-glitch 0.55s steps(1, end) 0.25s 1;
+}
+.darkoria-intro-word {
+  display: inline-block;
+  white-space: pre-wrap;
+  animation: darkoria-intro-word 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.darkoria-intro-title { animation: darkoria-intro-title 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both; }
+.darkoria-intro-subtitle { animation: darkoria-intro-fade-in 1s ease-out 1.1s both; }
+.darkoria-intro-grain {
+  opacity: 0.055;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.9) 0.6px, transparent 0.7px);
+  background-size: 3px 3px;
+  animation: darkoria-intro-grain 0.9s steps(1, end) infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .darkoria-intro-scene, .darkoria-intro-caption, .darkoria-intro-title {
+  .darkoria-intro-scene, .darkoria-intro-scene.darkoria-intro-glitch,
+  .darkoria-intro-word, .darkoria-intro-title, .darkoria-intro-subtitle,
+  .darkoria-intro-grain {
     animation: none;
   }
+  .darkoria-intro-grain { display: none; }
 }
 
 /* Santuário do Eclipse — lobby (conceito do Claude, 2026-12-28):

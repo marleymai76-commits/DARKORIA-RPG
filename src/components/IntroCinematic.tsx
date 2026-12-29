@@ -128,12 +128,15 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
   }, [eco, performanceMode]);
 
   const progress = Math.min(1, elapsedMs / INTRO_TOTAL_DURATION_MS);
+  // Easy em tudo: aceleração suave nas pontas, sem movimento robô.
   const cameraStyle = eco
     ? undefined
     : {
-        animation: `${CAMERA_ANIMATION[scene.camera]} ${scene.durationMs}ms ease-out both`,
+        animation: `${CAMERA_ANIMATION[scene.camera]} ${scene.durationMs}ms cubic-bezier(0.22, 1, 0.36, 1) both`,
         willChange: 'transform',
       };
+  // Split text: legenda palavra por palavra, no ritmo da cena.
+  const captionWords = scene.caption.split(' ');
 
   return (
     <div
@@ -142,7 +145,12 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       aria-label="Abertura de Darkoria"
     >
       {/* Cena atual com crossfade e câmera lenta */}
-      <div key={scene.id} className="darkoria-intro-scene absolute inset-0">
+      <div
+        key={scene.id}
+        className={`darkoria-intro-scene absolute inset-0 ${
+          !eco && scene.tone === 'threat' ? 'darkoria-intro-glitch' : ''
+        }`}
+      >
         {scene.kind === 'dragons' || scene.kind === 'heroes' ? (
           <div className="absolute inset-0 flex" style={cameraStyle}>
             {scene.images?.map((src, index) => (
@@ -185,6 +193,14 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
             : 'bg-[radial-gradient(ellipse_at_center,transparent_52%,rgba(0,0,0,0.55)_100%)]'
         }`}
       />
+      {/* Grain leve de filme, só na abertura e fora do preset eco.
+          Sem toque e abaixo dos botões: nunca prende o jogador. */}
+      {!eco && (
+        <div
+          aria-hidden="true"
+          className="darkoria-intro-grain pointer-events-none absolute inset-0"
+        />
+      )}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/80 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/92 via-black/55 to-transparent" />
 
@@ -209,10 +225,13 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       {/* Título no final */}
       {isFinale && (
         <div className="absolute inset-x-0 top-[16%] flex flex-col items-center px-6 text-center">
-          <h1 className="darkoria-intro-title font-display darkoria-metallic-title text-5xl font-extrabold leading-none sm:text-6xl">
-            DARKORIA
+          <h1
+            aria-label="DARKORIA"
+            className="darkoria-intro-title font-display darkoria-metallic-title text-5xl font-extrabold leading-none sm:text-6xl"
+          >
+            <span aria-hidden="true">DARKORIA</span>
           </h1>
-          <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.34em] text-amber-200/90">
+          <p className="darkoria-intro-subtitle mt-2 text-[11px] font-bold uppercase tracking-[0.34em] text-amber-200/90">
             A Lenda dos Dragões
           </p>
         </div>
@@ -222,9 +241,24 @@ export function IntroCinematic({ performanceMode, onClose }: IntroCinematicProps
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-6 pb-24 pt-10 text-center sm:pb-28">
         <p
           key={scene.id}
-          className="darkoria-intro-caption font-display max-w-xl text-lg font-semibold leading-snug text-amber-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-2xl"
+          aria-label={scene.caption}
+          className="font-display max-w-xl text-lg font-semibold leading-snug text-amber-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-2xl"
         >
-          {scene.caption}
+          {captionWords.map((word, index) => (
+            <span
+              key={`${word}-${index}`}
+              aria-hidden="true"
+              className={eco ? undefined : 'darkoria-intro-word'}
+              style={
+                eco
+                  ? undefined
+                  : { animationDelay: `${0.35 + Math.min(index, 14) * 0.09}s` }
+              }
+            >
+              {word}
+              {index < captionWords.length - 1 ? ' ' : ''}
+            </span>
+          ))}
         </p>
       </div>
 
