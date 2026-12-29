@@ -120,9 +120,9 @@ export const LOBBY_I18N_PT_PT = {
   },
   'lobby.left.events': {
     key: 'lobby.left.events',
-    label: 'Eventos',
-    ariaLabel: 'Abrir Eventos e Crônicas das Ameaças',
-    tooltip: 'Eventos Mundiais e Crônicas das Ameaças',
+    label: 'Ameaças',
+    ariaLabel: 'Abrir Crônicas das Ameaças',
+    tooltip: 'Crônicas das Ameaças: chefes e perigos do mundo',
   },
 
   // Right vertical rail
