@@ -219,6 +219,25 @@
   animation: darkoria-gold-pulse 2.6s ease-in-out infinite;
 }
 
+/* Lobby cinematográfico (técnicas do vídeo no lobby, 2026-12-28):
+   halo de eclipse, feixes de luz e círculo de invocação pulsante.
+   Só opacity/transform — barato no celular fraco. */
+@keyframes darkoria-lobby-halo {
+  0%, 100% { opacity: 0.62; transform: translateX(-50%) scale(0.97); }
+  50% { opacity: 1; transform: translateX(-50%) scale(1.04); }
+}
+@keyframes darkoria-lobby-beam {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@keyframes darkoria-lobby-circle {
+  0%, 100% { opacity: 0.58; transform: translateX(-50%) scale(0.96); }
+  50% { opacity: 1; transform: translateX(-50%) scale(1.05); }
+}
+.animate-darkoria-lobby-halo { animation: darkoria-lobby-halo 5.2s ease-in-out infinite; will-change: transform, opacity; }
+.animate-darkoria-lobby-beam { animation: darkoria-lobby-beam 6.4s ease-in-out infinite; will-change: opacity; }
+.animate-darkoria-lobby-circle { animation: darkoria-lobby-circle 3.4s ease-in-out infinite; will-change: transform, opacity; }
+
 
 /* Santuário da Skin — arte pintada viva, movimentos suaves (pedido do
    dono, 2026-12-28): respiração do herói e do dragão, deriva de luz
@@ -781,6 +800,9 @@
   .animate-darkoria-rise,
   .animate-darkoria-ember,
   .animate-darkoria-gold-pulse,
+  .animate-darkoria-lobby-halo,
+  .animate-darkoria-lobby-beam,
+  .animate-darkoria-lobby-circle,
   .animate-darkoria-badge-pulse,
   .animate-darkoria-modal-in,
   .animate-darkoria-panel-in,

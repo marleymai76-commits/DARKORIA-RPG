@@ -151,12 +151,12 @@ export function resolveLobbyEmberCount(
     case 'mobile_eco':
       return 0;
     case 'balanced':
-      return 4;
+      return 10;
     case 'high':
-      return 8;
+      return 18;
     case 'auto':
     default:
-      return 5;
+      return 14;
   }
 }
 
@@ -173,7 +173,7 @@ interface EmberSpec {
 const EMBER_FIELD: EmberSpec[] = Array.from({ length: 18 }, (_, i) => ({
   left: `${(i * 53 + 7) % 96}%`,
   bottom: `${(i * 29 + 6) % 46}%`,
-  size: 2.5 + ((i * 7) % 3),
+  size: 3.5 + ((i * 7) % 4),
   delay: `${((i * 13) % 40) / 10}s`,
   duration: `${6.6 + ((i * 11) % 30) / 10}s`,
   warm: i % 3 !== 2,
@@ -287,7 +287,7 @@ const ArtLayer = memo(function ArtLayer({
         // cobre os lados — tela cheia sem cortar, igual ao vídeo.
         className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
         style={{
-          filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.14) saturate(1.06)`,
+          filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.2) saturate(1.22) contrast(1.1)`,
         }}
       />
     </div>
@@ -635,7 +635,64 @@ export function HomeLobbyArt({
           }
         )}
 
-      {/* Brasas leves (CSS; desligadas em mobile_eco e reduced-motion) */}
+      {/* Técnicas do vídeo também no lobby (pedido do dono, 2026-12-28:
+          ele não viu mudança porque as técnicas foram só para a batalha).
+          Camadas baratas de gradiente sobre a arte pintada: cor de cinema
+          (sombras azuladas + luz quente), halo de eclipse atrás do herói,
+          feixes de luz atravessando o salão, brilho pulsante do círculo
+          de invocação e reflexo molhado no chão. Sem blend fullscreen
+          para não pesar no Galaxy A25; no eco ficam só as camadas paradas
+          (sem partículas e sem animação). */}
+      <div
+        className="absolute inset-0"
+        data-lobby-cinema="grade"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(30, 41, 82, 0.34) 0%, transparent 34%, transparent 62%, rgba(120, 53, 15, 0.30) 100%), radial-gradient(ellipse 70% 46% at 50% 30%, rgba(251, 191, 36, 0.20) 0%, transparent 70%)',
+        }}
+      />
+      <div
+        className="animate-darkoria-lobby-halo absolute left-1/2 top-[16%] aspect-square w-[86vmin] -translate-x-1/2 rounded-full"
+        data-lobby-cinema="eclipse-halo"
+        style={{
+          background: `radial-gradient(circle, transparent 52%, ${accent}59 62%, rgba(251, 191, 36, 0.34) 68%, transparent 78%)`,
+        }}
+      />
+      <div
+        className="animate-darkoria-lobby-beam absolute -top-[12%] left-[16%] h-[78%] w-[16%] -skew-x-[18deg]"
+        data-lobby-cinema="beam"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(254, 243, 199, 0.34) 0%, rgba(251, 191, 36, 0.14) 55%, transparent 100%)',
+        }}
+      />
+      <div
+        className="animate-darkoria-lobby-beam absolute -top-[12%] right-[13%] h-[70%] w-[11%] -skew-x-[18deg]"
+        data-lobby-cinema="beam"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(191, 219, 254, 0.30) 0%, rgba(147, 197, 253, 0.12) 55%, transparent 100%)',
+          animationDelay: '2.4s',
+        }}
+      />
+      <div
+        className="animate-darkoria-lobby-circle absolute bottom-[4%] left-1/2 h-[24%] w-[92%] -translate-x-1/2 rounded-[50%]"
+        data-lobby-cinema="summoning-glow"
+        style={{
+          background:
+            'radial-gradient(ellipse at center, rgba(239, 68, 68, 0.42) 0%, rgba(220, 38, 38, 0.26) 46%, transparent 72%)',
+        }}
+      />
+      <div
+        className="absolute inset-x-0 bottom-0 h-[30%]"
+        data-lobby-cinema="wet-floor"
+        style={{
+          background:
+            'linear-gradient(180deg, transparent 0%, rgba(251, 191, 36, 0.13) 58%, rgba(239, 68, 68, 0.20) 100%)',
+        }}
+      />
+
+      {/* Brasas visíveis com brilho (CSS; desligadas em mobile_eco e reduced-motion) */}
       {embers.length > 0 && (
         <div
           className="absolute inset-0 overflow-hidden"
@@ -653,7 +710,8 @@ export function HomeLobbyArt({
                   width: `${ember.size}px`,
                   height: `${ember.size}px`,
                   backgroundColor: color,
-                  opacity: 0.85,
+                  boxShadow: `0 0 10px 3px ${color}, 0 0 22px 6px ${color}66`,
+                  opacity: 0.95,
                   animationDelay: ember.delay,
                   animationDuration: ember.duration,
                 }}
@@ -679,7 +737,7 @@ export function HomeLobbyArt({
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(ellipse 88% 70% at 50% 44%, transparent 36%, rgba(5, 3, 10, 0.55) 100%), linear-gradient(180deg, rgba(6, 4, 12, 0.72) 0%, rgba(10, 7, 20, 0.18) 24%, rgba(10, 7, 20, 0.10) 52%, rgba(6, 4, 12, 0.78) 86%, rgba(5, 3, 10, 0.95) 100%)',
+            'radial-gradient(ellipse 88% 70% at 50% 44%, transparent 42%, rgba(5, 3, 10, 0.44) 100%), linear-gradient(180deg, rgba(6, 4, 12, 0.58) 0%, rgba(10, 7, 20, 0.10) 24%, transparent 52%, rgba(6, 4, 12, 0.62) 86%, rgba(5, 3, 10, 0.88) 100%)',
         }}
       />
     </div>
