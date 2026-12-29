@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://darkoria-rpg.vercel.app/sitemap.xml

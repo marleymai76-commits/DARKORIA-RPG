@@ -7,7 +7,7 @@ import { glbAssetManager } from '../game/three/glbAssetManager';
 import { createProceduralTexturePack } from '../game/three/materials';
 import { DragonElementalFx, type FxPreset } from '../game/three/dragonElementalFx';
 import { CompanionDragonRig3D, ModelFactory3D } from '../game/three/models3d';
-import { isSoftwareWebGL } from '../game/three/webglCapability';
+import { isEcoPerformanceMode, isSoftwareWebGL } from '../game/three/webglCapability';
 import { applySkinTintToModel, type SkinTintColors } from '../game/three/skinTint3d';
 import { DragonEvolutionStage, DragonId } from '../types/game';
 
@@ -490,6 +490,7 @@ export function DragonStage3D({
     const init = initialPropsRef.current;
     const def = DRAGON_EGG_MAP[init.dragonId];
     const isSoftwareGl = isSoftwareWebGL();
+    const ecoStage = isSoftwareGl || isEcoPerformanceMode(performanceMode);
 
     const width = Math.max(120, container.clientWidth || 360);
     const height = Math.max(120, container.clientHeight || 280);
@@ -498,12 +499,12 @@ export function DragonStage3D({
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 920);
     const getTargetDpr = () =>
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2);
+      ecoStage ? Math.min(window.devicePixelRatio || 1, 1) : Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2);
 
     let renderer: THREE.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: !ecoStage,
         alpha: true,
         powerPreference: isMobileViewport ? 'default' : 'high-performance',
       });
@@ -524,7 +525,7 @@ export function DragonStage3D({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !ecoStage;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     glbAssetManager.configureRenderer(renderer);
     renderer.domElement.style.width = '100%';
@@ -552,7 +553,7 @@ export function DragonStage3D({
 
     const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.25);
     keyLight.position.set(3.6, 5.6, 4.2);
-    keyLight.castShadow = !isSoftwareGl;
+    keyLight.castShadow = !ecoStage;
     keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
@@ -592,7 +593,7 @@ export function DragonStage3D({
     const textures = createProceduralTexturePack(
       def.regionId,
       Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-      isSoftwareGl ? 'mobile_eco' : 'high'
+      ecoStage ? 'mobile_eco' : 'high'
     );
     const modelFactory = new ModelFactory3D(textures, !isSoftwareGl, false);
 

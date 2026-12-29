@@ -134,6 +134,21 @@ export function PlayBillingStorePanel({ onDeliverVerifiedReward }: PlayBillingSt
 
   const groups: PlayProductGroup[] = ['crystals', 'gold', 'cosmetics', 'season_pass'];
 
+  // Beta na web: sem ponte nativa da Play Store nao ha compra real.
+  // Mostrar catalogo com botao Comprar prometia o que nao existe
+  // (auditoria beta 2026-12-29) — selo honesto igual aos pacotes.
+  if (!loading && !bridgeAvailable) {
+    return (
+      <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#161024] via-[#100b1a] to-[#0a0812] p-4 text-center">
+        <p className="text-sm font-bold text-amber-200">Loja de cristais e ouro</p>
+        <p className="mt-1 text-xs text-slate-300">
+          Em breve — na fase beta nada é vendido com dinheiro real. Jogue,
+          complete missões e ganhe ouro e cristais dentro do jogo.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       {/* Official Google Play Header */}

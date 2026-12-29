@@ -13,7 +13,25 @@
 // presa no cache fazia a arte nunca pintar. Trocar o nome apaga o
 // cache antigo na ativação, e imagem só entra/sai do cache se o
 // Content-Type for de imagem mesmo.
-const CACHE = 'darkoria-v2';
+// v3 (2026-12-29, auditoria beta): teto de entradas — chunks antigos de
+// cada deploy acumulavam para sempre e estouravam a quota do aparelho.
+const CACHE = 'darkoria-v3';
+const MAX_CACHE_ENTRIES = 180;
+
+async function trimCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= MAX_CACHE_ENTRIES) return;
+    const shell = new Set(APP_SHELL.map((p) => new URL(p, self.location.origin).href));
+    let excess = keys.length - MAX_CACHE_ENTRIES;
+    for (const req of keys) {
+      if (excess <= 0) break;
+      if (shell.has(req.url)) continue;
+      await cache.delete(req);
+      excess -= 1;
+    }
+  } catch (_) {}
+}
 const APP_SHELL = ['/', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -32,6 +50,7 @@ self.addEventListener('activate', (event) => {
       await Promise.all(
         keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))
       );
+      await trimCache(await caches.open(CACHE));
       await self.clients.claim();
     })()
   );
@@ -56,7 +75,7 @@ async function networkFirst(request) {
   try {
     const response = await fetch(request);
     if (response && response.ok) {
-      cache.put(request, response.clone()).catch(() => {});
+      cache.put(request, response.clone()).then(() => trimCache(cache)).catch(() => {});
     }
     return response;
   } catch (err) {
@@ -99,7 +118,7 @@ async function staleWhileRevalidate(request) {
         (response.ok || response.type === 'opaque') &&
         (!image || looksLikeImage(response))
       ) {
-        cache.put(request, response.clone()).catch(() => {});
+        cache.put(request, response.clone()).then(() => trimCache(cache)).catch(() => {});
       }
       return response;
     })
@@ -122,6 +141,13 @@ self.addEventListener('fetch', (event) => {
 
   if (isGoogleFont) {
     event.respondWith(staleWhileRevalidate(request));
+    return;
+  }
+
+  // JS/CSS (com hash no nome): rede primeiro, como o comentário promete;
+  // só imagem/modelo/fonte usa stale-while-revalidate.
+  if (/\.(?:js|css)$/i.test(url.pathname)) {
+    event.respondWith(networkFirst(request));
     return;
   }
 

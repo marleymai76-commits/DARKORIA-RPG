@@ -11,7 +11,7 @@ import { closeDatabasePool, pingDatabase } from './src/server/db/pool.ts';
 import {
   flushAuthoritativeStateSave,
   getDatabasePersistenceStatus,
-  loadAuthoritativeState,
+  loadAuthoritativeStateResult,
   runDatabaseMigrations,
   scheduleAuthoritativeStateSave,
 } from './src/server/db/authoritativeStateStore.ts';
@@ -817,8 +817,20 @@ function computeEconomySignature(
     .slice(0, 24);
 }
 
+// Auditoria beta (C3): tetos por conta em 24h somando o historico de tx.
+function sumWalletTxLast24h(wallet: ServerEconomyWallet, kind: string): number {
+  const since = Date.now() - 24 * 60 * 60 * 1000;
+  return wallet.transactions
+    .filter((tx) => tx.kind === kind && tx.timestamp >= since)
+    .reduce((sum, tx) => sum + Math.max(0, tx.totalAmount || 0), 0);
+}
+function lastWalletTxAt(wallet: ServerEconomyWallet, kind: string): number {
+  const tx = wallet.transactions.find((entry) => entry.kind === kind);
+  return tx ? tx.timestamp : 0;
+}
+
 function claimIdempotencyKey(key: unknown): { ok: true; key: string } | { ok: false; error: string } {
-  if (typeof key !== 'string' || key.length < 6 || key.length > 96) {
+  if (typeof key !== 'string' || key.length < 6 || key.length > 160) {
     return { ok: false, error: 'invalid_idempotency_key' };
   }
   if (economyIdempotencyCache.has(key)) {
@@ -1184,12 +1196,16 @@ async function startServer() {
   // expõe o problema. Guia: docs/BANCO-DE-DADOS.md
   const dbPersistence = await runDatabaseMigrations();
   if (dbPersistence.configured && dbPersistence.migrated) {
-    const pgState = await loadAuthoritativeState();
-    if (pgState && applyServerStateSnapshot(pgState)) {
+    const pgLoad = await loadAuthoritativeStateResult();
+    if (pgLoad.kind === 'loaded' && applyServerStateSnapshot(pgLoad.state)) {
       console.log('[postgres] Estado autoritativo carregado do banco de dados.');
-    } else {
+    } else if (pgLoad.kind === 'empty') {
       scheduleAuthoritativeStateSave(serializeServerStateSnapshot());
       console.log('[postgres] Banco vazio: estado atual gravado como ponto de partida.');
+    } else {
+      // Erro de leitura ou snapshot inválido: NUNCA gravar por cima (C1).
+      // O servidor sobe degradado, /healthz 503 e gravações no PG bloqueadas.
+      console.error('[postgres] Snapshot não carregado; gravações no banco bloqueadas para não apagar conquistas.');
     }
   }
 
@@ -1351,7 +1367,8 @@ async function startServer() {
     const dbStatus = await pingDatabase();
     const persistence = getDatabasePersistenceStatus();
     const dbOk =
-      !dbStatus.configured || (dbStatus.connected && !persistence.migrationError);
+      !dbStatus.configured ||
+      (dbStatus.connected && !persistence.migrationError && !persistence.loadError);
     res.status(dbOk ? 200 : 503).json({
       ok: dbOk,
       service: 'darkoria-backend',
@@ -2590,17 +2607,24 @@ async function startServer() {
     const wallet = getOrCreateEconomyWallet(playerId);
 
     if (wasNewWallet) {
+      // Seed declarado pelo cliente: conta vinculada (Google) migra o
+      // progresso antigo; convidado sem vinculo recebe teto de iniciante,
+      // para alt novo nao nascer rico e transferir via mercado (C3).
+      const linked = (accountIdentityBindings.get(playerId) ?? '').startsWith('fb:');
+      const seedCaps = linked
+        ? { coins: 250000, crystals: 10000, essences: 50000, fragments: 5000 }
+        : { coins: 2000, crystals: 100, essences: 500, fragments: 50 };
       if (typeof coins === 'number' && Number.isFinite(coins)) {
-        wallet.coins = Math.max(0, Math.min(250000, Math.floor(coins)));
+        wallet.coins = Math.max(0, Math.min(seedCaps.coins, Math.floor(coins)));
       }
       if (typeof crystals === 'number' && Number.isFinite(crystals)) {
-        wallet.crystals = Math.max(0, Math.min(10000, Math.floor(crystals)));
+        wallet.crystals = Math.max(0, Math.min(seedCaps.crystals, Math.floor(crystals)));
       }
       if (typeof essences === 'number' && Number.isFinite(essences)) {
-        wallet.essences = Math.max(0, Math.min(50000, Math.floor(essences)));
+        wallet.essences = Math.max(0, Math.min(seedCaps.essences, Math.floor(essences)));
       }
       if (typeof fragments === 'number' && Number.isFinite(fragments)) {
-        wallet.fragments = Math.max(0, Math.min(5000, Math.floor(fragments)));
+        wallet.fragments = Math.max(0, Math.min(seedCaps.fragments, Math.floor(fragments)));
       }
       if (bag && typeof bag === 'object') {
         const sanitizedBag: Record<string, number> = {};
@@ -2774,12 +2798,23 @@ async function startServer() {
     }
 
     const qty = Math.floor(Number(quantity) || 0);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+    // Equipamento nao existe no servidor (inventario e do cliente): vender
+    // de 1 em 1 + teto diario fecha a venda fantasma em massa (C3).
+    const maxQty = kind === 'equipment' ? 1 : 99;
+    if (!Number.isInteger(qty) || qty < 1 || qty > maxQty) {
       res.status(400).json({ ok: false, error: 'invalid_quantity' });
       return;
     }
 
-    const idem = claimIdempotencyKey(idempotencyKey);
+    const wallet = getOrCreateEconomyWallet(playerId);
+    if (sumWalletTxLast24h(wallet, 'sell') >= 30000) {
+      res.status(429).json({ ok: false, error: 'daily_sell_cap', serverBalances: serializeWalletBalances(wallet) });
+      return;
+    }
+
+    const idem = claimIdempotencyKey(
+      typeof idempotencyKey === 'string' ? `${playerId}:sell:${idempotencyKey}` : idempotencyKey
+    );
     if (!idem.ok) {
       res.status(idem.error === 'duplicate_transaction' ? 409 : 400).json({
         ok: false,
@@ -2788,7 +2823,6 @@ async function startServer() {
       return;
     }
 
-    const wallet = getOrCreateEconomyWallet(playerId);
     let unitSellCoins = 0;
 
     if (kind === 'bag') {
@@ -4987,7 +5021,15 @@ async function startServer() {
     }
     if (!requireAccountSession(req, res, playerId)) return;
 
-    const idem = claimIdempotencyKey(idempotencyKey);
+    const matchWallet = getOrCreateEconomyWallet(playerId);
+    // Partida real leva tempo: recompensa a cada <15s e farm de API (C3).
+    if (Date.now() - lastWalletTxAt(matchWallet, 'match_reward') < 15000) {
+      res.status(429).json({ ok: false, error: 'match_reward_too_fast', serverBalances: serializeWalletBalances(matchWallet) });
+      return;
+    }
+    const idem = claimIdempotencyKey(
+      typeof idempotencyKey === 'string' ? `${playerId}:match:${idempotencyKey}` : idempotencyKey
+    );
     if (!idem.ok) {
       res.status(idem.error === 'duplicate_transaction' ? 409 : 400).json({
         ok: false,
@@ -5013,9 +5055,14 @@ async function startServer() {
     const safeOverflowCoins = Math.max(0, Math.min(850, Math.floor(Number(overflowEquipmentCoins) || 0)));
 
     // When a campaign stage already completed via /api/campaign/stage/complete, only grant overflow/combat drops
-    const coinsToGrant = isCampaignStageCompletion
-      ? safeOverflowCoins
-      : Math.max(0, Math.min(maxCoinsCap, Math.floor(Number(r.coins) || 0))) + safeOverflowCoins;
+    // Teto diario de recompensa de partida por conta (C3): trunca, nao pune.
+    const dailyMatchCoinsLeft = Math.max(0, 80000 - sumWalletTxLast24h(wallet, 'match_reward'));
+    const coinsToGrant = Math.min(
+      dailyMatchCoinsLeft,
+      isCampaignStageCompletion
+        ? safeOverflowCoins
+        : Math.max(0, Math.min(maxCoinsCap, Math.floor(Number(r.coins) || 0))) + safeOverflowCoins
+    );
     const crystalsToGrant = isCampaignStageCompletion
       ? 0
       : Math.max(0, Math.min(maxCrystalsCap, Math.floor(Number(r.crystals) || 0)));
