@@ -198,7 +198,6 @@ export function MainMenu({
   }, [audioPanelOpen, notificationsOpen]);
 
   const hero = HERO_MAP[profile.selectedHeroId];
-  const isNewPlayer = (profile.stats?.matchesPlayed ?? 0) === 0;
   const map = MAP_LOOKUP[profile.selectedMapId];
   const equippedTitle = getEquippedTitle(profile);
   const equippedSkin = getEquippedHeroSkin(profile, profile.selectedHeroId);
@@ -1411,15 +1410,6 @@ export function MainMenu({
         </div>
       )}
 
-      {isNewPlayer && (
-        <div className="relative z-30 mx-auto w-full max-w-md px-3 pb-2 pointer-events-auto">
-          <button type="button" onClick={() => { audioEngine.playEpicStart(); onNavigate('campaign'); }}
-            className="darkoria-btn-press w-full min-h-[52px] rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-[#1c1003] font-display font-extrabold text-sm shadow-lg cursor-pointer">
-            Começar a aventura — Capítulo 1
-          </button>
-          <p className="mt-1 text-center text-[11px] text-slate-300">Primeira missão guiada: aprenda a mover, atacar e usar a Suprema.</p>
-        </div>
-      )}
       {!firebaseUser && (profile.stats?.matchesPlayed ?? 0) > 0 && (
         <div className="relative z-30 mx-auto w-full max-w-md px-3 pb-2 pointer-events-auto">
           <button type="button" onClick={onOpenLogin}

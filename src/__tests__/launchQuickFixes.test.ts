@@ -17,8 +17,9 @@ describe('Consertos rápidos de lançamento', () => {
 
   it('jogador novo tem CTA único e campanha abre a campanha', () => {
     const menu = read('src/components/MainMenu.tsx');
-    expect(menu).toContain('Começar a aventura — Capítulo 1');
-    expect(menu).toContain('isNewPlayer');
+    // CTA único do jogador novo é o cartão guia (Primeiros passos), sem banner duplicado.
+    expect(menu).toContain('LobbyNextStepCard');
+    expect(menu).not.toContain('Começar a aventura — Capítulo 1');
   });
 
   it('tutorial de controles e objetivo explícito', () => {

@@ -1254,7 +1254,9 @@ export class OpenWorldObjects3D {
     // 6. Sync Hidden World Dragon Egg Nest & 25m Proximity Elemental Aura
     const nest = engine.hiddenEggNest;
     if (nest && !nest.collected) {
-      this.eggNestGroup.visible = true;
+      // Escondido de verdade: só aparece dentro da aura de 25m.
+      const proxCheck = engine.getHiddenEggProximity();
+      this.eggNestGroup.visible = Boolean(proxCheck?.withinAura);
       this.eggNestGroup.position.set(
         safeFinite(toWorldX(nest.x), 0),
         0,
