@@ -26,6 +26,7 @@ import { CHAPTER_NARRATIVES, CODEX_LORE_FRAGMENTS } from '../data/storyExpansion
 import { audioEngine } from '../services/audio';
 import { JournalEntry, PlayerProfile } from '../types/game';
 import { BestiaryPanel } from './BestiaryPanel';
+import { HeroChroniclesPanel } from './HeroChroniclesPanel';
 import { ThreatChroniclesPanel } from './ThreatChroniclesPanel';
 import { EXPANDED_BESTIARY_CREATURES } from '../data/bestiaryExpansion';
 import { MONSTERS } from '../data/enemies';
@@ -36,6 +37,7 @@ import { JOURNEY_TRAINING_ART } from '../data/journeyTrainingArt';
 
 export type JournalTab =
   | 'exploration'
+  | 'hero_chronicles'
   | 'chronicles'
   | 'chapters'
   | 'fragments'
@@ -244,6 +246,20 @@ export function AdventureJournalScreen({
             }`}
           >
             Crônicas das Ameaças
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('hero_chronicles');
+            }}
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-display font-bold cursor-pointer ${
+              tab === 'hero_chronicles'
+                ? 'bg-amber-500 border-amber-300 text-[#0B0812]'
+                : 'bg-[#151024] border-amber-500/35 text-amber-200 hover:text-white'
+            }`}
+          >
+            Memórias dos Heróis
           </button>
         </div>
       </header>
@@ -670,6 +686,8 @@ export function AdventureJournalScreen({
             discoveredMaps={profile.discoveredMaps ?? ['0,0']}
           />
         )}
+
+        {tab === 'hero_chronicles' && <HeroChroniclesPanel profile={profile} />}
 
         {tab === 'threats' && (
           <ThreatChroniclesPanel
