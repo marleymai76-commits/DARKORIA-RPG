@@ -1123,7 +1123,7 @@ export function MainMenu({
                 aria-label={item.ariaLabel}
               >
                 <Icon className={`w-5 h-5 shrink-0 ${item.accent}`} />
-                <span className="font-display text-[8.5px] md:text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
+                <span className="font-display text-[9.5px] md:text-[11px] font-bold tracking-wide text-slate-100 group-hover:text-amber-100 whitespace-nowrap truncate">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
@@ -1138,7 +1138,8 @@ export function MainMenu({
 
         {/* CENTER BREATHING SPACE — Centered Ornate DARKORIA Title Over Live 3D Stage */}
         <div className="flex-1 min-w-0 overflow-hidden flex flex-col items-center justify-start pointer-events-none pt-1 sm:pt-2 px-1">
-          <h1 className="font-display darkoria-ref-logo text-center text-[20px] min-[390px]:text-[24px] sm:text-3xl lg:text-4xl font-extrabold tracking-[0.11em] sm:tracking-[0.16em] leading-none select-none max-w-full truncate">
+          <div className="lobby-title-plaque flex flex-col items-center rounded-2xl px-3 py-1.5">
+          <h1 className="font-display darkoria-ref-logo text-center text-[24px] min-[390px]:text-[28px] sm:text-3xl lg:text-4xl font-extrabold tracking-[0.11em] sm:tracking-[0.16em] leading-none select-none max-w-full truncate">
             DARKORIA
           </h1>
           <button
@@ -1146,11 +1147,12 @@ export function MainMenu({
             onClick={() => setInviteOpen(true)}
             aria-label="Convide amigos e ganhe recompensas"
             title="Convide e ganhe"
-            className="darkoria-ref-glass-btn darkoria-ref-rim-gold pointer-events-auto mt-1.5 flex min-h-[32px] items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-amber-100 cursor-pointer"
+            className="darkoria-ref-glass-btn darkoria-ref-rim-gold pointer-events-auto mt-1 flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-amber-100 cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
             Convide e ganhe
           </button>
+          </div>
           {/* Jornada/objetivo/exploração NÃO ficam aqui: empilhados sob o
               título, cobriam a testa/rosto do herói (foto do dono em
               2026-12-26). Vivem na faixa compacta do rodapé, acima dos
@@ -1174,7 +1176,7 @@ export function MainMenu({
             aria-expanded={summaryDrawerOpen}
           >
             <UserIcon className="w-5 h-5 shrink-0 text-amber-200" />
-            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
+            <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap truncate">
               Herói · {combatPower}
             </span>
           </button>
@@ -1188,7 +1190,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.multiplayer'].ariaLabel}
           >
             <Users className="w-5 h-5 shrink-0 text-purple-300" />
-            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
+            <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider text-purple-100 whitespace-nowrap">
               {LOBBY_I18N_PT_PT['lobby.right.multiplayer'].label}
             </span>
           </button>
@@ -1202,7 +1204,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.ranking'].ariaLabel}
           >
             <Trophy className="w-5 h-5 shrink-0 text-amber-300" />
-            <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap">
+            <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider text-amber-100 whitespace-nowrap">
               {LOBBY_I18N_PT_PT['lobby.right.ranking'].label}
             </span>
           </button>
@@ -1238,7 +1240,7 @@ export function MainMenu({
                     />
                   )}
                 </span>
-                <span className="font-display text-[8.5px] lg:text-[11px] font-bold tracking-wider whitespace-nowrap">
+                <span className="font-display text-[9.5px] lg:text-[11px] font-bold tracking-wider whitespace-nowrap">
                   {s2Access.unlocked
                     ? `Temp. 2 · ${String(profile.season2?.currentTerritoryNumber ?? 6).padStart(2, '0')}`
                     : `Temp. 2 · ${s2Access.completedStageCount}/${s2Access.totalRequiredStages}`}
@@ -1256,7 +1258,7 @@ export function MainMenu({
             aria-label={LOBBY_I18N_PT_PT['lobby.right.dragons'].ariaLabel}
           >
             <Flame className="w-5 h-5 shrink-0 text-orange-400" />
-            <span className="font-display text-[8.5px] lg:text-[11px] font-bold text-orange-100 whitespace-nowrap">
+            <span className="font-display text-[9.5px] lg:text-[11px] font-bold text-orange-100 whitespace-nowrap">
               Dragões {dragonsHatchedCount}/5
             </span>
           </button>
@@ -1424,7 +1426,7 @@ export function MainMenu({
         <div className="hud-bottom-dock max-w-[1440px] mx-auto w-full sm:px-5 pt-1">
           {/* Guia Visível: próximo passo sempre na tela, sem abrir menu.
               Fica acima da faixa de progresso e do JOGAR, nos dois sentidos. */}
-          <div className="mx-auto w-full max-w-xl px-2 sm:px-0 pb-1.5">
+          <div className="mx-auto w-full max-w-xl px-2 sm:px-0 pb-0">
             <LobbyNextStepCard
               profile={profile}
               onNavigate={(screen) => onNavigate(screen)}
@@ -1442,7 +1444,7 @@ export function MainMenu({
               objective.claimableMilestones.length +
               (objective.chest.full ? 1 : 0);
             const chipClass =
-              'darkoria-ref-glass-btn pointer-events-auto flex min-h-[38px] [@media(max-height:500px)]:min-h-[30px] min-w-0 items-center justify-center gap-1 rounded-full px-1.5 text-[10.5px] sm:text-[11px] font-bold cursor-pointer';
+              'darkoria-ref-glass-btn pointer-events-auto flex min-h-[44px] [@media(max-height:500px)]:min-h-[36px] min-w-0 items-center justify-center gap-1 rounded-full px-1.5 text-[10.5px] sm:text-[11px] font-bold cursor-pointer';
             return (
               <nav
                 aria-label="Progresso: jornada do dragão, objetivo do dia e exploração"
