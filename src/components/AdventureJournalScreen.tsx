@@ -161,7 +161,7 @@ export function AdventureJournalScreen({
         </div>
 
         {/* Codex Tabs */}
-        <div className="max-w-5xl mx-auto mt-3 flex flex-wrap items-center gap-2">
+        <div className="max-w-5xl mx-auto mt-3 flex flex-nowrap overflow-x-auto items-center gap-2 pb-1 [&>button]:shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -189,7 +189,7 @@ export function AdventureJournalScreen({
                 : 'bg-[#151024] border-purple-500/30 text-slate-300 hover:text-white'
             }`}
           >
-            Crônicas &amp; Registro
+            Registro de Aventura
           </button>
           <button
             type="button"
@@ -245,7 +245,7 @@ export function AdventureJournalScreen({
                 : 'bg-[#151024] border-amber-500/35 text-amber-200 hover:text-white'
             }`}
           >
-            Crônicas das Ameaças
+            Ameaças &amp; Caçadas
           </button>
           <button
             type="button"
@@ -260,6 +260,14 @@ export function AdventureJournalScreen({
             }`}
           >
             Memórias dos Heróis
+            {(profile.explorationJournal?.heroChronicles?.discoveredChapterIds ?? []).some(
+              (id) =>
+                !(profile.explorationJournal?.heroChronicles?.completedChapterIds ?? []).includes(id)
+            ) && (
+              <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500 text-white">
+                Novo
+              </span>
+            )}
           </button>
         </div>
       </header>
@@ -687,7 +695,9 @@ export function AdventureJournalScreen({
           />
         )}
 
-        {tab === 'hero_chronicles' && <HeroChroniclesPanel profile={profile} />}
+        {tab === 'hero_chronicles' && (
+          <HeroChroniclesPanel profile={profile} onUpdateProfile={onUpdateProfile} />
+        )}
 
         {tab === 'threats' && (
           <ThreatChroniclesPanel

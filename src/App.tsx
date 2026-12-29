@@ -151,11 +151,7 @@ import {
 } from './data/globalEventLocations';
 import { audioEngine } from './services/audio';
 import { campaignApiService } from './services/campaignApi';
-import {
-  GUEST_CREDENTIAL_MISMATCH_EVENT,
-  invalidateServerSession,
-  type GuestCredentialMismatch,
-} from './services/clientAuth';
+import { invalidateServerSession } from './services/clientAuth';
 import { syncDiamondsUI } from './services/currencySync';
 import { dragonPersistenceService } from './services/dragonPersistence';
 import { EconomyApiResult, economyApiService } from './services/economyApi';
@@ -399,8 +395,6 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setAuthReloadTick] = useState(0);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [guestCredentialMismatch, setGuestCredentialMismatch] =
-    useState<GuestCredentialMismatch | null>(null);
   const [activeGuildId, setActiveGuildId] = useState<string>('');
   const [activeGuildTag, setActiveGuildTag] = useState<string>('');
   const [activeMultiplayerMatch, setActiveMultiplayerMatch] =
@@ -513,18 +507,6 @@ export default function App() {
   useEffect(() => {
     if (firebaseUser?.uid) trackFunnelOnce('login');
   }, [firebaseUser?.uid]);
-
-  // C2: credencial de convidado que não confere mostra tela de
-  // recuperação (nunca trava em silêncio). O progresso local continua.
-  useEffect(() => {
-    const onMismatch = (event: Event) => {
-      const detail = (event as CustomEvent<GuestCredentialMismatch>).detail;
-      if (detail?.playerId) setGuestCredentialMismatch(detail);
-    };
-    window.addEventListener(GUEST_CREDENTIAL_MISMATCH_EVENT, onMismatch);
-    return () =>
-      window.removeEventListener(GUEST_CREDENTIAL_MISMATCH_EVENT, onMismatch);
-  }, []);
 
   useEffect(() => {
     firebaseUserRef.current = firebaseUser;
@@ -3277,7 +3259,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: aprimorar equipamentos ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: aprimorar equipamentos precisa do servidor — tente de novo em instantes.'
             : apiRes.error === 'max_level_reached'
               ? `Equipamento já atingiu o Nível Máximo (${MAX_EQUIPMENT_LEVEL}).`
               : apiRes.error === 'insufficient_funds'
@@ -3582,7 +3564,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: comprar na Loja ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: comprar na Loja precisa do servidor — tente de novo em instantes.'
             : apiRes.error === 'insufficient_funds'
               ? 'Saldo insuficiente validado pelo servidor.'
               : apiRes.error === 'duplicate_transaction'
@@ -3720,7 +3702,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: vender itens ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: vender itens precisa do servidor — tente de novo em instantes.'
             : 'Venda bloqueada pelo servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -3818,7 +3800,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: vender itens ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: vender itens precisa do servidor — tente de novo em instantes.'
             : 'Venda bloqueada pelo servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -3912,7 +3894,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: recomprar itens ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: recomprar itens precisa do servidor — tente de novo em instantes.'
             : apiRes.error === 'insufficient_funds'
               ? 'Ouro insuficiente validado pelo servidor.'
               : 'Não foi possível concluir a recompra no servidor.',
@@ -4015,7 +3997,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: forjar equipamentos ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: forjar equipamentos precisa do servidor — tente de novo em instantes.'
             : apiRes.error === 'recipe_locked'
               ? 'Receita bloqueada no servidor.'
               : 'Não foi possível validar a forja no servidor.',
@@ -4113,7 +4095,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: combinar materiais ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: combinar materiais precisa do servidor — tente de novo em instantes.'
             : 'Não foi possível validar a combinação na Forja de Torin.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -4230,7 +4212,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: encantar equipamentos ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: encantar equipamentos precisa do servidor — tente de novo em instantes.'
             : 'Não foi possível validar o encantamento no servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -4326,7 +4308,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: resgatar a recompensa diária ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: resgatar a recompensa diária precisa do servidor — tente de novo em instantes.'
             : 'Recompensa diária já resgatada hoje no servidor.',
           serverVerified: apiRes.persistenceStatus === 'server_synced',
         };
@@ -4455,7 +4437,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: usar itens da mochila ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: usar itens da mochila precisa do servidor — tente de novo em instantes.'
             : apiRes.error === 'recipe_already_unlocked'
               ? 'Esta receita já está desbloqueada no Ferreiro.'
               : apiRes.error === 'no_active_egg_or_dragon'
@@ -4942,7 +4924,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: ativar o Passe Dracônico ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: ativar o Passe Dracônico precisa do servidor — tente de novo em instantes.'
             : apiRes.error === 'battle_pass_already_premium'
               ? 'O Passe Dracônico já está ativo nesta temporada.'
               : 'Saldo de Cristais insuficiente no servidor para ativar o Passe.',
@@ -5006,7 +4988,7 @@ export default function App() {
         return {
           ok: false,
           message: apiRes.offline
-            ? 'Recurso online em breve: avançar o Passe ainda não está disponível nesta versão.'
+            ? 'Servidor acordando: avançar o Passe precisa do servidor — tente de novo em instantes.'
             : 'Não foi possível avançar o nível do Passe no servidor.',
         };
       }
@@ -6245,48 +6227,6 @@ export default function App() {
 
   return (
     <>
-      {guestCredentialMismatch && (
-        <div
-          className="fixed inset-0 z-[110] bg-black/85 flex items-center justify-center p-4"
-          role="alertdialog"
-          aria-modal="true"
-          aria-label="Credencial de convidado não confere"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-amber-400/60 bg-[#140f22] p-5 text-left shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
-            <h2 className="font-display text-base font-bold tracking-wide text-amber-200">
-              Credencial de convidado não confere
-            </h2>
-            <p className="mt-2 text-xs leading-relaxed text-slate-200">
-              {guestCredentialMismatch.message}
-            </p>
-            <p className="mt-3 text-[11px] text-slate-400">
-              Seu ID de jogador (informe ao administrador para o reset):
-            </p>
-            <p className="mt-1 select-all break-all rounded-lg bg-black/60 px-3 py-2 font-mono text-xs text-amber-100">
-              {guestCredentialMismatch.playerId}
-            </p>
-            <div className="mt-4 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setGuestCredentialMismatch(null);
-                  setLoginModalOpen(true);
-                }}
-                className="min-h-[42px] rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-4 text-sm font-bold text-[#0B0812] cursor-pointer"
-              >
-                Vincular conta Google
-              </button>
-              <button
-                type="button"
-                onClick={() => setGuestCredentialMismatch(null)}
-                className="min-h-[42px] rounded-xl border border-white/15 bg-[#1d1631] px-4 text-sm font-semibold text-slate-200 cursor-pointer"
-              >
-                Entendi, vou pedir o reset ao administrador
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {adminAnnouncement && (
         <div
           className="fixed top-2 left-1/2 -translate-x-1/2 z-[100] max-w-[calc(100vw-24px)] sm:max-w-[540px] w-full px-3.5 py-2 rounded-xl border-2 border-amber-400/90 bg-gradient-to-r from-[#1a1004]/95 via-[#2e1c07]/95 to-[#1a1004]/95 text-amber-100 shadow-[0_8px_28px_rgba(245,158,11,0.35)] flex items-center justify-between gap-2"
@@ -6623,6 +6563,19 @@ export default function App() {
           focusedEventCoords={gameplayFocusedMapCoords}
           onConsumeFocusedEventCoords={() => setGameplayFocusedMapCoords(null)}
           onOpenSeasonalEventDetails={setSelectedSeasonalEvent}
+          onOpenHeroChronicles={() => {
+            if (activeMultiplayerMatch) {
+              multiplayerService.leaveRoom();
+            }
+            setActiveMultiplayerMatch(null);
+            setActiveCampaignStageConfig(null);
+            setOpenWorldActive(false);
+            setOpenWorldInitialSpawn(null);
+            setOpenWorldMountTransfer(null);
+            setOpenWorldSessionTransfer(null);
+            setJournalInitialTab('hero_chronicles');
+            setScreen('journal');
+          }}
           onOpenThreatChronicles={() => {
             if (activeMultiplayerMatch) {
               multiplayerService.leaveRoom();
