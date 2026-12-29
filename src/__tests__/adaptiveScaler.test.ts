@@ -160,6 +160,27 @@ describe('AdaptiveMobileScaler & Android DPR scaling', () => {
     expect(floorDpr).toBe(0.5);
   });
 
+  it('escala de 150% é real no celular e o adaptativo ainda protege', () => {
+    const dprAt = (scale: number, mult = 1.0, quality: 'high' | 'balanced' | 'mobile_eco' = 'high') =>
+      computeResponsiveDpr({
+        devicePixelRatio: 2.75,
+        userResolutionScale: scale,
+        adaptiveScaleMultiplier: mult,
+        isMobileDevice: true,
+        quality,
+        isSoftwareGl: false,
+      });
+    // 100% continua igual a antes; 150% sobe de verdade acima do teto do preset
+    expect(dprAt(1.0)).toBe(1.35);
+    expect(dprAt(1.5)).toBeCloseTo(2.025);
+    expect(dprAt(1.5, 1.0, 'balanced')).toBe(1.65);
+    expect(dprAt(1.5, 1.0, 'mobile_eco')).toBe(1.2);
+    // Se o FPS cair, o tier adaptativo reduz mesmo em 150%
+    expect(dprAt(1.5, 0.58)).toBeLessThan(dprAt(1.0));
+    // Escala absurda é travada em 150%
+    expect(dprAt(3)).toBe(dprAt(1.5));
+  });
+
   it('reconhece GPU de entrada do Galaxy A25 (Mali-G68) como fraca', () => {
     expect(isWeakMobileGpu('Mali-G68')).toBe(true);
     expect(isWeakMobileGpu('ANGLE (ARM, Mali-G68, OpenGL ES 3.2)')).toBe(true);
