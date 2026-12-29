@@ -64,7 +64,9 @@ describe('pacote gráfico cinematográfico', () => {
     expect(high.bloomThreshold).toBeGreaterThan(0.8);
     expect(high.finalGradePass).toBe(true);
     expect(high.motionBlurMax).toBeGreaterThan(0);
-    expect(high.motionBlurMax).toBeLessThanOrEqual(0.012);
+    expect(high.motionBlurMax).toBeLessThanOrEqual(0.004);
+    expect(high.bloomStrength).toBeLessThanOrEqual(0.2);
+    expect(high.bloomRadius).toBeLessThanOrEqual(0.3);
     const balanced = resolveCinematicProfile('balanced', 'cursed_forest');
     expect(balanced.particleCount).toBeLessThan(high.particleCount);
     expect(balanced.beamCount).toBeLessThan(high.beamCount);
@@ -74,11 +76,15 @@ describe('pacote gráfico cinematográfico', () => {
     const high = resolveCinematicProfile('high', 'cursed_forest');
     expect(computeMotionBlurAmount(0, false, false, high)).toBe(0);
     expect(computeMotionBlurAmount(120, false, false, high)).toBe(0);
-    const running = computeMotionBlurAmount(320, false, false, high);
+    expect(computeMotionBlurAmount(260, false, false, high)).toBe(0);
+    const running = computeMotionBlurAmount(520, false, false, high);
     expect(running).toBeGreaterThan(0);
     expect(running).toBeLessThanOrEqual(high.motionBlurMax);
-    const flying = computeMotionBlurAmount(0, true, false, high);
-    const boosting = computeMotionBlurAmount(0, true, true, high);
+    // Voando parado/hover e montado no chão: nítido, zero borrão.
+    expect(computeMotionBlurAmount(0, true, false, high)).toBe(0);
+    expect(computeMotionBlurAmount(60, true, true, high)).toBe(0);
+    const flying = computeMotionBlurAmount(420, true, false, high);
+    const boosting = computeMotionBlurAmount(420, true, true, high);
     expect(flying).toBeGreaterThan(0);
     expect(boosting).toBeGreaterThan(flying);
     expect(boosting).toBeLessThanOrEqual(high.motionBlurMax);

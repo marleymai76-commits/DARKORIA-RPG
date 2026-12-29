@@ -124,11 +124,11 @@ export function resolveCinematicProfile(
     particleKind,
     particleCount: high ? 900 : 520,
     groundWetness: wetness,
-    bloomStrength: high ? 0.32 : 0.27,
-    bloomRadius: 0.42,
-    bloomThreshold: 0.88,
+    bloomStrength: high ? 0.18 : 0.15,
+    bloomRadius: 0.25,
+    bloomThreshold: 0.92,
     finalGradePass: true,
-    motionBlurMax: high ? 0.011 : 0.008,
+    motionBlurMax: high ? 0.0035 : 0.0025,
     gradeStrength: 1,
     vignetteStrength: 0.32,
   };
@@ -147,8 +147,12 @@ export function computeMotionBlurAmount(
 ): number {
   if (profile.motionBlurMax <= 0) return 0;
   const speed = Number.isFinite(speedUnitsPerSec) ? Math.abs(speedUnitsPerSec) : 0;
-  const runFactor = THREE.MathUtils.clamp((speed - 150) / 260, 0, 1);
-  const flightFactor = flying ? (boosting ? 1 : 0.65) : 0;
+  // Nitidez primeiro (foto do dono em 2026-12-28): parado, andando,
+  // lutando ou montado no chão = zero borrão. Só movimento bem rápido
+  // (corrida forte / voo veloz) ganha um toque leve e rápido.
+  const runFactor = THREE.MathUtils.clamp((speed - 260) / 320, 0, 1);
+  const flightSpeedFactor = THREE.MathUtils.clamp((speed - 90) / 260, 0, 1);
+  const flightFactor = flying ? (boosting ? 1 : 0.55) * flightSpeedFactor : 0;
   const factor = Math.max(runFactor, flightFactor);
   return profile.motionBlurMax * factor * factor;
 }
@@ -554,17 +558,16 @@ export function buildCinematicFinalPass(
       uniform vec3 uHighlightTint;
       void main() {
         vec3 col = texture2D(tDiffuse, vUv).rgb;
-        // Motion blur leve: 6 amostras centradas ao longo do movimento.
+        // Motion blur bem leve: centro dominante (a luta fica nítida),
+        // amostras curtas só ao longo do movimento rápido.
         if (uMotionAmount > 0.0004) {
           vec2 stepUv = uMotionDir * uMotionAmount;
-          vec3 acc = col;
-          acc += texture2D(tDiffuse, vUv + stepUv * 0.5).rgb;
-          acc += texture2D(tDiffuse, vUv - stepUv * 0.5).rgb;
-          acc += texture2D(tDiffuse, vUv + stepUv).rgb;
-          acc += texture2D(tDiffuse, vUv - stepUv).rgb;
-          acc += texture2D(tDiffuse, vUv + stepUv * 1.6).rgb;
-          acc += texture2D(tDiffuse, vUv - stepUv * 1.6).rgb;
-          col = acc / 7.0;
+          vec3 acc = col * 4.0;
+          acc += texture2D(tDiffuse, vUv + stepUv * 0.45).rgb;
+          acc += texture2D(tDiffuse, vUv - stepUv * 0.45).rgb;
+          acc += texture2D(tDiffuse, vUv + stepUv * 0.9).rgb;
+          acc += texture2D(tDiffuse, vUv - stepUv * 0.9).rgb;
+          col = acc / 8.0;
         }
         // Color grading cinematográfico (antes do tone mapping do OutputPass)
         float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -591,7 +594,7 @@ export function buildCinematicFinalPass(
     setMotion: (amount, dirX, dirY) => {
       const uniforms = pass.uniforms as typeof shader.uniforms;
       uniforms.uMotionAmount.value = Number.isFinite(amount)
-        ? THREE.MathUtils.clamp(amount, 0, 0.02)
+        ? THREE.MathUtils.clamp(amount, 0, 0.006)
         : 0;
       const len = Math.hypot(dirX, dirY);
       if (len > 0.001 && Number.isFinite(len)) {

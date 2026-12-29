@@ -1688,7 +1688,8 @@ export class DarkoriaScene3D {
         ? 0
         : computeMotionBlurAmount(
             speed,
-            mountPhase !== 'dismounted',
+            // Só voando de verdade: montado no chão lutando fica nítido.
+            mountPhase === 'flying' || mountPhase === 'gliding',
             this.activeMountBoost,
             this.cinematicProfile
           );
