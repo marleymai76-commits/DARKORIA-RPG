@@ -189,6 +189,8 @@ interface ArtLayerProps {
   /** Variante leve 640px no celular (cai para a cheia se ela faltar). */
   useMobileArt?: boolean;
   isLandscape?: boolean;
+  /** Preenchimento vivo dos lados: só a camada frontal (blur único). */
+  showFill?: boolean;
   /** Só a frontal compete por banda/decodificação; ângulos são baixos. */
   priority?: 'high' | 'low';
   /** Tingimento da skin equipada sobre a arte pintada (sem deformar). */
@@ -209,6 +211,7 @@ const ArtLayer = memo(function ArtLayer({
   opacity,
   useMobileArt = false,
   isLandscape = false,
+  showFill = false,
   priority = 'low',
   skinFilter,
   onLoad,
@@ -263,7 +266,7 @@ const ArtLayer = memo(function ArtLayer({
         transform: 'none',
       }}
     >
-      {isLandscape && (
+      {isLandscape && showFill && (
         <img
           src={src}
           alt=""
@@ -271,7 +274,10 @@ const ArtLayer = memo(function ArtLayer({
           draggable={false}
           decoding="async"
           onError={handleError}
-          className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-70 blur-2xl brightness-[0.78] saturate-[0.95]"
+          // Preenchimento vivo da própria arte (cover, escala 1.12 no
+          // CSS): arquitetura reconhecível nos lados. Blur único e por
+          // aparelho no CSS — desligado no eco/A25, mantido no alto/S25.
+          className="lobby-art-fill absolute inset-0 h-full w-full object-cover object-center"
         />
       )}
       <img
@@ -288,7 +294,7 @@ const ArtLayer = memo(function ArtLayer({
         // dono 2026-12-28). Contain mostra o herói inteiro e grande,
         // na altura toda da tela, e o preenchimento desfocado atrás
         // cobre os lados — tela cheia sem cortar, igual ao vídeo.
-        className="absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
+        className="lobby-art-main absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
         style={{
           filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.2) saturate(1.22) contrast(1.1)`,
         }}
@@ -566,6 +572,8 @@ export function HomeLobbyArt({
       aria-hidden="true"
       data-lobby-art={heroId}
       data-lobby-skin={skinName ?? undefined}
+      data-lobby-perf={performanceMode}
+      data-lobby-eco={isEcoPerformanceMode(performanceMode) ? 'true' : undefined}
     >
       {/* Fundo gótico enquanto a arte carrega (ou se ela ainda não existe) */}
       <div
@@ -598,6 +606,7 @@ export function HomeLobbyArt({
         priority="high"
         useMobileArt={useMobileArt}
         isLandscape={viewport.landscape}
+        showFill
         skinFilter={skinFilter}
         onLoad={() => {
           setLoadedHeroId(heroId);

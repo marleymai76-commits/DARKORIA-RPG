@@ -14,13 +14,13 @@ function readComponent(name: string): string {
  * lobby, mantendo a arte pintada aprovada e o giro 360.
  */
 describe('destaque pintado da skin aplicada no lobby', () => {
-  it('o lobby pintado continua e ganha placa da skin + botão Ver skin', () => {
+  it('o lobby pintado continua e Ver skin vive na folha Mais (Lobby C, sem placa)', () => {
     const stage = readComponent('LobbySpinArtStage.tsx');
     const menu = readComponent('MainMenu.tsx');
     expect(stage).toContain('<HomeLobbyArt');
-    // Placa/Ver skin no fluxo do rodapé do MainMenu (foto v82: absoluto
-    // sobrepunha o cartão do baú e o botão ABRIR).
-    expect(menu).toContain('data-lobby-skin-plaque');
+    // Lobby C: placa da skin sai da tela principal; Ver skin fica na
+    // folha Mais, em até 2 toques, sem cobrir herói nem baú.
+    expect(menu).not.toContain('data-lobby-skin-plaque');
     expect(menu).toContain('data-lobby-skin-showcase-open');
     expect(menu).toContain('Ver skin');
     expect(stage).not.toContain('data-lobby-stage3d-open');
