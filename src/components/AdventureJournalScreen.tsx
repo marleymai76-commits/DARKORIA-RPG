@@ -34,6 +34,11 @@ import { PaintedMenuBanner } from './PaintedMenuBanner';
 import { regionArtFor } from '../data/regionArt';
 import { REWARD_ART } from '../data/rewardArt';
 import { JOURNEY_TRAINING_ART } from '../data/journeyTrainingArt';
+import {
+  getIlhaIgnarProgress,
+  ILHA_NINHOS_ADMIN_ONLY,
+  ILHA_NINHOS_ENABLED,
+} from '../data/ilhaNinhos';
 
 export type JournalTab =
   | 'exploration'
@@ -46,6 +51,8 @@ export type JournalTab =
 
 interface AdventureJournalScreenProps {
   profile: PlayerProfile;
+  isAdmin?: boolean;
+  onOpenIlhaNinhos?: () => void;
   initialTab?: JournalTab;
   initialThreatCoords?: string | null;
   onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
@@ -83,6 +90,8 @@ function formatDate(ts: number): string {
 
 export function AdventureJournalScreen({
   profile,
+  isAdmin,
+  onOpenIlhaNinhos,
   initialTab,
   initialThreatCoords,
   onSelectSeasonalEvent,
@@ -275,6 +284,32 @@ export function AdventureJournalScreen({
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
         {tab === 'exploration' && (
           <section className="space-y-4">
+            {ILHA_NINHOS_ENABLED &&
+              (!ILHA_NINHOS_ADMIN_ONLY || isAdmin) &&
+              onOpenIlhaNinhos && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onOpenIlhaNinhos();
+                  }}
+                  className="w-full min-h-[64px] rounded-2xl border border-orange-400/60 bg-gradient-to-r from-[#2A0E04] to-[#151024] p-4 text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Flame className="w-8 h-8 shrink-0 text-orange-400" />
+                    <span className="min-w-0">
+                      <span className="block font-display text-base sm:text-lg font-bold text-[#ffd98a]">
+                        Ilha dos Cinco Ninhos Vazios
+                      </span>
+                      <span className="block text-xs sm:text-sm text-slate-300">
+                        {getIlhaIgnarProgress(profile).completed
+                          ? 'Rachadura do fogo fechada. Outras regiões em breve.'
+                          : `Região do Ignar · ${getIlhaIgnarProgress(profile).objectiveText}`}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              )}
             <div className="rounded-2xl bg-[#120F1D] border border-emerald-500/35 p-4 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-lg font-bold text-emerald-200">

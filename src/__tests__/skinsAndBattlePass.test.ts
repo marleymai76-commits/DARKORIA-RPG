@@ -69,12 +69,15 @@ function matchResult(): MatchResult {
 }
 
 describe('Skins + Passe de Batalha — catálogo', () => {
-  it('tem 4 skins por herói (20) e 2 por dragão (10), com temas casados e coleção Juramentos Quebrados', () => {
+  it('tem 4 skins por herói (20) e 2 por dragão (10) + 1 da Ilha (Ignar), com temas casados e coleção Juramentos Quebrados', () => {
     expect(HERO_SKINS).toHaveLength(20);
     for (const heroId of HERO_IDS) {
       expect(heroSkinsFor(heroId)).toHaveLength(4);
     }
-    expect(DRAGON_SKINS).toHaveLength(10);
+    expect(DRAGON_SKINS).toHaveLength(11);
+    expect(
+      DRAGON_SKINS.find((s) => s.id === 'dskin_ignar_cinza_viva')?.collection
+    ).toBe('Cinco Ninhos Vazios');
     // Temas casados herói + dragão
     expect(HERO_SKINS.find((s) => s.id === 'skin_kael_magma')?.theme).toBe('Magma');
     expect(DRAGON_SKINS.find((s) => s.id === 'dskin_ignar_magma')?.theme).toBe('Magma');

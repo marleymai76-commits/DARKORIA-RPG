@@ -628,6 +628,14 @@ export const PLAYER_TITLES: TitleDefinition[] = [
     description: 'Título comemorativo obtido no Tesouro dos Eventos (Ruptura Abissal).',
     color: '#C084FC',
   },
+  {
+    id: 'guardiao_da_cinza',
+    name: 'Guardião da Cinza',
+    description:
+      'Conquistado na Ilha dos Cinco Ninhos Vazios, ao fechar a rachadura do fogo e depositar a Essência do Ignar no Santuário.',
+    color: '#FB923C',
+    sourceAchievementId: 'ilha_ignar_depositou',
+  },
 ];
 
 export const TITLE_MAP: Record<string, TitleDefinition> = PLAYER_TITLES.reduce(
