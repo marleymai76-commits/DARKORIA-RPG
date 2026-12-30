@@ -3262,8 +3262,66 @@ export class DarkoriaScene3D {
       ctx.stroke();
     });
 
+    // Não explorado: "?" discreto nos segredos ainda não descobertos
+    // (dono 2026-12-30: jogador não encontra lugar sem marcador).
+    ctx.font = '800 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const sec of engine.liveSecrets) {
+      if (sec.discovered) continue;
+      const sx2 = x0 + sec.x * scale;
+      const sy2 = y0 + sec.y * scale;
+      ctx.fillStyle = 'rgba(10,8,19,0.85)';
+      ctx.beginPath(); ctx.arc(sx2, sy2, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(253,224,71,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.fillText('?', sx2, sy2 + 0.5);
+    }
+    if (engine.hiddenEggNest && !engine.hiddenEggNest.collected) {
+      const hx = x0 + engine.hiddenEggNest.x * scale;
+      const hy = y0 + engine.hiddenEggNest.y * scale;
+      ctx.fillStyle = 'rgba(10,8,19,0.85)';
+      ctx.beginPath(); ctx.arc(hx, hy, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(192,132,252,0.9)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#E9D5FF';
+      ctx.fillText('?', hx, hy + 0.5);
+    }
+    ctx.textBaseline = 'alphabetic';
+
+    // Objetivo atual + seta-bússola a partir do jogador (um alvo só,
+    // sem poluir): objeto da fase > pista > boss > NPC > portal.
+    const objective =
+      engine.campaignStageObjects.find((o) => !o.collected) ??
+      engine.clues.find((c) => !c.collected) ??
+      engine.enemies.find((e) => e.kind === 'boss') ??
+      (engine.worldNpc?.quest.status === 'available' ? engine.worldNpc : null) ??
+      (engine.worldPortal?.active && !engine.worldPortal.cleared ? engine.worldPortal : null);
     const px = x0 + engine.player.x * scale;
     const py = y0 + engine.player.y * scale;
+    if (objective) {
+      const ox = x0 + objective.x * scale;
+      const oy = y0 + objective.y * scale;
+      const ang = Math.atan2(oy - py, ox - px);
+      const dist = Math.hypot(objective.x - engine.player.x, objective.y - engine.player.y);
+      if (dist > 120) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#0B0812';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(14, 0); ctx.lineTo(7, -4); ctx.lineTo(9, 0); ctx.lineTo(7, 4);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#FDE047';
+      ctx.strokeStyle = '#0B0812';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 5); ctx.lineTo(ox + 5, oy); ctx.lineTo(ox, oy + 5); ctx.lineTo(ox - 5, oy);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(engine.player.facingAngle);

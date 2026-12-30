@@ -465,7 +465,17 @@ export function MainMenu({
     onNavigate('maps');
   };
 
+  // JOGAR = continuação da campanha/fases (T1 -> T2 -> T3), decisão
+  // do dono 2026-12-30. Modos cronometrados 3/5/10 min ficam no Mais.
   const handleStartPlay = () => {
+    audioEngine.playEpicStart();
+    if (isLegendComplete && onStartFinalChallenge) {
+      onStartFinalChallenge();
+      return;
+    }
+    onNavigate('campaign');
+  };
+  const handleStartTimedHunt = () => {
     audioEngine.playEpicStart();
     onStartHunt();
   };
@@ -723,6 +733,15 @@ export function MainMenu({
           icon: Flag,
           accent: 'text-red-300',
           onClick: handleOpenCampaignScreen,
+        },
+        {
+          id: 'timed_hunt',
+          label: 'Caçada rápida',
+          subLabel: '3 / 5 / 10 min',
+          ariaLabel: 'Abrir modos cronometrados de 3, 5 ou 10 minutos',
+          icon: Sword,
+          accent: 'text-orange-300',
+          onClick: handleStartTimedHunt,
         },
         {
           id: 'multiplayer',
@@ -1002,7 +1021,7 @@ export function MainMenu({
       <div className="darkoria-eclipse-halo" aria-hidden="true" />
       <div className="darkoria-eclipse-vignette" aria-hidden="true" />
 
-      <div className="hud-root throne-root" data-lobby="atalhos-principais-v85">
+      <div className="hud-root throne-root" data-lobby="lobby-paisagem-tela-cheia-v86">
         {/* TOPO ENXUTO: perfil/nível, ouro (Loja), cristais e utilidades
             com micro-rótulo e alvo >= 44px. Sem coroa duplicada: o Passe
             vive no arco. */}

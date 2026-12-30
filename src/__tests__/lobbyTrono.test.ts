@@ -37,7 +37,7 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(m).toContain('throne-level');
     expect(m).toContain('onClick={handleOpenShopScreen}');
     expect(m).toContain('data-hud-diamonds');
-    expect(m).toContain('atalhos-principais-v85');
+    expect(m).toContain('lobby-paisagem-tela-cheia-v86');
     expect(css).toContain('.throne-util {');
     expect(css).toMatch(/\.throne-util \{[^}]*width: 44px;[^}]*height: 44px;/s);
     // Coroa só no arco (Passe), nunca duplicada no topo.
@@ -162,7 +162,8 @@ describe('Lobby C · Trono de Guerra', () => {
   });
 
   it('paisagem herói: contain 100dvh inteiro, preenchimento cover 1.12 reconhecível, fade 32px, blur único por aparelho', () => {
-    expect(art).toContain('landscape:object-contain');
+    expect(css).toContain('lobby-landscape-drift');
+    expect(css).toContain('object-fit:cover!important');
     expect(art).toContain('object-[50%_40%]');
     expect(art).toContain('showFill');
     // Só a frontal renderiza o preenchimento (blur único).
