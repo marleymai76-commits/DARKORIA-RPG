@@ -2103,3 +2103,27 @@
 .throne-play{width:min(62vw,268px)}
 .throne-pill{width:min(88vw,460px)}
 @media (orientation:landscape){.throne-play{width:min(32vw,290px);height:50px;font-size:20px}.throne-pill{width:min(52vw,440px)}}
+
+/* Paisagem tela cheia igual vídeo referência (dono 2026-12-30):
+   sem cartão central contain, sem lados borrados sobrando.
+   Arte pintada cover de ponta a ponta, herói centro, dragão
+   aberto no canto esquerdo, movimento lento de câmera. */
+@media (orientation:landscape){
+  .lobby-art-fill{display:none!important}
+  .lobby-art-main{
+    width:100%!important;height:100%!important;
+    object-fit:cover!important;
+    object-position:50% 34%!important;
+    -webkit-mask-image:none!important;mask-image:none!important;
+    animation:lobby-landscape-drift 18s ease-in-out infinite alternate;
+    will-change:transform;
+  }
+  [data-lobby-eco='true'] .lobby-art-main{animation:none}
+}
+@keyframes lobby-landscape-drift{
+  from{transform:scale(1.06) translateX(-1.2%)}
+  to{transform:scale(1.12) translateX(1.2%)}
+}
+@media (prefers-reduced-motion:reduce){
+  .lobby-art-main{animation:none!important}
+}
