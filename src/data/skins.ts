@@ -33,7 +33,9 @@ import type {
 export type SkinUnlock =
   | { kind: 'contracts'; points: number }
   | { kind: 'battle_pass'; track: 'free' | 'premium'; level: number }
-  | { kind: 'premium_product' };
+  | { kind: 'premium_product' }
+  /** Ilha dos Cinco Ninhos Vazios: ganha jogando a região do dragão. */
+  | { kind: 'ilha_ninhos'; dragonId: DragonId };
 
 export interface HeroSkinDef {
   id: string;
@@ -486,6 +488,21 @@ export const DRAGON_SKINS: DragonSkinDef[] = [
       'Coleção Juramentos Quebrados: vem junto com Theron — Santo Estilhaçado, compra direta na Loja de Cristais, sem caixa de sorte.',
     collection: 'Juramentos Quebrados',
     pairedSkinId: 'skin_theron_santo_estilhacado',
+  },
+  // --- ILHA DOS CINCO NINHOS VAZIOS: ganha jogando, só visual ---
+  {
+    id: 'dskin_ignar_cinza_viva',
+    dragonId: 'ignar',
+    dragonName: 'Ignar',
+    name: 'Ignar — Cinza Viva',
+    theme: 'Cinza Viva',
+    rarity: 'epico',
+    primaryColor: '#1C1917',
+    accentColor: '#F97316',
+    unlock: { kind: 'ilha_ninhos', dragonId: 'ignar' },
+    howToEarn:
+      'Ilha dos Cinco Ninhos Vazios: feche a rachadura do fogo na região do Ignar e deposite a Essência no Santuário.',
+    collection: 'Cinco Ninhos Vazios',
   },
 ];
 

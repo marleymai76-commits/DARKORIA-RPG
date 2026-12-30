@@ -164,6 +164,10 @@ function marketItem(
 
 export const MARKET_ITEMS: MarketItemDef[] = [
   ...PROFESSIONS.map((p) => marketItem(p.materialId, 'material', p.materialName, p.emoji, 20)),
+  // Ilha dos Cinco Ninhos Vazios: material regional negociável entre
+  // jogadores (ouro só circula, nunca é criado). Coleta conta nos
+  // 30 gathers/dia existentes.
+  marketItem('cinza_vulcanica', 'material', 'Cinza Vulcânica', '🌋', 35),
   ...RECIPES.map((r) => marketItem(r.id, 'crafted', r.name, r.emoji, r.sellPriceCoins)),
 ];
 

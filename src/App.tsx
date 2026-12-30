@@ -254,6 +254,9 @@ const SkinsScreen = lazy(() =>
 const ProfessionsScreen = lazy(() =>
   import('./components/ProfessionsScreen').then((m) => ({ default: m.ProfessionsScreen }))
 );
+const IlhaNinhosScreen = lazy(() =>
+  import('./components/IlhaNinhosScreen').then((m) => ({ default: m.IlhaNinhosScreen }))
+);
 const CampaignScreen = lazy(() =>
   import('./components/CampaignScreen').then((m) => ({ default: m.CampaignScreen }))
 );
@@ -6422,9 +6425,23 @@ export default function App() {
         />
       )}
 
+      {screen === 'ilha_ninhos' && (
+        <IlhaNinhosScreen
+          profile={profile}
+          isAdmin={isAdminVerified}
+          onUpdateProfile={(next) => {
+            setProfile(next);
+            playerRepository.saveProfile(next);
+          }}
+          onBack={() => setScreen('journal')}
+        />
+      )}
+
       {screen === 'journal' && (
         <AdventureJournalScreen
           profile={profile}
+          isAdmin={isAdminVerified}
+          onOpenIlhaNinhos={() => setScreen('ilha_ninhos')}
           initialTab={journalInitialTab}
           initialThreatCoords={journalThreatCoords}
           onSelectSeasonalEvent={setSelectedSeasonalEvent}

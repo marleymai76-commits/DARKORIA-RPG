@@ -17,7 +17,8 @@ export type ScreenId =
   | 'multiplayer'
   | 'battle_pass'
   | 'skins'
-  | 'professions';
+  | 'professions'
+  | 'ilha_ninhos';
 
 export type HeroId = 'kael' | 'lunara' | 'morvan' | 'ryker' | 'theron';
 
