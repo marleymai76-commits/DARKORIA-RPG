@@ -42,6 +42,26 @@ export const LOBBY_ART_URLS: Record<HeroId, string> = {
 const FALLBACK_HERO_ID: HeroId = 'kael';
 
 /**
+ * Cena paisagem dedicada (dono 2026-12-30, foto do lobby deitado):
+ * a arte retrato em cover virava close-up gigante e cortava herói e
+ * dragão. A cena deitada é outra composição pintada 16:9 — herói
+ * menor de corpo inteiro, dragão inteiro atrás, castelinho ao fundo.
+ * Morvan ainda não tem cena paisagem: cai para retrato inteiro
+ * (contain) sobre o castelo oficial, nunca cover ampliado.
+ */
+export const LOBBY_LANDSCAPE_ART_URLS: Partial<Record<HeroId, string>> = {
+  kael: '/assets/images/lobby_kael_landscape.webp',
+  lunara: '/assets/images/lobby_lunara_landscape.webp',
+  ryker: '/assets/images/lobby_ryker_landscape.webp',
+  theron: '/assets/images/lobby_theron_landscape.webp',
+};
+
+/** Cena paisagem do herói, ou null quando ainda não existe. */
+export function getLobbyArtLandscapeUrl(heroId: HeroId): string | null {
+  return LOBBY_LANDSCAPE_ART_URLS[heroId] ?? null;
+}
+
+/**
  * Fundo/personagem de reserva do lobby (regressão 2026-12-25, 3ª vez):
  * as artes estavam no ar (60/60, 200 image/webp), mas no aparelho do
  * jogador a frontal não pintava — resposta quebrada presa no cache
@@ -189,6 +209,8 @@ interface ArtLayerProps {
   /** Variante leve 640px no celular (cai para a cheia se ela faltar). */
   useMobileArt?: boolean;
   isLandscape?: boolean;
+  /** Cena paisagem dedicada 16:9 (cover sem ampliar retrato). */
+  landscapeArt?: boolean;
   /** Preenchimento vivo dos lados: só a camada frontal (blur único). */
   showFill?: boolean;
   /** Só a frontal compete por banda/decodificação; ângulos são baixos. */
@@ -211,6 +233,7 @@ const ArtLayer = memo(function ArtLayer({
   opacity,
   useMobileArt = false,
   isLandscape = false,
+  landscapeArt = false,
   showFill = false,
   priority = 'low',
   skinFilter,
@@ -266,9 +289,9 @@ const ArtLayer = memo(function ArtLayer({
         transform: 'none',
       }}
     >
-      {isLandscape && showFill && (
+      {isLandscape && showFill && !landscapeArt && (
         <img
-          src={src}
+          src={LOBBY_RESERVE_BG_URL}
           alt=""
           aria-hidden="true"
           draggable={false}
@@ -277,7 +300,7 @@ const ArtLayer = memo(function ArtLayer({
           // Preenchimento vivo da própria arte (cover, escala 1.12 no
           // CSS): arquitetura reconhecível nos lados. Blur único e por
           // aparelho no CSS — desligado no eco/A25, mantido no alto/S25.
-          className="lobby-art-fill absolute inset-0 h-full w-full object-cover object-center"
+          className="lobby-art-fill lobby-art-castle absolute inset-0 h-full w-full object-cover object-center"
         />
       )}
       <img
@@ -294,7 +317,7 @@ const ArtLayer = memo(function ArtLayer({
         // dono 2026-12-28). Contain mostra o herói inteiro e grande,
         // na altura toda da tela, e o preenchimento desfocado atrás
         // cobre os lados — tela cheia sem cortar, igual ao vídeo.
-        className="lobby-art-main absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-contain landscape:object-center"
+        className={`lobby-art-main absolute inset-0 h-full w-full object-cover object-[50%_40%] landscape:object-center ${landscapeArt ? 'lobby-art-landscape' : 'lobby-art-portrait-fallback'}`}
         style={{
           filter: `${skinFilter ? `${skinFilter} ` : ''}brightness(1.2) saturate(1.22) contrast(1.1)`,
         }}
@@ -571,6 +594,8 @@ export function HomeLobbyArt({
       className="pointer-events-none fixed inset-0 z-0 select-none overflow-hidden bg-[#06040B]"
       aria-hidden="true"
       data-lobby-art={heroId}
+      data-lobby-vivo="lobby-vivo-v87"
+      data-lobby-art-mode={viewport.landscape ? 'landscape' : 'portrait'}
       data-lobby-skin={skinName ?? undefined}
       data-lobby-perf={performanceMode}
       data-lobby-eco={isEcoPerformanceMode(performanceMode) ? 'true' : undefined}
@@ -590,10 +615,18 @@ export function HomeLobbyArt({
 
       {loadedHeroId && loadedHeroId !== heroId && !frontalFailed && (
         <ArtLayer
-          url={getLobbyArtUrl(loadedHeroId)}
+          url={
+            (viewport.landscape
+              ? getLobbyArtLandscapeUrl(loadedHeroId)
+              : null) ?? getLobbyArtUrl(loadedHeroId)
+          }
           opacity={1}
           useMobileArt={useMobileArt}
           isLandscape={viewport.landscape}
+          landscapeArt={
+            viewport.landscape &&
+            getLobbyArtLandscapeUrl(loadedHeroId) !== null
+          }
           skinFilter={skinFilter}
         />
       )}
@@ -601,11 +634,18 @@ export function HomeLobbyArt({
           tentativa muda a URL (?r=N) para furar cache envenenado. */}
       <ArtLayer
         key={`${heroId}-${frontalAttempt}`}
-        url={getLobbyArtRetryUrl(getLobbyArtUrl(heroId), frontalAttempt)}
+        url={getLobbyArtRetryUrl(
+          (viewport.landscape ? getLobbyArtLandscapeUrl(heroId) : null) ??
+            getLobbyArtUrl(heroId),
+          frontalAttempt
+        )}
         opacity={1}
         priority="high"
         useMobileArt={useMobileArt}
         isLandscape={viewport.landscape}
+        landscapeArt={
+          viewport.landscape && getLobbyArtLandscapeUrl(heroId) !== null
+        }
         showFill
         skinFilter={skinFilter}
         onLoad={() => {
@@ -617,6 +657,7 @@ export function HomeLobbyArt({
       {/* Ângulos do giro: crossfade entre vizinhos conforme a posição.
           Só entram os já carregados; o resto degrada para a frontal. */}
       {currentLoaded &&
+        !viewport.landscape &&
         LOBBY_ART_ANGLE_KEYS.filter((angle) => angle !== 'frontal').map(
           (angle) => {
             const key = `${heroId}:${angle}`;
@@ -646,6 +687,20 @@ export function HomeLobbyArt({
             );
           }
         )}
+
+      {/* Mundo vivo (dono 2026-12-30): respiração da cena, luz nas asas
+          do dragão, fumaça ao fundo e silhueta voando longe. Só
+          transform/opacity, poucas camadas; eco fica parado e
+          reduced-motion desliga tudo no CSS. */}
+      <div className="lobby-living" data-lobby-living="v87" aria-hidden="true">
+        <span className="lobby-living-smoke lobby-living-smoke-a" />
+        <span className="lobby-living-smoke lobby-living-smoke-b" />
+        <span className="lobby-living-wing-glow" />
+        <span className="lobby-living-hero-glow" />
+        <svg className="lobby-living-flyer" viewBox="0 0 64 24" focusable="false">
+          <path d="M32 12 L18 4 L22 13 L8 8 L20 16 L28 15 L30 21 L34 15 L44 16 L56 8 L42 13 L46 4 Z" fill="currentColor" />
+        </svg>
+      </div>
 
       {/* Técnicas do vídeo também no lobby (pedido do dono, 2026-12-28:
           ele não viu mudança porque as técnicas foram só para a batalha).

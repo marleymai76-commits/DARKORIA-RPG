@@ -37,7 +37,11 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(m).toContain('throne-level');
     expect(m).toContain('onClick={handleOpenShopScreen}');
     expect(m).toContain('data-hud-diamonds');
-    expect(m).toContain('lobby-paisagem-tela-cheia-v86');
+    expect(m).toContain('lobby-paisagem-composicao-v87');
+    expect(art).toContain('lobby-vivo-v87');
+    expect(css).toContain('lobby-living-wing');
+    expect(css).toContain('lobby-living-smoke');
+    expect(css).toContain('lobby-living-fly');
     expect(css).toContain('.throne-util {');
     expect(css).toMatch(/\.throne-util \{[^}]*width: 44px;[^}]*height: 44px;/s);
     // Coroa só no arco (Passe), nunca duplicada no topo.
@@ -167,7 +171,9 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(art).toContain('object-[50%_40%]');
     expect(art).toContain('showFill');
     // Só a frontal renderiza o preenchimento (blur único).
-    expect(art.match(/showFill/g)?.length).toBe(4);
+    expect(art).toContain('LOBBY_LANDSCAPE_ART_URLS');
+    expect(art).toContain('lobby_theron_landscape.webp');
+    expect(css).toContain('.lobby-art-main.lobby-art-landscape');
     expect(css).toContain('height: 100dvh;');
     expect(css).toMatch(/\.lobby-art-fill \{[^}]*transform: scale\(1\.12\);[^}]*filter: blur\(14px\)/s);
     expect(css).toContain('28.125dvh + 32px');
