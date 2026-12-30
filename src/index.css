@@ -2127,3 +2127,59 @@
 @media (prefers-reduced-motion:reduce){
   .lobby-art-main{animation:none!important}
 }
+
+/* Composição paisagem igual vídeo referência (dono 2026-12-30 v87):
+   cena 16:9 dedicada — herói menor corpo inteiro, dragão inteiro
+   atrás, castelinho ao fundo. Sem drift ampliando/cortando.
+   Ícones atuais mantidos (iguais ao vídeo só na T3). */
+@media (orientation:landscape){
+  .lobby-art-main.lobby-art-landscape{
+    width:100%!important;height:100%!important;
+    object-fit:cover!important;object-position:50% 68%!important;
+    -webkit-mask-image:none!important;mask-image:none!important;
+    animation:none!important;
+  }
+  .lobby-art-castle{display:block!important;filter:brightness(.82) saturate(1.05)}
+  .lobby-art-main.lobby-art-portrait-fallback{
+    object-fit:contain!important;object-position:62% 50%!important;
+    animation:none!important;
+    -webkit-mask-image:linear-gradient(90deg,transparent 34%,black 52%,black 88%,transparent 100%)!important;
+    mask-image:linear-gradient(90deg,transparent 34%,black 52%,black 88%,transparent 100%)!important;
+  }
+  .lobby-spin-hint{display:none!important}
+  .throne-title{
+    font-size:clamp(24px,6.2vh,38px);letter-spacing:.12em;
+    background:linear-gradient(180deg,#fffbe8 0%,#ffe89a 30%,#ffc93e 58%,#f5a623 82%,#ffe89a 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    -webkit-text-stroke:.6px rgba(90,45,0,.65);
+    filter:drop-shadow(0 2px 0 rgba(40,18,0,.95)) drop-shadow(0 4px 14px rgba(0,0,0,.95)) drop-shadow(0 0 22px rgba(255,180,40,.45));
+  }
+}
+@media (orientation:landscape){
+  [data-lobby-cinema='eclipse-halo'],[data-lobby-cinema='beam']{display:none!important}
+}
+
+/* Lobby vivo v87: respiração + asas/luz + fumaça + voo distante.
+   Barato: transform/opacity, sem blur fullscreen animado. */
+.lobby-living{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.lobby-art-main.lobby-art-landscape{animation:lobby-living-breathe 7s ease-in-out infinite!important;transform-origin:50% 72%}
+@keyframes lobby-living-breathe{0%,100%{transform:scale(1.012) translateY(0)}50%{transform:scale(1.022) translateY(-.35%)}}
+.lobby-living-smoke{position:absolute;bottom:18%;width:34vmin;height:34vmin;border-radius:50%;background:radial-gradient(circle,rgba(203,213,225,.20),rgba(148,163,184,.08) 45%,transparent 70%);opacity:.45;animation:lobby-living-smoke 11s ease-in-out infinite alternate;will-change:transform,opacity}
+.lobby-living-smoke-a{left:4%}
+.lobby-living-smoke-b{right:8%;bottom:26%;animation-duration:14s;animation-delay:-5s;opacity:.32}
+@keyframes lobby-living-smoke{from{transform:translate3d(0,4%,0) scale(.92)}to{transform:translate3d(7%,-16%,0) scale(1.12)}}
+.lobby-living-wing-glow{position:absolute;left:2%;top:18%;width:42%;height:58%;background:radial-gradient(ellipse at 42% 42%,rgba(251,191,36,.20),transparent 66%);animation:lobby-living-wing 4.8s ease-in-out infinite;transform-origin:70% 55%;will-change:transform,opacity}
+@keyframes lobby-living-wing{0%,100%{opacity:.42;transform:rotate(-1.2deg) scale(1)}50%{opacity:.9;transform:rotate(1.6deg) scale(1.035)}}
+.lobby-living-hero-glow{position:absolute;right:12%;top:24%;width:34%;height:58%;background:radial-gradient(ellipse at center,rgba(255,214,120,.16),transparent 68%);animation:lobby-living-hero 5.6s ease-in-out infinite;will-change:opacity,transform}
+@keyframes lobby-living-hero{0%,100%{opacity:.45;transform:translateY(0)}50%{opacity:.85;transform:translateY(-1.2%)}}
+.lobby-living-flyer{position:absolute;top:17%;left:-12%;width:54px;color:rgba(5,3,10,.72);opacity:.72;animation:lobby-living-fly 26s linear infinite;will-change:transform}
+@keyframes lobby-living-fly{0%{transform:translate3d(0,0,0) scale(.8)}48%{transform:translate3d(58vw,-3vh,0) scale(1)}100%{transform:translate3d(118vw,1vh,0) scale(.85)}}
+[data-lobby-eco='true'] .lobby-art-main.lobby-art-landscape,
+[data-lobby-eco='true'] .lobby-living-smoke,
+[data-lobby-eco='true'] .lobby-living-wing-glow,
+[data-lobby-eco='true'] .lobby-living-hero-glow{animation:none!important}
+[data-lobby-eco='true'] .lobby-living-flyer{display:none}
+@media (prefers-reduced-motion:reduce){
+ .lobby-art-main.lobby-art-landscape,.lobby-living-smoke,.lobby-living-wing-glow,.lobby-living-hero-glow,.lobby-living-flyer{animation:none!important}
+ .lobby-living-flyer{display:none}
+}
