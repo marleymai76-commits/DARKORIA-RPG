@@ -2135,7 +2135,7 @@
 @media (orientation:landscape){
   .lobby-art-main.lobby-art-landscape{
     width:100%!important;height:100%!important;
-    object-fit:cover!important;object-position:50% 68%!important;
+    object-fit:cover!important;object-position:50% 78%!important;
     -webkit-mask-image:none!important;mask-image:none!important;
     animation:none!important;
   }
@@ -2183,3 +2183,24 @@
  .lobby-art-main.lobby-art-landscape,.lobby-living-smoke,.lobby-living-wing-glow,.lobby-living-hero-glow,.lobby-living-flyer{animation:none!important}
  .lobby-living-flyer{display:none}
 }
+
+/* v89 dono: título fora da cabeça/rosto do dragão (paisagem),
+   castelo à direita, pés acima do JOGAR. */
+@media (orientation:landscape){
+  .throne-title{transform:translateX(17vw)}
+}
+
+/* v91 foto riscada dono 2026-12-30: título na linha reta do topo,
+   dourado claro bem visível; dragão maior quase chegando ao topo;
+   castelo visível e pés acima do JOGAR. */
+@media (orientation:landscape){
+  .throne-title{
+    transform:translate(17vw,-34px);
+    background:linear-gradient(180deg,#ffffff 0%,#fff7c2 22%,#ffe873 48%,#ffcf3f 72%,#fff0a3 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    -webkit-text-stroke:.7px rgba(92,48,0,.72);
+    filter:drop-shadow(0 2px 0 rgba(45,20,0,1)) drop-shadow(0 4px 12px rgba(0,0,0,1)) drop-shadow(0 0 26px rgba(255,205,64,.72));
+  }
+  .lobby-art-main.lobby-art-landscape{transform-origin:58% 100%;transform:scale(1.045)}
+}
+@keyframes lobby-living-breathe{0%,100%{transform:scale(1.045) translateY(0)}50%{transform:scale(1.058) translateY(-.3%)}}

@@ -37,7 +37,7 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(m).toContain('throne-level');
     expect(m).toContain('onClick={handleOpenShopScreen}');
     expect(m).toContain('data-hud-diamonds');
-    expect(m).toContain('lobby-paisagem-composicao-v87');
+    expect(m).toContain('lobby-paisagem-v91');
     expect(art).toContain('lobby-vivo-v87');
     expect(css).toContain('lobby-living-wing');
     expect(css).toContain('lobby-living-smoke');
