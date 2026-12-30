@@ -399,6 +399,9 @@ describe('DARKORIA Reformulação 3D — Suite Completa de Anatomia, PBR, LOD & 
       expect(hasMaterialMap(rig.root, 'normalMap'), `monster:${m.id} normalMap`).toBe(true);
       verifyLodSwitching(rig.lod, `monster:${m.id}`, 2, 20, 36);
       rig.update(enemy, 1.5, 0.016);
+      // Longe da câmera (LOD2) o corpo continua visível: nada de
+      // "gota voando" que só vira inimigo ao encostar.
+      expect(rig.bodyPivot.visible, `monster:${m.id} corpo visível no LOD distante`).toBe(true);
       assertAllTransformsFinite(rig.root);
       factory.disposeEnemyRig(rig);
     }

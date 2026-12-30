@@ -2231,8 +2231,12 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
       prevEnemyLodTier = lodLevel;
       const isNear = lodLevel === 0;
       const isMidOrNear = lodLevel < 2;
-      bodyPivot.visible = isBoss || isMidOrNear;
-      farSilhouette.visible = !isBoss;
+      // Corpo do inimigo SEMPRE visível em qualquer distância da câmera:
+      // a câmera fica a ~26m do jogador, então inimigo na tela caía no
+      // LOD distante e sobrava só a silhueta minúscula flutuando
+      // ("gota grande voando" que só virava inimigo ao encostar).
+      bodyPivot.visible = true;
+      farSilhouette.visible = false;
       if (secondaryOrbit) secondaryOrbit.visible = isNear || isBoss;
       for (let i = 0; i < microDetailMeshes.length; i++) {
         microDetailMeshes[i].visible = isNear || isBoss;
@@ -2241,11 +2245,8 @@ export function buildRealisticEnemyRig(ctx: EnemyBuildContext): EnemyRig3D {
         shadowCasters[i].castShadow = castShadows && (isNear || (isMidOrNear && isBoss));
       }
     }
-    if (!isBoss && lodLevel >= 2 && curEnemy.hp > 0) {
-      const safeFacing = Number.isFinite(curEnemy.facingAngle) ? curEnemy.facingAngle : 0;
-      root.rotation.y = Math.PI / 2 - safeFacing;
-      return;
-    }
+    // Sem congelar longe: corpo visível também anda/ataca animado
+    // (a cena já reduz a frequência de animação com a distância).
     rawUpdate(curEnemy, elapsedSec, dt);
   };
 
