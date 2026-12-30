@@ -23,12 +23,15 @@ const HUD_CARD_FADE_MS = 250;
 interface AutoDismissHudSlotProps {
   cardId: string;
   onDismiss: (id: string) => void;
+  /** Objetivo da missão nunca some sozinho (fechamento T2). */
+  persistent?: boolean;
   children: React.ReactNode;
 }
 
 const AutoDismissHudSlot: React.FC<AutoDismissHudSlotProps> = ({
   cardId,
   onDismiss,
+  persistent = false,
   children,
 }) => {
   const [closing, setClosing] = useState(false);
@@ -49,6 +52,7 @@ const AutoDismissHudSlot: React.FC<AutoDismissHudSlotProps> = ({
   useEffect(() => {
     startedRef.current = false;
     setClosing(false);
+    if (persistent) return;
     const autoTimer = window.setTimeout(triggerClose, HUD_CARD_AUTO_HIDE_MS);
     return () => {
       window.clearTimeout(autoTimer);
@@ -57,7 +61,7 @@ const AutoDismissHudSlot: React.FC<AutoDismissHudSlotProps> = ({
         fadeTimerRef.current = null;
       }
     };
-  }, [cardId, triggerClose]);
+  }, [cardId, triggerClose, persistent]);
 
   return (
     <div
@@ -197,7 +201,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
 
       {/* Active Side Quest / Clue Compass Tracker */}
       {showQuest && trackedObjective && questCardId && (
-        <AutoDismissHudSlot cardId={questCardId} onDismiss={dismissCard}>
+        <AutoDismissHudSlot cardId={questCardId} onDismiss={dismissCard} persistent>
           {showQuestCompact ? (
             <button
               type="button"
@@ -252,7 +256,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 break-words">
                         {trackedObjective.questTitle}
                       </span>
                       <span className="font-mono-num text-[9px] text-zinc-400 shrink-0">
@@ -261,7 +265,7 @@ export const OpenWorldTrackerHUD: React.FC<OpenWorldTrackerHUDProps> = ({
                           : `${trackedObjective.distance}s`}
                       </span>
                     </div>
-                    <p className="text-[10px] text-zinc-200 leading-tight line-clamp-2">
+                    <p className="text-[10px] text-zinc-200 leading-tight break-words">
                       {trackedObjective.objectiveLabel}
                     </p>
                   </div>

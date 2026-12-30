@@ -157,6 +157,7 @@ export interface CompanionDragonRig3D {
   root: THREE.Group;
   bodyPivot?: THREE.Group;
   saddleAnchor?: THREE.Group;
+  mouthAnchor?: THREE.Group;
   lod?: THREE.LOD;
   triggerFireBreath?: (durationSec?: number) => void;
   triggerInteract?: () => void;

@@ -1851,13 +1851,23 @@ export class DarkoriaScene3D {
         ) {
           this.companionRig?.triggerFireBreath?.(0.55);
           const face = engine.companion.facingAngle;
-          const mouthY = companionTerrainY + altWorld + 1.35 + this.companionTier * 0.12;
+          // Origem na boca do modelo (âncora da cabeça); fallback calculado.
+          let mouthX = dx + Math.cos(face) * 1.1;
+          let mouthZ = dz + Math.sin(face) * 1.1;
+          let mouthY = companionTerrainY + altWorld + 1.35 + this.companionTier * 0.12;
+          if (this.companionRig?.mouthAnchor) {
+            this.companionRig.root.updateMatrixWorld(true);
+            this.companionRig.mouthAnchor.getWorldPosition(_tmpSaddleWorldPos);
+            mouthX = _tmpSaddleWorldPos.x;
+            mouthY = _tmpSaddleWorldPos.y;
+            mouthZ = _tmpSaddleWorldPos.z;
+          }
           for (let i = 0; i < 4; i++) {
-            const dist = 1.1 + i * 1.05;
+            const dist = i * 1.05;
             this.vfx.spawnBurst3D(
-              dx + Math.cos(face) * dist,
+              mouthX + Math.cos(face) * dist,
               mouthY - i * 0.16,
-              dz + Math.sin(face) * dist,
+              mouthZ + Math.sin(face) * dist,
               i % 2 === 0 ? dragonDef.primaryColor : dragonDef.glowColor,
               this.quality === 'mobile_eco' ? 5 : 9,
               5.6,
@@ -2186,7 +2196,12 @@ export class DarkoriaScene3D {
       const distSq = this.camera.position.distanceToSquared(entry.rig.root.position);
       _tmpCullSphere.center.set(wx, wy + 1.1, wz);
       _tmpCullSphere.radius = entry.isBoss ? 5.2 : Math.max(2.6, toWorldSize(enemy.radius) * 2.2);
-      const inView = entry.isBoss || distSq < 15 * 15 || this.frustum.intersectsSphere(_tmpCullSphere);
+      const nearPlayerSq = (wx - px) ** 2 + (wz - pz) ** 2;
+      const inView =
+        entry.isBoss ||
+        nearPlayerSq < 18 * 18 ||
+        distSq < 15 * 15 ||
+        this.frustum.intersectsSphere(_tmpCullSphere);
 
       if (!inView) {
         entry.rig.root.visible = false;
@@ -2195,9 +2210,9 @@ export class DarkoriaScene3D {
 
       entry.rig.root.visible = true;
       entry.rig.lod?.update(this.camera);
-      if (entry.isBoss) {
-        entry.rig.bodyPivot.visible = true;
-      }
+      // Inimigo/chefe em cena nunca invisível: corpo sempre visível
+      // quando está na tela ou perto do jogador (LOD não apaga a luta).
+      entry.rig.bodyPivot.visible = true;
 
       // Distance shadow culling for non-boss enemies preserves Android GPU budget
       if (!entry.isBoss && entry.shadowCasters.length > 0) {
