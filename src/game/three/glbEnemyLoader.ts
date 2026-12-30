@@ -303,6 +303,7 @@ export function attachGlbEnemySupport(
     ownedMaterials: baseRig.ownedMaterials,
     baseEmissives: baseRig.baseEmissives,
     baseEmissiveIntensities: baseRig.baseEmissiveIntensities,
+    lod: baseRig.lod,
     update: (e: EnemyEntity, elapsedSec: number, dt: number) => {
       if (disposed || !Number.isFinite(dt) || dt <= 0) return;
 
