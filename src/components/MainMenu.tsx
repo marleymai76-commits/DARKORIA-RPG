@@ -164,6 +164,7 @@ export function MainMenu({
   const [skinShowcaseOpen, setSkinShowcaseOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [todayOpen, setTodayOpen] = useState(false);
+  const [pillVisible, setPillVisible] = useState(true);
   const [modeOpen, setModeOpen] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('local');
 
@@ -578,8 +579,16 @@ export function MainMenu({
       : claimableToday > 1
         ? `${claimableToday} prêmio(s) para resgatar`
         : null;
+  const objectiveDone = objective.points >= 100 && claimableToday === 0;
+  useEffect(() => {
+    if (objectiveDone) { setPillVisible(false); return; }
+    setPillVisible(true);
+    const t = window.setTimeout(() => setPillVisible(false), 7000);
+    return () => window.clearTimeout(t);
+  }, [prizeText, objectiveDone]);
+
   const moreBadge =
-    activeSeasonalEvents.length + readyEggsCount + claimableAchievementsCount;
+    activeSeasonalEvents.length + readyEggsCount + claimableAchievementsCount + claimableToday;
   const s2Access = withSeason2AdminTestAccess(
     evaluateSeason2Unlock(profile.campaign.narrative, profile.season2),
     isAdmin
@@ -601,7 +610,7 @@ export function MainMenu({
       label: 'Passe',
       ariaLabel: LOBBY_I18N_PT_PT['lobby.left.battlePass'].ariaLabel,
       icon: Crown,
-      accent: 'text-purple-300',
+      accent: 'text-amber-300',
       badge: bpClaimable,
       onClick: handleOpenBattlePassScreen,
     },
@@ -609,16 +618,16 @@ export function MainMenu({
       id: 'skins',
       label: 'Skins',
       ariaLabel: LOBBY_I18N_PT_PT['lobby.left.skins'].ariaLabel,
-      icon: Palette,
-      accent: 'text-fuchsia-300',
+      icon: Sparkles,
+      accent: 'text-amber-300',
       onClick: handleOpenSkinsScreen,
     },
     {
       id: 'missions',
       label: 'Missões',
       ariaLabel: LOBBY_I18N_PT_PT['lobby.left.missions'].ariaLabel,
-      icon: ScrollText,
-      accent: 'text-emerald-300',
+      icon: Flag,
+      accent: 'text-amber-300',
       badge: claimableMissionsCount,
       onClick: handleOpenMissionsScreen,
     },
@@ -627,7 +636,7 @@ export function MainMenu({
       label: 'Diário',
       ariaLabel: LOBBY_I18N_PT_PT['lobby.dock.journal'].ariaLabel,
       icon: BookOpen,
-      accent: 'text-amber-200',
+      accent: 'text-amber-300',
       onClick: handleOpenJournalCodex,
     },
     {
@@ -652,7 +661,7 @@ export function MainMenu({
           ? `Abrir menu Mais, ${moreBadge} aviso(s): eventos, ovos prontos e conquistas`
           : 'Abrir menu Mais com todas as outras áreas do jogo',
       icon: LayoutGrid,
-      accent: 'text-amber-200',
+      accent: 'text-amber-300',
       badge: moreBadge,
       onClick: () => {
         audioEngine.playUiClick();
@@ -680,6 +689,24 @@ export function MainMenu({
     {
       title: 'Jogar e mundo',
       items: [
+        {
+          id: 'today',
+          label: 'Objetivo do dia',
+          subLabel: `${objective.points}/100`,
+          ariaLabel: 'Abrir objetivo do dia',
+          icon: Flag,
+          accent: 'text-amber-300',
+          badge: claimableToday,
+          onClick: () => { setMoreOpen(false); setTodayOpen(true); },
+        },
+        ...(isLegendComplete && onStartFinalChallenge ? [{
+          id: 'final_challenge',
+          label: 'Desafio Final: Azrak',
+          ariaLabel: 'Abrir Desafio Final contra Azrak',
+          icon: Flag,
+          accent: 'text-red-300',
+          onClick: () => { setMoreOpen(false); handleContinueCampaign(); },
+        }] : []),
         {
           id: 'shop',
           label: 'Loja',
@@ -838,6 +865,16 @@ export function MainMenu({
       title: 'Conta e jogo',
       items: [
         {
+          id: 'notifications',
+          label: 'Avisos',
+          subLabel: notifications.length > 0 ? `${notifications.length} pendência(s)` : 'Nada pendente',
+          ariaLabel: 'Abrir Avisos',
+          icon: Bell,
+          accent: 'text-amber-300',
+          badge: notifications.length,
+          onClick: () => setNotificationsOpen(true),
+        },
+        {
           id: 'account',
           label: firebaseUser ? 'Conta' : 'Conta',
           subLabel: firebaseUser
@@ -932,7 +969,7 @@ export function MainMenu({
       id: 'diario',
       label: LOBBY_I18N_PT_PT['lobby.dock.journal'].label,
       icon: BookOpen,
-      accent: 'text-amber-200',
+      accent: 'text-amber-300',
       onClick: handleOpenJournalCodex,
     },
     {
@@ -965,7 +1002,7 @@ export function MainMenu({
       <div className="darkoria-eclipse-halo" aria-hidden="true" />
       <div className="darkoria-eclipse-vignette" aria-hidden="true" />
 
-      <div className="hud-root throne-root">
+      <div className="hud-root throne-root" data-lobby="atalhos-principais-v85">
         {/* TOPO ENXUTO: perfil/nível, ouro (Loja), cristais e utilidades
             com micro-rótulo e alvo >= 44px. Sem coroa duplicada: o Passe
             vive no arco. */}
@@ -980,13 +1017,7 @@ export function MainMenu({
               aria-label={`${LOBBY_I18N_PT_PT['lobby.top.profile'].ariaLabel} (${profile.playerName}, nível ${profile.accountLevel})`}
               title={`${profile.playerName} · Nível ${profile.accountLevel} · XP ${xpPct}%`}
             >
-              <HeroAvatar
-                heroId={profile.selectedHeroId}
-                skinFilter={equippedSkin?.artFilter}
-                size="sm"
-                className="h-[38px] w-[38px] rounded-full border border-[#0b0d14]"
-              />
-              <span className="throne-level font-mono-num">{profile.accountLevel}</span>
+              <span className="throne-level-num font-mono-num">{profile.accountLevel}</span>
             </button>
 
             <button
@@ -997,7 +1028,7 @@ export function MainMenu({
               title={LOBBY_I18N_PT_PT['lobby.top.coins'].tooltip}
               aria-label={`${LOBBY_I18N_PT_PT['lobby.top.coins'].ariaLabel} (${profile.coins.toLocaleString('pt-BR')} de ouro)`}
             >
-              <RewardArt kind="ouro" className="h-[22px] w-[22px] shrink-0" />
+              <span className="throne-coin-dot" aria-hidden="true" />
               <span className="font-mono-num truncate font-bold text-amber-50">
                 {profile.coins.toLocaleString('pt-BR')}
               </span>
@@ -1011,7 +1042,7 @@ export function MainMenu({
               title={LOBBY_I18N_PT_PT['lobby.top.crystals'].tooltip}
               aria-label={`${LOBBY_I18N_PT_PT['lobby.top.crystals'].ariaLabel} (${profile.crystals.toLocaleString('pt-BR')} cristais)`}
             >
-              <RewardArt kind="cristal" className="h-[22px] w-[22px] shrink-0" />
+              <span className="throne-crystal-dot" aria-hidden="true">◆</span>
               <span
                 data-hud-diamonds=""
                 className="font-mono-num truncate font-bold text-sky-100"
@@ -1036,8 +1067,7 @@ export function MainMenu({
                   }
                   aria-expanded={notificationsOpen}
                 >
-                  <Bell className="h-[18px] w-[18px] shrink-0 text-amber-100" />
-                  <span>Avisos</span>
+                  <Bell className="h-[20px] w-[20px] shrink-0 text-amber-300" />
                   {notifications.length > 0 && (
                     <span className="hud-badge font-mono-num">
                       {notifications.length > 99 ? '99+' : notifications.length}
@@ -1097,7 +1127,7 @@ export function MainMenu({
                   aria-expanded={audioPanelOpen}
                 >
                   {isAudioMuted ? (
-                    <VolumeX className="h-[18px] w-[18px] shrink-0 text-slate-400" />
+                    <Music className="h-[20px] w-[20px] shrink-0 text-slate-400" />
                   ) : (
                     <Volume2 className="h-[18px] w-[18px] shrink-0 text-amber-200" />
                   )}
@@ -1198,8 +1228,7 @@ export function MainMenu({
                 title={LOBBY_I18N_PT_PT['lobby.top.settings'].tooltip}
                 aria-label={LOBBY_I18N_PT_PT['lobby.top.settings'].ariaLabel}
               >
-                <Settings className="h-[18px] w-[18px] shrink-0 text-amber-100" />
-                <span>Opções</span>
+                <Settings className="h-[20px] w-[20px] shrink-0 text-amber-300" />
               </button>
             </div>
           </div>
@@ -1207,33 +1236,9 @@ export function MainMenu({
           {/* Título dourado sem placa + pílula do objetivo do dia. */}
           <div className="throne-title-row">
             <h1 className="throne-title font-display darkoria-ref-logo">DARKORIA</h1>
-              {!firebaseUser && (
-                <button
-                  type="button"
-                  onClick={handleOpenAccountLoginModal}
-                  data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.accountLink'].key}
-                  className="throne-util throne-util-wide throne-top-extra darkoria-btn-press"
-                  title={LOBBY_I18N_PT_PT['lobby.top.accountLink'].tooltip}
-                  aria-label={LOBBY_I18N_PT_PT['lobby.top.accountLink'].ariaLabel}
-                >
-                  <LogIn className="h-[18px] w-[18px] shrink-0 text-amber-200" />
-                  <span>Conta</span>
-                </button>
-              )}
+              
 
-              {isAdmin && onOpenAdmin && (
-                <button
-                  type="button"
-                  onClick={handleOpenAdminPanelModal}
-                  data-i18n-key={LOBBY_I18N_PT_PT['lobby.top.admin'].key}
-                  className="throne-util throne-top-extra darkoria-btn-press"
-                  title={LOBBY_I18N_PT_PT['lobby.top.admin'].tooltip}
-                  aria-label={LOBBY_I18N_PT_PT['lobby.top.admin'].ariaLabel}
-                >
-                  <ShieldCheck className="h-[18px] w-[18px] shrink-0 text-rose-200" />
-                  <span>Admin</span>
-                </button>
-              )}
+              
 
             <button
               type="button"
@@ -1241,14 +1246,16 @@ export function MainMenu({
                 audioEngine.playUiClick();
                 setTodayOpen(true);
               }}
-              className="throne-pill darkoria-btn-press"
+              className={`throne-pill darkoria-btn-press ${pillVisible ? 'throne-pill-show' : 'throne-pill-hide'}`}
               aria-label={`Objetivo do dia: ${objectiveLabel}, ${objective.points} de 100 pontos${prizeText ? `. ${prizeText}` : ''}. Toque para ver o próximo passo`}
             >
-              <ScrollText className="h-4 w-4 shrink-0 text-orange-300" />
+              
               <span className="min-w-0 truncate">
                 HOJE · {objectiveLabel} · {objective.points}/100
               </span>
-              {prizeText && <span className="throne-pill-prize">{prizeText}</span>}
+              {prizeText && <span className="throne-pill-prize">· {prizeText}</span>}
+              <ChevronRight className="h-4 w-4 shrink-0 text-amber-200" />
+              <span role="button" aria-label="Fechar informação" className="throne-pill-x" onClick={(e) => { e.stopPropagation(); setPillVisible(false); }}>×</span>
             </button>
           </div>
         </header>
@@ -1281,9 +1288,6 @@ export function MainMenu({
                       )}
                     </span>
                     <span className="throne-arc-label">{item.label}</span>
-                    {item.subLabel && (
-                      <span className="throne-arc-sub font-mono-num">{item.subLabel}</span>
-                    )}
                     {item.badge && item.badge > 0 ? (
                       <span className="hud-badge font-mono-num">
                         {item.badge > 99 ? '99+' : item.badge}
@@ -1315,9 +1319,6 @@ export function MainMenu({
                       )}
                     </span>
                     <span className="throne-arc-label">{item.label}</span>
-                    {item.subLabel && (
-                      <span className="throne-arc-sub font-mono-num">{item.subLabel}</span>
-                    )}
                     {item.badge && item.badge > 0 ? (
                       <span className="hud-badge font-mono-num">
                         {item.badge > 99 ? '99+' : item.badge}
@@ -1341,7 +1342,6 @@ export function MainMenu({
               className="animate-darkoria-sheen pointer-events-none absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent"
               aria-hidden="true"
             />
-            <Swords className="relative z-10 h-6 w-6 shrink-0 stroke-[2.4]" />
             <span className="relative z-10">{LOBBY_I18N_PT_PT['lobby.cta.play'].label}</span>
           </button>
 
@@ -1355,102 +1355,30 @@ export function MainMenu({
             aria-label={`Mundo Aberto e mapa atual: ${map.name}. Toque para entrar no Mundo Aberto ou trocar de mapa`}
             aria-haspopup="dialog"
           >
-            <MapIcon className="h-[18px] w-[18px] shrink-0 text-sky-300" />
-            <span className="min-w-0 flex-1 truncate text-left">
-              <span className="font-display font-extrabold tracking-wide text-sky-50">
-                Mundo Aberto
-              </span>
-              <span className="text-slate-300"> · {map.name}</span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-sky-200/90" />
+            <span className="throne-world-text">Mundo Aberto · {map.name}</span>
           </button>
         </footer>
       </div>
 
-      {/* Gaveta existente do resumo do herói (abre pela folha Mais). */}
       {summaryDrawerOpen && (
         <div
           className="animate-darkoria-modal-in fixed right-3 top-[66px] z-[70] w-[268px] max-w-[calc(100vw-24px)] space-y-2.5 rounded-xl border border-amber-400/55 bg-[#0D101B]/95 p-3.5 shadow-2xl"
           role="dialog"
           aria-label="Resumo do Herói e Campanha"
         >
-          <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2">
-            <div className="min-w-0">
-              <div className="font-display truncate text-sm font-bold text-amber-200">
-                {hero.name} · Nv.{profile.heroLevels[hero.id] ?? 1}
-              </div>
-              <div className="truncate text-[10px]" style={{ color: equippedTitle.color }}>
-                {hero.role} · {equippedTitle.name}
-                {equippedEmote ? ` ${equippedEmote.symbol}` : ''}
-              </div>
-              {equippedSkin && (
-                <div className="truncate text-[10px]" style={{ color: equippedSkin.accentColor }}>
-                  Skin: {equippedSkin.name}
-                </div>
-              )}
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+            <div className="font-display truncate text-sm font-bold text-amber-200">
+              {hero.name} · Nv.{profile.heroLevels[hero.id] ?? 1}
             </div>
-            <button
-              type="button"
-              onClick={() => setSummaryDrawerOpen(false)}
-              className="throne-panel-close"
-              aria-label="Fechar resumo"
-            >
+            <button type="button" onClick={() => setSummaryDrawerOpen(false)} className="throne-panel-close" aria-label="Fechar resumo">
               <X className="h-4 w-4" />
             </button>
           </div>
-
           <div className="font-mono-num grid grid-cols-3 gap-1.5 text-[11px] text-slate-200">
-            <div className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-center">
-              <div className="text-[9px] text-slate-400">HP</div>
-              <div className="font-bold">{Math.round(combatSummary.maxHp)}</div>
-            </div>
-            <div className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-center">
-              <div className="text-[9px] text-slate-400">ATQ</div>
-              <div className="font-bold">{Math.round(combatSummary.damage)}</div>
-            </div>
-            <div className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-center">
-              <div className="text-[9px] text-slate-400">DEF</div>
-              <div className="font-bold">{Math.round(combatSummary.armor * 100)}%</div>
-            </div>
+            <div className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-center"><div className="text-[9px] text-slate-400">HP</div><div className="font-bold">{Math.round(combatSummary.maxHp)}</div></div>
+            <div className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-center"><div className="text-[9px] text-slate-400">ATQ</div><div className="font-bold">{Math.round(combatSummary.damage)}</div></div>
+            <div className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-center"><div className="text-[9px] text-slate-400">DEF</div><div className="font-bold">{Math.round(combatSummary.armor * 100)}%</div></div>
           </div>
-
-          {equippedLoadout?.weapon && (
-            <div className="truncate text-[11px] text-rose-200/95">
-              Arma: <span className="font-semibold">{equippedLoadout.weapon.name}</span>
-            </div>
-          )}
-
-          {activeDragonDef && activeDragonProgress && (
-            <div className="flex items-center gap-2 rounded-lg border border-orange-500/35 bg-[#1A1216] p-2">
-              <img
-                src={activeDragonDef.dragonImageUrl}
-                alt={activeDragonDef.dragonName}
-                referrerPolicy="no-referrer"
-                className="h-9 w-9 shrink-0 rounded-md border border-amber-400/50 object-cover"
-              />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-bold text-amber-100">
-                  {activeDragonDef.dragonName}
-                </div>
-                <div className="truncate text-[10px] text-slate-300">
-                  {activeDragonStage?.label ?? 'Companheiro'} · Nv.{activeDragonProgress.level}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setSummaryDrawerOpen(false);
-              handleContinueCampaign();
-            }}
-            className="darkoria-btn-press font-display flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-lg border border-amber-400/60 bg-gradient-to-r from-[#5C1A1B] to-[#9A3412] px-3 py-1.5 text-xs font-bold text-amber-100"
-          >
-            <span>{isLegendComplete ? 'Desafio Final: Azrak' : 'Continuar Campanha'}</span>
-            <ChevronRight className="h-4 w-4 shrink-0" />
-          </button>
-
           <button
             type="button"
             onClick={() => {

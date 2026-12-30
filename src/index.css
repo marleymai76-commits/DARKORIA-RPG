@@ -2037,3 +2037,69 @@
     flex-shrink: 0;
   }
 }
+
+/* Correção fidelidade modelo C aprovado (2026-12-30): título dourado
+   vivo, topo só ícones, arco baixo lateral, JOGAR laranja, mundo texto. */
+.throne-profile{background:rgba(10,10,16,.88);border:2px solid #e9bd5f;box-shadow:0 4px 14px rgba(0,0,0,.7)}
+.throne-level-num{font-size:15px;font-weight:800;color:#f6cf72}
+.throne-coin-dot{width:13px;height:13px;border-radius:9999px;background:#f3d27a;flex-shrink:0}
+.throne-crystal-dot{color:#bfe3ff;font-size:13px;flex-shrink:0}
+.throne-currency{height:40px;background:rgba(10,10,18,.88)}
+.throne-util{width:44px;height:44px;border-radius:12px;background:rgba(10,10,18,.88);border-color:rgba(233,189,95,.75)}
+.throne-title{font-size:clamp(34px,9.5vw,46px);letter-spacing:.06em;margin-top:6px;background:linear-gradient(180deg,#fff3c4,#ffd968 45%,#f0b93e 75%,#ffdf8a);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 6px rgba(0,0,0,.85))}
+.throne-pill{width:min(88vw,520px);justify-content:center;background:rgba(8,8,16,.9);border-color:rgba(233,189,95,.8);text-transform:uppercase;letter-spacing:.03em}
+.throne-pill-prize{background:none;border:none;color:#ffd968;padding:0}
+.throne-arc{--ry:0px;height:196px}
+.throne-arc-btn{width:58px;height:58px;border-radius:14px;background:rgba(10,10,18,.9);border-color:rgba(233,189,95,.8)}
+.throne-arc-pos-0{left:11%;top:16%}.throne-arc-pos-1{left:11%;top:50%}.throne-arc-pos-2{left:19%;top:84%}
+.throne-arc-pos-3{left:89%;top:16%}.throne-arc-pos-4{left:89%;top:50%}.throne-arc-pos-5{left:81%;top:84%}
+.throne-play{background:linear-gradient(180deg,#f07d12,#d95d04);border:2px solid #f6cf72;color:#fff8ec;font-family:Georgia,'Times New Roman',serif;font-size:30px;letter-spacing:.08em;width:min(78vw,340px);height:66px;border-radius:14px;box-shadow:0 10px 28px rgba(0,0,0,.75)}
+.throne-world{background:none;border:none;box-shadow:none;width:auto;min-height:44px;justify-content:center;padding:4px 12px}
+.throne-world-text{color:#f6cf72;font-weight:800;font-size:15px;text-shadow:0 2px 8px rgba(0,0,0,.9);white-space:nowrap}
+@media (orientation:landscape){
+ .throne-title{font-size:clamp(26px,4vw,38px)}
+ .throne-arc{height:64px}.throne-arc-btn{width:54px;height:54px}
+ .throne-play{font-size:26px;height:60px}
+ .throne-world{left:50%;transform:translateX(-50%);bottom:72px;width:auto;background:none;border:none}
+}
+
+/* Correções Jmr 2026-12-30: pílula some em 7s com xizinho; paisagem proporcional */
+.throne-pill { transition: opacity .6s ease, transform .6s ease; }
+.throne-pill-hide { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.throne-pill-x { flex-shrink:0; width:22px; height:22px; display:flex; align-items:center; justify-content:center; border-radius:9999px; border:1px solid rgba(251,191,36,.55); color:#fde68a; font-size:14px; line-height:1; }
+@media (orientation: landscape) {
+  .throne-play { width: min(34vw, 260px); height: 48px; min-height: 44px; font-size: 17px; }
+  .throne-title { font-size: clamp(18px, 4.5vh, 28px); }
+  .throne-title-row { margin-top: 0; }
+}
+
+/* Margens seguras 2026-12-30: nada corta nas bordas (fotos do Jmr) */
+.throne-header,.throne-footer{padding-inline:12px}
+.throne-title{font-size:clamp(30px,8.4vw,42px);max-width:calc(100vw - 24px)}
+.throne-pill{width:min(calc(100vw - 24px),520px);box-sizing:border-box}
+.throne-play{width:min(72vw,300px);height:60px;font-size:26px;box-sizing:border-box}
+.throne-arc-pos-0,.throne-arc-pos-1{left:12%}.throne-arc-pos-3,.throne-arc-pos-4{left:88%}
+.throne-arc-pos-2{left:20%}.throne-arc-pos-5{left:80%}
+@media (orientation:landscape){
+ .throne-title-row{flex-direction:column;gap:2px}
+ .throne-title{font-size:clamp(20px,5.2vh,30px)}
+ .throne-pill{width:min(56vw,480px);min-height:38px;font-size:11px}
+ .throne-footer{height:76px}
+ .throne-arc{bottom:10px;padding-inline:14px}
+ .throne-arc-btn{width:50px;height:50px}
+ .throne-play{width:min(30vw,240px);height:48px;font-size:18px;bottom:10px}
+ .throne-world{bottom:64px}
+}
+
+.throne-currency{height:44px}
+.throne-pill-x{width:44px;height:44px;margin:-10px -8px -10px 0;font-size:18px}
+.throne-pill-hide{visibility:hidden;min-height:0;height:0;padding-block:0;border-width:0;overflow:hidden}
+.throne-header{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+@media (orientation:landscape){.throne-pill{flex:none;height:38px}.throne-title-row{align-items:center}}
+@media (orientation:landscape){.throne-arc-btn{left:auto;top:auto}}
+.throne-pill-x{width:36px;height:36px;margin:-6px -4px -6px 0}
+@media (orientation:landscape){.throne-pill{width:min(52vw,440px)}}
+
+.throne-play{width:min(62vw,268px)}
+.throne-pill{width:min(88vw,460px)}
+@media (orientation:landscape){.throne-play{width:min(32vw,290px);height:50px;font-size:20px}.throne-pill{width:min(52vw,440px)}}

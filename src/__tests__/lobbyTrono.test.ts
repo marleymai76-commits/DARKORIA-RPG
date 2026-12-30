@@ -32,15 +32,12 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(m.indexOf('<LobbyNextStepCard')).toBeGreaterThan(m.indexOf('todayOpen &&'));
   });
 
-  it('topo enxuto: perfil/nível, ouro abre Loja, cristais, Avisos/Som/Opções >= 44px com micro-rótulo, sem coroa duplicada', () => {
+  it('topo enxuto: perfil/nível, ouro abre Loja, cristais, utilidades sem rótulo, sem coroa duplicada', () => {
     expect(m).toContain('throne-profile');
     expect(m).toContain('throne-level');
     expect(m).toContain('onClick={handleOpenShopScreen}');
     expect(m).toContain('data-hud-diamonds');
-    for (const label of ['>Avisos<', '>Som<', '>Opções<']) {
-      // micro-rótulo visível dentro do botão utilidade
-      expect(m.replace(/\s+/g, '')).toContain(label.replace('>', '>').replace(/\s/g, ''));
-    }
+    expect(m).toContain('atalhos-principais-v85');
     expect(css).toContain('.throne-util {');
     expect(css).toMatch(/\.throne-util \{[^}]*width: 44px;[^}]*height: 44px;/s);
     // Coroa só no arco (Passe), nunca duplicada no topo.
@@ -48,9 +45,8 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(m).toContain("label: 'Passe'");
     // Admin só para admin, com rótulo; deslogado ganha botão Conta com texto.
     expect(m).toContain('isAdmin && onOpenAdmin');
-    expect(m).toContain('<span>Admin</span>');
-    expect(m).toContain('throne-util-wide');
-    expect(m).toContain('<span>Conta</span>');
+    expect(m).toContain("label: 'Admin'");
+    expect(m).toContain("label: firebaseUser ? 'Conta' : 'Conta'");
   });
 
   it('título DARKORIA dourado sem placa, nowrap, nunca cortado, pointer-events none', () => {
@@ -63,6 +59,10 @@ describe('Lobby C · Trono de Guerra', () => {
     expect(m).toContain("'PRÊMIO PRONTO'");
     expect(m).toContain('prêmio(s) para resgatar');
     expect(m).toContain('throne-pill-prize');
+    expect(m).toContain('setTimeout(() => setPillVisible(false), 7000)');
+    expect(m).toContain('objectiveDone');
+    expect(m).toContain("label: 'Objetivo do dia'");
+    expect(m).toContain("label: 'Desafio Final: Azrak'");
     expect(css).toMatch(/\.throne-pill \{[^}]*min-height: 44px;/s);
     // Folha reaproveita o cartão existente (portal direto + baú).
     expect(m).toContain('onOpenExplorationPortal');
