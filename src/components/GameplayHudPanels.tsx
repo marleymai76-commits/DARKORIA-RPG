@@ -887,7 +887,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
         <div className="darkoria-panel rounded-lg border border-amber-400/35 bg-black/35 px-1.5 py-0.5 max-w-[205px] sm:max-w-[300px] flex flex-col gap-0.5">
           <div className="flex items-center gap-1 min-w-0">
             <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-            <span className="font-display text-[9px] font-bold text-amber-100 truncate leading-tight">
+            <span className="font-display text-[9.5px] font-bold text-amber-100 break-words leading-tight">
               {campaignStage.objectiveCompleted
                 ? `${campaignStage.stageName} ✓`
                 : `${campaignStage.objectiveLabel} (${campaignStage.objectiveProgress}/${campaignStage.objectiveTarget})`}

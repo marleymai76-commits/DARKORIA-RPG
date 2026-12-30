@@ -65,7 +65,8 @@ function makeIdempotencyKey(prefix: string): string {
 
 async function postEconomy<T extends EconomyApiResult>(
   path: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  attempt = 0
 ): Promise<T> {
   const playerId = typeof body.playerId === 'string' ? body.playerId : '';
   const executeFetch = async (retryOnUnauthorized: boolean): Promise<Response> => {
@@ -107,6 +108,12 @@ async function postEconomy<T extends EconomyApiResult>(
         !hasStructuredServerError &&
         (res.status === 404 || res.status === 405 || res.ok));
     if (isUnavailableEndpointResponse) {
+      // Servidor acordando (Render dorme): espera e tenta 1x de novo com
+      // o MESMO corpo/chave de idempotência — resgate não duplica.
+      if (attempt === 0 && res.status >= 500) {
+        await new Promise((r) => setTimeout(r, 4000));
+        return postEconomy<T>(path, body, 1);
+      }
       return {
         ok: false,
         offline: true,
@@ -147,6 +154,10 @@ async function postEconomy<T extends EconomyApiResult>(
       persistenceStatus: 'server_synced',
     } as T;
   } catch (err) {
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 4000));
+      return postEconomy<T>(path, body, 1);
+    }
     const errorDetail = err instanceof Error ? err.message : String(err ?? 'network_error');
     console.error('[EconomyAPI] Network/fetch error:', { path, playerId, error: err });
     return {

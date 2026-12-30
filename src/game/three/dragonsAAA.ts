@@ -27,6 +27,7 @@ export interface DistinctDragonRigHandle {
   root: THREE.Group;
   bodyPivot?: THREE.Group;
   saddleAnchor: THREE.Group;
+  mouthAnchor: THREE.Group;
   lod?: THREE.LOD;
   triggerFireBreath: (durationSec?: number) => void;
   triggerInteract: () => void;
@@ -1913,6 +1914,12 @@ export function buildDistinctDragonAAARig(
   saddleAnchor.position.set(0, 0.34, 0.06);
   bodyPivot.add(saddleAnchor);
 
+  // Âncora da boca: o sopro nasce aqui (cabeça), nunca no centro do corpo.
+  const mouthAnchor = new THREE.Group();
+  mouthAnchor.name = 'dragonMouthAnchor';
+  mouthAnchor.position.set(0, -0.02, 0.42);
+  headPivot.add(mouthAnchor);
+
   const tierScale =
     tier === 1 ? 0.56 : tier === 2 ? 0.78 : tier === 3 ? 1.45 : tier === 4 ? 1.72 : 2.0;
   const baseShadowScale = 1.28 + (tier - 1) * 0.22;
@@ -1969,6 +1976,7 @@ export function buildDistinctDragonAAARig(
     root,
     bodyPivot,
     saddleAnchor,
+    mouthAnchor,
     lod: dragonLod,
     triggerFireBreath: (durationSec = 1.65) => {
       fireBreathTimer = Math.max(fireBreathTimer, durationSec);
