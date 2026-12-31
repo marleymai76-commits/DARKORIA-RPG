@@ -284,32 +284,37 @@ export function AdventureJournalScreen({
       <main className="animate-darkoria-panel-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
         {tab === 'exploration' && (
           <section className="space-y-4">
-            {ILHA_NINHOS_ENABLED &&
-              (!ILHA_NINHOS_ADMIN_ONLY || isAdmin) &&
-              onOpenIlhaNinhos && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playUiClick();
-                    onOpenIlhaNinhos();
-                  }}
-                  className="w-full min-h-[64px] rounded-2xl border border-orange-400/60 bg-gradient-to-r from-[#2A0E04] to-[#151024] p-4 text-left cursor-pointer"
-                >
-                  <span className="flex items-center gap-3">
-                    <Flame className="w-8 h-8 shrink-0 text-orange-400" />
-                    <span className="min-w-0">
-                      <span className="block font-display text-base sm:text-lg font-bold text-[#ffd98a]">
-                        Ilha dos Cinco Ninhos Vazios
-                      </span>
-                      <span className="block text-xs sm:text-sm text-slate-300">
-                        {getIlhaIgnarProgress(profile).completed
-                          ? 'Rachadura do fogo fechada. Outras regiões em breve.'
+            {ILHA_NINHOS_ENABLED && onOpenIlhaNinhos && (
+              <div className="w-full rounded-2xl border border-orange-400/60 bg-gradient-to-r from-[#2A0E04] to-[#151024] p-4">
+                <div className="flex items-center gap-3">
+                  <Flame className="w-8 h-8 shrink-0 text-orange-400" />
+                  <div className="min-w-0">
+                    <div className="font-display text-base sm:text-lg font-bold text-[#ffd98a]">
+                      Ilha dos Cinco Ninhos Vazios
+                    </div>
+                    <div className="text-xs sm:text-sm text-slate-300">
+                      {ILHA_NINHOS_ADMIN_ONLY && !isAdmin
+                        ? 'Em construção. O piloto da região do Ignar abre em breve.'
+                        : getIlhaIgnarProgress(profile).completed
+                          ? 'Rachadura do fogo fechada. Você pode voltar e explorar a região de novo, sem perder nem duplicar a recompensa.'
                           : `Região do Ignar · ${getIlhaIgnarProgress(profile).objectiveText}`}
-                      </span>
-                    </span>
-                  </span>
-                </button>
-              )}
+                    </div>
+                  </div>
+                </div>
+                {(!ILHA_NINHOS_ADMIN_ONLY || isAdmin) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onOpenIlhaNinhos();
+                    }}
+                    className="mt-3 min-h-[48px] w-full rounded-xl bg-amber-500 px-5 font-display text-sm sm:text-base font-bold text-[#173a4d] cursor-pointer"
+                  >
+                    Explorar região do Ignar
+                  </button>
+                )}
+              </div>
+            )}
             <div className="rounded-2xl bg-[#120F1D] border border-emerald-500/35 p-4 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-lg font-bold text-emerald-200">

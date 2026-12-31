@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   collectIlhaIgnarAsh,
@@ -130,5 +131,21 @@ describe('Ilha dos Cinco Ninhos Vazios — piloto Ignar', () => {
       'skins',
     ]);
     for (const key of Object.keys(done)) expect(allowed.has(key)).toBe(true);
+  });
+
+  it('atalho no Diário e visita livre pós-conclusão sem duplicar recompensa', () => {
+    const journal = readFileSync(new URL('../components/AdventureJournalScreen.tsx', import.meta.url), 'utf8');
+    const ilha = readFileSync(new URL('../components/IlhaNinhosScreen.tsx', import.meta.url), 'utf8');
+    expect(journal).toContain('Explorar região do Ignar');
+    expect(journal).toContain('Em construção. O piloto da região do Ignar abre em breve.');
+    expect(ilha).toContain('Epílogo da Temporada 2');
+    expect(ilha).toContain('SÓ O DRAGÃO');
+    expect(ilha).toContain('Dragão ataca');
+    expect(ilha).toContain('startExpedition');
+    // Visita livre é estado local: não chama depósito/coleta/abate.
+    const revisit = ilha.slice(ilha.indexOf(') : expedition ? ('));
+    expect(revisit).not.toContain('depositIlhaIgnarEssence');
+    expect(revisit).not.toContain('collectIlhaIgnarAsh');
+    expect(revisit).not.toContain('registerIlhaIgnarKill');
   });
 });

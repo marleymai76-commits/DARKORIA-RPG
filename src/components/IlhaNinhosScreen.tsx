@@ -304,6 +304,17 @@ export function IlhaNinhosScreen({
   const [memoryStep, setMemoryStep] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rewardOpen, setRewardOpen] = useState(false);
+  // Expedição repetível pós-conclusão (epílogo da T2): só estado local,
+  // sem tocar save/economia nem duplicar a recompensa única.
+  const [expedition, setExpedition] = useState<null | {
+    step: IlhaIgnarObjectiveId;
+    kills: number;
+    collected: number;
+    enemyHp: number | null;
+    heroHp: number;
+    cooldown: number;
+    log: string | null;
+  }>(null);
 
   const hero = useMemo(
     () => ilhaHeroStats(profile.accountLevel),
@@ -397,6 +408,49 @@ export function IlhaNinhosScreen({
     else setNotice('Essência já depositada. A rachadura do fogo está fechada.');
   };
 
+  // --- Expedição jogável repetível (epílogo pós-Azrak) ---
+  const EXPEDITION_KILLS = 4;
+  const expeditionEnemyDef =
+    ILHA_IGNAR_ENEMIES[(expedition?.kills ?? 0) % ILHA_IGNAR_ENEMIES.length];
+  const expeditionEnemy = ilhaEnemyStats(expeditionEnemyDef, profile.accountLevel);
+  const expeditionDragonOnly = (expedition?.kills ?? 0) % 2 === 1;
+  const startExpedition = () =>
+    setExpedition({ step: 'explorar', kills: 0, collected: 0, enemyHp: null, heroHp: hero.maxHp, cooldown: 0, log: null });
+  const expeditionAttack = (by: 'heroi' | 'dragao', skill = false) => {
+    if (!expedition || expedition.step !== 'lutar') return;
+    if (expeditionDragonOnly && by === 'heroi') {
+      setExpedition({ ...expedition, log: 'SÓ O DRAGÃO! Seu golpe não fere este monstro — deixe o dragão caçar.' });
+      return;
+    }
+    if (!expeditionDragonOnly && by === 'dragao') {
+      setExpedition({ ...expedition, log: 'SÓ O HERÓI! O dragão sobrevoa, mas este monstro é seu.' });
+      return;
+    }
+    const damage = by === 'dragao' ? Math.round(hero.damage * 1.2) : skill ? hero.skillDamage : hero.damage;
+    const hp = Math.max(0, (expedition.enemyHp ?? expeditionEnemy.maxHp) - damage);
+    const cooldown = skill ? 3 : Math.max(0, expedition.cooldown - 1);
+    if (hp <= 0) {
+      const kills = expedition.kills + 1;
+      setExpedition({
+        ...expedition, kills, enemyHp: null, cooldown,
+        heroHp: Math.min(hero.maxHp, expedition.heroHp + Math.round(hero.maxHp * 0.25)),
+        step: kills >= EXPEDITION_KILLS ? 'coletar' : 'lutar',
+        log: `${expeditionEnemyDef.name} derrotado! (${kills}/${EXPEDITION_KILLS})`,
+      });
+      return;
+    }
+    if (expeditionDragonOnly) {
+      setExpedition({ ...expedition, enemyHp: hp, cooldown, log: `Dragão causou ${damage}. O monstro persegue o dragão, não você.` });
+      return;
+    }
+    const heroHp = expedition.heroHp - expeditionEnemy.damage;
+    if (heroHp <= 0) {
+      setExpedition({ ...expedition, enemyHp: null, heroHp: hero.maxHp, cooldown, log: 'Você recuou para respirar. Abates da expedição continuam.' });
+      return;
+    }
+    setExpedition({ ...expedition, enemyHp: hp, heroHp, cooldown, log: `Você causou ${damage}. ${expeditionEnemyDef.name} revidou com ${expeditionEnemy.damage}.` });
+  };
+
   return (
     <div
       className={`relative min-h-dvh bg-[#9fd4f2] text-slate-100 ${paisagem ? 'overflow-y-auto overflow-x-hidden' : 'overflow-hidden'}`}
@@ -468,7 +522,7 @@ export function IlhaNinhosScreen({
             Objetivo
           </p>
           <p className="font-display text-base sm:text-xl font-bold text-white">
-            {progress.objectiveText}
+            {expedition ? 'Expedição repetível: explore, lute, colete e estabilize a ilha.' : progress.objectiveText}
           </p>
           {notice && <p className="mt-1 text-sm text-amber-200">{notice}</p>}
         </section>
@@ -489,8 +543,9 @@ export function IlhaNinhosScreen({
             />
           </svg>
           {NODES.map((node) => {
-            const done = ORDER.indexOf(node.id) < ORDER.indexOf(progress.objective);
-            const current = node.id === progress.objective;
+            const displayObjective = expedition ? expedition.step : progress.objective;
+            const done = !expedition && ORDER.indexOf(node.id) < ORDER.indexOf(progress.objective);
+            const current = node.id === displayObjective;
             return (
               <div
                 key={node.id}
@@ -685,6 +740,86 @@ export function IlhaNinhosScreen({
                 Depositar a Essência no Santuário
               </button>
             </div>
+          ) : expedition ? (
+            <div className="space-y-3">
+              <p className="text-xs font-display font-bold uppercase tracking-widest text-orange-300">
+                Epílogo da Temporada 2 · Expedição à Ilha
+              </p>
+              <p className="text-sm text-slate-200">
+                Azrak recuou, mas a rachadura no selo ainda ecoa. Volte à
+                região do Ignar, explore, lute ao lado do seu dragão e
+                estabilize a ilha de novo. Recompensa única já recebida não
+                se duplica.
+              </p>
+              {expedition.log && <p className="text-sm text-amber-200">{expedition.log}</p>}
+              {expedition.step === 'explorar' && (
+                <button type="button" onClick={() => setExpedition({ ...expedition, step: 'lutar', log: 'Monstros da rachadura surgiram na encosta!' })}
+                  className="mx-auto block min-h-[48px] w-[220px] max-w-full rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer">
+                  Explorar a encosta (?)
+                </button>
+              )}
+              {expedition.step === 'lutar' && (
+                <div className="space-y-3">
+                  <p className="font-display font-bold">
+                    {expeditionEnemyDef.name} · nível {expeditionEnemy.level}{' '}
+                    <span className={expeditionDragonOnly ? 'text-purple-300' : 'text-amber-300'}>
+                      {expeditionDragonOnly ? '◆ SÓ O DRAGÃO' : '◆ SÓ O HERÓI'}
+                    </span>
+                  </p>
+                  <div className="h-3 overflow-hidden rounded-full bg-white/15">
+                    <div className="h-full bg-red-500 transition-all" style={{ width: `${((expedition.enemyHp ?? expeditionEnemy.maxHp) / expeditionEnemy.maxHp) * 100}%` }} />
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Inimigo {expedition.enemyHp ?? expeditionEnemy.maxHp}/{expeditionEnemy.maxHp} · Sua vida {expedition.heroHp}/{hero.maxHp} · abates {expedition.kills}/4
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button type="button" onClick={() => expeditionAttack('heroi')} className="min-h-[48px] rounded-xl bg-orange-600 px-2 font-display text-sm font-bold text-white cursor-pointer">Atacar</button>
+                    <button type="button" disabled={expedition.cooldown > 0} onClick={() => expeditionAttack('heroi', true)} className="min-h-[48px] rounded-xl bg-amber-500 px-2 font-display text-sm font-bold text-[#173a4d] disabled:opacity-40 cursor-pointer">
+                      {expedition.cooldown > 0 ? `Habilidade (${expedition.cooldown})` : 'Habilidade'}
+                    </button>
+                    <button type="button" onClick={() => expeditionAttack('dragao')} className="min-h-[48px] rounded-xl bg-purple-600 px-2 font-display text-sm font-bold text-white cursor-pointer">Dragão ataca</button>
+                  </div>
+                </div>
+              )}
+              {expedition.step === 'coletar' && (
+                <div className="space-y-3">
+                  <div className="flex gap-2">{Array.from({ length: 5 }).map((_, i) => (
+                    <span key={i} className={`h-4 flex-1 rounded-full ${i < expedition.collected ? 'bg-orange-500' : 'bg-white/15'}`} />))}
+                  </div>
+                  <button type="button" onClick={() => {
+                      const collected = expedition.collected + 1;
+                      setExpedition({ ...expedition, collected, step: collected >= 5 ? 'memoria' : 'coletar', log: collected >= 5 ? 'Cinza da expedição reunida. Vá ao Ninho Vazio.' : null });
+                    }}
+                    className="mx-auto block min-h-[48px] w-[240px] max-w-full rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer">
+                    Coletar cinza da expedição ({expedition.collected}/5)
+                  </button>
+                </div>
+              )}
+              {expedition.step === 'memoria' && (
+                <button type="button" onClick={() => setExpedition({ ...expedition, step: 'depositar', log: 'A memória do Ninho acendeu uma essência temporária.' })}
+                  className="mx-auto block min-h-[48px] w-[220px] max-w-full rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer">
+                  Ir ao Ninho Vazio
+                </button>
+              )}
+              {expedition.step === 'depositar' && (
+                <button type="button" onClick={() => setExpedition({ ...expedition, step: 'concluido', log: null })}
+                  className="mx-auto block min-h-[48px] w-[260px] max-w-full rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer">
+                  Estabilizar no Santuário
+                </button>
+              )}
+              {expedition.step === 'concluido' && (
+                <div className="space-y-3 text-center">
+                  <p className="font-display text-xl font-bold">Ilha estabilizada de novo!</p>
+                  <p className="text-sm text-slate-300">Expedição concluída. Você pode repetir quando quiser — progresso e recompensa única seguem intactos.</p>
+                  <button type="button" onClick={startExpedition} className="mx-auto block min-h-[48px] w-[220px] max-w-full rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer">
+                    Explorar região do Ignar de novo
+                  </button>
+                </div>
+              )}
+              <button type="button" onClick={onBack} className="mx-auto block min-h-[44px] px-4 font-display text-sm font-bold text-amber-100 cursor-pointer">
+                Voltar ao Diário
+              </button>
+            </div>
           ) : (
             <div className="space-y-3 text-center">
               <Flame className="mx-auto w-12 h-12 text-orange-400" />
@@ -696,13 +831,22 @@ export function IlhaNinhosScreen({
                 {ILHA_IGNAR_REWARD_MATERIAL_QTY}x Cinza Vulcânica já são
                 seus. As outras quatro regiões vêm depois do piloto aprovado.
               </p>
-              <button
-                type="button"
-                onClick={onBack}
-                className="mx-auto block min-h-[44px] w-[190px] max-w-full rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer"
-              >
-                Voltar ao Diário
-              </button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={startExpedition}
+                  className="min-h-[48px] rounded-xl bg-amber-500 px-5 font-display text-sm font-bold text-[#173a4d] cursor-pointer"
+                >
+                  Explorar região do Ignar
+                </button>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="min-h-[48px] rounded-xl border border-amber-100/60 px-5 font-display text-sm font-bold text-amber-100 cursor-pointer"
+                >
+                  Voltar ao Diário
+                </button>
+              </div>
             </div>
           )}
         </section>
