@@ -28,6 +28,16 @@ import {
   resolveBuildingCollider,
 } from '../data/buildingColliders';
 import { BIOME_MONSTER_POOLS, BOSS_MAP, MONSTER_MAP, MONSTERS } from '../data/enemies';
+import {
+  AUTONOMOUS_ALTITUDE,
+  autonomousBankAngle,
+  autonomousHuntPosition,
+  canDamageEnemy,
+  DamageSource,
+  isDragonOnlyEnemy,
+  pickDragonTarget,
+  recallStep,
+} from '../data/autonomousDragon';
 import { EVOLUTIONS } from '../data/evolutions';
 import { ENCHANTMENT_COLORS } from '../data/equipment';
 import {
@@ -315,6 +325,9 @@ export interface EnemyEntity {
   aggroRadius?: number;
   territorialPatrolAngle?: number;
   isChasingPlayer?: boolean;
+  dragonOnly?: boolean;
+  divisionHintTimer?: number;
+  lastDamageSource?: DamageSource;
 }
 
 export interface ClueEntity {
@@ -424,11 +437,15 @@ export interface CompanionDragonEntity {
   mountTransitionTimer?: number;
   mountJumpZ?: number;
   mountJumpVz?: number;
+  autonomousAltitude?: number;
+  autonomousTargetId?: number | null;
+  autonomousBankAngle?: number;
 }
 
 export interface ProjectileEntity {
   id: number;
   fromPlayer: boolean;
+  source?: DamageSource;
   x: number;
   y: number;
   vx: number;
@@ -725,6 +742,8 @@ export class DarkoriaEngine {
   private rykerTempoStacks = 0;
   private rykerTempoTimer = 0;
   private reactionActiveLock = false;
+  // Fonte do dano da seção atual (divisão herói/dragão desmontado).
+  private activeDamageSource: DamageSource = 'other';
   private noxMoveBuffTimer = 0;
   private sylvaGroundHealTimer = 0;
   private sylvaGroundHealAccum = 0;
@@ -775,6 +794,8 @@ export class DarkoriaEngine {
     // Fast O(N * K) insertion without cloning or sorting the whole enemy array
     for (let i = 0; i < src.length; i++) {
       const e = src[i];
+      // Skills do dragão desmontado miram só os monstros dele.
+      if (!canDamageEnemy(this.activeDamageSource, e)) continue;
       const dx = e.x - refX;
       const dy = e.y - refY;
       const dSq = dx * dx + dy * dy;
@@ -2938,6 +2959,8 @@ export class DarkoriaEngine {
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
     }
+    // Fonte não vaza para o próximo passo/chamada externa.
+    this.activeDamageSource = 'other';
   }
 
   private damageCampaignPortalsAt(x: number, y: number, radius: number, amount: number): void {
@@ -3276,6 +3299,10 @@ export class DarkoriaEngine {
   ): void {
     const comp = this.companion;
     if (!comp) return;
+    this.activeDamageSource =
+      !comp.mountPhase || comp.mountPhase === 'dismounted' || comp.mountPhase === 'mounting'
+        ? 'dragon'
+        : 'mounted';
     const p = this.player;
     const def = DRAGON_EGG_MAP[comp.dragonId];
     const skillDefs = DRAGON_SKILLS_MAP[comp.dragonId];
@@ -3302,27 +3329,59 @@ export class DarkoriaEngine {
     const speedFactor = Math.max(1, stats.flightSpeed / 290);
     comp.wingPhase += dt * (1.35 * speedFactor * (this.dragonFrenzyTimer > 0 ? 1.45 : 1));
 
-    // Smooth orbital follow ONLY when dismounted (mounted positions are locked in updateDragonMount)
+    // Dragão autônomo (2026-12-30): desmontado, voa sozinho no alto caçando
+    // os monstros dele (voadores); sem alvo dele, volta a orbitar o herói e
+    // ajudar nos monstros do herói. Montar chama a descida (updateDragonMount).
+    let autonomousTarget: EnemyEntity | null = null;
     if (!comp.mountPhase || comp.mountPhase === 'dismounted') {
-      const orbitAngle = this.elapsedSec * (1.1 + speedFactor * 0.14) + Math.PI * 0.72;
-      const desiredX = p.x + Math.cos(orbitAngle) * 76;
-      const desiredY = p.y + Math.sin(orbitAngle) * 76;
-      const dx = desiredX - comp.x;
-      const dy = desiredY - comp.y;
-      const followRate = Math.min(1, dt * (6.2 * speedFactor));
+      autonomousTarget = this.isSafeZone || this.idleSec >= 3.5 || this.idleDanger().autoCombatPaused
+        ? null
+        : pickDragonTarget(this.enemies, comp, p);
+      comp.autonomousTargetId = autonomousTarget?.id ?? null;
+      const desired = autonomousTarget
+        ? autonomousHuntPosition(autonomousTarget, this.elapsedSec)
+        : (() => {
+            const orbitAngle = this.elapsedSec * (1.1 + speedFactor * 0.14) + Math.PI * 0.72;
+            return {
+              x: p.x + Math.cos(orbitAngle) * 110,
+              y: p.y + Math.sin(orbitAngle) * 110,
+              altitude: this.isSafeZone ? 0 : 40,
+            };
+          })();
+      const dx = desired.x - comp.x;
+      const dy = desired.y - comp.y;
+      const followRate = Math.min(1, dt * (autonomousTarget ? 3.4 * speedFactor : 6.2 * speedFactor));
       comp.vx = (dx * followRate) / Math.max(0.001, dt);
       comp.vy = (dy * followRate) / Math.max(0.001, dt);
       comp.x += dx * followRate;
       comp.y += dy * followRate;
+      const curAlt = comp.autonomousAltitude ?? 0;
+      comp.autonomousAltitude = curAlt + (desired.altitude - curAlt) * Math.min(1, dt * 2.2);
 
-      const nearestPreview = this.findNearestEnemy(comp.x, comp.y, 430);
-      if (nearestPreview) {
-        comp.facingAngle = Math.atan2(nearestPreview.y - comp.y, nearestPreview.x - comp.x);
-      } else if (Math.hypot(p.vx, p.vy) > 12) {
-        comp.facingAngle = Math.atan2(p.vy, p.vx);
+      const prevFacing = comp.facingAngle;
+      if (autonomousTarget) {
+        comp.facingAngle = Math.atan2(autonomousTarget.y - comp.y, autonomousTarget.x - comp.x);
+      } else if (Math.hypot(comp.vx, comp.vy) > 12) {
+        comp.facingAngle = Math.atan2(comp.vy, comp.vx);
       }
+      // Bank próprio do voo autônomo: inclina na virada, volta ao reto.
+      const bankTarget =
+        (comp.autonomousAltitude ?? 0) > 4
+          ? autonomousBankAngle(prevFacing, comp.facingAngle, dt)
+          : 0;
+      comp.autonomousBankAngle =
+        (comp.autonomousBankAngle ?? 0) +
+        (bankTarget - (comp.autonomousBankAngle ?? 0)) * Math.min(1, dt * 5);
+    } else {
+      comp.autonomousTargetId = null;
     }
-    const nearest = this.findNearestEnemy(comp.x, comp.y, 430);
+    const isDismounted = !comp.mountPhase || comp.mountPhase === 'dismounted';
+    const nearest = isDismounted
+      ? autonomousTarget &&
+        Math.hypot(autonomousTarget.x - comp.x, autonomousTarget.y - comp.y) <= 430
+        ? autonomousTarget
+        : null
+      : this.findNearestEnemy(comp.x, comp.y, 430);
 
     const synMults = this.dragonSynergyDef?.multipliers;
     const dDmgMult = synMults?.damageMultiplier ?? 1;
@@ -3490,7 +3549,7 @@ export class DarkoriaEngine {
           break;
         }
       }
-    } else if ((nearest || needsSupport) && !this.idleDanger().autoCombatPaused) {
+    } else if (((nearest && !autonomousTarget) || needsSupport) && !this.idleDanger().autoCombatPaused) {
       for (const idx of [2, 1, 0] as const) {
         if (isSlotUnlocked(idx) && comp.skillCooldowns[idx] <= -0.65) {
           castSlotIdx = idx;
@@ -4081,7 +4140,8 @@ export class DarkoriaEngine {
     angle: number,
     dragonId: DragonId,
     centerDamage: number,
-    isCrit: boolean
+    isCrit: boolean,
+    source: DamageSource = 'dragon'
   ): void {
     const def = DRAGON_EGG_MAP[dragonId];
     const mouthX = x + Math.cos(angle) * 34;
@@ -4091,6 +4151,7 @@ export class DarkoriaEngine {
       const speed = 780 - Math.abs(i) * 45;
       this.spawnProjectile({
         fromPlayer: true,
+        source,
         x: mouthX,
         y: mouthY,
         vx: Math.cos(ang) * speed,
@@ -4134,6 +4195,7 @@ export class DarkoriaEngine {
 
   /** Ataque básico do dragão montado: sopro em cone à frente, no chão e voando. */
   private triggerMountedBasicAttack(): void {
+    this.activeDamageSource = 'mounted';
     const comp = this.companion;
     if (!comp || comp.mountPhase === 'dismounted' || comp.mountPhase === 'mounting') return;
     if ((comp.mountAttackCooldown ?? 0) > 0) return;
@@ -4165,7 +4227,7 @@ export class DarkoriaEngine {
     const range = 310;
     const coneCos = Math.cos(0.66);
     audioEngine.playDragonElementalRoar(comp.dragonId);
-    this.spawnDragonBreathFan(p.x, p.y, dir, comp.dragonId, Math.round(damage * 0.35), true);
+    this.spawnDragonBreathFan(p.x, p.y, dir, comp.dragonId, Math.round(damage * 0.35), true, 'mounted');
     this.spawnRing(p.x + Math.cos(dir) * 110, p.y + Math.sin(dir) * 110, 14, 140, profile.accentColor, 0.4, 6);
     this.spawnBurst(p.x + Math.cos(dir) * 150, p.y + Math.sin(dir) * 150, profile.accentColor, 18);
     for (const e of this.fillEnemySnapshot()) {
@@ -4174,7 +4236,7 @@ export class DarkoriaEngine {
       const dist = Math.hypot(dx, dy);
       if (dist > range + e.radius || dist < 1) continue;
       if ((dx * Math.cos(dir) + dy * Math.sin(dir)) / dist < coneCos) continue;
-      this.damageEnemy(e, damage, true, Math.cos(dir) * 210, Math.sin(dir) * 210, true);
+      this.damageEnemy(e, damage, true, Math.cos(dir) * 210, Math.sin(dir) * 210, true, 'mounted');
       // Efeito depois do dano: a reação elemental do golpe não consome
       // o efeito que o próprio sopro acabou de aplicar.
       this.applyDragonBreathStatus(e, comp.dragonId, dragonStats.elementalPower);
@@ -4182,6 +4244,7 @@ export class DarkoriaEngine {
   }
 
   private triggerMountedSpecialSkill(): void {
+    this.activeDamageSource = 'mounted';
     const comp = this.companion;
     if (!comp) return;
     const p = this.player;
@@ -4449,20 +4512,37 @@ export class DarkoriaEngine {
       return { handledMovement: false };
     }
 
-    // Smooth mounting transition
+    // Montar = chamar o dragão: ele desce do voo autônomo de onde está,
+    // retorna ao herói e só então monta (montar em qualquer lugar mantido).
     if (comp.mountPhase === 'mounting') {
       comp.mountTransitionTimer = Math.max(0, (comp.mountTransitionTimer ?? 0.24) - dt);
-      const tLerp = Math.min(1, dt * 16);
-      comp.x += (p.x - comp.x) * tLerp;
-      comp.y += (p.y - comp.y) * tLerp;
-      comp.facingAngle = p.facingAngle;
-      if (comp.mountTransitionTimer <= 0) {
+      const step = recallStep(
+        { x: comp.x, y: comp.y, altitude: comp.autonomousAltitude ?? 0 },
+        p,
+        dt
+      );
+      comp.x = step.x;
+      comp.y = step.y;
+      comp.autonomousAltitude = step.altitude;
+      comp.autonomousTargetId = null;
+      const prevFacing = comp.facingAngle;
+      comp.facingAngle = Math.atan2(p.y - comp.y, p.x - comp.x) || p.facingAngle;
+      // Bank continua vivo na descida e decai ao pousar (não congela inclinado).
+      const bankTarget =
+        step.altitude > 4 ? autonomousBankAngle(prevFacing, comp.facingAngle, dt) : 0;
+      comp.autonomousBankAngle =
+        (comp.autonomousBankAngle ?? 0) +
+        (bankTarget - (comp.autonomousBankAngle ?? 0)) * Math.min(1, dt * 5);
+      if (step.arrived && comp.mountTransitionTimer <= 0) {
         comp.mountPhase = 'mounted_ground';
         comp.mountMode = 'ground';
         comp.x = p.x;
         comp.y = p.y;
+        comp.autonomousAltitude = 0;
+        comp.facingAngle = p.facingAngle;
+        return { handledMovement: true };
       }
-      return { handledMovement: true };
+      return { handledMovement: false };
     }
 
     if (attackPressed) {
@@ -4947,7 +5027,7 @@ export class DarkoriaEngine {
           // Parado e cercado, o ataque automático para: quem não joga, não farma.
           const target = this.idleDanger().autoCombatPaused
             ? null
-            : this.findNearestEnemy(p.x, p.y, p.range);
+            : this.findNearestEnemy(p.x, p.y, p.range, undefined, (e) => !isDragonOnlyEnemy(e));
           if (target) {
             this.performAutoAttack(target);
             p.attackTimer = 1 / Math.max(0.4, p.attackSpeed);
@@ -5002,6 +5082,7 @@ export class DarkoriaEngine {
   }
 
   private performAutoAttack(target: EnemyEntity): void {
+    this.activeDamageSource = 'hero';
     const p = this.player;
     const angle =
       this.manualAimAngle !== null
@@ -5169,6 +5250,7 @@ export class DarkoriaEngine {
   }
 
   private castSkillSlot(slot: 1 | 2 | 3 | 4): void {
+    this.activeDamageSource = 'hero';
     const idx = slot - 1;
     const skillDef = this.hero.skills[idx];
     if (!skillDef) return;
@@ -5198,7 +5280,7 @@ export class DarkoriaEngine {
       this.getComboMultiplier() *
       (1 + this.loadoutElementalDamagePct * 0.28);
     this.damageCampaignPortalsAt(p.x, p.y, 220, Math.round(p.damage * 2.1 * power));
-    const nearest = this.findNearestEnemy(p.x, p.y, 520);
+    const nearest = this.findNearestEnemy(p.x, p.y, 520, undefined, (e) => !isDragonOnlyEnemy(e));
     const aimAngle =
       this.manualAimAngle !== null
         ? this.manualAimAngle
@@ -6137,6 +6219,8 @@ export class DarkoriaEngine {
       const e = this.enemies[i];
       if (!e) continue;
       if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+      if (e.divisionHintTimer && e.divisionHintTimer > 0)
+        e.divisionHintTimer = Math.max(0, e.divisionHintTimer - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
       if (e.stunTimer && e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
 
@@ -6147,7 +6231,7 @@ export class DarkoriaEngine {
         if (e.poisonTickAccum >= 0.6) {
           e.poisonTickAccum = 0;
           const tickDmg = Math.max(4, Math.round(e.poisonDps * 0.6));
-          this.damageEnemy(e, tickDmg, false, 0, 0);
+          this.damageEnemy(e, tickDmg, false, 0, 0, false, e.lastDamageSource ?? 'other');
           if (e.hp <= 0) continue;
         }
       }
@@ -6159,7 +6243,7 @@ export class DarkoriaEngine {
         if (e.burnTickAccum >= 0.6) {
           e.burnTickAccum = 0;
           const tickDmg = Math.max(4, Math.round(e.burnDps * 0.6));
-          this.damageEnemy(e, tickDmg, false, 0, 0);
+          this.damageEnemy(e, tickDmg, false, 0, 0, false, e.lastDamageSource ?? 'other');
           if (e.hp <= 0) continue;
         }
       }
@@ -6232,8 +6316,14 @@ export class DarkoriaEngine {
         }
       }
 
-      const dxHero = p.x - e.x;
-      const dyHero = p.y - e.y;
+      const dragonPrey =
+        isDragonOnlyEnemy(e) &&
+        this.companion &&
+        (!this.companion.mountPhase || this.companion.mountPhase === 'dismounted')
+          ? this.companion
+          : null;
+      const dxHero = (dragonPrey ? dragonPrey.x : p.x) - e.x;
+      const dyHero = (dragonPrey ? dragonPrey.y : p.y) - e.y;
       const distHero = Math.hypot(dxHero, dyHero) || 1;
       let targetDx = dxHero;
       let targetDy = dyHero;
@@ -6293,7 +6383,13 @@ export class DarkoriaEngine {
 
       const touchDist = Math.hypot(p.x - e.x, p.y - e.y);
       const playerAirborneHigh = (this.companion?.mountAltitude ?? 0) >= 52;
-      if (touchDist < p.radius + e.radius - 2 && !playerAirborneHigh && !(e.vanishTimer && e.vanishTimer > 0)) {
+      if (
+        touchDist < p.radius + e.radius - 2 &&
+        !playerAirborneHigh &&
+        !(e.vanishTimer && e.vanishTimer > 0) &&
+        // Monstro só do dragão voa no dragão: não pune o herói que não pode matá-lo.
+        !(isDragonOnlyEnemy(e) && (!this.companion?.mountPhase || this.companion.mountPhase === 'dismounted'))
+      ) {
         if (p.stealthTimer <= 0 || e.kind === 'boss' || e.isEggGuardian) {
           this.damagePlayer(e.damage, e);
         }
@@ -7553,6 +7649,7 @@ export class DarkoriaEngine {
   private spawnProjectile(data: Omit<ProjectileEntity, 'id' | 'hitEnemyIds'>): void {
     this.projectiles.push({
       ...data,
+      source: data.source ?? (data.fromPlayer ? this.activeDamageSource : 'other'),
       id: this.nextEntityId++,
       hitEnemyIds: new Set<number>(),
     });
@@ -7570,7 +7667,9 @@ export class DarkoriaEngine {
       }
 
       if (proj.fromPlayer && proj.homing) {
-        const target = this.findNearestEnemy(proj.x, proj.y, 260, proj.hitEnemyIds);
+        const target = this.findNearestEnemy(proj.x, proj.y, 260, proj.hitEnemyIds, (e) =>
+          canDamageEnemy(proj.source ?? 'hero', e)
+        );
         if (target) {
           const speed = Math.hypot(proj.vx, proj.vy) || 400;
           const desiredAngle = Math.atan2(target.y - proj.y, target.x - proj.x);
@@ -7641,7 +7740,8 @@ export class DarkoriaEngine {
               proj.isCrit,
               Math.cos(kbAngle) * 70,
               Math.sin(kbAngle) * 70,
-              true
+              proj.source === 'hero' || proj.source === 'mounted',
+              proj.source ?? 'hero'
             );
 
             if (proj.splashRadius > 0) {
@@ -7649,7 +7749,7 @@ export class DarkoriaEngine {
               for (const other of this.fillEnemySnapshot(this.enemySnapInner)) {
                 if (other.id === enemy.id) continue;
                 if (Math.hypot(other.x - proj.x, other.y - proj.y) <= proj.splashRadius) {
-                  this.damageEnemy(other, Math.round(proj.damage * 0.6), false, 0, 0);
+                  this.damageEnemy(other, Math.round(proj.damage * 0.6), false, 0, 0, false, proj.source ?? 'hero');
                 }
               }
             }
@@ -7771,9 +7871,29 @@ export class DarkoriaEngine {
     isCrit: boolean,
     knockX: number,
     knockY: number,
-    isHeroDirectHit = false
+    isHeroDirectHit = false,
+    source: DamageSource = 'other'
   ): void {
     if (!Number.isFinite(amount) || amount <= 0) return;
+    // Divisão do dono (2026-12-31): desmontado, cada um mata os seus.
+    // Herói dano zero no monstro só do dragão; dragão autônomo dano zero
+    // no monstro do herói. Montado juntos ('mounted') pode os dois.
+    if (source === 'other') source = this.activeDamageSource;
+    if (!canDamageEnemy(source, enemy)) {
+      if ((enemy.divisionHintTimer ?? 0) <= 0 && (source === 'hero' || source === 'dragon')) {
+        enemy.divisionHintTimer = 1.6;
+        this.addFloatingText(
+          enemy.x,
+          enemy.y - enemy.radius - 14,
+          isDragonOnlyEnemy(enemy) ? 'SÓ O DRAGÃO!' : 'SÓ O HERÓI!',
+          isDragonOnlyEnemy(enemy) ? '#C084FC' : '#7DD3FC',
+          1.0
+        );
+      }
+      return;
+    }
+    enemy.lastDamageSource = source;
+    this.activeDamageSource = source;
     const idx = this.enemies.findIndex((item) => item.id === enemy.id);
     if (idx === -1) return;
 
@@ -8326,7 +8446,7 @@ export class DarkoriaEngine {
     if (attacker) {
       if (p.thornsRatio > 0) {
         const reflected = Math.max(4, Math.round(rawDamage * p.thornsRatio));
-        this.damageEnemy(attacker, reflected, false, 0, 0);
+        this.damageEnemy(attacker, reflected, false, 0, 0, false, 'hero');
       }
       // Apply Elite Modifiers on hero hit (venenoso, congelante, vampirico, flamejante)
       if (attacker.modifiers?.includes('venenoso')) {
@@ -8673,13 +8793,15 @@ export class DarkoriaEngine {
     x: number,
     y: number,
     maxRange: number,
-    ignoreIds?: Set<number>
+    ignoreIds?: Set<number>,
+    filter?: (e: EnemyEntity) => boolean
   ): EnemyEntity | null {
     let best: EnemyEntity | null = null;
     let bestDist = maxRange;
 
     for (const enemy of this.enemies) {
       if (ignoreIds?.has(enemy.id)) continue;
+      if (filter && !filter(enemy)) continue;
       const d = Math.hypot(enemy.x - x, enemy.y - y) - enemy.radius;
       if (d <= bestDist) {
         bestDist = d;
