@@ -54,10 +54,9 @@ describe('auditoria beta — headers, eco e cache', () => {
     expect(spa?.source).toContain('sitemap');
   });
 
-  it('lobby, abertura e palco usam eco resolvido (auto em celular fraco)', () => {
+  it('lobby e palco usam eco resolvido (auto em celular fraco); abertura é vídeo leve igual p/ todos', () => {
     for (const file of [
       'src/components/HomeLobbyArt.tsx',
-      'src/components/IntroCinematic.tsx',
       'src/components/DragonStage3D.tsx',
     ]) {
       const src = fs.readFileSync(path.resolve(file), 'utf8');
