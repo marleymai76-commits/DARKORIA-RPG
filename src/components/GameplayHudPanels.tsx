@@ -935,7 +935,7 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
             {expedition.eggCollectedThisMatch
               ? `${expedition.eggName} Recuperado!`
               : expedition.eggManifested
-                ? 'Toque no Ovo no Altar!'
+                ? 'ALTAR — Toque no Ovo! Siga o marcador dourado'
                 : expedition.guardianSpawned
                   ? 'Derrote o Guardião!'
                   : expedition.dungeonUnlocked

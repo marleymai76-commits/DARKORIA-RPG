@@ -3113,6 +3113,31 @@ export class DarkoriaScene3D {
       }
     }
 
+    // Indicador de borda do altar/ovo manifestado fora da tela (dono 2026-12-31)
+    if (engine.dragonEggPickup?.manifested && !engine.dragonEggPickup.collected) {
+      const egg = engine.dragonEggPickup;
+      _projVec.set(toWorldX(egg.x), safeFinite(engine.sampleTerrainHeight(egg.x, egg.y), 0) + 2.2, toWorldZ(egg.y));
+      _projVec.project(this.camera);
+      const behind = _projVec.z > 1;
+      const rawX = ((behind ? -_projVec.x : _projVec.x) * 0.5 + 0.5) * width;
+      const rawY = (-(behind ? -_projVec.y : _projVec.y) * 0.5 + 0.5) * height;
+      const ind = offscreenIndicator(rawX, rawY, width, height, 46);
+      if (ind) {
+        const distM = Math.round(Math.hypot(egg.x - engine.player.x, egg.y - engine.player.y) / 10);
+        ctx.save(); ctx.translate(ind.x, ind.y);
+        ctx.fillStyle = 'rgba(10, 8, 19, 0.9)'; ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.rotate(ind.angle); ctx.fillStyle = '#FDE047';
+        ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-4, -6.5); ctx.lineTo(-1, 0); ctx.lineTo(-4, 6.5); ctx.closePath(); ctx.fill();
+        ctx.rotate(-ind.angle);
+        ctx.font = '800 9px "Plus Jakarta Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(7, 5, 14, 0.94)';
+        const label = `ALTAR — OVO DO ${egg.eggId.toUpperCase()} ${distM}m`;
+        ctx.strokeText(label, 0, 20); ctx.fillStyle = '#FDE047'; ctx.fillText(label, 0, 20);
+        ctx.restore();
+      }
+    }
+
     // 4. Ornate Dark Fantasy Minimap (optional when rendered inside DOM HUD container)
     if (showMinimap) {
       this.drawMinimap(ctx, engine, width, height);
@@ -3324,10 +3349,17 @@ export class DarkoriaScene3D {
       ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
       ctx.stroke();
       if (engine.dragonEggPickup?.manifested && !engine.dragonEggPickup.collected) {
-        ctx.fillStyle = '#FDE047';
-        ctx.beginPath();
-        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        // Altar/ovo: marcador forte (dono não achou o altar em 2026-12-31)
+        const eggPulse = 7 + Math.sin(engine.elapsedSec * 7) * 2;
+        ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(sx, sy, eggPulse, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#F59E0B'; ctx.strokeStyle = '#0B0812'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(sx, sy, 4.2, 5.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.font = '800 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(7,5,14,0.94)';
+        const lx = Math.max(x0 + 16, Math.min(x0 + size - 16, sx));
+        const ly = sy + 9 > y0 + size - 10 ? sy - 18 : sy + 9;
+        ctx.strokeText('ALTAR', lx, ly); ctx.fillStyle = '#FDE047'; ctx.fillText('ALTAR', lx, ly);
       }
     }
 
@@ -3393,6 +3425,9 @@ export class DarkoriaScene3D {
     // Objetivo atual + seta-bússola a partir do jogador (um alvo só,
     // sem poluir): objeto da fase > pista > boss > NPC > portal.
     const objective =
+      (engine.dragonEggPickup?.manifested && !engine.dragonEggPickup.collected
+        ? engine.dragonEggPickup
+        : null) ??
       engine.campaignStageObjects.find((o) => !o.collected) ??
       engine.clues.find((c) => !c.collected) ??
       engine.enemies.find((e) => e.kind === 'boss') ??

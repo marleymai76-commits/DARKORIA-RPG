@@ -185,6 +185,16 @@ export function renderFallbackMinimap(
     ctx.fill();
   }
 
+  if (engine.dragonEggPickup?.manifested && !engine.dragonEggPickup.collected) {
+    const ax = engine.dragonEggPickup.x * scale, ay = engine.dragonEggPickup.y * scale;
+    ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(ax, ay, 7 + Math.sin(engine.elapsedSec * 7) * 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#F59E0B'; ctx.beginPath(); ctx.ellipse(ax, ay, 4.2, 5.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '800 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(7,5,14,0.94)';
+    const lx = Math.max(16, Math.min(size - 16, ax)), ly = ay + 9 > size - 10 ? ay - 18 : ay + 9;
+    ctx.strokeText('ALTAR', lx, ly); ctx.fillStyle = '#FDE047'; ctx.fillText('ALTAR', lx, ly);
+  }
   ctx.fillStyle = '#FDE047';
   ctx.beginPath();
   ctx.arc(engine.player.x * scale, engine.player.y * scale, 3.2, 0, Math.PI * 2);

@@ -1021,7 +1021,7 @@ export function MainMenu({
       <div className="darkoria-eclipse-halo" aria-hidden="true" />
       <div className="darkoria-eclipse-vignette" aria-hidden="true" />
 
-      <div className="hud-root throne-root" data-lobby="lobby-paisagem-v91" data-build="ilha-atalho-v98">
+      <div className="hud-root throne-root" data-lobby="lobby-paisagem-v91" data-build="altar-marcador-v99">
         {/* TOPO ENXUTO: perfil/nível, ouro (Loja), cristais e utilidades
             com micro-rótulo e alvo >= 44px. Sem coroa duplicada: o Passe
             vive no arco. */}
