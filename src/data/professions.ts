@@ -117,6 +117,29 @@ export interface RecipeDef {
   sellPriceCoins: number;
 }
 
+/** Essência de dragão: ovo só na 1ª vez; repetir a região gera a essência
+ * daquele dragão, com a raridade dele, para forjar a armadura do elemento/
+ * herói ligado a ele (essência do Aetherion não faz armadura do Kael). */
+export interface DragonEssenceDef {
+  dragonId: 'ignar'|'glacius'|'noxar'|'sylvara'|'aetherion';
+  materialId: string; name: string; rarityLabel: string;
+  heroId: string; heroName: string; elementLabel: string;
+  armorRecipeId: string; armorName: string; armorQty: number;
+  referencePriceCoins: number;
+}
+export const DRAGON_ESSENCES: DragonEssenceDef[] = [
+  { dragonId:'ignar', materialId:'essencia_ignar', name:'Essência de Ignar', rarityLabel:'Rara', heroId:'kael', heroName:'Kael', elementLabel:'Fogo', armorRecipeId:'armadura_ignar', armorName:'Armadura de Ignar', armorQty:3, referencePriceCoins:60 },
+  { dragonId:'glacius', materialId:'essencia_glacius', name:'Essência de Glacius', rarityLabel:'Rara', heroId:'lunara', heroName:'Lunara', elementLabel:'Gelo', armorRecipeId:'armadura_glacius', armorName:'Armadura de Glacius', armorQty:3, referencePriceCoins:80 },
+  { dragonId:'noxar', materialId:'essencia_noxar', name:'Essência de Noxar', rarityLabel:'Épica', heroId:'morvan', heroName:'Morvan', elementLabel:'Sombras', armorRecipeId:'armadura_noxar', armorName:'Armadura de Noxar', armorQty:4, referencePriceCoins:120 },
+  { dragonId:'sylvara', materialId:'essencia_sylvara', name:'Essência de Sylvara', rarityLabel:'Épica', heroId:'theron', heroName:'Theron', elementLabel:'Natureza', armorRecipeId:'armadura_sylvara', armorName:'Armadura de Sylvara', armorQty:4, referencePriceCoins:120 },
+  { dragonId:'aetherion', materialId:'essencia_aetherion', name:'Essência de Aetherion', rarityLabel:'Lendária', heroId:'ryker', heroName:'Ryker', elementLabel:'Luz', armorRecipeId:'armadura_aetherion', armorName:'Armadura de Aetherion', armorQty:5, referencePriceCoins:250 },
+];
+export const DRAGON_ESSENCE_MAP: Record<string, DragonEssenceDef> = Object.fromEntries(DRAGON_ESSENCES.map(e=>[e.dragonId,e]));
+export function grantDragonEssence(state: ProfessionState, dragonId: string, qty=1): ProfessionState {
+  const def = DRAGON_ESSENCE_MAP[dragonId]; if(!def||qty<=0) return state;
+  return { ...state, materials:{...state.materials,[def.materialId]:(state.materials[def.materialId]??0)+qty} };
+}
+
 export const RECIPES: RecipeDef[] = [
   { id: 'lamina_forjada', profession: 'ferreiro', name: 'Lâmina Forjada', emoji: '🗡️', materialId: 'minerio_sombrio', materialQty: 3, minLevel: 1, xpGain: 20, sellPriceCoins: 90 },
   { id: 'armadura_forjada', profession: 'ferreiro', name: 'Armadura Forjada', emoji: '🛡️', materialId: 'minerio_sombrio', materialQty: 6, minLevel: 3, xpGain: 45, sellPriceCoins: 220 },
@@ -124,6 +147,7 @@ export const RECIPES: RecipeDef[] = [
   { id: 'elixir_dragao', profession: 'alquimista', name: 'Elixir do Dragão', emoji: '🔮', materialId: 'erva_lunar', materialQty: 5, minLevel: 3, xpGain: 40, sellPriceCoins: 180 },
   { id: 'manto_cacador', profession: 'cacador', name: 'Manto do Caçador', emoji: '🧥', materialId: 'couro_dragao', materialQty: 3, minLevel: 1, xpGain: 20, sellPriceCoins: 95 },
   { id: 'sela_dragao', profession: 'cacador', name: 'Sela de Dragão', emoji: '🐉', materialId: 'couro_dragao', materialQty: 7, minLevel: 4, xpGain: 60, sellPriceCoins: 320 },
+  ...DRAGON_ESSENCES.map((e,i)=>({ id:e.armorRecipeId, profession:'ferreiro' as ProfessionId, name:e.armorName, emoji:'🛡️', materialId:e.materialId, materialQty:e.armorQty, minLevel:3+i, xpGain:60+i*15, sellPriceCoins:e.referencePriceCoins*e.armorQty })),
 ];
 
 /**
@@ -168,6 +192,7 @@ export const MARKET_ITEMS: MarketItemDef[] = [
   // jogadores (ouro só circula, nunca é criado). Coleta conta nos
   // 30 gathers/dia existentes.
   marketItem('cinza_vulcanica', 'material', 'Cinza Vulcânica', '🌋', 35),
+  ...DRAGON_ESSENCES.map(e=>marketItem(e.materialId,'material',e.name,'✨',e.referencePriceCoins)),
   ...RECIPES.map((r) => marketItem(r.id, 'crafted', r.name, r.emoji, r.sellPriceCoins)),
 ];
 
@@ -350,6 +375,11 @@ export const CRAFTED_EQUIPMENT: Record<
     bonuses: { moveSpeedPct: 4, dodgeCooldownPct: 4 },
     description: 'Feito pelo Caçador. Equipe para andar e esquivar melhor.',
   },
+  armadura_ignar:{slot:'armor',rarity:'raro',bonuses:{maxHpPct:5,armorPct:3,elementalDamagePct:3},description:'Forjada com Essência de Ignar (Fogo), para Kael.'},
+  armadura_glacius:{slot:'armor',rarity:'raro',bonuses:{maxHpPct:6,armorPct:4,elementalDamagePct:3},description:'Forjada com Essência de Glacius (Gelo), para Lunara.'},
+  armadura_noxar:{slot:'armor',rarity:'epico',bonuses:{maxHpPct:7,armorPct:5,elementalDamagePct:4},description:'Forjada com Essência de Noxar (Sombras), para Morvan.'},
+  armadura_sylvara:{slot:'armor',rarity:'epico',bonuses:{maxHpPct:7,armorPct:5,elementalDamagePct:4},description:'Forjada com Essência de Sylvara (Natureza), para Theron.'},
+  armadura_aetherion:{slot:'armor',rarity:'epico',bonuses:{maxHpPct:9,armorPct:6,elementalDamagePct:6},description:'Forjada com Essência de Aetherion (Luz), para Ryker.'},
   sela_dragao: {
     slot: 'relic', rarity: 'epico',
     bonuses: { moveSpeedPct: 6, elementalDamagePct: 4 },

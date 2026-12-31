@@ -103,7 +103,7 @@ describe('profissões e mercado', () => {
 
   it('catálogo do mercado entre jogadores cobre materiais e fabricados com preço são', () => {
     // +1: cinza vulcânica da Ilha dos Cinco Ninhos Vazios (material negociável).
-    expect(MARKET_ITEMS).toHaveLength(PROFESSIONS.length + RECIPES.length + 1);
+    expect(MARKET_ITEMS).toHaveLength(PROFESSIONS.length + RECIPES.length + 1 + 5); // +5 essências de dragão
     for (const item of MARKET_ITEMS) {
       expect(item.minUnitPriceCoins).toBeGreaterThan(0);
       expect(item.minUnitPriceCoins).toBeLessThanOrEqual(item.referencePriceCoins);

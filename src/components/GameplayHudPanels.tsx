@@ -933,9 +933,9 @@ export const StageObjectiveAndBuffsPanel = memo(function StageObjectiveAndBuffsP
           <Compass className="w-3 h-3 text-amber-400 shrink-0" />
           <span className="font-display text-[9px] font-bold text-amber-100 truncate">
             {expedition.eggCollectedThisMatch
-              ? `${expedition.eggName} Recuperado!`
+              ? expedition.eggAlreadyOwned ? 'Essência do dragão recuperada!' : `${expedition.eggName} Recuperado!`
               : expedition.eggManifested
-                ? 'ALTAR — Toque no Ovo! Siga o marcador dourado'
+                ? expedition.eggAlreadyOwned ? 'ALTAR — Toque para colher a Essência! Siga o marcador dourado' : 'ALTAR — Toque no Ovo! Siga o marcador dourado'
                 : expedition.guardianSpawned
                   ? 'Derrote o Guardião!'
                   : expedition.dungeonUnlocked
