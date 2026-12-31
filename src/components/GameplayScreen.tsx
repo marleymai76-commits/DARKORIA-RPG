@@ -1109,7 +1109,7 @@ export function GameplayScreen({
           if (engineRef.current) {
             setHud(engineRef.current.getHudSnapshot());
           }
-          onEggDiscoveredImmediate({
+          if (!eggAlreadyOwned) onEggDiscoveredImmediate({
             eggId,
             regionId,
             cluesFoundIndices: cluesFound,

@@ -195,6 +195,7 @@ import {
   recordEggDiscoveryInProfile,
 } from './services/storage';
 import type { DragonMountMode } from './data/dragonMount';
+import { DRAGON_ESSENCE_MAP } from './data/professions';
 import type { OpenWorldSessionTransferState } from './game/engine';
 import { clearResumeSession, loadResumeSession } from './game/sessionResume';
 import {
@@ -432,6 +433,7 @@ export default function App() {
   const [selectedSeasonalEvent, setSelectedSeasonalEvent] =
     useState<ActiveSeasonalEventPayload | null>(null);
   const [journalInitialTab, setJournalInitialTab] = useState<JournalTab | undefined>(undefined);
+  const [ilhaReturnScreen, setIlhaReturnScreen] = useState<'journal' | 'world_map'>('journal');
   const [multiplayerInitialTab, setMultiplayerInitialTab] = useState<'rooms' | 'world_boss' | 'guilds' | 'ranking' | 'chat'>('rooms');
   const [journalThreatCoords, setJournalThreatCoords] = useState<string | null>(null);
   const [journalReturnScreen, setJournalReturnScreen] = useState<'menu' | 'missions'>('menu');
@@ -2068,7 +2070,16 @@ export default function App() {
       updatedProfileSnapshot.campaign.narrative,
       updatedProfileSnapshot.season2
     );
-    setLastResult(result);
+    const essenceDef =
+      result.expeditionSummary?.eggCollected &&
+      result.expeditionSummary.eggAlreadyOwnedBeforeMatch
+        ? DRAGON_ESSENCE_MAP[result.expeditionSummary.eggId]
+        : null;
+    setLastResult(
+      essenceDef && result.expeditionSummary
+        ? { ...result, expeditionSummary: { ...result.expeditionSummary, essenceReward: { dragonId: result.expeditionSummary.eggId, materialId: essenceDef.materialId, name: essenceDef.name, rarityLabel: essenceDef.rarityLabel, quantity: 1 } } }
+        : result
+    );
     setProfile((prev) => markSideStageCompleted(applyMatchResultToProfile(prev, result)));
     setScreen('result');
     if (!prevS2Unlock.unlocked && nextS2Unlock.unlocked) {
@@ -6338,6 +6349,7 @@ export default function App() {
             handleStartOpenWorld('despertar_dos_ceus', territoryNumber)
           }
           onSelectSeasonalEvent={setSelectedSeasonalEvent}
+          onOpenIlhaNinhos={() => { setIlhaReturnScreen('world_map'); setScreen('ilha_ninhos'); }}
           onNavigate={setScreen}
           onBack={() => setScreen('menu')}
         />
@@ -6433,7 +6445,7 @@ export default function App() {
             setProfile(next);
             playerRepository.saveProfile(next);
           }}
-          onBack={() => setScreen('journal')}
+          onBack={() => setScreen(ilhaReturnScreen)}
         />
       )}
 
@@ -6441,7 +6453,7 @@ export default function App() {
         <AdventureJournalScreen
           profile={profile}
           isAdmin={isAdminVerified}
-          onOpenIlhaNinhos={() => setScreen('ilha_ninhos')}
+          onOpenIlhaNinhos={() => { setIlhaReturnScreen('journal'); setScreen('ilha_ninhos'); }}
           initialTab={journalInitialTab}
           initialThreatCoords={journalThreatCoords}
           onSelectSeasonalEvent={setSelectedSeasonalEvent}

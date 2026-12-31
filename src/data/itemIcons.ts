@@ -18,3 +18,8 @@ export const ITEM_ICONS: Record<string, string> = {
 
 // Ilha dos Cinco Ninhos Vazios: cinza vulcânica reaproveita o ícone do minério sombrio no piloto.
 ITEM_ICONS.cinza_vulcanica = ITEM_ICONS.minerio_sombrio;
+// Essências/armaduras de dragão reaproveitam ícones pintados existentes.
+for (const d of ['ignar','glacius','noxar','sylvara','aetherion']) {
+  ITEM_ICONS[`essencia_${d}`] = ITEM_ICONS.elixir_dragao;
+  ITEM_ICONS[`armadura_${d}`] = ITEM_ICONS.armadura_forjada;
+}

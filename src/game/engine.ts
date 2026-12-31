@@ -8771,6 +8771,7 @@ export class DarkoriaEngine {
             dungeonUnlocked: Boolean(this.secretSanctum?.unlocked),
             guardianDefeated: Boolean(this.secretSanctum?.guardianDefeated),
             eggCollected: Boolean(this.dragonEggPickup?.collected),
+            eggAlreadyOwnedBeforeMatch: this.eggAlreadyOwned,
             serverVerified: this.eggServerVerified,
             verificationSignature: this.eggVerificationSignature,
           }

@@ -51,6 +51,7 @@ interface WorldMapScreenProps {
   onStartRegionExpedition: (regionId: CampaignRegionId) => void;
   onEnterSeason2Territory?: (territoryNumber: number) => void;
   onSelectSeasonalEvent?: (event: ActiveSeasonalEventPayload) => void;
+  onOpenIlhaNinhos?: () => void;
   onNavigate: (screen: ScreenId) => void;
   onBack: () => void;
 }
@@ -61,6 +62,7 @@ export function WorldMapScreen({
   onStartRegionExpedition,
   onEnterSeason2Territory,
   onSelectSeasonalEvent,
+  onOpenIlhaNinhos,
   onNavigate,
   onBack,
 }: WorldMapScreenProps) {
@@ -191,6 +193,27 @@ export function WorldMapScreen({
           </button>
         </div>
       </header>
+
+      {onOpenIlhaNinhos && (
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4">
+          <div className="rounded-2xl border border-orange-400/60 bg-gradient-to-r from-[#2A0E04] to-[#151024] p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-base sm:text-lg font-bold text-[#ffd98a]">🏝️ Ilha dos Cinco Ninhos Vazios</div>
+              <div className="text-xs sm:text-sm text-slate-300">
+                {isAdmin
+                  ? 'Região do Ignar jogável (admin). Glacius, Noxar, Sylvara e Aetherion: em construção.'
+                  : 'Em construção. A região do Ignar abre em breve; as outras quatro vêm depois.'}
+              </div>
+            </div>
+            {isAdmin && (
+              <button type="button" onClick={() => { audioEngine.playUiClick(); onOpenIlhaNinhos(); }}
+                className="min-h-[48px] shrink-0 rounded-xl bg-amber-500 px-5 font-display text-sm sm:text-base font-bold text-[#173a4d] cursor-pointer">
+                Explorar região do Ignar
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {isS2View ? (
         <main className="animate-darkoria-panel-in flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

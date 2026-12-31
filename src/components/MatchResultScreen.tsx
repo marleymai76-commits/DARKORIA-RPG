@@ -2,13 +2,19 @@ import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Coins,
   Crown,
   Flame,
+  Gem,
   Home,
   Package,
   RotateCcw,
   ShieldCheck,
+  Skull,
   Sparkles,
+  Swords,
+  Timer,
+  Zap,
 } from 'lucide-react';
 import { RewardArt } from './RewardArt';
 import {
@@ -23,16 +29,8 @@ import { HERO_MAP } from '../data/heroes';
 import { MAP_LOOKUP } from '../data/maps';
 import { ENEMY_CATEGORY_META } from '../data/villains';
 import { audioEngine } from '../services/audio';
-import { CampaignDifficulty, HeroId, MatchResult } from '../types/game';
-
-/** Cena pintada oficial do herói (mesma arte do lobby, já em cache). */
-const HERO_SCENE_ART: Record<HeroId, string> = {
-  kael: '/assets/images/lobby_kael.webp',
-  lunara: '/assets/images/lobby_lunara.webp',
-  morvan: '/assets/images/lobby_morvan.webp',
-  ryker: '/assets/images/lobby_ryker.webp',
-  theron: '/assets/images/lobby_theron.webp',
-};
+import { CampaignDifficulty, MatchResult } from '../types/game';
+import { HeroAvatar } from './HeroAvatar';
 import { ShopItemArtwork } from './ShopItemArtwork';
 
 interface MatchResultScreenProps {
@@ -75,77 +73,70 @@ export function MatchResultScreen({
   const diffMeta = campaignSummary
     ? CAMPAIGN_DIFFICULTY_MAP[campaignSummary.difficulty]
     : null;
-  const discoveredEggDef = result.expeditionSummary?.eggCollected
+  const essenceReward = result.expeditionSummary?.essenceReward ?? null;
+  const discoveredEggDef = essenceReward ? null : result.expeditionSummary?.eggCollected
     ? DRAGON_EGG_MAP[result.expeditionSummary.eggId]
     : campaignSummary?.unlockedDragonEggId
       ? DRAGON_EGG_MAP[campaignSummary.unlockedDragonEggId]
       : null;
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[#241B33] text-slate-100 flex items-center justify-center p-2 sm:p-4">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[#1B1729] text-slate-100 flex items-center justify-center p-3 sm:p-4">
       <div
-        className={`w-full max-w-[920px] max-h-[96dvh] overflow-y-auto overflow-x-hidden rounded-[18px] border shadow-2xl ${
+        className={`w-full max-w-[920px] max-h-[92dvh] overflow-y-auto overflow-x-hidden rounded-[16px] border p-3 sm:p-4 shadow-2xl ${
           isVictory
-            ? 'bg-[#2E2447] border-amber-400/60'
-            : 'bg-[#2A1E33] border-red-400/50'
+            ? 'bg-[#2A2342] border-amber-500/45'
+            : 'bg-[#150E16] border-red-500/40'
         }`}
       >
-        {/* Cena pintada do herói com o resultado sobreposto */}
-        <div className="relative h-[36dvh] min-h-[230px] max-h-[330px] [@media(orientation:landscape)_and_(max-height:540px)]:h-[52dvh] [@media(orientation:landscape)_and_(max-height:540px)]:min-h-[190px] overflow-hidden">
-          <img
-            src={HERO_SCENE_ART[hero.id]}
-            alt={`${hero.name} em cena pintada`}
-            decoding="async"
-            draggable={false}
-            className={`absolute inset-0 h-full w-full object-cover object-[center_18%] select-none ${
-              isVictory ? 'brightness-110 saturate-110' : 'brightness-[0.92] saturate-[0.85]'
-            }`}
-          />
+        {/* Status Header */}
+        <div className="text-center">
           <div
-            aria-hidden="true"
-            className={`absolute inset-0 ${
+            className={`w-11 h-11 sm:w-14 sm:h-14 rounded-xl mx-auto flex items-center justify-center border mb-2 sm:mb-3 ${
               isVictory
-                ? 'bg-gradient-to-t from-[#2E2447] via-transparent to-amber-500/10'
-                : 'bg-gradient-to-t from-[#2A1E33] via-transparent to-red-900/25'
+                ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                : 'bg-red-900/25 border-red-500/50 text-red-400'
             }`}
-          />
-          <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4">
-            <span className="inline-block rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-200">
-              {campaignSummary ? `${campaignSummary.chapterTitle} · ` : ''}{map.name}
-            </span>
-            <h1
-              className={`font-display text-[32px] sm:text-4xl font-extrabold tracking-wide leading-none mt-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] ${
-                isVictory ? 'text-amber-300' : 'text-red-300'
-              }`}
-            >
-              {result.isSurvival
-                ? `SOBREVIVÊNCIA · ONDA ${result.survivalWaveReached ?? 1}`
-                : result.victoryType === 'campaign_cleared'
-                  ? 'FASE CONCLUÍDA!'
-                  : result.victoryType === 'boss_slain'
-                    ? 'VITÓRIA SUPREMA'
-                    : isVictory
-                      ? 'VITÓRIA NA CAÇADA'
-                      : 'CAÇADOR DERROTADO'}
-            </h1>
-            <p className="text-[13px] sm:text-sm text-slate-100 mt-1.5 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
-              {result.isSurvival
-                ? `${hero.name} resistiu por ${formatDuration(result.durationPlayedSec)} e abateu ${result.kills} inimigos até a Onda ${result.survivalWaveReached ?? 1} em ${map.name}.`
-                : result.victoryType === 'campaign_cleared' && campaignSummary
-                  ? `${hero.name} superou ${campaignSummary.stageName} (${campaignSummary.chapterTitle})!`
-                  : result.victoryType === 'boss_slain'
-                    ? `${hero.name} derrotou ${boss.name}, ${boss.title}, em ${map.name}!`
-                    : isVictory
-                      ? `${hero.name} sobreviveu até o fim da caçada em ${map.name}.`
-                      : `${hero.name} caiu em ${map.name}. A lenda continua — fortaleça-se e tente de novo.`}
-            </p>
+          >
+            {isVictory ? (
+              <Crown className="w-6 h-6 sm:w-7 sm:h-7" />
+            ) : (
+              <Skull className="w-6 h-6 sm:w-7 sm:h-7" />
+            )}
           </div>
+
+          <h1
+            className={`font-display text-xl sm:text-3xl font-extrabold tracking-wider leading-tight ${
+              isVictory ? 'text-amber-300' : 'text-red-400'
+            }`}
+          >
+            {result.isSurvival
+              ? `SOBREVIVÊNCIA · ONDA ${result.survivalWaveReached ?? 1}`
+              : result.victoryType === 'campaign_cleared'
+                ? 'FASE CONCLUÍDA!'
+                : result.victoryType === 'boss_slain'
+                  ? 'VITÓRIA SUPREMA'
+                  : isVictory
+                    ? 'VITÓRIA NA CAÇADA'
+                    : 'CAÇADOR DERROTADO'}
+          </h1>
+
+          <p className="text-xs sm:text-sm text-slate-300 mt-1">
+            {result.isSurvival
+              ? `${hero.name} resistiu por ${formatDuration(result.durationPlayedSec)} e abateu ${result.kills} inimigos até a Onda ${result.survivalWaveReached ?? 1} em ${map.name}.`
+              : result.victoryType === 'campaign_cleared' && campaignSummary
+                ? `${hero.name} superou ${campaignSummary.stageName} (${campaignSummary.chapterTitle})!`
+                : result.victoryType === 'boss_slain'
+                  ? `${hero.name} derrotou ${boss.name}, ${boss.title}, em ${map.name}!`
+                  : isVictory
+                    ? `${hero.name} sobreviveu até o fim da caçada em ${map.name}.`
+                    : `${hero.name} caiu em ${map.name}. Evolua seus equipamentos e tente novamente.`}
+          </p>
         </div>
 
-        <div className="px-3 pb-3 sm:px-4 sm:pb-4">
         {/* Narrative Campaign Summary */}
         {campaignSummary && (
-          <div className="mt-3 sm:mt-4 rounded-xl sm:rounded-2xl border border-amber-400/40 bg-black/25 p-3 sm:p-3.5 space-y-2 sm:space-y-2.5">
+          <div className="mt-3 sm:mt-4 rounded-xl sm:rounded-2xl border border-amber-400/40 bg-[#181229] p-3 sm:p-3.5 space-y-2 sm:space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
@@ -283,23 +274,57 @@ export function MatchResultScreen({
           </div>
         )}
 
-        {/* Estatísticas em faixa única, sem ícones */}
-        <div className="mt-3 grid grid-cols-4 divide-x divide-white/10 rounded-2xl border border-white/10 bg-black/25 py-2.5 text-center">
-          {[
-            { label: 'Abates', value: String(result.kills) },
-            { label: 'Nível', value: `Nv.${result.levelReached}` },
-            { label: 'Dano', value: result.damageDealt.toLocaleString('pt-BR') },
-            { label: 'Tempo', value: formatDuration(result.durationPlayedSec) },
-          ].map((stat) => (
-            <div key={stat.label} className="min-w-0 px-1">
-              <div className="font-mono-num tabular-nums text-lg sm:text-2xl font-extrabold text-slate-50 leading-tight truncate">
-                {stat.value}
+        {essenceReward && (
+          <div className="mt-3 sm:mt-4 rounded-xl sm:rounded-2xl border border-purple-400/50 bg-[#19122B] p-3 sm:p-3.5 text-center">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-purple-300">Ovo já resgatado — Essência Ancestral</div>
+            <div className="font-display text-base sm:text-lg font-bold text-amber-100 mt-0.5">✨ {essenceReward.name} ×{essenceReward.quantity} · {essenceReward.rarityLabel}</div>
+            <p className="text-xs text-slate-300 mt-0.5">Guardada nos materiais de profissão. Junte essências deste dragão para forjar a armadura do elemento dele no Ferreiro.</p>
+          </div>
+        )}
+        {/* Hero + Combat Breakdown */}
+        <div className="mt-3 pt-3 sm:mt-4 sm:pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center gap-3 sm:gap-5">
+          <HeroAvatar heroId={hero.id} size="lg" className="w-16 h-16 sm:w-20 sm:h-20 shrink-0" />
+          <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 w-full text-center sm:text-left min-w-0">
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-1">
+                <Skull className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                Abates
               </div>
-              <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                {stat.label}
+              <div className="font-mono-num tabular-nums text-base sm:text-xl font-bold text-slate-50 mt-0.5">
+                {result.kills}
               </div>
             </div>
-          ))}
+
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                Nível
+              </div>
+              <div className="font-mono-num tabular-nums text-base sm:text-xl font-bold text-slate-50 mt-0.5">
+                Nv.{result.levelReached}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-1">
+                <Swords className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                Dano Total
+              </div>
+              <div className="font-mono-num tabular-nums text-base sm:text-xl font-bold text-slate-50 mt-0.5">
+                {result.damageDealt.toLocaleString('pt-BR')}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-1">
+                <Timer className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                Tempo
+              </div>
+              <div className="font-mono-num tabular-nums text-base sm:text-xl font-bold text-slate-50 mt-0.5">
+                {formatDuration(result.durationPlayedSec)}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Elites & Mini-Bosses Slain Badges */}
@@ -399,9 +424,9 @@ export function MatchResultScreen({
           <h2 className="text-[11px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 sm:mb-2.5">
             Recompensas Recebidas
           </h2>
-          <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 sm:gap-2.5">
-            <div className={`min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-amber-500/25 px-2.5 py-2.5 flex-col justify-center ${result.rewards.coins > 0 ? 'flex' : 'hidden'}`}>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-300 min-w-0">
+          <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] sm:grid-cols-[repeat(3,minmax(0,1fr))] gap-2 sm:gap-2.5">
+            <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-amber-500/25 px-3 py-2.5 flex flex-col justify-center">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
                 <RewardArt kind="ouro" className="w-7 h-7" />
                 <span className="truncate">Moedas</span>
               </div>
@@ -410,8 +435,8 @@ export function MatchResultScreen({
               </div>
             </div>
 
-            <div className={`min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-sky-500/25 px-2.5 py-2.5 flex-col justify-center ${result.rewards.crystals > 0 ? 'flex' : 'hidden'}`}>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-300 min-w-0">
+            <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-sky-500/25 px-3 py-2.5 flex flex-col justify-center">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
                 <RewardArt kind="cristal" className="w-7 h-7" />
                 <span className="truncate">Cristais</span>
               </div>
@@ -420,8 +445,8 @@ export function MatchResultScreen({
               </div>
             </div>
 
-            <div className={`min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-purple-500/25 px-2.5 py-2.5 flex-col justify-center ${result.rewards.elementalEssence > 0 ? 'flex' : 'hidden'}`}>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-300 min-w-0">
+            <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-purple-500/25 px-3 py-2.5 flex flex-col justify-center">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
                 <RewardArt kind="pocao" className="w-7 h-7" />
                 <span className="truncate">Essência Elem.</span>
               </div>
@@ -430,19 +455,18 @@ export function MatchResultScreen({
               </div>
             </div>
 
-            <div className={`min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-emerald-500/25 px-2.5 py-2.5 flex-col justify-center ${result.rewards.heroXp > 0 ? 'flex' : 'hidden'}`}>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-300 min-w-0">
-                <RewardArt kind="pergaminho" className="w-7 h-7" />
-                <span className="truncate">XP de {hero.name}</span>
+            <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-emerald-500/25 px-3 py-2.5 flex flex-col justify-center">
+              <div className="text-[11px] sm:text-[12px] leading-tight text-slate-400 truncate">
+                XP de {hero.name}
               </div>
               <div className="font-mono-num tabular-nums text-[clamp(1.05rem,3.5vw,1.35rem)] font-bold leading-tight text-emerald-200 mt-0.5">
                 +{result.rewards.heroXp}
               </div>
             </div>
 
-            <div className={`min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-orange-500/25 px-2.5 py-2.5 flex-col justify-center ${result.rewards.incubationGain > 0 ? 'flex' : 'hidden'}`}>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-300 min-w-0">
-                <RewardArt kind="ovo" className="w-7 h-7" />
+            <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-orange-500/25 px-3 py-2.5 flex flex-col justify-center">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-400 min-w-0">
+                <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span className="truncate">Incubação</span>
               </div>
               <div className="font-mono-num tabular-nums text-[clamp(1.05rem,3.5vw,1.35rem)] font-bold leading-tight text-orange-200 mt-0.5">
@@ -450,10 +474,9 @@ export function MatchResultScreen({
               </div>
             </div>
 
-            <div className={`min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-amber-500/20 px-2.5 py-2.5 flex-col justify-center ${(result.rewards.dragonXp > 0 ? result.rewards.dragonXp : result.rewards.accountXp) > 0 ? 'flex' : 'hidden'}`}>
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] leading-tight text-slate-300 min-w-0">
-                <RewardArt kind={result.rewards.dragonXp > 0 ? 'ovo' : 'pergaminho'} className="w-7 h-7" />
-                <span className="truncate">{result.rewards.dragonXp > 0 ? 'XP do Dragão' : 'XP da Conta'}</span>
+            <div className="min-w-0 min-h-[64px] rounded-xl bg-[#1A152B] border border-amber-500/20 px-3 py-2.5 flex flex-col justify-center">
+              <div className="text-[11px] sm:text-[12px] leading-tight text-slate-400 truncate">
+                {result.rewards.dragonXp > 0 ? 'XP do Dragão' : 'XP da Conta'}
               </div>
               <div className="font-mono-num tabular-nums text-[clamp(1.05rem,3.5vw,1.35rem)] font-bold leading-tight text-amber-100 mt-0.5">
                 +{result.rewards.dragonXp > 0 ? result.rewards.dragonXp : result.rewards.accountXp}
@@ -493,7 +516,7 @@ export function MatchResultScreen({
         ) : null}
 
         {/* Action Buttons */}
-        <div className="sticky bottom-0 z-10 -mx-3 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:-mx-4 sm:px-4 mt-3 grid grid-cols-2 gap-2.5 bg-gradient-to-t from-[#241B33] via-[#241B33]/95 to-transparent">
+        <div className="mt-3 sm:mt-4 flex flex-wrap items-stretch gap-[10px]">
           {isVictory &&
             campaignSummary?.objectiveCompleted &&
             nextStageDef &&
@@ -507,7 +530,7 @@ export function MatchResultScreen({
                   audioEngine.playEpicStart();
                   onNextCampaignStage(nextStageDef.id, campaignSummary.difficulty);
                 }}
-                className="col-span-2 min-h-[52px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 hover:brightness-110 disabled:opacity-60 text-[#071510] font-display font-black text-[13px] sm:text-[14px] tracking-[0.14em] flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(16,185,129,0.38)] whitespace-nowrap"
+                className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 hover:brightness-110 disabled:opacity-60 text-[#071510] font-display font-black text-[13px] sm:text-[14px] tracking-[0.14em] flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(16,185,129,0.38)] whitespace-nowrap"
               >
                 <span>CONTINUE</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
@@ -520,7 +543,7 @@ export function MatchResultScreen({
               audioEngine.playUiClick();
               onPlayAgain();
             }}
-            className="min-h-[52px] px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-[13px] sm:text-[14px] tracking-wider flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-[#0B0812] font-display font-bold text-[13px] sm:text-[14px] tracking-wider flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="w-4 h-4 shrink-0" />
             <span>{isVictory ? 'JOGAR NOVAMENTE' : 'TENTAR NOVAMENTE'}</span>
@@ -532,12 +555,11 @@ export function MatchResultScreen({
               audioEngine.playUiClick();
               onBackToMenu();
             }}
-            className="min-h-[52px] px-3 py-2 rounded-xl bg-[#3D355E] hover:bg-[#292145] border border-purple-500/35 text-slate-100 font-semibold text-[13px] sm:text-[14px] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3.5 py-2 rounded-xl bg-[#3D355E] hover:bg-[#292145] border border-purple-500/35 text-slate-100 font-semibold text-[13px] sm:text-[14px] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Home className="w-4 h-4 shrink-0" />
             <span>Menu Principal</span>
           </button>
-        </div>
         </div>
       </div>
     </div>

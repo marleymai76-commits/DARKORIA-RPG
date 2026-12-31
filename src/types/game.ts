@@ -1360,6 +1360,8 @@ export interface MatchResult {
     dungeonUnlocked: boolean;
     guardianDefeated: boolean;
     eggCollected: boolean;
+    eggAlreadyOwnedBeforeMatch?: boolean;
+    essenceReward?: { dragonId: DragonId; materialId: string; name: string; rarityLabel: string; quantity: number } | null;
     serverVerified: boolean;
     verificationSignature?: string;
   };

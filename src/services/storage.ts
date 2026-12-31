@@ -89,6 +89,8 @@ import {
 import {
   createDefaultProfessionState,
   normalizeProfessionState,
+  grantDragonEssence,
+  DRAGON_ESSENCE_MAP,
 } from '../data/professions';
 import { VALID_DRAGON_IDS } from '../multiplayer/colyseusProtocol';
 import {
@@ -2084,7 +2086,7 @@ export function applyMatchResultToProfile(
         durationPlayedSec: Math.round(result.durationPlayedSec),
         coinsEarned: coinsReward,
         crystalsEarned: result.rewards.crystals,
-        eggDiscoveredId: result.expeditionSummary?.eggCollected
+        eggDiscoveredId: result.expeditionSummary?.eggCollected && !result.expeditionSummary.eggAlreadyOwnedBeforeMatch
           ? result.expeditionSummary.eggId
           : result.campaignSummary?.unlockedDragonEggId ?? null,
         campaignStageId: result.campaignSummary?.stageId ?? null,
@@ -2175,7 +2177,22 @@ export function applyMatchResultToProfile(
       },
     };
 
-    if (exp.eggCollected) {
+    const isRepeatEgg =
+      exp.eggCollected &&
+      (exp.eggAlreadyOwnedBeforeMatch ??
+        prevEgg.status !== 'not_found');
+    if (isRepeatEgg) {
+      // Ovo só na 1ª vez: repetição gera a essência daquele dragão
+      // (material em professions.materials, sem chave nova no save).
+      nextProfile = {
+        ...nextProfile,
+        professions: grantDragonEssence(
+          normalizeProfessionState(nextProfile.professions),
+          exp.eggId,
+          1
+        ),
+      };
+    } else if (exp.eggCollected) {
       nextProfile = recordEggDiscoveryInProfile(nextProfile, {
         eggId: exp.eggId,
         regionId: exp.regionId,
