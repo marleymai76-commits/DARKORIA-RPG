@@ -61,18 +61,13 @@ describe('DARKORIA abertura — dicas de movimento sem prender o jogador', () =>
     expect(component).toContain('onClick={finish}');
   });
 
-  it('grain e camadas novas nunca bloqueiam o toque', () => {
-    expect(component).toContain('darkoria-intro-grain pointer-events-none');
-    expect(component).toContain("performanceMode === 'high' &&");
+  it('vídeo de movimento real, sem imagem estática nem voz do aparelho', () => {
+    expect(component).toContain('<video');
+    expect(component).toContain('introTrailerVideo');
+    expect(component).not.toContain('readAloud(');
+    expect(component).toContain('Ouvir narração');
   });
 
-  it('split text preserva a legenda e a acessibilidade', () => {
-    expect(component).toContain("scene.caption.split(' ')");
-    expect(component).toContain('aria-label={scene.caption}');
-    for (const scene of INTRO_SCENES) {
-      expect(scene.caption.split(' ').join(' ')).toBe(scene.caption);
-    }
-  });
 
   it('toda animação da abertura existe e respeita reduced-motion', () => {
     for (const name of [
@@ -117,16 +112,14 @@ describe('DARKORIA abertura — narração no lugar da música', () => {
     expect(component).not.toContain('playAmbientDragonEcho');
   });
 
-  it('narra a legenda da cena e para ao pular/sair', () => {
-    expect(component).toContain('readAloud(');
-    expect(component).toContain('scene.caption');
-    expect(component).toContain('stopReadingAloud()');
-    expect(component).toContain("aria-label={narrationOn ? 'Desligar narração' : 'Ligar narração'}");
+  it('narração natural vem no áudio do vídeo, com botão de som', () => {
+    expect(component).toContain('toggleSound');
+    expect(component).toContain('video.muted = nextMuted');
+    expect(component).not.toContain('freeVoice');
   });
 
-  it('movimento em camadas sem vídeo pesado nem bloqueio de toque', () => {
-    expect(component).toContain('darkoria-intro-fog pointer-events-none');
-    expect(component).toContain('darkoria-intro-light pointer-events-none');
-    expect(component).not.toContain('<video');
+  it('pular sempre visível e começar ao terminar', () => {
+    expect(component).toContain('aria-label="Pular abertura"');
+    expect(component).toContain('onEnded');
   });
 });
