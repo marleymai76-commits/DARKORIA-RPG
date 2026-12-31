@@ -1,4 +1,5 @@
 import { HeroId } from '../types/game';
+import { isDragonOnlyEnemy } from '../data/autonomousDragon';
 import { isEcoPerformanceMode } from './three/webglCapability';
 import {
   DarkoriaEngine,
@@ -178,7 +179,7 @@ export function renderFallbackMinimap(
   ctx.stroke();
 
   for (const e of engine.enemies) {
-    ctx.fillStyle = e.kind === 'boss' ? '#F59E0B' : '#EF4444';
+    ctx.fillStyle = e.kind === 'boss' ? '#F59E0B' : isDragonOnlyEnemy(e) ? '#C084FC' : '#EF4444';
     ctx.beginPath();
     ctx.arc(e.x * scale, e.y * scale, e.kind === 'boss' ? 3.5 : 1.9, 0, Math.PI * 2);
     ctx.fill();
@@ -1047,6 +1048,18 @@ function drawMonster(
   const lungeScaleX = 1 + attackAnim * 0.55 - hurtRecoil * 0.45;
   const lungeScaleY = 1 - attackAnim * 0.25 + hurtRecoil * 0.45;
 
+  if (isDragonOnlyEnemy(e)) {
+    ctx.save();
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(7,5,14,0.94)';
+    const labelY = e.y - e.radius - 16 + Math.sin(elapsedSec * 5 + e.id) * 2;
+    ctx.strokeText('◆ SÓ O DRAGÃO', e.x, labelY);
+    ctx.fillStyle = '#E9D5FF';
+    ctx.fillText('◆ SÓ O DRAGÃO', e.x, labelY);
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(e.x, e.y);
 
@@ -2062,6 +2075,15 @@ function drawMinimap(
       ctx.fillStyle = '#F59E0B';
       ctx.beginPath();
       ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (isDragonOnlyEnemy(e)) {
+      ctx.fillStyle = '#C084FC';
+      ctx.beginPath();
+      ctx.moveTo(mx, my - 3.4);
+      ctx.lineTo(mx + 3.4, my);
+      ctx.lineTo(mx, my + 3.4);
+      ctx.lineTo(mx - 3.4, my);
+      ctx.closePath();
       ctx.fill();
     } else {
       ctx.fillStyle = '#EF4444';

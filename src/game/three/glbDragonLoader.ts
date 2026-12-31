@@ -198,6 +198,8 @@ export function attachGlbDragonSupport(
   // Malhas da sela assadas no GLB (material "saddle"): só visíveis montado.
   let saddleMeshes: THREE.Mesh[] = [];
   let breathCone: THREE.Points | null = null;
+  let groundShadow: THREE.Object3D | null = null;
+  let groundShadowBaseScale = 1;
   let breathConeMat: THREE.PointsMaterial | null = null;
   const glbMats: THREE.Material[] = [];
 
@@ -339,7 +341,11 @@ export function attachGlbDragonSupport(
         // Completely remove & dispose procedural dragon body so zero procedural pieces mix with the GLB
         for (let i = baseRig.root.children.length - 1; i >= 0; i--) {
           const child = baseRig.root.children[i];
-          if (child.name !== 'dragonContactShadow') {
+          if (child.name === 'dragonGroundShadow') {
+            // Sombra no chão sobrevive ao GLB (nome real do rig procedural).
+            groundShadow = child;
+            groundShadowBaseScale = child.scale.x || 1;
+          } else {
             baseRig.root.remove(child);
           }
         }
@@ -479,7 +485,14 @@ export function attachGlbDragonSupport(
       else if (phase === 'taking_off' || showcaseAction === 'takeoff') slot = 'takeoff';
       else if (phase === 'landing' || showcaseAction === 'land') slot = 'land';
       else if (phase === 'gliding') slot = 'glide';
-      else if (phase === 'flying' || showcaseAction === 'fly') slot = 'fly';
+      else if (
+        phase === 'flying' ||
+        showcaseAction === 'fly' ||
+        // Voo autônomo desmontado usa clip/batida de voo, não idle deslizando.
+        ((phase === 'dismounted' || phase === 'mounting') &&
+          safeFinite(companion.autonomousAltitude ?? 0, 0) > 4)
+      )
+        slot = 'fly';
       else if ((phase === 'mounted_ground' && speed > 18) || showcaseAction === 'walk') slot = 'walk';
 
       transitionToSlot(slot, companion.mountBoost ? 1.28 : 1.0, 0.16);
@@ -522,18 +535,36 @@ export function attachGlbDragonSupport(
         wingR1.rotateZ(-raise);
       }
 
-      const isAirborne = phase === 'flying' || phase === 'gliding';
+      const autonomousFlying =
+        (phase === 'dismounted' || phase === 'mounting') &&
+        safeFinite(companion.autonomousAltitude ?? 0, 0) > 4;
+      const isAirborne = phase === 'flying' || phase === 'gliding' || autonomousFlying;
       const hasLobbyMotionClip = Boolean(hasExactClip.sanctuary || hasExactClip.idle);
       const hoverY = isAirborne
         ? 0.25 + Math.sin(safeFinite(elapsedSec, 0) * 2.8) * 0.08
         : showcaseAction === 'sanctuary' && !hasLobbyMotionClip
           ? Math.sin(safeFinite(elapsedSec, 0) * 2.1) * 0.025
           : 0;
-      const bank = safeFinite(companion.mountBankAngle ?? 0, 0);
+      const bank = autonomousFlying
+        ? safeFinite(companion.autonomousBankAngle ?? 0, 0)
+        : safeFinite(companion.mountBankAngle ?? 0, 0);
       const pitch = safeFinite(companion.mountPitchAngle ?? 0, 0);
       glbAnchor.position.y = safeDamp(glbAnchor.position.y, hoverY, 10, safeDt, hoverY);
       glbAnchor.rotation.z = safeDamp(glbAnchor.rotation.z, bank, 10, safeDt, bank);
       glbAnchor.rotation.x = safeDamp(glbAnchor.rotation.x, pitch, 10, safeDt, pitch);
+      if (groundShadow) {
+        // Ancora a sombra no solo conforme altitude (montado ou autônomo).
+        const effAlt = Math.max(
+          safeFinite(companion.mountAltitude ?? 0, 0),
+          autonomousFlying || phase === 'mounting'
+            ? safeFinite(companion.autonomousAltitude ?? 0, 0)
+            : 0
+        );
+        groundShadow.position.y = 0.025 - effAlt * 0.045;
+        groundShadow.scale.setScalar(
+          groundShadowBaseScale * (1 - Math.min(1, effAlt / 220) * 0.42)
+        );
+      }
     },
     dispose: () => {
       if (disposed) return;

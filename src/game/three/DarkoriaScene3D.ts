@@ -7,6 +7,7 @@ import { DRAGON_EGG_MAP, getDragonEvolutionStage } from '../../data/dragons';
 import type { DragonMountPhase } from '../../data/dragonMount';
 import { resolveMountedRiderSeatY } from '../../data/dragonMount';
 import { BIOME_MONSTER_POOLS } from '../../data/enemies';
+import { isDragonOnlyEnemy, offscreenIndicator } from '../../data/autonomousDragon';
 import { ENCHANTMENT_COLORS } from '../../data/equipment';
 import { ELITE_MODIFIER_META, ENEMY_CATEGORY_META } from '../../data/villains';
 import { DragonEvolutionStage, DragonId, GameSettings, HeroId, MonsterTypeId, WorldMapTile } from '../../types/game';
@@ -1668,9 +1669,15 @@ export class DarkoriaScene3D {
 
     const mountPhase: DragonMountPhase = engine.companion?.mountPhase ?? 'dismounted';
     const altMeters = safeFinite(engine.companion?.mountAltitude ?? 0, 0);
-    const altWorld = mountPhase === 'dismounted' ? 0 : Math.max(0, altMeters * 0.045);
+    // Voo autônomo desmontado e descida ao Montar também têm altitude visual.
+    const autonomousAlt = safeFinite(engine.companion?.autonomousAltitude ?? 0, 0);
+    const altWorld =
+      mountPhase === 'dismounted' || mountPhase === 'mounting'
+        ? Math.max(0, autonomousAlt * 0.045)
+        : Math.max(0, altMeters * 0.045);
     const isMountBoost = Boolean(engine.companion?.mountBoost);
-    this.activeMountAltWorld = altWorld;
+    // Câmera só sobe montado; dragão autônomo alto não arrasta a câmera do herói.
+    this.activeMountAltWorld = mountPhase === 'dismounted' || mountPhase === 'mounting' ? 0 : altWorld;
     this.activeMountBoost = isMountBoost && mountPhase !== 'dismounted';
 
     // Céu/partículas/feixes acompanham o herói; motion blur segue a
@@ -1703,11 +1710,18 @@ export class DarkoriaScene3D {
       );
     }
 
+    // Na descida do Montar o herói só sobe na sela quando o dragão chega
+    // perto; antes disso ele fica no chão (sem teleporte atrás do dragão).
+    const recallDist = engine.companion
+      ? Math.hypot(engine.companion.x - engine.player.x, engine.companion.y - engine.player.y)
+      : 0;
     const targetMountBlend =
       mountPhase === 'dismounted'
         ? 0
         : mountPhase === 'mounting'
-          ? 0.85
+          ? recallDist < 120 && autonomousAlt < 8
+            ? 0.85
+            : 0
           : mountPhase === 'dismounting'
             ? 0.2
             : 1.0;
@@ -2791,9 +2805,11 @@ export class DarkoriaScene3D {
         e.enemyCategory === 'elite' ||
         e.enemyCategory === 'mini_chefe' ||
         e.enemyCategory === 'chefe_masmorra';
-      if (e.hp >= e.maxHp && !isSpecialTier && !(e.shieldHp && e.shieldHp > 0)) continue;
+      const dragonOnly = isDragonOnlyEnemy(e);
+      if (e.hp >= e.maxHp && !isSpecialTier && !dragonOnly && !(e.shieldHp && e.shieldHp > 0)) continue;
 
-      const headY = toWorldSize(e.radius) * 2.35 + 0.68;
+      const headY =
+        safeFinite(engine.sampleTerrainHeight(e.x, e.y), 0) + toWorldSize(e.radius) * 2.35 + 0.68;
       _projVec.set(toWorldX(e.x), headY, toWorldZ(e.y));
       _projVec.project(this.camera);
       if (_projVec.z > 1) continue;
@@ -2870,6 +2886,21 @@ export class DarkoriaScene3D {
 
       ctx.fillStyle = 'rgba(8, 6, 14, 0.85)';
       ctx.fillRect(sx - barW * 0.5 - 1, sy - 1, barW + 2, barH + 2);
+      if (dragonOnly) {
+        // Marcador claro da divisão: asa roxa + texto, sempre visível.
+        const bob = Math.sin(engine.elapsedSec * 5 + e.id) * 2;
+        ctx.save();
+        ctx.font = '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(7, 5, 14, 0.94)';
+        const label = '◆ SÓ O DRAGÃO';
+        ctx.strokeText(label, sx, sy - 8 + bob);
+        ctx.fillStyle = '#E9D5FF';
+        ctx.fillText(label, sx, sy - 8 + bob);
+        ctx.restore();
+      }
       ctx.fillStyle =
         e.enemyCategory === 'mini_chefe'
           ? '#F59E0B'
@@ -3030,6 +3061,58 @@ export class DarkoriaScene3D {
       ctx.restore();
     }
 
+    // Indicador de borda: dragão autônomo fora da tela ganha seta roxa
+    // na margem apontando para ele (com distância), sem poluir quando visível.
+    if (engine.companion && (!engine.companion.mountPhase || engine.companion.mountPhase === 'dismounted')) {
+      const comp = engine.companion;
+      _projVec.set(
+        toWorldX(comp.x),
+        safeFinite(engine.sampleTerrainHeight(comp.x, comp.y), 0) +
+          2.6 +
+          Math.max(0, comp.autonomousAltitude ?? 0) * 0.045,
+        toWorldZ(comp.y)
+      );
+      _projVec.project(this.camera);
+      {
+        // Atrás da câmera a projeção espelha: inverte para apontar certo.
+        const behind = _projVec.z > 1;
+        const rawX = ((behind ? -_projVec.x : _projVec.x) * 0.5 + 0.5) * width;
+        const rawY = (-(behind ? -_projVec.y : _projVec.y) * 0.5 + 0.5) * height;
+        const ind = offscreenIndicator(rawX, rawY, width, height, 40);
+        if (ind) {
+          const distM = Math.round(Math.hypot(comp.x - engine.player.x, comp.y - engine.player.y) / 10);
+          ctx.save();
+          ctx.translate(ind.x, ind.y);
+          ctx.fillStyle = 'rgba(10, 8, 19, 0.88)';
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.95)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.rotate(ind.angle);
+          ctx.fillStyle = '#E9D5FF';
+          ctx.beginPath();
+          ctx.moveTo(11, 0);
+          ctx.lineTo(-4, -6);
+          ctx.lineTo(-1, 0);
+          ctx.lineTo(-4, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.rotate(-ind.angle);
+          ctx.font = '800 9px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(7, 5, 14, 0.94)';
+          ctx.strokeText(`DRAGÃO ${distM}m`, 0, 19);
+          ctx.fillStyle = '#E9D5FF';
+          ctx.fillText(`DRAGÃO ${distM}m`, 0, 19);
+          ctx.restore();
+        }
+      }
+    }
+
     // 4. Ornate Dark Fantasy Minimap (optional when rendered inside DOM HUD container)
     if (showMinimap) {
       this.drawMinimap(ctx, engine, width, height);
@@ -3141,6 +3224,15 @@ export class DarkoriaScene3D {
         ctx.lineTo(mx - 2.8, my);
         ctx.closePath();
         ctx.fill();
+      } else if (isDragonOnlyEnemy(e)) {
+        ctx.fillStyle = '#C084FC';
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 3.4);
+        ctx.lineTo(mx + 3.4, my);
+        ctx.lineTo(mx, my + 3.4);
+        ctx.lineTo(mx - 3.4, my);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.fillStyle = 'rgba(248, 113, 113, 0.82)';
         ctx.fillRect(mx - 1.3, my - 1.3, 2.6, 2.6);
@@ -3242,10 +3334,20 @@ export class DarkoriaScene3D {
     if (engine.companion) {
       const dx = x0 + engine.companion.x * scale;
       const dy = y0 + engine.companion.y * scale;
-      ctx.fillStyle = '#C084FC';
+      if (engine.companion.autonomousTargetId != null) {
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.9)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(dx, dy, 4.6 + Math.sin(engine.elapsedSec * 6) * 1.1, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#E9D5FF';
+      ctx.strokeStyle = '#7C3AED';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(dx, dy, 2.3, 0, Math.PI * 2);
+      ctx.arc(dx, dy, 2.8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
 
     // Remote Multiplayer Hunters on Minimap

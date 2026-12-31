@@ -954,7 +954,7 @@ export function buildDistinctDragonAAARig(
   // --- Ground Shadow & Elemental Aura (named for studio hiding) ---
   const shadow = new THREE.Mesh(shadowPlaneGeo, shadowMat);
   shadow.name = 'dragonGroundShadow';
-  shadow.rotation.x = -Math.PI / 2;
+  // Geometria já horizontal (rotateX no models3d): girar de novo deixava vertical/invisível.
   shadow.position.y = 0.025;
   shadow.scale.setScalar(1.35 + (tier - 1) * 0.18);
   root.add(shadow);
@@ -2093,9 +2093,15 @@ export function buildDistinctDragonAAARig(
       root.rotation.y = Math.PI / 2 - safeFacing;
       root.scale.setScalar(tierScale);
 
-      // Keep shadow & ground aura anchored cleanly on ground plane even during high flight
-      const altWorldOffset = mountAlt * 0.045;
-      const altNorm = Math.min(1, mountAlt / 220);
+      // Sombra no chão também no voo autônomo desmontado: altitude efetiva
+      // é a maior entre montado e autônomo, sombra fica ancorada no solo.
+      const autonomousAlt =
+        mountPhase === 'dismounted' || mountPhase === 'mounting'
+          ? Math.max(0, Number.isFinite(companion.autonomousAltitude) ? (companion.autonomousAltitude as number) : 0)
+          : 0;
+      const effectiveAlt = Math.max(mountAlt, autonomousAlt);
+      const altWorldOffset = effectiveAlt * 0.045;
+      const altNorm = Math.min(1, effectiveAlt / 220);
       shadow.position.y = (0.025 - altWorldOffset) / Math.max(0.4, tierScale);
       shadow.scale.setScalar(baseShadowScale * (1.0 - altNorm * 0.42));
       groundAura.position.y = (0.035 - altWorldOffset) / Math.max(0.4, tierScale);
@@ -2105,7 +2111,11 @@ export function buildDistinctDragonAAARig(
       const wingCycle = safeWingPhase || safeElapsed * 5.2;
       let hoverY = 0.88 + Math.sin(safeElapsed * 2.6) * 0.14;
       let pitch = 0.08 + Math.min(0.24, speed / 950);
-      let roll = mountBank;
+      const autonomousBank =
+        autonomousAlt > 4 && Number.isFinite(companion.autonomousBankAngle)
+          ? (companion.autonomousBankAngle as number)
+          : 0;
+      let roll = isMountedState ? mountBank : autonomousBank;
 
       if (isSanctuary) {
         // Rearing cathedral canopy stance towering behind the hero
@@ -2133,6 +2143,10 @@ export function buildDistinctDragonAAARig(
       } else if (isFly) {
         hoverY = 0.88 + Math.sin(safeElapsed * (isBoosting ? 7.2 : 5.0)) * 0.12;
         pitch = (isBoosting ? 0.22 : 0.12) + mountPitch;
+      } else if (autonomousAlt > 4) {
+        // Voo autônomo próprio: sobe/desce com a batida, focinho no rumo.
+        hoverY = 0.92 + Math.sin(safeElapsed * 5.4) * 0.13;
+        pitch = 0.14 + Math.min(0.16, speed / 1400);
       } else if (isInteracting) {
         const p = 1 - interactTimer / 1.4;
         hoverY = 0.92 + Math.sin(p * Math.PI * 2) * 0.16;
@@ -2154,7 +2168,7 @@ export function buildDistinctDragonAAARig(
             ? 'glide'
             : isWalk || isMountedIdleGround || isMountTransition
               ? 'ground'
-              : isFly
+              : isFly || autonomousAlt > 4
                 ? 'fly'
                 : 'idle';
       const flap = dragonWingFlap(spec.key, flapState);

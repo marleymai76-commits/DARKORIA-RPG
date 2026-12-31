@@ -134,10 +134,12 @@ describe('Sopro do dragão — montado, voando e acompanhando', () => {
     expect(foe.hp).toBeLessThan(hpAfterFirst);
   });
 
-  it('acompanhando no chão: ataque automático é sopro em leque com efeito da raça', () => {
+  it('acompanhando: ataque automático é sopro em leque no monstro só do dragão', () => {
     for (const dragonId of ALL_DRAGON_IDS) {
       const engine = makeEngine(dragonId, 18);
       const foe = dummy(engine, 200, 0);
+      // Divisão 2026-12-31: desmontado o dragão só ataca os monstros dele.
+      (foe as { behavior: string }).behavior = 'swoop';
       engine.enemies = [foe];
       engine.companion!.attackTimer = 0;
       // Mexendo para não pausar o combate automático por inatividade.
