@@ -328,6 +328,8 @@ export interface EnemyEntity {
   dragonOnly?: boolean;
   divisionHintTimer?: number;
   lastDamageSource?: DamageSource;
+  poisonSource?: DamageSource;
+  burnSource?: DamageSource;
 }
 
 export interface ClueEntity {
@@ -3608,7 +3610,7 @@ export class DarkoriaEngine {
             const dist = Math.hypot(e.x - p.x, e.y - p.y);
             if (dist <= radius + e.radius) {
               const ang = Math.atan2(e.y - p.y, e.x - p.x);
-              e.burnTimer = Math.max(e.burnTimer, 3.6 * stats.elementalAreaMultiplier * dStatusMult);
+              e.burnTimer = Math.max(e.burnTimer, 3.6 * stats.elementalAreaMultiplier * dStatusMult); e.burnSource = this.activeDamageSource;
               e.burnDps = Math.max(e.burnDps, burnDps);
               this.damageEnemy(
                 e,
@@ -3800,7 +3802,7 @@ export class DarkoriaEngine {
           const poisonDps = Math.round(stats.elementalPower * 0.85 * bondMult * dStatusMult);
           for (const e of this.fillEnemySnapshot()) {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-              e.poisonTimer = Math.max(e.poisonTimer, 4.4 * stats.elementalAreaMultiplier * dStatusMult);
+              e.poisonTimer = Math.max(e.poisonTimer, 4.4 * stats.elementalAreaMultiplier * dStatusMult); e.poisonSource = this.activeDamageSource;
               e.poisonDps = Math.max(e.poisonDps, poisonDps);
               e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 1);
               this.damageEnemy(e, Math.round(stats.attackDamage * 0.95 * bondMult), false, 0, 0);
@@ -3819,7 +3821,7 @@ export class DarkoriaEngine {
                 e.slowTimer,
                 Math.min(6.5, 4.0 * stats.elementalAreaMultiplier * dStatusMult * ccPower)
               );
-              e.poisonTimer = Math.max(e.poisonTimer, 5.0 * stats.elementalAreaMultiplier * dStatusMult);
+              e.poisonTimer = Math.max(e.poisonTimer, 5.0 * stats.elementalAreaMultiplier * dStatusMult); e.poisonSource = this.activeDamageSource;
               e.poisonDps = Math.max(e.poisonDps, poisonDps);
               e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 2);
               this.damageEnemy(e, Math.round(stats.attackDamage * 1.6 * bondMult), manualCast, 0, 0);
@@ -3947,6 +3949,14 @@ export class DarkoriaEngine {
     if (this.comboCount >= 15) return 'FRENÉTICO +20%';
     if (this.comboCount >= 5) return 'RITMO +10%';
     return 'COMBO';
+  }
+
+  /** Juntos de verdade (montado), excluindo a descida do Montar. */
+  private isTogetherMounted(): boolean {
+    const phase = this.companion?.mountPhase;
+    return Boolean(
+      this.companion && phase && phase !== 'dismounted' && phase !== 'mounting'
+    );
   }
 
   public isPlayerMounted(): boolean {
@@ -4177,13 +4187,16 @@ export class DarkoriaEngine {
     dragonId: DragonId,
     elementalPower: number
   ): void {
+    if (!canDamageEnemy(this.activeDamageSource, e)) return;
     if (dragonId === 'ignar') {
-      e.burnTimer = Math.max(e.burnTimer, 3.2);
+      e.burnTimer = Math.max(e.burnTimer, 3.2); e.burnSource = this.activeDamageSource;
+      e.burnSource = this.activeDamageSource;
       e.burnDps = Math.max(e.burnDps, Math.round(elementalPower * 0.9));
     } else if (dragonId === 'glacius') {
       e.slowTimer = Math.max(e.slowTimer, 3.4);
     } else if (dragonId === 'sylvara') {
-      e.poisonTimer = Math.max(e.poisonTimer, 4.0);
+      e.poisonTimer = Math.max(e.poisonTimer, 4.0); e.poisonSource = this.activeDamageSource;
+      e.poisonSource = this.activeDamageSource;
       e.poisonDps = Math.max(e.poisonDps, Math.round(elementalPower * 0.85));
       e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 1);
     } else if (dragonId === 'noxar') {
@@ -4293,7 +4306,7 @@ export class DarkoriaEngine {
       comp.y = p.y;
       for (const e of this.fillEnemySnapshot()) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-          e.burnTimer = Math.max(e.burnTimer, 3.8);
+          e.burnTimer = Math.max(e.burnTimer, 3.8); e.burnSource = this.activeDamageSource;
           e.burnDps = Math.max(e.burnDps, Math.round(dragonStats.elementalPower * 1.15));
           const ang = Math.atan2(e.y - p.y, e.x - p.x);
           this.damageEnemy(e, baseDamage, true, Math.cos(ang) * 210, Math.sin(ang) * 210, true);
@@ -4316,7 +4329,7 @@ export class DarkoriaEngine {
       this.addFloatingText(p.x, p.y - 62, `+${healAmt} HP`, '#4ADE80', 1.08);
       for (const e of this.fillEnemySnapshot()) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius) {
-          e.poisonTimer = Math.max(e.poisonTimer, 4.6);
+          e.poisonTimer = Math.max(e.poisonTimer, 4.6); e.poisonSource = this.activeDamageSource;
           e.poisonDps = Math.max(e.poisonDps, Math.round(dragonStats.elementalPower * 1.05));
           e.poisonStacks = Math.min(5, (e.poisonStacks ?? 0) + 2);
           this.damageEnemy(e, baseDamage, false, 0, 0, true);
@@ -5082,7 +5095,7 @@ export class DarkoriaEngine {
   }
 
   private performAutoAttack(target: EnemyEntity): void {
-    this.activeDamageSource = 'hero';
+    this.activeDamageSource = this.isTogetherMounted() ? 'mounted' : 'hero';
     const p = this.player;
     const angle =
       this.manualAimAngle !== null
@@ -5250,7 +5263,7 @@ export class DarkoriaEngine {
   }
 
   private castSkillSlot(slot: 1 | 2 | 3 | 4): void {
-    this.activeDamageSource = 'hero';
+    this.activeDamageSource = this.isTogetherMounted() ? 'mounted' : 'hero';
     const idx = slot - 1;
     const skillDef = this.hero.skills[idx];
     if (!skillDef) return;
@@ -6208,6 +6221,11 @@ export class DarkoriaEngine {
     audioEngine.playBossWarning();
   }
 
+  private dotSource(src?: DamageSource): DamageSource {
+    if (!src) return 'other';
+    return src === 'mounted' && !this.isTogetherMounted() ? 'dragon' : src;
+  }
+
   private updateEnemies(dt: number): void {
     const p = this.player;
     const protectAlly =
@@ -6231,7 +6249,7 @@ export class DarkoriaEngine {
         if (e.poisonTickAccum >= 0.6) {
           e.poisonTickAccum = 0;
           const tickDmg = Math.max(4, Math.round(e.poisonDps * 0.6));
-          this.damageEnemy(e, tickDmg, false, 0, 0, false, e.lastDamageSource ?? 'other');
+          this.damageEnemy(e, tickDmg, false, 0, 0, false, this.dotSource(e.poisonSource));
           if (e.hp <= 0) continue;
         }
       }
@@ -6243,7 +6261,7 @@ export class DarkoriaEngine {
         if (e.burnTickAccum >= 0.6) {
           e.burnTickAccum = 0;
           const tickDmg = Math.max(4, Math.round(e.burnDps * 0.6));
-          this.damageEnemy(e, tickDmg, false, 0, 0, false, e.lastDamageSource ?? 'other');
+          this.damageEnemy(e, tickDmg, false, 0, 0, false, this.dotSource(e.burnSource));
           if (e.hp <= 0) continue;
         }
       }
@@ -7727,9 +7745,15 @@ export class DarkoriaEngine {
             }
           }
         }
+        const projSource: DamageSource =
+          proj.source === 'mounted' && !this.isTogetherMounted()
+            ? 'dragon'
+            : (proj.source ?? 'hero');
         for (const enemy of this.fillEnemySnapshot(this.enemySnapOuter)) {
           if (destroyed) break;
           if (proj.hitEnemyIds.has(enemy.id)) continue;
+          // Atravessa quem ele não pode matar, sem gastar o projétil.
+          if (!canDamageEnemy(projSource, enemy)) continue;
           const hitEnemyR = enemy.radius + proj.radius;
           if (this.distPointToSegmentSq(enemy.x, enemy.y, prevX, prevY, proj.x, proj.y) <= hitEnemyR * hitEnemyR) {
             proj.hitEnemyIds.add(enemy.id);
@@ -7740,8 +7764,8 @@ export class DarkoriaEngine {
               proj.isCrit,
               Math.cos(kbAngle) * 70,
               Math.sin(kbAngle) * 70,
-              proj.source === 'hero' || proj.source === 'mounted',
-              proj.source ?? 'hero'
+              projSource === 'hero' || projSource === 'mounted',
+              projSource
             );
 
             if (proj.splashRadius > 0) {
@@ -7749,7 +7773,7 @@ export class DarkoriaEngine {
               for (const other of this.fillEnemySnapshot(this.enemySnapInner)) {
                 if (other.id === enemy.id) continue;
                 if (Math.hypot(other.x - proj.x, other.y - proj.y) <= proj.splashRadius) {
-                  this.damageEnemy(other, Math.round(proj.damage * 0.6), false, 0, 0, false, proj.source ?? 'hero');
+                  this.damageEnemy(other, Math.round(proj.damage * 0.6), false, 0, 0, false, projSource);
                 }
               }
             }
