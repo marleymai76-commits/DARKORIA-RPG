@@ -2,7 +2,7 @@
 // no alto caçando os monstros dele (voadores/swoop); o herói ataca os dele.
 // Ao clicar Montar, o dragão desce de onde está, volta ao herói e monta.
 // Sem save novo: estado vive só na entidade em memória.
-export const AUTONOMOUS_ALTITUDE = 64;
+export const AUTONOMOUS_ALTITUDE = 78;
 export const AUTONOMOUS_HUNT_RADIUS = 700;
 export const AUTONOMOUS_LEASH_RADIUS = 650;
 export const AUTONOMOUS_ATTACK_RANGE = 430;
@@ -48,10 +48,35 @@ export function autonomousHuntPosition(
   target: { x: number; y: number },
   elapsedSec: number
 ): { x: number; y: number; altitude: number } {
-  const a = elapsedSec * 0.9;
+  // Órbita ampla e lenta sobre a presa: antes raio 150 a 0,9 rad/s fazia o
+  // dragão girar colado; agora varre por cima caçando, sem rodar no lugar.
+  const a = elapsedSec * 0.34;
   return {
-    x: target.x + Math.cos(a) * 150,
-    y: target.y + Math.sin(a) * 150,
+    x: target.x + Math.cos(a) * 270,
+    y: target.y + Math.sin(a) * 270,
+    altitude: AUTONOMOUS_ALTITUDE,
+  };
+}
+
+/**
+ * Sem alvo dele: patrulha À FRENTE e acima do herói (na direção que ele
+ * olha/anda), em elipse ampla e lenta — nunca rodando colado ao lado.
+ * Centro 360 à frente, elipse 140x170, volta completa em ~22s.
+ */
+export function autonomousPatrolPosition(
+  hero: { x: number; y: number; facingAngle: number },
+  elapsedSec: number,
+  safeZone = false
+): { x: number; y: number; altitude: number } {
+  if (safeZone) return { x: hero.x + 90, y: hero.y - 60, altitude: 0 };
+  const fx = Math.cos(hero.facingAngle);
+  const fy = Math.sin(hero.facingAngle);
+  const a = elapsedSec * 0.28;
+  const along = 360 + Math.cos(a) * 140;
+  const side = Math.sin(a) * 170;
+  return {
+    x: hero.x + fx * along - fy * side,
+    y: hero.y + fy * along + fx * side,
     altitude: AUTONOMOUS_ALTITUDE,
   };
 }

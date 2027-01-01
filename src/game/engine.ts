@@ -32,6 +32,7 @@ import {
   AUTONOMOUS_ALTITUDE,
   autonomousBankAngle,
   autonomousHuntPosition,
+  autonomousPatrolPosition,
   canDamageEnemy,
   DamageSource,
   isDragonOnlyEnemy,
@@ -3342,17 +3343,10 @@ export class DarkoriaEngine {
       comp.autonomousTargetId = autonomousTarget?.id ?? null;
       const desired = autonomousTarget
         ? autonomousHuntPosition(autonomousTarget, this.elapsedSec)
-        : (() => {
-            const orbitAngle = this.elapsedSec * (1.1 + speedFactor * 0.14) + Math.PI * 0.72;
-            return {
-              x: p.x + Math.cos(orbitAngle) * 110,
-              y: p.y + Math.sin(orbitAngle) * 110,
-              altitude: this.isSafeZone ? 0 : 40,
-            };
-          })();
+        : autonomousPatrolPosition(p, this.elapsedSec, this.isSafeZone);
       const dx = desired.x - comp.x;
       const dy = desired.y - comp.y;
-      const followRate = Math.min(1, dt * (autonomousTarget ? 3.4 * speedFactor : 6.2 * speedFactor));
+      const followRate = Math.min(1, dt * (autonomousTarget ? 2.1 * speedFactor : 2.4 * speedFactor));
       comp.vx = (dx * followRate) / Math.max(0.001, dt);
       comp.vy = (dy * followRate) / Math.max(0.001, dt);
       comp.x += dx * followRate;
@@ -3361,9 +3355,7 @@ export class DarkoriaEngine {
       comp.autonomousAltitude = curAlt + (desired.altitude - curAlt) * Math.min(1, dt * 2.2);
 
       const prevFacing = comp.facingAngle;
-      if (autonomousTarget) {
-        comp.facingAngle = Math.atan2(autonomousTarget.y - comp.y, autonomousTarget.x - comp.x);
-      } else if (Math.hypot(comp.vx, comp.vy) > 12) {
+      if (Math.hypot(comp.vx, comp.vy) > 12) {
         comp.facingAngle = Math.atan2(comp.vy, comp.vx);
       }
       // Bank próprio do voo autônomo: inclina na virada, volta ao reto.

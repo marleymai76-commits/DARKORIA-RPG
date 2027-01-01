@@ -354,7 +354,7 @@ export class DarkoriaScene3D {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.42;
 
     // Cap DPR at 1.5 on mobile/touch/eco devices (max 2 on desktop, 1 on software WebGL)
     this.cachedTargetDpr = this.computeTargetDpr();
@@ -397,7 +397,7 @@ export class DarkoriaScene3D {
     // Scene & biome-coherent soft FogExp2 (hides horizon cutoff while preserving combat contrast)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(this.fallbackBgHex);
-    const rawFogDensity = Math.min(0.0155, Math.max(0.0108, palette.fogDensity * 0.92));
+    const rawFogDensity = Math.min(0.0155, Math.max(0.0108, palette.fogDensity * 0.8));
     const clampedFogDensity = engine.worldSize > 3000 ? rawFogDensity * 0.65 : rawFogDensity;
     this.initialFogDensity = clampedFogDensity;
     this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, clampedFogDensity);
@@ -408,19 +408,19 @@ export class DarkoriaScene3D {
     this.envTexture = this.createEnvTexture();
     this.scene.environment = quality === 'mobile_eco' ? null : this.envTexture;
     // Intensidade contida: reflexo noturno sem lavar o dark fantasy.
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.68;
 
     // Angled Isometric 3D Camera (shallow 38° FOV for rich tabletop ARPG depth)
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, engine.worldSize > 3000 ? 240 : 165);
 
     // Biome-coherent HemisphereLight blended with neutral sky lift so dark regions stay readable
     const hemiSky = new THREE.Color(palette.skyTint).lerp(new THREE.Color(0x5c6488), 0.48);
-    this.hemiLight = new THREE.HemisphereLight(hemiSky.getHex(), palette.groundTint, 1.3);
+    this.hemiLight = new THREE.HemisphereLight(hemiSky.getHex(), palette.groundTint, 1.55);
     this.scene.add(this.hemiLight);
 
     // Warm/biome-tinted DirectionalLight casting optimized shadows around the hero
     const keyCol = new THREE.Color(palette.keyLightColor).lerp(new THREE.Color(0xfff3dc), 0.3);
-    this.keyLight = new THREE.DirectionalLight(keyCol.getHex(), palette.keyLightIntensity);
+    this.keyLight = new THREE.DirectionalLight(keyCol.getHex(), palette.keyLightIntensity * 1.12);
     this.keyLight.position.set(14, 28, 16);
     if (castShadows) {
       this.keyLight.castShadow = true;
@@ -1494,12 +1494,12 @@ export class DarkoriaScene3D {
     ) {
       this.scene.fog = new THREE.FogExp2(this.fallbackBgHex, this.initialFogDensity);
     }
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.42;
     this.renderer.setRenderTarget(null);
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, Math.max(1, this.width), Math.max(1, this.height));
     this.hemiLight.visible = true;
-    this.hemiLight.intensity = Math.max(safeFinite(this.hemiLight.intensity, 0), 1.0);
+    this.hemiLight.intensity = Math.max(safeFinite(this.hemiLight.intensity, 0), 1.55);
     this.keyLight.visible = true;
     this.keyLight.intensity = Math.max(safeFinite(this.keyLight.intensity, 0), 1.6);
     this.rimLight.visible = true;
