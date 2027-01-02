@@ -142,7 +142,7 @@ export function PlayBillingStorePanel({ onDeliverVerifiedReward }: PlayBillingSt
       <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#161024] via-[#100b1a] to-[#0a0812] p-4 text-center">
         <p className="text-sm font-bold text-amber-200">Loja de cristais e ouro</p>
         <p className="mt-1 text-xs text-slate-300">
-          Em breve — na fase beta nada é vendido com dinheiro real. Jogue,
+          Em breve — por enquanto nada é vendido com dinheiro real. Jogue,
           complete missões e ganhe ouro e cristais dentro do jogo.
         </p>
       </div>

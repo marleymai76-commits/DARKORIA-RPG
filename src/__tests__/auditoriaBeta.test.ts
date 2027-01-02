@@ -116,7 +116,7 @@ describe('auditoria beta — seguranca e dados do jogador', () => {
       'utf8'
     );
     expect(panel).toContain('!loading && !bridgeAvailable');
-    expect(panel).toContain('Em breve — na fase beta nada é vendido');
+    expect(panel).toContain('Em breve — por enquanto nada é vendido');
   });
 
   it('perfil na nuvem cabe no limite de 40 chaves da regra do Firestore', () => {
