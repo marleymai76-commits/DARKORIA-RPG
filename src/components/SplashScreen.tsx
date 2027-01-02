@@ -125,7 +125,7 @@ export function SplashScreen({
           </p>
           <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-black/55 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-200">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]" />
-            Beta aberto · grátis no celular
+            Temporadas 1 e 2 liberadas · grátis no celular
           </p>
         </header>
 
